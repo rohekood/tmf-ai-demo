@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:07:25Z",
@@ -31,5 +31,11 @@
       "decision": "Fix in src/test/setup.ts: if globalThis.localStorage/sessionStorage is undefined, redefine it from vitest's globalThis.jsdom.window. package.json and vitest.config.ts untouched.",
       "rationale": "Version-independent and applies in CI and the Node 26 Docker image. Rejected test.execArgv ['--no-webstorage']: the flag is unknown (fatal) on older Node and relies on worker flag propagation. Rejected NODE_OPTIONS in package.json scripts: bypassed by direct vitest/IDE runs."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/fix-ui-tests-node26-webstorage",
+    "pr_number": 205,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/205",
+    "pushed_at": "2026-12-20T22:07:33Z"
+  }
 }
