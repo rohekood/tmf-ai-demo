@@ -50,5 +50,11 @@
       "rationale": "Blocker was defined as a documented core flow that cannot work on the deployable stack. CI and e2e are rule and quality gaps with workarounds."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-gap",
+    "pr_number": 214,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/214",
+    "pushed_at": "2026-12-20T23:27:00Z"
+  }
 }
