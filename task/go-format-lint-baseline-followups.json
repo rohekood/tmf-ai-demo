@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:20:31Z",
@@ -67,5 +67,11 @@
       "decision": "e2e Test3 root cause: the test seeded the offering price on exchange ex.domain.catalog, but shopping-cart consumes offering events from catalog_events, so the cart priced at 0, mock-billing saw amount=0 and authorized instead of declining (no compensation). Fixed the test to publish to catalog_events; it now passes (amount=2e+07 declined).",
       "rationale": "Test-side wiring bug, no saga logic change needed, so no question raised."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/go-format-lint-baseline-followups",
+    "pr_number": 213,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/213",
+    "pushed_at": "2026-12-20T23:20:48Z"
+  }
 }
