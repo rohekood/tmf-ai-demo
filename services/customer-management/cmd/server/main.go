@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	pkgrmq "tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
@@ -103,7 +102,7 @@ func run(ctx context.Context,
 	}
 	defer func() {
 		if conn != nil {
-			defer func() { recover() }() // Catch amqp091-go panics on empty structs
+			defer func() { _ = recover() }() // Catch amqp091-go panics on empty structs
 			if err := conn.Close(); err != nil {
 				slog.Error("Failed to close RabbitMQ connection", "error", err)
 			}
@@ -126,7 +125,7 @@ func run(ctx context.Context,
 	handlers := transportRabbit.NewHandlers(repo, publisher, tm, eventPublisher)
 
 	// Wire party checker for onboarding validation.
-	partyRPCClient, err := pkgrmq.NewRPCClient(rabbitURL)
+	partyRPCClient, err := rabbitmq.NewRPCClient(rabbitURL)
 	if err != nil {
 		slog.Warn("failed to create party RPC client, onboarding party check disabled", "error", err)
 	} else {

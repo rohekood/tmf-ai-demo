@@ -113,7 +113,7 @@ func TestListener_Start(t *testing.T) {
 	cancel()
 	err = <-errChan
 	assert.NoError(t, err)
-	ch.Close()
+	_ = ch.Close()
 }
 
 func TestListener_Start_ChannelError(t *testing.T) {
@@ -124,7 +124,7 @@ func TestListener_Start_ChannelError(t *testing.T) {
 	// Create a new connection and immediately close it so Channel() fails
 	conn, err := amqp.Dial(sharedRabbitURL)
 	require.NoError(t, err)
-	conn.Close()
+	_ = conn.Close()
 
 	l, _ := NewListener(conn)
 	ctx := context.Background()

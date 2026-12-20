@@ -21,8 +21,8 @@ import (
 var sharedDB *gorm.DB
 
 func TestMain(m *testing.M) {
-	os.Unsetenv("XDG_RUNTIME_DIR")
-	os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
+	_ = os.Unsetenv("XDG_RUNTIME_DIR")
+	_ = os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
 
 	ctx := context.Background()
 
@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatalf("failed to start postgres container: %v", err)
 	}
-	defer postgresC.Terminate(ctx)
+	defer func() { _ = postgresC.Terminate(ctx) }()
 
 	host, _ := postgresC.Host(ctx)
 	port, _ := postgresC.MappedPort(ctx, "5432")

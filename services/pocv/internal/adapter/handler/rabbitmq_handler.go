@@ -137,4 +137,3 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 	}
 	return nil
 }
-

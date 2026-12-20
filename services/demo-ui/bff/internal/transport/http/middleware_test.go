@@ -1,11 +1,11 @@
 package http
 
 import (
+	"bufio"
 	"bytes"
 	"log/slog"
-	"net/http"
-	"bufio"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )

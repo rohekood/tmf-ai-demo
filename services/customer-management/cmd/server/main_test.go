@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rabbitmq/amqp091-go"
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"gorm.io/gorm"
@@ -40,7 +39,7 @@ func (m *mockPublisher) Close() error {
 
 type mockConsumer struct{}
 
-func (m *mockConsumer) Consume(handler func(msg amqp091.Delivery)) error {
+func (m *mockConsumer) Consume(handler func(msg amqp.Delivery)) error {
 	return nil
 }
 
@@ -59,8 +58,8 @@ func init() {
 }
 
 func TestGetEnv(t *testing.T) {
-	os.Setenv("TEST_KEY", "TEST_VALUE")
-	defer os.Unsetenv("TEST_KEY")
+	_ = os.Setenv("TEST_KEY", "TEST_VALUE")
+	defer func() { _ = os.Unsetenv("TEST_KEY") }()
 
 	if val := getEnv("TEST_KEY", "fallback"); val != "TEST_VALUE" {
 		t.Errorf("expected TEST_VALUE, got %s", val)
@@ -95,9 +94,9 @@ func TestRun_DBError(t *testing.T) {
 		return fmt.Errorf("failed to create migration instance")
 	}
 
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) { return nil, nil }
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) { return nil, nil }
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) { return nil, nil }
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) { return nil, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) { return nil, nil }
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
@@ -133,9 +132,9 @@ func TestRun_DBOpenError(t *testing.T) {
 		return nil
 	}
 
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) { return nil, nil }
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) { return nil, nil }
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) { return nil, nil }
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) { return nil, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) { return nil, nil }
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
@@ -179,9 +178,9 @@ func TestRun_RabbitError(t *testing.T) {
 		return nil
 	}
 
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) { return nil, nil }
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) { return nil, nil }
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) { return nil, nil }
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) { return nil, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) { return nil, nil }
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
@@ -201,13 +200,13 @@ func TestRun_PublisherError(t *testing.T) {
 	dbDialFn := func(string) (*gorm.DB, error) {
 		return sharedDB, nil
 	}
-	rabbitDialFn := func(string) (*amqp091.Connection, error) { return &amqp091.Connection{}, nil }
+	rabbitDialFn := func(string) (*amqp.Connection, error) { return &amqp.Connection{}, nil }
 	runMigrationsFn := func(string) error { return nil }
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) {
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) {
 		return nil, fmt.Errorf("mock publisher error")
 	}
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) { return nil, nil }
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) { return nil, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) { return nil, nil }
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
@@ -227,13 +226,13 @@ func TestRun_ListenerError(t *testing.T) {
 	dbDialFn := func(string) (*gorm.DB, error) {
 		return sharedDB, nil
 	}
-	rabbitDialFn := func(string) (*amqp091.Connection, error) { return &amqp091.Connection{}, nil }
+	rabbitDialFn := func(string) (*amqp.Connection, error) { return &amqp.Connection{}, nil }
 	runMigrationsFn := func(string) error { return nil }
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) {
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) {
 		return nil, fmt.Errorf("mock listener error")
 	}
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) { return nil, nil }
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
@@ -253,13 +252,13 @@ func TestRun_RpcConsumerError(t *testing.T) {
 	dbDialFn := func(string) (*gorm.DB, error) {
 		return sharedDB, nil
 	}
-	rabbitDialFn := func(string) (*amqp091.Connection, error) { return &amqp091.Connection{}, nil }
+	rabbitDialFn := func(string) (*amqp.Connection, error) { return &amqp.Connection{}, nil }
 	runMigrationsFn := func(string) error { return nil }
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) {
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) {
 		return &transportRabbit.Listener{}, nil
 	}
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) {
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) {
 		return nil, fmt.Errorf("mock rpc consumer error")
 	}
 
@@ -281,13 +280,13 @@ func TestRun_Success(t *testing.T) {
 	dbDialFn := func(string) (*gorm.DB, error) {
 		return sharedDB, nil
 	}
-	rabbitDialFn := func(string) (*amqp091.Connection, error) { return &amqp091.Connection{}, nil }
+	rabbitDialFn := func(string) (*amqp.Connection, error) { return &amqp.Connection{}, nil }
 	runMigrationsFn := func(string) error { return nil }
-	newPublisherFn := func(*amqp091.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
-	newListenerFn := func(*amqp091.Connection) (*transportRabbit.Listener, error) {
+	newPublisherFn := func(*amqp.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
+	newListenerFn := func(*amqp.Connection) (*transportRabbit.Listener, error) {
 		return nil, nil
 	}
-	newRpcConsumerFn := func(*amqp091.Connection) (rabbitmq.Consumer, error) { return &mockConsumer{}, nil }
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return &mockConsumer{}, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err != nil {
@@ -305,8 +304,8 @@ func TestMain_Func(t *testing.T) {
 		exitCode = code
 	}
 
-	os.Setenv("POSTGRES_URL", "invalid_dsn")
-	defer os.Unsetenv("POSTGRES_URL")
+	_ = os.Setenv("POSTGRES_URL", "invalid_dsn")
+	defer func() { _ = os.Unsetenv("POSTGRES_URL") }()
 
 	main()
 

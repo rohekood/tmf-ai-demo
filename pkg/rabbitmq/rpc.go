@@ -217,8 +217,10 @@ func (c *RPCClient) reconnectLoop() {
 		select {
 		case <-c.done:
 			return
-		case <-connClose:
-		case <-chClose:
+		case closeErr := <-connClose:
+			_ = closeErr // connection closed: clean up and reconnect
+		case closeErr := <-chClose:
+			_ = closeErr // consumer channel closed: clean up and reconnect
 		}
 
 		// Fail all in-flight callers immediately so they don't hang until their context expires.

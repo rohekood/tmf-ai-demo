@@ -1,14 +1,14 @@
 package repository
 
 import (
+	"github.com/stretchr/testify/assert"
 	"testing"
 	"tmf/services/shopping-cart/internal/core/domain"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestToDomainCart_NilCustomerID(t *testing.T) {
 	dao := &CartTable{
-		ID: "cart-1",
+		ID:         "cart-1",
 		CustomerID: nil,
 	}
 
