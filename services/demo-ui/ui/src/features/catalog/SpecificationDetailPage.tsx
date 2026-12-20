@@ -43,6 +43,8 @@ export default function SpecificationDetailPage() {
         }
     };
 
+    const characteristicEntries = Object.entries(spec.characteristics || {});
+
     return (
         <div className="specification-detail-page">
             <div className="page-header">
@@ -104,13 +106,13 @@ export default function SpecificationDetailPage() {
                     <div className="card detail-section mt-4">
                         <div className="section-header">
                             <h3>Characteristics</h3>
-                            <span className="badge badge-secondary">{Object.keys(spec.characteristics || {}).length} Items</span>
+                            <span className="badge badge-secondary">{characteristicEntries.length} Items</span>
                         </div>
-                        {Object.keys(spec.characteristics || {}).length === 0 ? (
+                        {characteristicEntries.length === 0 ? (
                             <p className="empty-text">No characteristics defined for this specification.</p>
                         ) : (
                             <div className="characteristics-list mt-3">
-                                {Object.entries(spec.characteristics || {}).map(([name, char]) => (
+                                {characteristicEntries.map(([name, char]) => (
                                     <div key={name} className="char-item card">
                                         <div className="char-header">
                                             <div className="char-title">
