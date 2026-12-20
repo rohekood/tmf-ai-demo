@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T21:58:21Z",
@@ -27,5 +27,11 @@
       "decision": "Fixed react-hooks/immutability by naming the useCallback function expression (async function checkDeletionStatus) so it recurses via its own name; replaced 'as any' in tests with 'as unknown as ReturnType<typeof api.X>'.",
       "rationale": "Rejected useRef indirection (more code) and eslint-disable/config changes (forbidden). Re-measured after Dependabot bumps: still exactly 18 errors, build green."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-lint-baseline",
+    "pr_number": 204,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/204",
+    "pushed_at": "2026-12-20T21:58:27Z"
+  }
 }
