@@ -7,7 +7,8 @@
   "skill": "harness:spec-review",
   "depends_on": [
     "gap-025-order-to-cash-scope",
-    "gap-007-saga-handler-idempotency"
+    "gap-007-saga-handler-idempotency",
+    "gap-023-pricing-service"
   ],
   "checklist": [
     {
@@ -39,12 +40,19 @@
       "done": false
     }
   ],
-  "questions": [
+  "questions": [],
+  "decisions": [
     {
-      "timestamp": "2026-12-20T23:39:48Z",
-      "raised_by": "task-worker",
-      "question": "Q1: Is the order-to-cash landscape in docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md (Order Decomposition, Billing, Quote, ... listed as in scope) a target for this repository, or a long-term vision with docs/plans/FINAL_IMPLEMENTATION_PLAN.md (stops at Phase 5 checkout) as the real scope? If a target: does the demo keep three saga steps with a minimal Order Management service (or a mock like mock-billing) answering cmd.order.management.create, or fold order creation into POCV? Needed for this task: whether order management is in scope and, if so, how the saga's order step is realised (new service, mock, or folded into POCV).",
-      "context": "Owner question Q1 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+      "timestamp": "2026-12-20T23:43:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: added depends_on gap-023-pricing-service.",
+      "rationale": "docker-compose.yml is a sharedArea (see gap-003 decision): gap-002 is last in the compose chain 024 > 003 > 023-pricing > 002. It also stays after gap-025 which owns the ANALYSIS.md edit."
+    },
+    {
+      "timestamp": "2026-12-20T23:43:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the duplicated Q1 question; this task takes the answer recorded on gap-025-order-to-cash-scope (Q1: order-to-cash scope and how the saga's order step is realised).",
+      "rationale": "gap-002 depends on gap-025, so it cannot start before Q1 is answered there; asking twice would make the user answer the same question on two tasks. Rejected: keeping a copy (drift risk)."
     }
   ]
 }

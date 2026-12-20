@@ -14,11 +14,11 @@
     },
     {
       "step": "Section 10 GAP-018 row abbreviates task ids ('-party-management', '-pocv', '-shopping-cart') and GAP-043/045 appear only in other rows; write the full task ids so the table is greppable",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-002-order-management-step carries the same Q1 text as gap-025 although it already depends on gap-025; drop the duplicate question or reference gap-025's answer",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-010 is L and unsplit; once Q3 is answered split it into BFF/UI and backend tasks as its description says",

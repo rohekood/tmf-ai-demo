@@ -500,7 +500,7 @@ name the gap, that is stated here.
 | GAP-015 | `gap-015-pocv-golang-migrate` | ready (M2) |
 | GAP-016 | `gap-016-audit-current-user` | after GAP-015, GAP-014 |
 | GAP-017 | `gap-017-tx-ownership-gettx` | after GAP-016 |
-| GAP-018 | `gap-018-domain-purity-customer-management`, `-party-management`, `-shopping-cart`, `-pocv` | split per service, each after its `coverage-100-*` task; customer-management also after `go-format-lint-baseline-followups` (item 1 is the `pkg/rabbitmq` import, not repeated) |
+| GAP-018 | `gap-018-domain-purity-customer-management`, `gap-018-domain-purity-party-management`, `gap-018-domain-purity-shopping-cart`, `gap-018-domain-purity-pocv` | split per service, each after its `coverage-100-*` task; customer-management also after `go-format-lint-baseline-followups` (item 1 is the `pkg/rabbitmq` import, not repeated) |
 | GAP-019 | `gap-019-db-pool-settings` | after GAP-024, GAP-015 |
 | GAP-020 | `gap-020-health-endpoints-probes` | after GAP-024, 019, 022 and `gap-028-mock-provider-charts` (shared main.go / umbrella chart) |
 | GAP-021 | `gap-021-otel-tracing-metrics-all-services`, `gap-021-business-metrics-log-fields` | split (L); after GAP-020 and the pkg chain |

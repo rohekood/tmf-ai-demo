@@ -6,7 +6,8 @@
   "area": "docker-compose.yml, services/pocv",
   "skill": "service-architecture-review",
   "depends_on": [
-    "go-format-lint-baseline-followups"
+    "go-format-lint-baseline-followups",
+    "gap-024-catalog-entrypoint"
   ],
   "checklist": [
     {
@@ -44,6 +45,12 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: go-format-lint-baseline-followups (in flight) edits docker-compose.yml for the smoke environment, a shared path, so this task starts after it closes.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:43:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: added depends_on gap-024-catalog-entrypoint.",
+      "rationale": "docker-compose.yml is a sharedArea. Editors: gap-024 (build refs), gap-003 (mock-billing service), gap-023-pricing-service (new service), gap-002 (order step). gap-023-pricing-service already follows gap-003 and (via 028 > 030 > 020) gap-024; gap-003 now follows gap-024 and gap-002 now follows gap-023-pricing-service, giving the total order 024 > 003 > 023-pricing > 002. The closed go-format-lint-baseline-followups dependency is kept for history. Rejected: 002 before 023-pricing, since 002 already waits for owner answer Q1 and gap-007."
     }
   ]
 }

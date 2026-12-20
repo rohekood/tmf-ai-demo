@@ -6,7 +6,8 @@
   "area": "services/*/Dockerfile, go.work",
   "skill": "service-architecture-review",
   "depends_on": [
-    "gap-003-mock-billing-deployable"
+    "gap-003-mock-billing-deployable",
+    "gap-023-pricing-service"
   ],
   "checklist": [
     {
@@ -28,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: pocv Dockerfile is edited by GAP-003.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:43:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: added depends_on gap-023-pricing-service.",
+      "rationale": "go.work is a sharedArea: gap-023-pricing-service adds the new module to it and gap-032 may bump it, so 032 follows 023-pricing-service (the new service's Dockerfile also needs the pinned version)."
     }
   ]
 }

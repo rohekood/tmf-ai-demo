@@ -6,7 +6,9 @@
   "area": "services/demo-ui/bff, services/customer-management, services/party-management, pkg",
   "skill": "service-architecture-review",
   "depends_on": [
-    "gap-045-testcontainers-cleanup"
+    "gap-045-testcontainers-cleanup",
+    "gap-021-otel-tracing-metrics-all-services",
+    "ui-component-lazy-route"
   ],
   "checklist": [
     {
@@ -56,6 +58,12 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: may touch pkg/ (shared area), sequenced after the pkg chain (coverage-100-pkg, gap-006, gap-043, gap-045).",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:43:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: added depends_on gap-021-otel-tracing-metrics-all-services, ui-component-lazy-route.",
+      "rationale": "pkg/ is a sharedArea touched by both gap-010 and gap-021-otel-tracing-metrics-all-services; the pkg chain is coverage-100-pkg > gap-006-rabbitmq-dlq-retry-lib > gap-043 > gap-045 > gap-021-otel > gap-010 (021 is first because it is needed earlier by the health/metrics line; 010 is L and blocked on owner Q3 anyway). gap-010 also edits services/demo-ui/ui/src/components/layout/Sidebar.tsx (shared components/); the ui-component-* tasks form a single chain (storybook-repair > app-shell > ... > lazy-route) and app-shell rewrites the Sidebar, so it is ordered after the last task of the chain, ui-component-lazy-route, which is safer than only app-shell because later tasks in the chain also edit components/. Rejected: ordering after app-shell only (would still run in parallel with other components/ tasks)."
     }
   ]
 }
