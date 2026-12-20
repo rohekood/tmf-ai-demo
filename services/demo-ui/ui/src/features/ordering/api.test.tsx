@@ -85,7 +85,7 @@ describe('ordering hooks', () => {
         const { wrapper, queryClient } = createQueryWrapper()
         renderHook(() => api.useSagaStatus('sg'), { wrapper })
         await waitFor(() => expect(apiClient.get).toHaveBeenCalled())
-        const options = queryClient.getQueryCache().find({ queryKey: ['sagaStatus', 'sg'] })!.options
+        const options = queryClient.getQueryCache().find({ queryKey: ['sagaStatus', 'sg'] })!.options as unknown as { refetchInterval: unknown }
         const interval = options.refetchInterval as (q: { state: { data?: { status: string } } }) => number | false
         expect(interval({ state: { data: undefined } })).toBe(3000)
         expect(interval({ state: { data: { status: 'RUNNING' } } })).toBe(3000)
