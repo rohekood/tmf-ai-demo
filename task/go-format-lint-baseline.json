@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:11:01Z",
@@ -53,5 +53,18 @@
     "pr_number": 206,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/206",
     "pushed_at": "2026-12-20T22:11:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:31:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/206",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "JWTMiddleware now stores Authorization under typed domain.AuthContextKey; pkg/rabbitmq injectContextHeaders only reads the raw string key \"authorization\" (and rabbitmq.Key(HeaderAuthorization)), so PartyCheckerRPC no longer forwards Authorization to party-management, whose JWTMiddleware rejects it. Also set the pkg-readable key and add a test.",
+        "file": "services/customer-management/internal/transport/rabbitmq/middleware.go",
+        "line": 79
+      }
+    ],
+    "notes": "Gofmt/vet/build/lint clean in 9 modules; coverage not lowered (customer-management 86.8->87.3); e2e Test3 fails on main too; branch needs rebase on main (#204,#205)."
   }
 }
