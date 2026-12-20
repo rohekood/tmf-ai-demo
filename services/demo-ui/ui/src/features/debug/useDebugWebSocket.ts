@@ -129,7 +129,13 @@ export function useDebugWebSocket() {
                 clearTimeout(reconnectTimerRef.current);
                 reconnectTimerRef.current = null;
             }
-            wsRef.current?.close();
+            const ws = wsRef.current;
+            if (ws) {
+                // Detach the handler first: closing must not schedule a reconnect
+                // (and a fresh socket) after the component is gone.
+                ws.onclose = null;
+                ws.close();
+            }
         };
     }, [connect]);
 
