@@ -17,7 +17,7 @@ require (
 	github.com/lib/pq v1.12.3
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
-	github.com/testcontainers/testcontainers-go/modules/rabbitmq v0.43.0
+	github.com/testcontainers/testcontainers-go/modules/rabbitmq v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/redis v0.45.0
 )
 
