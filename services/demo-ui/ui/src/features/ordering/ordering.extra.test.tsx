@@ -125,6 +125,13 @@ describe('OfferingCard price note', () => {
 })
 
 describe('OrderStatusPage while refetching with data', () => {
+    it('shows only the loader on first load without data', () => {
+        vi.mocked(api.useSagaStatus).mockReturnValue({ data: undefined, isLoading: true, error: null } as never)
+        render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
+        expect(screen.getByText('Loading...')).toBeInTheDocument()
+        expect(screen.queryByText('Processing Order')).not.toBeInTheDocument()
+    })
+
     it('does not show the full-page loader once data exists', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({ data: { status: 'STARTED' }, isLoading: true, error: null } as never)
         render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)

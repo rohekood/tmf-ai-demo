@@ -99,6 +99,15 @@ describe('CustomerOnboardPage extras', () => {
         expect(mockNavigate).not.toHaveBeenCalled()
     })
 
+    it('submits without a credit profile as an empty list and returns to the customer list', async () => {
+        mutateAsync.mockResolvedValue({})
+        renderPage()
+        fireEvent.click(screen.getByText('pick-acme'))
+        fireEvent.submit(document.getElementById('onboard-form')!)
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/customers'))
+        expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ name: 'Acme', partyId: 'p2', creditProfiles: [] }))
+    })
+
     it('shows a spinner-state button while pending', () => {
         vi.mocked(api.useOnboardCustomer).mockReturnValue({ mutateAsync, isPending: true } as never)
         renderPage()
