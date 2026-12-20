@@ -1,7 +1,7 @@
 # Gap analysis: target (docs) vs current implementation
 
-Task: `task/analysis-gap.json`. Baseline: `origin/main` at `1a559e6` (PR #211 merged, which added
-`docs/analysis/CURRENT_STATE.md`). Read-only review: no code, chart or shared doc was changed.
+Task: `task/analysis-gap.json`. Baseline: `origin/main` at `9d0dba4` (PR #211 merged, which added
+`docs/analysis/CURRENT_STATE.md`, and PR #212, which added `docs/analysis/REUSABLE_COMPONENTS.md` and the `ui-component-*` tasks). Read-only review: no code, chart or shared doc was changed.
 
 Inputs: `docs/analysis/CURRENT_STATE.md` (findings F1-F10, called CS-F1..CS-F10 below to avoid
 clashing with the UI findings), `docs/analysis/UI_ANALYSIS.md` (UI-F1..UI-F16), and the target docs
@@ -12,7 +12,7 @@ areas: cited, not edited.
 
 ## 0. Conventions and method
 
-- **Evidence:** `path:line` is relative to the repo root, read on `1a559e6`. `CS s.N` = section N of
+- **Evidence:** `path:line` is relative to the repo root, read on `1a559e6` (code unchanged by #212, which touched docs and `task/` only; the board listing was re-read on `9d0dba4`). `CS s.N` = section N of
   `CURRENT_STATE.md`, used where I did not re-read the code. `tmf-gitops/...` was read-only at `061bcf9`
   (branch `chore/harness-setup`).
 - **Status of each gap:** **verified** = I read the cited code/config for this report (or ran the command);
@@ -136,7 +136,7 @@ Compliant and worth stating (verified): no service calls another over HTTP (`gre
 | GAP-041 | tests/e2e | Coverage not measured; Test3 fails on main | major | M | | `coverage-100-e2e`, `go-format-lint-baseline-followups` |
 | GAP-042 | CI | No lint/test/coverage gate in CI | major | M | | `ci-quality-gates` |
 | GAP-043 | tests | No cross-service contract tests | major | M | | none |
-| GAP-044 | demo-ui | Storybook build broken (PR #114) | major | S | | none (see `analysis-ui-issues`) |
+| GAP-044 | demo-ui | Storybook build broken (PR #114) | major | S | | `ui-component-storybook-repair` |
 | GAP-045 | dev env | Testcontainers reaper disabled, possible leaks | minor | S | | none |
 
 Plus covered-only rows (in-flight, not new, section 5): GAP-046 smoke environment (compose build, db-init
@@ -207,9 +207,9 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-009 `query.customer.get` has no binding in tmf-gitops (CS-F5)
 - **Expected:** `docs/ARCHITECTURE.md` s.3.2 (queries via RPC over RabbitMQ), topology defined per service in gitops.
-- **Actual:** the BFF sends `query.customer.get` to `tmf.customer` (`services/demo-ui/bff/internal/transport/http/customer_handlers.go:20,131`). `tmf-gitops/clusters/dev/release/rabbitmq/customer-management/bindings.yaml` binds `cmd.customer.{onboard,update,patch,delete,interaction.log}` and `query.customer.search` from `tmf.customer`; `query.customer.get` is bound only from `customer.events` to `customer_rpc_queue` (`:164`). **Mitigation found today:** customer-management itself binds `query.customer.get` on `tmf.customer` at startup (`services/customer-management/internal/transport/rabbitmq/listener.go:66-82`), and the production user script grants `write=".*"` (`scripts/rabbitmq-setup-prod.sh:43-49`), which RabbitMQ requires for a queue bind, so the binding probably gets created at runtime.
+- **Actual:** the BFF sends `query.customer.get` to `tmf.customer` (`services/demo-ui/bff/internal/transport/http/customer_handlers.go:20,131`). `tmf-gitops/clusters/dev/release/rabbitmq/customer-management/bindings.yaml` binds `cmd.customer.{onboard,update,patch,delete,interaction.log}` and `query.customer.search` from `tmf.customer`; `query.customer.get` is bound only from `customer.events` to `customer_rpc_queue` (`:164`). **Mitigation found today:** customer-management itself binds `query.customer.get` on `tmf.customer` at startup (`services/customer-management/internal/transport/rabbitmq/listener.go:66-82`), and the production user script grants `write=".*"` (`scripts/rabbitmq-setup-prod.sh:43-49`), which RabbitMQ requires for a queue bind, so the binding probably gets created at runtime. **Caveat:** the same script sets `configure=""` (`scripts/rabbitmq-setup-prod.sh:43-49`) while the listener also declares its queue at startup (`listener.go:66-82`). The listener uses `QueueDeclarePassive` (`listener.go:67`, error "failed to declare queue"), which needs the queue to pre-exist and, as far as I know, no configure permission; the `QueueBind` that follows needs write on the queue and read on the exchange, which `.*` grants. I did not confirm this against a broker, so whether the self-binding works under `configure=""` is **unverified**.
 - **Impact:** if that runtime bind is refused or the queue is recreated from gitops only, customer fetch and provisioning lookups fail. Declared topology and runtime topology disagree either way.
-- **Severity:** major (downgrade to minor if the runtime bind is confirmed). **Size:** S (one Binding in the gitops repo). **Depends:** none. **Status:** **unverified** at runtime (no cluster access).
+- **Severity:** major (kept major because the runtime bind is unverified under `configure=""`; downgrade to minor only if it is confirmed against the live cluster). **Size:** S (one Binding in the gitops repo). **Depends:** none. **Status:** **unverified** at runtime (no cluster access).
 
 #### GAP-013 Outbox workers lack `SKIP LOCKED` (CS-F8)
 - **Expected:** `docs/design/04` s.5 and `docs/ANALYSIS.md` s.7.2 (at-least-once, idempotent), implying safe multi-replica operation.
@@ -253,7 +253,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-015 POCV uses `gorm.AutoMigrate`; its SQL migrations and audit schema never run
 - **Expected:** `docs/architecture/POSTGRES_STANDARDS.md` s.1 ("Never use `gorm.AutoMigrate()`", golang-migrate, run at startup) and s.5 (audit schema everywhere).
-- **Actual:** `services/pocv/internal/app/app.go:47` `db.AutoMigrate(&repository.SagaTable{}, &repository.OutboxTable{})`; `services/pocv/internal/infrastructure/postgres/migrations/000001_init_schema.up.sql` and `000002_add_audit.up.sql` exist but no code runs them and the Dockerfile does not copy them (CS s.5.6; no `golang-migrate` import under `services/pocv`, verified by grep).
+- **Actual:** `services/pocv/internal/app/app.go:47` `db.AutoMigrate(&repository.SagaTable{}, &repository.OutboxTable{})`; `services/pocv/internal/infrastructure/postgres/migrations/000001_init_schema.up.sql` and `000002_add_audit.up.sql` exist but no production code runs them and the Dockerfile does not copy them (CS s.5.6). `golang-migrate` is in `services/pocv/go.mod` but no non-test code imports it: `grep -rl golang-migrate services/pocv --include=*.go` finds only `internal/app/app_test.go:12` and `internal/adapter/repository/postgres_repo_integration_test.go:12`. So those tests apply the SQL migrations while production uses `AutoMigrate` (`app.go:47`); the tests do not exercise the production schema path.
 - **Impact:** schema is driven by struct tags, drift from the checked-in SQL is invisible; the audit trigger never exists in `tmf_pocv_db`.
 - **Severity:** major. **Size:** M. **Depends:** none. **Status:** verified.
 
@@ -401,7 +401,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 #### GAP-044 Storybook build is broken (UI-F2)
 - **Expected:** `services/demo-ui/docs/ARCHITECTURE.md` (Storybook as the component workbench); `.claude/skills/ui-architecture-review` concern G.
 - **Actual:** `yarn build-storybook` fails (`SyntaxError ... 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'`) since Dependabot PR #114 (commit `bffbcd9`) moved `storybook` and `@storybook/addon-vitest` to 11.x while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y`, `@storybook/addon-docs` stayed on 10.x (UI_ANALYSIS F2, verified by the UI analyst and its reviewer). I did not rebuild it for this report.
-- **Impact:** the tool meant for reusable components (the 12 `ui-component-*` tasks from PR #212 build components there) is unusable; no CI step catches it (GAP-042).
+- **Impact:** the tool meant for reusable components (the 12 `ui-component-*` tasks from PR #212 build components there; `ui-component-storybook-repair` owns the fix) is unusable; no CI step catches it (GAP-042).
 - **Severity:** major. **Size:** S. **Depends:** none (touches `services/demo-ui/ui/package.json`, a shared area). **Status:** carried.
 
 #### GAP-045 Testcontainers reaper disabled; Go tests may leak containers
@@ -418,7 +418,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 | GAP-046 Smoke environment: compose build under Podman, `scripts/db-init.sql` bind mount, RabbitMQ topology not provisioned at compose up and startup races, `RABBITMQ_AUTO_DECLARE` read only by party-management (CS-F3) | `docker-compose.yml`, services | `task/go-format-lint-baseline-followups.json` (items 2-4). CS-F3 fact: `grep AUTO_DECLARE` finds only `party-management/internal/config/config.go:23` (re-verified). Severity if unowned: major. |
 | customer-management domain imports `pkg/rabbitmq` | `internal/domain/customer.go:11` | same task, item 1 (see GAP-018 for the rest of the domain-purity gap) |
 | e2e Test3 investigation | `tests/e2e/e2e_test.go:409` | same task, item 5 (GAP-041) |
-| GAP-047 UI findings UI-F3..UI-F16 (duplicated layout shell, unused documented stack, hand-rolled polling, auth-token race, no error boundary/404, native dialogs, hard-coded "API online", `/ws` not proxied by nginx, two lockfiles, orphan files, large components) and component extraction | `services/demo-ui/ui` | `task/analysis-ui-issues.json` (will create tasks), `task/analysis-reusable-components.json`, and the 12 `ui-component-*` tasks from PR #212 (not yet on `main` at `1a559e6`; cited from the task context, **unverified here**). UI test coverage is already 100%. Severity per UI_ANALYSIS: UI-F3 High, UI-F4..F10 Medium, UI-F1, F11-F16 Low. |
+| GAP-047 UI findings UI-F3..UI-F16 (duplicated layout shell, unused documented stack, hand-rolled polling, auth-token race, no error boundary/404, native dialogs, hard-coded "API online", `/ws` not proxied by nginx, two lockfiles, orphan files, large components) and component extraction | `services/demo-ui/ui` | `task/analysis-ui-issues.json` (will create tasks), `task/analysis-reusable-components.json`, and the 12 `ui-component-*` tasks on `main` (`ui-component-app-shell`, `-button`, `-confirm-dialog`, `-deletion-polling`, `-detail-section`, `-form-field`, `-lazy-route`, `-list-scaffold`, `-page-header`, `-state-cards`, `-status-badge`, `-storybook-repair`; listed from `task/` on `9d0dba4`). UI test coverage is already 100%. Severity per UI_ANALYSIS: UI-F3 High, UI-F4..F10 Medium, UI-F1, F11-F16 Low. |
 | Coverage-100 per module | see GAP-033..GAP-040 | `task/coverage-100-*.json` |
 | CI gates | GAP-042 | `task/ci-quality-gates.json` |
 | Follow-ups of analyses | stale line refs in CURRENT_STATE/UI_ANALYSIS | `task/analysis-current-state-followups.json`, `task/analysis-ui-followups.json`, `task/coverage-100-demo-ui-followups.json` |
@@ -453,10 +453,10 @@ Suggested order (analyst's recommendation, derived from the Depends columns):
 ## 8. Unverified items
 
 1. CS-F1, F2, F4, F5 were conclusions from code and manifests; for this report I re-read the code for F1, F2 (blockers) and F4, F5, but nothing ran against a live stack.
-2. GAP-009: whether customer-management's startup `QueueBind` succeeds under the production user permissions, and the real topology in the cluster.
+2. GAP-009: whether customer-management's startup queue declare and `QueueBind` succeed under the production user permissions (`configure=""`, `write`/`read` `.*`), and the real topology in the cluster.
 3. GAP-028 and the whole cluster state: no cluster access; `flux build` not run.
 4. GAP-004 as the cause of the e2e Test3 timeout; GAP-041 not re-run today.
-5. GAP-045 leaks; GAP-047's `ui-component-*` task names (not on `main`).
+5. GAP-045 leaks.
 6. GAP-012, GAP-013 for the customer-management/party/cart/pocv workers and GAP-010/029 details are carried from CURRENT_STATE and not re-read.
 7. Per-service `docs/*.md` claims were only checked for the items cited (pocv timeouts/compensation/retry, customer-management JWT, cart/qualification structure); the remaining claims in `services/*/docs/` and `services/demo-ui/docs/ANALYSIS_ORDERING.md` (1187 lines) were not compared with code.
 8. No dead-code tool was run (GAP-031).

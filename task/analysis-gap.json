@@ -48,6 +48,12 @@
       "recorded_by": "task-worker",
       "decision": "Blockers are limited to GAP-001 (saga id mismatch), GAP-002 (no order management) and GAP-003 (mock-billing not deployable). CI gates and the e2e failure are rated major.",
       "rationale": "Blocker was defined as a documented core flow that cannot work on the deployable stack. CI and e2e are rule and quality gaps with workarounds."
+    },
+    {
+      "timestamp": "2026-12-20T23:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept GAP-009 at major and severity totals at 3/21/21; GAP-027 owner left as 'covers CS-F10'.",
+      "rationale": "configure=\"\" with passive declare leaves the self-bind unverified, so the downgrade condition is not met. Rejected downgrading to minor on reasoning alone. No other task on main owns a gap beyond those already listed (matched against task/*.json and task/done/*.json)."
     }
   ],
   "git": {
@@ -75,5 +81,5 @@
     ],
     "notes": "Docs-only; no smoke run (no visible surface). Re-verified blockers GAP-001/002/003, majors GAP-012/014/015/020/006/009, build-tag correction, pkg 44.8% with consumer.go/publisher.go 0%. Non-blocking findings in analysis-gap-followups. Rebase on origin/main (clean) needed before merge. pr-decision override: accept reverted; the two items above were filed as non-blocking but are false/stale inputs to analysis-gap-tasks. Rebase on origin/main, fix them (and GAP-009 configure caveat), then re-review. Other spot-checks held."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
