@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Docs and task files only; no smoke run (no visible surface). Re-ran counts from services/demo-ui/ui: lazy 26, Suspense 31, status-badge 14/13 tsx and 30/18 all, loading-state 11/11 tsx, error-state 10/10 tsx, btn 111/47, form-group 110/15 (101/14 tsx), Loader2 51 lines / 24 imports, count-badge 9/6 and 8/5, form-field 14/3 (12/2), empty-text 33/22 (31/20): all match the doc and task descriptions. storybook-repair names all packages, has verifiable alignment step, Dependabot groups step with YAML check, decisions step; dependabot.yml is not in humanMergePaths. Followups items 1-4 done, lazy-route chaining open. validate_tasks.py clean. Only the doc and task JSON changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:22:40Z",
+    "verdict": "merge",
+    "notes": "Round 2. Docs/task-JSON-only diff (REUSABLE_COMPONENTS.md + task/*.json), so no code coverage/smoke applicable. Re-ran counts in services/demo-ui/ui: lazy 26, status-badge .tsx 14 lines/13 files and all-files 30/18, loading-state .tsx 11/11; all match the doc. ui-component-storybook-repair names every @storybook/*, eslint-plugin-storybook and @chromatic-com/storybook, has a verifiable one-major step, a Dependabot groups step (dependabot.yml valid YAML, npm block at line 55) and a decisions step for 10.x-vs-11. ui-component-list-scaffold is right-sized with a coverage 100/100/100/100 checklist item. validate_tasks.py clean (39 files)."
   }
 }
