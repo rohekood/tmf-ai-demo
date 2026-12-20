@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:16:49Z",
@@ -21,5 +21,11 @@
       "decision": "Sped up the test (plain DOM queries) instead of raising the 5s timeout.",
       "rationale": "Time was dominated by repeated getAllByRole('button') / getByRole accessibility-tree queries over the whole form, amplified by coverage instrumentation (2.6-3.3s under coverage). querySelectorAll on button.btn-icon--danger and button text brings it to ~0.4s under coverage. Rejected raising the timeout: it would hide the cost."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-lint-baseline-followups",
+    "pr_number": 207,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/207",
+    "pushed_at": "2026-12-20T22:16:59Z"
+  }
 }
