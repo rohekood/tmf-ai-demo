@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from analysis-reusable-components review",
+  "description": "Non-blocking findings from the review of PR #212 (https://github.com/rohekood/tmf-ai-demo/pull/212, task analysis-reusable-components).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
+  "depends_on": [
+    "analysis-reusable-components"
+  ],
+  "checklist": [
+    {
+      "step": "Correct lazy() count: router.tsx has 26 `= lazy(` imports, not 30 (docs/analysis/REUSABLE_COMPONENTS.md D9 and task/ui-component-lazy-route.json description); also write `src/router.tsx` instead of `router.tsx`",
+      "done": false
+    },
+    {
+      "step": "State the counting method for status-badge precisely: 30 lines in 18 files holds for all non-test non-story files in src including 5 CSS files (16 lines); the .tsx-only count is 14 lines in 13 files (doc header says .tsx only). Same for loading-state/error-state: .tsx files with non-test code are 11/10, not 13/11",
+      "done": false
+    },
+    {
+      "step": "task/ui-component-storybook-repair.json: add a checklist step for Dependabot (e.g. a `groups` entry for storybook and @storybook/* in the npm block of .github/dependabot.yml, or an ignore rule) so storybook is not bumped alone again, and record it in decisions",
+      "done": false
+    },
+    {
+      "step": "task/ui-component-storybook-repair.json: make the alignment step verifiable (e.g. `yarn why` / grep shows storybook, @storybook/*, eslint-plugin-storybook and @chromatic-com/storybook on one major) and note the 10.x-vs-11 choice is open to owners (UI_ANALYSIS open question 2) while the decision must record a rationale",
+      "done": false
+    },
+    {
+      "step": "Consider whether ui-component-lazy-route needs to be chained: it only edits src/router.tsx and could run independently if LazyRoute lives outside the src/components/ sharedArea (e.g. src/router helpers); otherwise keep the chain. ui-component-deletion-polling must stay after ui-component-confirm-dialog (same PartyListPage/PartyDetailPage lines)",
+      "done": false
+    }
+  ]
+}

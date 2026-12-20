@@ -1,7 +1,7 @@
 {
   "title": "Identify reusable UI components and plan their extraction",
   "description": "Find duplicated or near-duplicated UI patterns in services/demo-ui/ui (buttons, forms/inputs, cards, tables/lists, dialogs, badges, loading/empty/error states, layout, data-fetching hooks, formatting utils) and what already exists in src/components/ and Storybook. For each candidate: where it is duplicated (file:line), proposed component API, Storybook story and tests needed, migration order. Output docs/analysis/REUSABLE_COMPONENTS.md, then create one task per component extraction with harness:add-task (id prefix ui-component-, milestone M2), noting that src/components/ is a sharedArea so these tasks are serialized.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
   "skill": "ui-architecture-review",
@@ -44,11 +44,17 @@
       "rationale": "No board task covered the Storybook break (UI_ANALYSIS F2) and stories are required by every extraction; package.json and src/components/ are sharedAreas so tasks must be serialized. Rejected: fixing Storybook here (package.json is a sharedArea, out of scope for a docs task) and parallel tasks with only a shared dependency (would allow concurrent edits to src/components/). Also rejected: tasks for pickers and date helpers (not enough evidence of duplication, listed in the doc instead)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-reusable-components",
     "pr_number": 212,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/212",
     "pushed_at": "2026-12-20T23:16:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:18:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/212",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs and task files only; no code run. Evidence spot-checked (status-badge 30/18 incl CSS, 3 CSS definitions, 9 confirm + 3 alert, 31 Suspense, loading/error state). Minor count inaccuracies tracked in analysis-reusable-components-followups. validate_tasks.py clean."
   }
 }
