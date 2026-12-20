@@ -32,12 +32,12 @@ vi.mock('react-router-dom', async () => {
 beforeEach(() => {
     vi.clearAllMocks();
     localStorage.setItem('cartId', 'test-cart-id');
-    vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate: vi.fn(), isPending: false } as any);
+    vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<typeof api.useRemoveCartItem>);
 });
 
 describe('CartPage', () => {
     it('renders loading state', () => {
-        vi.mocked(api.useCart).mockReturnValue({ isLoading: true } as any);
+        vi.mocked(api.useCart).mockReturnValue({ isLoading: true } as unknown as ReturnType<typeof api.useCart>);
 
         render(
             <MemoryRouter>
@@ -51,7 +51,7 @@ describe('CartPage', () => {
         vi.mocked(api.useCart).mockReturnValue({
             data: { items: [] },
             isLoading: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useCart>);
 
         render(
             <MemoryRouter>
@@ -72,7 +72,7 @@ describe('CartPage', () => {
                 currency: 'EUR'
             },
             isLoading: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useCart>);
 
         render(
             <MemoryRouter>
@@ -91,7 +91,7 @@ describe('CartPage', () => {
         const user = userEvent.setup();
         const mockInvalidateQueries = vi.fn();
         const { useQueryClient } = await import('@tanstack/react-query');
-        vi.mocked(useQueryClient).mockReturnValue({ invalidateQueries: mockInvalidateQueries } as any);
+        vi.mocked(useQueryClient).mockReturnValue({ invalidateQueries: mockInvalidateQueries } as unknown as ReturnType<typeof useQueryClient>);
 
         const mockRemoveMutate = vi.fn().mockImplementation((_, options) => {
             if (options?.onSuccess) options.onSuccess();
@@ -105,12 +105,12 @@ describe('CartPage', () => {
                 currency: 'EUR'
             },
             isLoading: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useCart>);
 
         vi.mocked(api.useRemoveCartItem).mockReturnValue({
             mutate: mockRemoveMutate,
             isPending: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useRemoveCartItem>);
 
         render(
             <MemoryRouter>
@@ -132,7 +132,7 @@ describe('CartPage', () => {
         vi.mocked(api.useCart).mockReturnValue({
             data: { items: [] },
             isLoading: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useCart>);
 
         render(
             <MemoryRouter>

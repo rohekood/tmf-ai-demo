@@ -22,7 +22,7 @@ describe('OrderStatusPage', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({
             data: undefined,
             isLoading: true,
-        } as any);
+        } as unknown as ReturnType<typeof api.useSagaStatus>);
 
         render(
             <MemoryRouter initialEntries={['/order/status/saga1']}>
@@ -40,7 +40,7 @@ describe('OrderStatusPage', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({
             data: { status: 'COMPLETED', orderId: 'order123' },
             isLoading: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useSagaStatus>);
 
         render(
             <MemoryRouter initialEntries={['/order/status/saga1']}>
@@ -59,7 +59,7 @@ describe('OrderStatusPage', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({
             data: { status: 'FAILED', errorReason: 'Payment rejected' },
             isLoading: false,
-        } as any);
+        } as unknown as ReturnType<typeof api.useSagaStatus>);
 
         render(
             <MemoryRouter initialEntries={['/order/status/saga1']}>
