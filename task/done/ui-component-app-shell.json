@@ -1,7 +1,7 @@
 {
   "title": "Consolidate the duplicated app shell (Sidebar/TopBar/Footer/ButtonArea)",
   "description": "The app uses services/demo-ui/ui/src/components/layout/Sidebar.tsx while src/design-system/components/layout/{Sidebar,TopBar,Footer}.tsx are used only by their stories and layout.test.tsx, and ButtonArea has no users outside the design system (UI_ANALYSIS F3). Two sources of truth for the sidebar and dead code held at 100% coverage. Also the sidebar hard-codes an 'API online' dot (Sidebar.tsx:171-180, F8). Recommendation: keep one Sidebar, delete or wire TopBar/Footer/ButtonArea, migrate stories and tests.\n\nDecide in `decisions` whether the shell lives in src/components/layout or the design system. Whether to add a real health check for the status dot may be split to a ui-NNN issue task from analysis-ui-issues; do not duplicate it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D1. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout, services/demo-ui/ui/src/design-system/components/layout, services/demo-ui/ui/src/design-system/components/common/ButtonArea*",
   "skill": "ui-architecture-review",
@@ -43,7 +43,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:47:20Z",
@@ -63,5 +62,12 @@
     "pr_number": 244,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/244",
     "pushed_at": "2026-12-20T23:47:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:50:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/244",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "lint, lint:classes, build, build-storybook pass; coverage gate ui 100%. Grep: no remaining refs to deleted TopBar/Footer/ButtonArea/design-system layout (IconButtonArea kept). Smoke: Storybook Expanded/Collapsed/Guest and the production build (desktop Layout, mobile toggle opens the sidebar) looked at, no console errors. Three non-blocking follow-ups in ui-component-app-shell-followups."
   }
 }
