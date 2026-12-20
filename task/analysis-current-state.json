@@ -50,5 +50,11 @@
       "rationale": "Backend services expose no business HTTP API (only the BFF does). Rejected bringing up the compose stack to confirm: the smoke environment is broken and being fixed by a parallel task, so runtime confirmation is listed as unverified instead."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-current-state",
+    "pr_number": 211,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/211",
+    "pushed_at": "2026-12-20T23:08:36Z"
+  }
 }
