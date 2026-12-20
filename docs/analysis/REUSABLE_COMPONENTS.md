@@ -3,9 +3,11 @@
 Task: `task/analysis-reusable-components.json`. Baseline: `main` at 9e20aba. Builds on
 `docs/analysis/UI_ANALYSIS.md` (section 6 candidates, findings F2, F3, F4, F7). Read-only
 review of `services/demo-ui/ui/src`; no code was changed. Paths starting with `src/` mean
-`services/demo-ui/ui/src/`. Counts come from `grep` over non-test, non-story `.tsx` files in
-`src/` run for this report (`grep -rn <pattern> src --include='*.tsx'`, tests and stories excluded);
-"files" means distinct files. Everything under "Recommendation" is a recommendation of this
+`services/demo-ui/ui/src/`. Counts come from `grep` over non-test, non-story files in
+`src/` run from `services/demo-ui/ui` for this report (`NT="--exclude=*.test.* --exclude=*.stories.*"`;
+lines: `grep -rn $NT -e <pattern> src [--include=*.tsx]`; files: the same with `grep -rln`); "files" means
+distinct files. Each count says whether it covers all file types (`.tsx` plus `.css`) or `.tsx` only;
+where the two differ both are given. Everything under "Recommendation" is a recommendation of this
 analysis, not stated project intent. Anything not checked is marked **Unverified**.
 
 ## 0. Prerequisites and constraints
@@ -55,7 +57,9 @@ Everything else is feature-local (`src/features/*/components/`).
   the same file.
 
 ### D2. Status / type badges re-implemented per feature
-- `status-badge` appears 30 times in 18 files, e.g. `CustomerListPage.tsx:59`,
+- `status-badge` appears in 14 lines / 13 files of `.tsx` (`grep -rn --include=*.tsx $NT -e status-badge src`)
+  and, counting its 16 CSS lines in 5 `.css` files as well, in 30 lines / 18 files
+  (same command without `--include`), e.g. `CustomerListPage.tsx:59`,
   `SpecificationListPage.tsx:64`, `PartyListPage.tsx:166`, `PartyDetailPage.tsx:124`,
   `CatalogDetailPage.tsx:78`, `OfferingDetailPage.tsx:104`, `CategoryDetailPage.tsx:84`,
   `CustomerDetailPage.tsx:112,163`, `PaymentMethodsList.tsx:23`. Case handling differs per call
@@ -70,7 +74,7 @@ Everything else is feature-local (`src/features/*/components/`).
   both `PartyListPage.css:117` and `PartyDetailPage.css:72`), `type-badge`
   (`debug/components/MessageDetail.tsx:28`), `bundle-badge` (`SpecificationListPage.tsx:51`,
   `SpecificationDetailPage.tsx:59`, `OfferingDetailPage.tsx:77`, `CategoryDetailPage.tsx:61`),
-  `count-badge` (9 lines: e.g. `CustomerDetailPage.tsx:153,179`, `TaxExemptionsSection.tsx:15`) and
+  `count-badge` (9 lines in 6 files incl. `.css`; 8 / 5 in `.tsx`: e.g. `CustomerDetailPage.tsx:153,179`, `TaxExemptionsSection.tsx:15`) and
   generic `.badge` variants (`index.css:432-448`, used e.g. `OfferingDetailPage.tsx:78,130`;
   `badge-secondary` and `badge-info-outline` are defined in the page-level
   `src/features/catalog/CatalogDetail.css:230,236`, not in `index.css`).
@@ -96,12 +100,12 @@ in `src/index.css:173,181`.
 
 ### D4. Loading / error blocks repeated
 - List pages: `loading-card` / `error-card` as in D3.
-- Detail and edit pages: `loading-state` / `error-state` in 13 / 11 files, e.g.
+- Detail and edit pages: `loading-state` / `error-state` in 11 / 10 `.tsx` files (11 / 10 lines; 13 / 11 files when `.css` is counted; `grep -rln --include=*.tsx $NT -e loading-state src`), e.g.
   `CatalogDetailPage.tsx:20-36` (`Loader2`/`AlertCircle` icon plus text),
   `OfferingDetailPage.tsx:28-44`, `CustomerDetailPage.tsx:22-37`, `PartyDetailPage.tsx` (loading
   block around `:94`). Error wording varies (`Error: ${error.message}` vs `Failed to load customer:`).
   CSS for `.loading-state` is defined in both `PartyDetailPage.css:344` and `PartyFormPage.css:202`.
-  `Loader2` is imported in 51 lines of non-test code, while `PageLoader`
+  `Loader2` appears in 51 lines of non-test code (24 of them `import` lines; `grep -rn $NT -e Loader2 src`), while `PageLoader`
   (`design-system/components/common/PageLoader.tsx`) is a separate spinner used for route fallback.
 
 ### D5. Native dialogs and an ad hoc modal (F7, F9)
@@ -125,20 +129,20 @@ list invalidates the `parties` query and clears `deletingId`; detail calls `navi
 and has an initial 500 ms delay (`PartyDetailPage.tsx:30-33`). No `setTimeout` polling exists in the customers or catalog pages (grep), whose deletes do not poll.
 
 ### D7. Forms: label+input groups and buttons
-- `form-group` appears in 110 lines / 15 files, `form-field` in 14 lines / 3 files: two names for
+- `form-group` appears in 110 lines / 15 files (101 / 14 in `.tsx`), `form-field` in 14 lines / 3 files (12 / 2 in `.tsx`), `.css` included: two names for
   the same idea (`.form-group` defined in `PartyFormPage.css:95`, `.form-field` in `index.css:340`).
   `PartyFormPage.tsx` alone has 22 raw `<input|select|textarea>`; others e.g.
   `CustomerOnboardPage.tsx` 9, `CustomerEditForm.tsx` 9, `CompleteProfilePage.tsx` 8,
   `OfferingEditForm.tsx` 6. Each repeats `<label htmlFor>` + control (`LogInteractionModal.tsx:51-60`)
   with no shared error/hint slot (**Unverified** whether any page shows per-field errors).
-- Buttons: `className="btn ..."` in 111 lines / 47 files, built on the global `.btn*` classes
+- Buttons: `className="btn` (prefix, `grep -rn $NT -e 'className="btn' src`) in 111 lines / 47 files (80 / 42 when a space must follow `btn`), built on the global `.btn*` classes
   (`index.css:237-328`); the design-system `ButtonArea` is unused (D1) and `.btn-icon` is defined in
   `PartyDetailPage.css:403`, not in `index.css`.
 
 ### D8. Detail-page sections and empty text
-`empty-text` appears in 33 lines / 22 files (defined twice: `CatalogDetail.css:224`,
+`empty-text` appears in 33 lines / 22 files, `.css` included (31 / 20 in `.tsx`; defined twice: `CatalogDetail.css:224`,
 `PartyDetailPage.css:335`); `count-badge` heading pairs (D2) and `title-with-badge` blocks
-(5 lines: `CatalogDetailPage.tsx:54`, `SpecificationDetailPage.tsx:57`, `OfferingDetailPage.tsx:75`,
+(5 lines in 5 files incl. one `.css`; 4 in `.tsx`: `CatalogDetailPage.tsx:54`, `SpecificationDetailPage.tsx:57`, `OfferingDetailPage.tsx:75`,
 `CategoryDetailPage.tsx:59`). The list+form pairs under `features/customers/components/`
 (`MarketSegments*`, `PaymentMethods*`, `RelatedParties*`) and `features/parties/components/*Section.tsx`
 follow the same "empty text or list" shape (e.g. `MarketSegmentsList.tsx:8-10`,
@@ -146,8 +150,9 @@ follow the same "empty text or list" shape (e.g. `MarketSegmentsList.tsx:8-10`,
 (**Unverified** that a generic editor would fit).
 
 ### D9. Route wrapper
-`router.tsx` contains 31 `<Suspense fallback={<PageLoader />}>` wrappers (`router.tsx:61-172`)
-around 30 `lazy()` page imports (`router.tsx:9-42`). Pure boilerplate; it is not under
+`src/router.tsx` contains 31 `<Suspense fallback={<PageLoader />}>` wrappers (`src/router.tsx:61-172`;
+`grep -c '<Suspense fallback={<PageLoader />}>' src/router.tsx`) around 26 `lazy()` page imports
+(`src/router.tsx:9-42`; `grep -c '= lazy(' src/router.tsx` = 26). Pure boilerplate; it is not under
 `src/components/`.
 
 ### Checked, not recommended for extraction now
