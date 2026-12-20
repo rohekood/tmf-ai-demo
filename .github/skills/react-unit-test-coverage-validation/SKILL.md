@@ -1,12 +1,12 @@
 ---
 name: react-unit-test-coverage-validation
-description: "Validate that the demo UI React unit test suite meets an 80% coverage bar using the repository's Vitest setup. Use for coverage gates, pre-PR validation, and identifying gaps in UI unit test coverage."
+description: "Validate that the demo UI React unit test suite meets a 100% coverage bar using the repository's Vitest setup. Use for coverage gates, pre-PR validation, and identifying gaps in UI unit test coverage."
 argument-hint: "Optional: target path within the UI, strictness, and whether to suggest remediation for files below threshold"
 ---
 
 # React Unit Test Coverage Validation
 
-Use this skill when the user wants to verify that the React UI has enough unit test coverage, check whether the UI meets an 80% coverage bar, or identify the main TSX areas that need additional tests.
+Use this skill when the user wants to verify that the React UI has enough unit test coverage, check whether the UI meets a 100% coverage bar, or identify the main TSX areas that need additional tests.
 
 ## Outcome
 
@@ -14,7 +14,7 @@ Produce an evidence-based coverage validation that:
 
 - Runs the repository's actual UI unit test tooling instead of a generic React workflow
 - Measures coverage for the React UI in `services/demo-ui/ui`
-- Applies an 80% coverage gate and reports pass or fail explicitly
+- Applies a 100% coverage gate and reports pass or fail explicitly
 - Highlights the files and feature areas most responsible for missing the target
 - Distinguishes configuration gaps from test coverage gaps
 
@@ -76,17 +76,17 @@ Capture:
 
 Do not infer a pass from test count alone. Coverage must come from the actual coverage report.
 
-### 4. Apply the 80% Gate
+### 4. Apply the 100% Gate
 
-Validate the result against an 80% threshold.
+Validate the result against a 100% threshold.
 
 By default, treat the gate as applying to the overall UI coverage result and state clearly which metric passed or failed.
 
 Recommended default interpretation:
 
-- Require at least 80% line coverage for a minimum pass decision
-- If statements, branches, or functions are materially below 80%, call that out as a quality risk even if lines pass
-- If the user asks for strict mode, require 80% across statements, branches, functions, and lines
+- Require at least 100% line coverage for a minimum pass decision
+- If statements, branches, or functions are materially below 100%, call that out as a quality risk even if lines pass
+- If the user asks for strict mode, require 100% across statements, branches, functions, and lines
 
 If repository config does not enforce thresholds in `vitest.config.ts`, report that as a tooling gap rather than pretending the gate is automated.
 
@@ -108,7 +108,7 @@ If non-executable assets are counted, note whether the reported failure is partl
 
 When reporting results, provide:
 
-1. Overall pass or fail against the 80% target
+1. Overall pass or fail against the 100% target
 2. The exact coverage figures used for the decision
 3. Whether the threshold is enforced in tooling or only evaluated manually
 4. The biggest low-coverage files or areas
@@ -116,7 +116,7 @@ When reporting results, provide:
 
 ## Decision Points
 
-- If the user asks for a strict gate, fail unless statements, branches, functions, and lines are all at least 80%.
+- If the user asks for a strict gate, fail unless statements, branches, functions, and lines are all at least 100%.
 - If the user asks for pragmatic validation, use line coverage as the primary gate and report the other metrics separately.
 - If the repo has no enforced threshold in Vitest config, treat that as a standards gap and recommend adding it.
 - If the user asks for feature-specific coverage, report that scope separately and do not confuse it with whole-app coverage.
@@ -128,7 +128,7 @@ Validation is complete only if all are true:
 
 - The UI coverage command was run from `services/demo-ui/ui`
 - The response includes the coverage percentages used for the decision
-- The response makes an explicit 80% pass or fail call
+- The response makes an explicit 100% pass or fail call
 - The response states whether the threshold is actually enforced in config
 - The main low-coverage files or feature areas are identified with evidence
 
@@ -144,8 +144,8 @@ That means coverage validation may currently be a reporting workflow rather than
 
 ## Example Prompts
 
-- `Validate whether the React UI meets 80% unit test coverage.`
-- `Run a strict 80% coverage gate for services/demo-ui/ui.`
-- `Check which demo-ui React files are keeping us below 80% coverage.`
-- `Validate UI coverage and suggest the smallest set of tests needed to reach 80%.`
-- `Review the current Vitest setup and tell me whether the 80% UI coverage gate is actually enforced.`
+- `Validate whether the React UI meets 100% unit test coverage.`
+- `Run a strict 100% coverage gate for services/demo-ui/ui.`
+- `Check which demo-ui React files are keeping us below 100% coverage.`
+- `Validate UI coverage and suggest the smallest set of tests needed to reach 100%.`
+- `Review the current Vitest setup and tell me whether the 100% UI coverage gate is actually enforced.`

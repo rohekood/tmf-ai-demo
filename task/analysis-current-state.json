@@ -1,0 +1,47 @@
+{
+  "title": "Full knowledge collection of the current implementation state",
+  "description": "Build a complete, evidence-based picture of what is implemented today across tmf-ai-demo (all 8 services + pkg + demo-ui ui/bff + tests/e2e + releases/charts + docker-compose + CI workflows) and, read-only, the sibling /workspaces/tmf-solution/tmf-gitops (Flux manifests). Per service: purpose, TMF API(s) and endpoints actually implemented, domain model, persistence (tables, migrations), RabbitMQ exchanges/queues/messages produced and consumed, saga participation, auth, config/env, tests and measured coverage, Dockerfile/chart, known TODOs. Cross-cutting: end-to-end flows that work today (qualification, cart/pricing, order capture saga, login/provisioning, anonymous access), deployment path, observability. Output docs/analysis/CURRENT_STATE.md, the knowledge base the gap analysis builds on. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "skill": "architecture-overview",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Inventory every service, module and chart from code (not only docs)",
+      "done": false
+    },
+    {
+      "step": "Per-service section with endpoints, data, messaging, tests/coverage",
+      "done": false
+    },
+    {
+      "step": "Map end-to-end flows to the code that implements them",
+      "done": false
+    },
+    {
+      "step": "Summarize deployment (compose, charts, tmf-gitops, CI)",
+      "done": false
+    },
+    {
+      "step": "List TODO/FIXME and dead code found",
+      "done": false
+    },
+    {
+      "step": "Write docs/analysis/CURRENT_STATE.md",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    }
+  ]
+}

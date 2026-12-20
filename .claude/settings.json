@@ -1,0 +1,6 @@
+{
+  "extraKnownMarketplaces": {
+    "rainoko": { "source": { "source": "github", "repo": "rainoko/harness" } }
+  },
+  "enabledPlugins": { "harness@rainoko": true }
+}

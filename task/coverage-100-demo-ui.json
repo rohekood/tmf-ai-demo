@@ -1,0 +1,30 @@
+{
+  "title": "Raise demo-ui (React) test coverage to 100% and enforce it in vitest config",
+  "description": "New requirement: 100% coverage of all code. Run `scripts/coverage-gate.sh ui` (vitest --coverage --coverage.thresholds.100). Add tests until all four metrics (statements, branches, functions, lines) are 100%, then set coverage.thresholds to 100 in services/demo-ui/ui/vitest.config.ts so `yarn vitest --run --coverage` enforces it by itself.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui",
+  "skill": "react-unit-test-coverage-validation",
+  "depends_on": [
+    "fix-ui-tests-node26-webstorage",
+    "ui-lint-baseline"
+  ],
+  "checklist": [
+    {
+      "step": "Measure current coverage",
+      "done": false
+    },
+    {
+      "step": "Tests for every uncovered file/branch",
+      "done": false
+    },
+    {
+      "step": "thresholds: 100 in vitest.config.ts",
+      "done": false
+    },
+    {
+      "step": "yarn lint and build still green",
+      "done": false
+    }
+  ]
+}

@@ -43,7 +43,7 @@ You are the implementation agent for a TMForum telecommunications microservices 
 - Write unit tests for all domain and usecase logic.
 - Write integration tests for use cases, event flows, and DB interactions.
 - For a bug fix: write and confirm a failing test first, then fix the code.
-- Target ≥ 90% coverage on changed files.
+- Target 100% coverage on all code (`scripts/coverage-gate.sh` is the gate).
 
 ## After implementation
 

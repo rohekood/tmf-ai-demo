@@ -1,0 +1,41 @@
+{
+  "title": "Identify reusable UI components and plan their extraction",
+  "description": "Find duplicated or near-duplicated UI patterns in services/demo-ui/ui (buttons, forms/inputs, cards, tables/lists, dialogs, badges, loading/empty/error states, layout, data-fetching hooks, formatting utils) and what already exists in src/components/ and Storybook. For each candidate: where it is duplicated (file:line), proposed component API, Storybook story and tests needed, migration order. Output docs/analysis/REUSABLE_COMPONENTS.md, then create one task per component extraction with harness:add-task (id prefix ui-component-, milestone M2), noting that src/components/ is a sharedArea so these tasks are serialized.",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "analysis-ui"
+  ],
+  "checklist": [
+    {
+      "step": "Inventory existing shared components and stories",
+      "done": false
+    },
+    {
+      "step": "Find duplicated patterns with file:line evidence",
+      "done": false
+    },
+    {
+      "step": "Propose API, stories and tests per component",
+      "done": false
+    },
+    {
+      "step": "Write REUSABLE_COMPONENTS.md",
+      "done": false
+    },
+    {
+      "step": "One task per extraction, validate_tasks.py passes",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Coverage gate used by the harness (.claude/harness.json "coverage"): every Go workspace module
+# and the demo-ui must have 100% statement coverage. Exits non-zero and lists every module below
+# the bar. Usage: scripts/coverage-gate.sh [go|ui|all] (default all). Run from anywhere.
+#
+# Go integration tests use testcontainers: they need a container runtime (DOCKER_HOST, the Podman
+# socket in the devcontainer). Without one those tests fail, and so does this gate.
+set -uo pipefail
+
+THRESHOLD=100
+SCOPE="${1:-all}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+failed=()
+
+if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
+  cd "$ROOT"
+  for dir in $(go list -m -f '{{.Dir}}'); do
+    name="${dir#"$ROOT"/}"
+    profile="$OUT/$(echo "$name" | tr '/' '_').out"
+    if ! (cd "$dir" && go test -coverprofile="$profile" ./... >"$profile.log" 2>&1); then
+      echo "[fail] $name: tests failed (see output below)"
+      tail -20 "$profile.log"
+      failed+=("$name (tests)")
+      continue
+    fi
+    total="$(cd "$dir" && go tool cover -func="$profile" | awk '/^total:/ {sub("%","",$NF); print $NF}')"
+    total="${total:-0}"
+    if awk -v t="$total" -v min="$THRESHOLD" 'BEGIN { exit !(t + 0 >= min) }'; then
+      echo "[ok]   $name: ${total}%"
+    else
+      echo "[fail] $name: ${total}% < ${THRESHOLD}%"
+      (cd "$dir" && go tool cover -func="$profile" | awk '$NF != "100.0%" && !/^total:/' | head -30)
+      failed+=("$name (${total}%)")
+    fi
+  done
+fi
+
+if [ "$SCOPE" = ui ] || [ "$SCOPE" = all ]; then
+  cd "$ROOT/services/demo-ui/ui"
+  if yarn vitest --run --coverage --coverage.thresholds.100 >"$OUT/ui.log" 2>&1; then
+    echo "[ok]   services/demo-ui/ui: 100%"
+  else
+    echo "[fail] services/demo-ui/ui: tests failed or coverage < ${THRESHOLD}%"
+    grep -E 'Test Files|Tests |ERROR: Coverage|All files' "$OUT/ui.log" | head -20
+    failed+=("services/demo-ui/ui")
+  fi
+fi
+
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo ""
+  echo "Coverage gate FAILED (${THRESHOLD}% required): ${failed[*]}"
+  exit 1
+fi
+echo ""
+echo "Coverage gate passed (${THRESHOLD}%)."

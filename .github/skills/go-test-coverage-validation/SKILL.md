@@ -1,12 +1,12 @@
 ---
 name: go-test-coverage-validation
-description: "Validate that Go tests meet a 90% coverage bar using the repository's actual Go module layout and `go test` coverage output. Use for coverage gates, pre-PR validation, service-level test quality checks, and identifying low-coverage Go packages."
-argument-hint: "Optional: target service, package, or module path; strictness; and whether to suggest the smallest test additions needed to reach 90%"
+description: "Validate that Go tests meet a 100% coverage bar using the repository's actual Go module layout and `go test` coverage output. Use for coverage gates, pre-PR validation, service-level test quality checks, and identifying low-coverage Go packages."
+argument-hint: "Optional: target service, package, or module path; strictness; and whether to suggest the smallest test additions needed to reach 100%"
 ---
 
 # Go Test Coverage Validation
 
-Use this skill when the user wants to verify that Go code has enough test coverage, check whether a service or module meets a 90% coverage bar, or identify the Go packages most responsible for missing the target.
+Use this skill when the user wants to verify that Go code has enough test coverage, check whether a service or module meets a 100% coverage bar, or identify the Go packages most responsible for missing the target.
 
 ## Outcome
 
@@ -14,7 +14,7 @@ Produce an evidence-based Go coverage validation that:
 
 - Runs the repository's real Go test tooling instead of a generic coverage estimate
 - Measures coverage for the requested Go scope within this workspace
-- Applies a 90% coverage gate and reports pass or fail explicitly
+- Applies a 100% coverage gate and reports pass or fail explicitly
 - Identifies the packages or files most responsible for missing the threshold
 - Distinguishes tooling limitations from actual test coverage gaps
 
@@ -97,15 +97,15 @@ Capture:
 
 Do not infer a pass from passing tests alone. The coverage decision must come from the actual coverage report.
 
-### 4. Apply the 90% Gate
+### 4. Apply the 100% Gate
 
-Validate the result against a 90% threshold.
+Validate the result against a 100% threshold.
 
 Default interpretation:
 
 - Use total statement coverage as the authoritative gate because that is what standard Go tooling reports directly
-- Require at least 90% total statement coverage for a pass decision
-- If the user asks for strict validation, also call out any important subpackages that fall materially below 90% even when the module aggregate passes
+- Require at least 100% total statement coverage for a pass decision
+- If the user asks for strict validation, also call out any important subpackages that fall materially below 100% even when the module aggregate passes
 
 If repository tooling does not enforce the threshold automatically, report that as a tooling gap rather than pretending the gate is automated.
 
@@ -126,7 +126,7 @@ Do not silently normalize results by excluding files unless the user explicitly 
 
 When reporting results, provide:
 
-1. Overall pass or fail against the 90% target
+1. Overall pass or fail against the 100% target
 2. The exact total coverage percentage used for the decision
 3. The scope that was tested
 4. Whether the threshold is enforced in tooling or only evaluated manually
@@ -139,7 +139,7 @@ When reporting results, provide:
 - If the user asks for a package-level check, report that scope separately and do not confuse it with module-wide coverage.
 - If the user asks for repo-wide Go coverage, make clear whether the result is an aggregate of multiple module runs or a single command scope.
 - If the user asks for changed-file coverage specifically, explain that vanilla `go test` coverage is strongest at package and aggregate statement level; file-specific or changed-line gating may require extra analysis or tooling.
-- If the repo lacks an enforced 90% threshold in CI or scripts, treat that as a standards gap and recommend adding it.
+- If the repo lacks an enforced 100% threshold in CI or scripts, treat that as a standards gap and recommend adding it.
 
 ## Completion Checks
 
@@ -147,7 +147,7 @@ Validation is complete only if all are true:
 
 - The coverage command was run from the correct Go module directory
 - The response includes the coverage percentage used for the decision
-- The response makes an explicit 90% pass or fail call
+- The response makes an explicit 100% pass or fail call
 - The response states whether the threshold is actually enforced in tooling
 - The main low-coverage packages or files are identified with evidence when the target fails or is near the threshold
 
@@ -157,15 +157,15 @@ Current repository evidence shows:
 
 - This workspace uses a multi-module Go layout coordinated by `go.work`
 - Go services and shared packages each have their own `go.mod`
-- The repository review instructions require test coverage of 90% or higher for changed files unless explicitly approved otherwise
+- The repository review instructions require test coverage of 100% or higher for changed files unless explicitly approved otherwise
 - No repository-level, dedicated Go coverage gate script has been confirmed yet
 
 That means Go coverage validation may currently be a reporting workflow rather than an enforced CI-quality gate unless the repo adds explicit automation.
 
 ## Example Prompts
 
-- `Validate whether shopping-cart meets 90% Go test coverage.`
-- `Run a strict 90% Go coverage gate for services/qualification.`
-- `Check which packages are keeping customer-management below 90% coverage.`
-- `Validate Go coverage for pkg and suggest the smallest test additions needed to reach 90%.`
-- `Tell me whether the repository actually enforces a 90% Go coverage gate or only reports it manually.`
+- `Validate whether shopping-cart meets 100% Go test coverage.`
+- `Run a strict 100% Go coverage gate for services/qualification.`
+- `Check which packages are keeping customer-management below 100% coverage.`
+- `Validate Go coverage for pkg and suggest the smallest test additions needed to reach 100%.`
+- `Tell me whether the repository actually enforces a 100% Go coverage gate or only reports it manually.`
