@@ -37,6 +37,9 @@ type OrderItem struct {
 
 // Commands
 type SubmitOrderCommand struct {
+	// SagaID is the saga identifier issued by the BFF; POCV adopts it so the
+	// caller can query the saga by the id it already holds. Optional.
+	SagaID     string         `json:"sagaId,omitempty"`
 	CartID     string         `json:"cartId"`
 	CustomerID string         `json:"customerId"`
 	Items      []OrderItemDTO `json:"items"`

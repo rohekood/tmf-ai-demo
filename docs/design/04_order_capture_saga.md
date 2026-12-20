@@ -45,6 +45,9 @@ The Saga State must be persisted to DB to survive crashes.
 | :--- | :--- | :--- | :--- | :--- |
 | `SAGA_1` | `INVENTORY` | `PENDING` | `{cartId: "123"}` | 10:00:01 |
 
+### 3.0 Saga Identity
+The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, returns it immediately (202) and publishes it as `sagaId` in `cmd.order.checkout.submit`. POCV adopts that id as `saga_instances.id` (it only generates one itself when the command carries none). The status query `query.pocv.saga.get` takes `{"sagaId": "<id>"}`, the same key and value, so `GET /api/orders/saga/{sagaId}` resolves the saga that was started. The cart id stays the idempotency key: a repeated checkout for the same cart keeps the first saga.
+
 ### 3.1 Step Transitions
 1.  **Event Received**: `evt.inventory.resource.reserved`.
 2.  **Load Saga**: Find `SAGA_1` where `state=PENDING`.

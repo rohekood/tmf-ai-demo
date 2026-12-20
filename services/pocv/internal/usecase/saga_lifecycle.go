@@ -26,7 +26,7 @@ func NewSagaUseCase(repo ports.SagaRepository, cartClient ports.CartClient) port
 	}
 }
 
-func (u *sagaUseCase) StartSaga(ctx context.Context, cartID string) error {
+func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
 	existing, err := u.repo.GetByCartID(ctx, cartID)
 	if err != nil {
 		return err
@@ -42,7 +42,9 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID string) error {
 	}
 
 	cartJSON, _ := json.Marshal(cart)
-	sagaID := uuid.New().String()
+	if sagaID == "" {
+		sagaID = uuid.New().String()
+	}
 
 	// Create Command: Reserve Inventory
 	cmdPayload := map[string]any{

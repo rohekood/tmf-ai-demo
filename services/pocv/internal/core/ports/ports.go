@@ -36,7 +36,7 @@ type CartClient interface {
 }
 
 type SagaUseCase interface {
-	StartSaga(ctx context.Context, cartID string) error
+	StartSaga(ctx context.Context, cartID, sagaID string) error
 	HandleInventoryReserved(ctx context.Context, sagaID string) error
 	HandleInventoryFailed(ctx context.Context, sagaID string) error
 	HandlePaymentAuthorized(ctx context.Context, sagaID string) error

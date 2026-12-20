@@ -123,7 +123,7 @@ func TestStartSaga(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := NewSagaUseCase(tt.repo, tt.cartClient)
-			err := uc.StartSaga(ctx, cartID)
+			err := uc.StartSaga(ctx, cartID, "")
 			if (err != nil) != tt.expectError {
 				t.Errorf("StartSaga() error = %v, expectError %v", err, tt.expectError)
 			}
@@ -445,4 +445,42 @@ func TestGetSaga(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStartSaga_SagaID(t *testing.T) {
+	ctx := context.Background()
+	run := func(sagaID string) (*domain.SagaInstance, []domain.OutboxEvent) {
+		var got *domain.SagaInstance
+		var evts []domain.OutboxEvent
+		repo := &mockSagaRepository{create: func(_ context.Context, s *domain.SagaInstance, e []domain.OutboxEvent) error {
+			got, evts = s, e
+			return nil
+		}}
+		cc := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
+			return map[string]any{"items": []any{}}, nil
+		}}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", sagaID); err != nil {
+			t.Fatalf("StartSaga: %v", err)
+		}
+		return got, evts
+	}
+
+	t.Run("adopts caller-supplied id", func(t *testing.T) {
+		saga, evts := run("bff-saga-id")
+		if saga.ID != "bff-saga-id" {
+			t.Errorf("saga ID = %q, want bff-saga-id", saga.ID)
+		}
+		var cmd map[string]any
+		_ = json.Unmarshal(evts[0].Payload, &cmd)
+		if cmd["sagaId"] != "bff-saga-id" {
+			t.Errorf("outbox command sagaId = %v, want bff-saga-id", cmd["sagaId"])
+		}
+	})
+
+	t.Run("generates id when none supplied", func(t *testing.T) {
+		saga, _ := run("")
+		if saga.ID == "" {
+			t.Error("expected a generated saga ID")
+		}
+	})
 }

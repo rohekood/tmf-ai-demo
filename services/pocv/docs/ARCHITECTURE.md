@@ -15,6 +15,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 
 ### 1.3 Idempotency
 *   **Inbound**: The `cartId` acts as the idempotency key. Only one active Saga allowed per Cart.
+*   **Saga id**: The BFF issues the `sagaId` in the `cmd.order.checkout.submit` payload and POCV adopts it as the saga primary key (generating one only if absent). `query.pocv.saga.get` looks the saga up by the same `sagaId` key.
 *   **Outbound**: Commands sent to Inventory/Billing include the `sagaId`. Downstream services must use this to deduplicate processing.
 
 ## 2. Communication Pattern

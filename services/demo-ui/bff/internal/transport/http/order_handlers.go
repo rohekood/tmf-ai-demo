@@ -316,7 +316,7 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Generate sagaId on the BFF side so it can be returned immediately and
-	// included in the command payload for POCV to use as its saga identifier.
+	// included in the command payload; POCV adopts it as the saga identifier.
 	sagaID := uuid.New().String()
 	payload["sagaId"] = sagaID
 
@@ -354,7 +354,7 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload := map[string]string{"id": sagaId}
+	payload := map[string]string{"sagaId": sagaId}
 
 	ctx, cancel := context.WithTimeout(r.Context(), sagaRPCTimeout)
 	defer cancel()

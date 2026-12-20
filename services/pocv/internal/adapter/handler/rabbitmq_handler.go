@@ -49,7 +49,7 @@ func (h *RabbitMQHandler) HandleSubmitOrder(ctx context.Context, payload []byte)
 	}
 
 	// Start Saga
-	if err := h.useCase.StartSaga(ctx, cmd.CartID); err != nil {
+	if err := h.useCase.StartSaga(ctx, cmd.CartID, cmd.SagaID); err != nil {
 		log.Printf("POCV: Error starting saga: %v", err)
 		return err // Retry
 	}

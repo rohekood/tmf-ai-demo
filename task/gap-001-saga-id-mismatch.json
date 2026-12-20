@@ -1,7 +1,7 @@
 {
   "title": "Fix BFF/POCV saga id mismatch so checkout status resolves",
   "description": "Blocker. The BFF generates a sagaId and puts it in the SubmitOrder command (services/demo-ui/bff/internal/transport/http/order_handlers.go:317-320), but SubmitOrderCommand has no such field (services/pocv/internal/core/domain/models.go:39-43) and POCV creates its own UUID (services/pocv/internal/usecase/saga_lifecycle.go:45). GetSagaStatus queries {\"id\": sagaId} (order_handlers.go:357) while the POCV RPC handler decodes sagaId (services/pocv/internal/adapter/handler/rpc_handler.go:30-33). So GET /api/orders/saga/{sagaId} can never resolve the saga that was started and the checkout status page is dead (docs/design/04_order_capture_saga.md s.3-4, plan 4.1). Anything that relies on saga status (timeout monitor, e2e) depends on this fix. Source: docs/analysis/GAP_ANALYSIS.md GAP-001 (CS-F1). Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/pocv",
   "skill": "harness:spec-review",
@@ -9,15 +9,15 @@
   "checklist": [
     {
       "step": "Decide the single saga id owner (BFF-generated vs POCV-generated plus cart-id lookup) and the request key (id vs sagaId); record it as a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing test first: BFF-issued saga id is the one POCV stores and GetSagaStatus resolves it (test exercising both sides' real payload shapes)",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix SubmitOrderCommand/handler/BFF so the id is consistent end to end; docs/design/04 and services/pocv/docs updated if the contract wording changes",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
@@ -25,11 +25,32 @@
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (checkout reaches the status page and the saga is found)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:57:47Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF owns the saga id; POCV adopts the sagaId from SubmitOrderCommand (generating a UUID only when absent). The status query key is sagaId on both sides (BFF GetSagaStatus now sends {\"sagaId\":...}).",
+      "rationale": "The BFF must return the id in the 202 response before POCV has processed the fire-and-forget command, so it has to exist up front. Rejected: POCV-owned id plus cart-id lookup: it would require a new cartId query/route and the UI would have to poll by cart, breaking the documented GET /api/orders/saga/{sagaId} contract. Rejected: changing POCV to decode id: sagaId matches the design doc (04 s.4) and every outbound saga command. Known limit: a repeat checkout for a cart that already has a saga keeps the first saga (cartId is the idempotency key), so the second BFF id will not resolve."
+    },
+    {
+      "timestamp": "2026-12-20T23:57:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage: new/changed code is 100% (usecase, handler packages; BFF Checkout/GetSagaStatus except the unreachable json.Marshal error branch). order_handlers.go remains below 100% in other functions.",
+      "rationale": "Remaining gaps in order_handlers.go (CheckQualification, GetCart, etc.) and the unreachable marshal branch belong to coverage-100-bff; refactoring them here would widen scope."
+    },
+    {
+      "timestamp": "2026-12-20T23:57:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke run used the real BFF order handlers (throwaway driver, not committed) over real RabbitMQ against the compose stack instead of a browser, because Auth0 is not configured so the BFF HTTP server rejects requests without a JWT. Evidence in .smoke/drive.log.",
+      "rationale": "Playwright cannot log in without Auth0. The driver ran POST /api/orders/checkout then GET /api/orders/saga/{id}: the saga was found under the BFF id (currentStep PAYMENT, stalled as expected without mock-billing, GAP-003). Checklist step 4 (100% per touched file) is left unchecked because order_handlers.go still has pre-existing gaps owned by coverage-100-bff."
     }
   ]
 }

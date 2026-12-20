@@ -10,7 +10,7 @@ import (
 )
 
 type mockSagaUseCase struct {
-	startSaga               func(ctx context.Context, cartID string) error
+	startSaga               func(ctx context.Context, cartID, sagaID string) error
 	handleInventoryReserved func(ctx context.Context, sagaID string) error
 	handleInventoryFailed   func(ctx context.Context, sagaID string) error
 	handlePaymentAuthorized func(ctx context.Context, sagaID string) error
@@ -19,9 +19,9 @@ type mockSagaUseCase struct {
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
 }
 
-func (m *mockSagaUseCase) StartSaga(ctx context.Context, cartID string) error {
+func (m *mockSagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
 	if m.startSaga != nil {
-		return m.startSaga(ctx, cartID)
+		return m.startSaga(ctx, cartID, sagaID)
 	}
 	return nil
 }
@@ -105,6 +105,7 @@ func TestHandleSubmitOrder(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"cartId": "c1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false}, // Returns nil on unmarshal err
 		{"UseCaseError", []byte(`{"cartId": "c1"}`), errors.New("err"), true},
 	}
@@ -112,7 +113,7 @@ func TestHandleSubmitOrder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := &mockSagaUseCase{
-				startSaga: func(ctx context.Context, cartID string) error {
+				startSaga: func(ctx context.Context, cartID, sagaID string) error {
 					return tt.mockErr
 				},
 			}
@@ -133,6 +134,7 @@ func TestHandleInventoryReserved(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"orderId": "o1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false},
 		{"UseCaseError", []byte(`{"orderId": "o1"}`), errors.New("err"), true},
 	}
@@ -161,6 +163,7 @@ func TestHandleInventoryFailed(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"orderId": "o1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false},
 		{"UseCaseError", []byte(`{"orderId": "o1"}`), errors.New("err"), true},
 	}
@@ -189,6 +192,7 @@ func TestHandlePaymentAuthorized(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"sagaId": "s1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false},
 		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), true},
 	}
@@ -217,6 +221,7 @@ func TestHandlePaymentDeclined(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"sagaId": "s1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false},
 		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), true},
 	}
@@ -245,6 +250,7 @@ func TestHandleOrderCreated(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"orderId": "o1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false},
 		{"UseCaseError", []byte(`{"orderId": "o1"}`), errors.New("err"), true},
 	}

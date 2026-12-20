@@ -527,16 +527,16 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 			t.Errorf("Expected routing key %s, got %s", queryPocvSagaGet, capturedRoutingKey)
 		}
 
-		// Verify payload only sends id (not duplicate sagaId key)
+		// POCV decodes the query key "sagaId"
 		payloadMap, ok := capturedPayload.(map[string]string)
 		if !ok {
 			t.Fatalf("Unexpected payload type: %T", capturedPayload)
 		}
-		if payloadMap["id"] != "saga1" {
-			t.Errorf("Expected id saga1, got %v", payloadMap["id"])
+		if payloadMap["sagaId"] != "saga1" {
+			t.Errorf("Expected sagaId saga1, got %v", payloadMap["sagaId"])
 		}
-		if _, hasSagaId := payloadMap["sagaId"]; hasSagaId {
-			t.Error("Payload should not contain duplicate sagaId key")
+		if _, hasID := payloadMap["id"]; hasID {
+			t.Error("Payload must not use the legacy id key")
 		}
 	})
 
@@ -551,4 +551,28 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 			t.Errorf("Expected status InternalServerError, got %v", w.Code)
 		}
 	})
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errors.New("read failure") }
+
+func TestOrderHandler_Checkout_BodyReadError(t *testing.T) {
+	h := NewOrderHandler(&MockRPCClient{})
+	req := httptest.NewRequest("POST", "/api/orders/checkout", errReader{})
+	w := httptest.NewRecorder()
+	h.Checkout(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Expected status BadRequest, got %v", w.Code)
+	}
+}
+
+func TestOrderHandler_GetSagaStatus_MissingID(t *testing.T) {
+	h := NewOrderHandler(&MockRPCClient{})
+	req := httptest.NewRequest("GET", "/api/orders/saga/", nil)
+	w := httptest.NewRecorder()
+	h.GetSagaStatus(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Expected status BadRequest, got %v", w.Code)
+	}
 }
