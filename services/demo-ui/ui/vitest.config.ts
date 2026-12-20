@@ -11,5 +11,17 @@ export default defineConfig({
     clearMocks: true,
     setupFiles: './src/test/setup.ts',
     exclude: ['**/*.stories.tsx', '**/*.stories.ts', 'node_modules', 'dist'],
+    coverage: {
+      provider: 'v8',
+      // Measure every source file, including ones no test imports yet, so an
+      // untested file cannot hide from the gate.
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.stories.{ts,tsx}',
+        'src/test/**',
+        'src/**/*.d.ts',
+      ],
+    },
   }
 });

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useNotification } from './Toast';
 import { NotificationProvider } from './ToastProvider';
 
@@ -67,5 +67,14 @@ describe('Toast Component', () => {
 
         // Toast should be gone
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+});
+
+describe('useNotification outside a provider', () => {
+    it('throws a descriptive error', () => {
+        const Probe = () => { useNotification(); return null };
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(() => render(<Probe />)).toThrow('useNotification must be used within a NotificationProvider');
+        spy.mockRestore();
     });
 });

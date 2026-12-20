@@ -4,9 +4,6 @@ import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReas
 import { getRuntimeConfig } from '../config/runtime';
 
 const isSecureOrigin = () => {
-  if (typeof window === 'undefined') {
-    return true;
-  }
   const host = window.location.hostname;
   return window.isSecureContext || host === 'localhost' || host === '127.0.0.1';
 };
