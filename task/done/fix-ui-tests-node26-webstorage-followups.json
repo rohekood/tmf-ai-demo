@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from fix-ui-tests-node26-webstorage review",
   "description": "Non-blocking findings from review of PR #205 (task fix-ui-tests-node26-webstorage).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/fix-ui-tests-node26-webstorage-followups",
     "pr_number": 208,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/208",
     "pushed_at": "2026-12-20T22:22:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:23:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/208",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only guard verified: vitest 304/304 on Node 26, lint 0 errors, board valid. UI coverage gate is below 100% as pre-existing (coverage-100-demo-ui open); touched file not in coverage scope; ratchet not lowered. No smoke (no visible surface)."
   }
 }
