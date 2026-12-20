@@ -53,6 +53,12 @@
       "recorded_by": "task-worker",
       "decision": "Removed the duplicated Q1 question; this task takes the answer recorded on gap-025-order-to-cash-scope (Q1: order-to-cash scope and how the saga's order step is realised).",
       "rationale": "gap-002 depends on gap-025, so it cannot start before Q1 is answered there; asking twice would make the user answer the same question on two tasks. Rejected: keeping a copy (drift risk)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: dependency on question-blocked tasks justified.",
+      "rationale": "gap-025-order-to-cash-scope is a genuine prerequisite (its Q1 answer defines the order step this task implements; this task holds no question of its own). gap-023-pricing-service is ordering only (docker-compose.yml, go.work); reversing it would make gap-023-pricing-service wait on Q1 via gap-002, so it stays: gap-002 is already blocked by Q1 and, if Q2 closes the pricing service as not needed, no orphan results."
     }
   ]
 }

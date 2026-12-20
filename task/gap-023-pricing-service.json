@@ -9,7 +9,8 @@
     "gap-023-pricing-scope-decision",
     "gap-003-mock-billing-deployable",
     "gap-028-mock-provider-charts",
-    "gap-030-chart-resources-hpa-pdb-netpol"
+    "gap-030-chart-resources-hpa-pdb-netpol",
+    "gap-032-dockerfile-go-version"
   ],
   "checklist": [
     {
@@ -43,6 +44,18 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: needs the decision; sequenced after the compose (GAP-003) and chart (GAP-028, GAP-030) work since it edits docker-compose.yml, go.work and releases/charts/tmf-platform.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: added depends_on gap-032-dockerfile-go-version.",
+      "rationale": "Reverses the round-1 ordering: go.work is a sharedArea touched by both (this task adds the module, gap-032 may bump the Go version) and gap-032 goes first so the new pricing Dockerfile gets the settled Go version; avoids an unblocked task waiting on a Q2-blocked one."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Justification of dependency on gap-023-pricing-scope-decision (Q2).",
+      "rationale": "Genuine prerequisite: the owner answer decides whether this service is built at all, so it must wait; this task carries no question of its own."
     }
   ]
 }

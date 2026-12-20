@@ -48,14 +48,20 @@
       "recorded_by": "task-worker",
       "decision": "Review round 1 fixes: serialized every sharedArea chain via depends_on (pkg/: coverage-100-pkg > 006-lib > 043 > 045 > 021-otel > 010; docker-compose.yml: 024 > 003 > 023-pricing > 002; go.work: 023-pricing > 032; components/: ui-component-lazy-route > 010; docs ANALYSIS/ARCHITECTURE: 025 > 027).",
       "rationale": "Reviewer found tasks touching the same shared area without an order. Tasks that only cite a shared path as a read-only reference (e.g. gap-002, gap-019 citing pkg/rabbitmq or pkg/ in grep results) are not editors and are not chained; rejected chaining them to avoid needless serialization. coverage-100-pkg is not edited (in flight); it is already the head of the pkg chain via gap-006-rabbitmq-dlq-retry-lib."
+    },
+    {
+      "timestamp": "2026-12-20T23:48:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: reversed the gap-032/gap-023-pricing-service and gap-012/gap-010 edges, split gap-031, regenerated the section 10 depends_on column, and audited every non-question task that transitively depends on a question-blocked one.",
+      "rationale": "Remaining transitive-on-question tasks are genuine prerequisites and justified in their own decisions: gap-023-pricing-service (needs Q2 decision), gap-023-tax-calculation (needs the service), gap-031-dead-code-cleanup (HandleUpdatePrice depends on Q2), gap-027-documentation-drift (docs reflect Q1/Q2 answers), gap-002-order-management-step (Q1 answer on gap-025; pricing-service edge is ordering only and reversing it would make the pricing service wait on Q1). Everything else was reversed or removed."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/analysis-gap-tasks",
     "pr_number": 216,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
-    "pushed_at": "2026-12-20T23:40:22Z"
+    "pushed_at": "2026-12-20T23:48:10Z"
   },
   "review": {
     "reviewed_at": "2026-12-20T23:46:06Z",

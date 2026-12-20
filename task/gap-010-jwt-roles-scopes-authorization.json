@@ -8,7 +8,8 @@
   "depends_on": [
     "gap-045-testcontainers-cleanup",
     "gap-021-otel-tracing-metrics-all-services",
-    "ui-component-lazy-route"
+    "ui-component-lazy-route",
+    "gap-012-outbox-token-storage"
   ],
   "checklist": [
     {
@@ -16,7 +17,7 @@
       "done": false
     },
     {
-      "step": "Role model documented (docs/ or service docs)",
+      "step": "Role model documented in the service docs (services/demo-ui/docs, services/customer-management/docs, services/party-management/docs), not in docs/ARCHITECTURE.md",
       "done": false
     },
     {
@@ -64,6 +65,18 @@
       "recorded_by": "task-worker",
       "decision": "Review round 1: added depends_on gap-021-otel-tracing-metrics-all-services, ui-component-lazy-route.",
       "rationale": "pkg/ is a sharedArea touched by both gap-010 and gap-021-otel-tracing-metrics-all-services; the pkg chain is coverage-100-pkg > gap-006-rabbitmq-dlq-retry-lib > gap-043 > gap-045 > gap-021-otel > gap-010 (021 is first because it is needed earlier by the health/metrics line; 010 is L and blocked on owner Q3 anyway). gap-010 also edits services/demo-ui/ui/src/components/layout/Sidebar.tsx (shared components/); the ui-component-* tasks form a single chain (storybook-repair > app-shell > ... > lazy-route) and app-shell rewrites the Sidebar, so it is ordered after the last task of the chain, ui-component-lazy-route, which is safer than only app-shell because later tasks in the chain also edit components/. Rejected: ordering after app-shell only (would still run in parallel with other components/ tasks)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: added depends_on gap-012-outbox-token-storage.",
+      "rationale": "Reversal of the old gap-012 -> gap-010 edge. gap-012 changes what security context the customer/party/catalog consumers receive (claims instead of the raw token); gap-010 enforces roles/scopes on those same consumer middleware paths, so it runs after gap-012. gap-010 is blocked on Q3 anyway, so this costs nothing. No cycle: gap-012 depends only on gap-013 (-> gap-022)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: role-model doc goes in service docs, not docs/ARCHITECTURE.md.",
+      "rationale": "docs/ARCHITECTURE.md is a sharedArea; gap-010 is not ordered against gap-025/gap-027/gap-011 on it. Keeping the doc in services/*/docs avoids the shared area. Rejected: adding depends_on gap-027 (would make gap-010 wait on gap-027, itself blocked on Q1/Q2, for no reason)."
     }
   ]
 }

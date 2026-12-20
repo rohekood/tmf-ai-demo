@@ -1,0 +1,35 @@
+{
+  "title": "Remove dead code and committed artefacts (independent of Q2)",
+  "description": "Minor. Split from gap-031-dead-code-cleanup so the items that do not depend on the Q2 pricing decision are not blocked. Cart AddItemUseCase and CartRepository.AddItem (services/shopping-cart adapter/repository/cart_repo.go:19-48), POCV ports.OrderRepository/EventPublisher/OrderUseCase, cmd.customer.patch bound without handler (customer-management listener.go:69 and the GetHandler switch), tests/e2e/test_output.log (2026-02-07) and antigravity_context.md at the repo root (carried from CS s.10; no dead-code tool was run). HandleUpdatePrice stays with gap-031-dead-code-cleanup (Q2). Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart, services/pocv, services/customer-management, tests/e2e, repo root",
+  "skill": "go-lint-validation",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Run a dead-code tool (e.g. staticcheck U1000 / deadcode) and list findings; verify each cited item still exists before removing",
+      "done": false
+    },
+    {
+      "step": "Dead items removed; tracked artefacts deleted and ignored in .gitignore (HandleUpdatePrice is left to gap-031-dead-code-cleanup)",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-031-dead-code-cleanup in review round 3, with no depends_on.",
+      "rationale": "Only HandleUpdatePrice (rabbitmq_handler.go:55) is conditional on Q2 (kept if the Pricing service is built). The cart AddItem path, POCV ports, cmd.customer.patch binding and the committed artefacts are independent, so they form a ready task. None of these files is in a sharedArea (.claude/harness.json). Rejected: leaving one task blocked on Q2 (blocks cleanly separable work)."
+    }
+  ]
+}

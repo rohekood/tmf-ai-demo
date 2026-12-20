@@ -6,8 +6,7 @@
   "area": "services/*/Dockerfile, go.work",
   "skill": "service-architecture-review",
   "depends_on": [
-    "gap-003-mock-billing-deployable",
-    "gap-023-pricing-service"
+    "gap-003-mock-billing-deployable"
   ],
   "checklist": [
     {
@@ -35,6 +34,12 @@
       "recorded_by": "task-worker",
       "decision": "Review round 1: added depends_on gap-023-pricing-service.",
       "rationale": "go.work is a sharedArea: gap-023-pricing-service adds the new module to it and gap-032 may bump it, so 032 follows 023-pricing-service (the new service's Dockerfile also needs the pinned version)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: removed depends_on gap-023-pricing-service (reversed: gap-023-pricing-service now depends on this task).",
+      "rationale": "Round-2 review found an inversion: this task is otherwise ready after gap-003 but waited on gap-023-pricing-service, which is transitively blocked by Q2. go.work stays serialized in the other direction (032 first, then 023-pricing-service), and the new pricing Dockerfile is created with the already-settled Go version. If Q2 drops the pricing service nothing is orphaned. Rejected: keeping 032 after 023-pricing-service (an unblocked task would wait on a question-blocked one for no gain)."
     }
   ]
 }

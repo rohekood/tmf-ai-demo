@@ -29,5 +29,13 @@
       "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (cart shows tax)",
       "done": false
     }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: dependency on question-blocked tasks justified.",
+      "rationale": "Genuine prerequisite: tax calculation is added to the pricing service (or qualification), so it needs gap-023-pricing-service, which itself needs the Q2 decision."
+    }
   ]
 }
