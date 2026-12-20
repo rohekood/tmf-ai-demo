@@ -15,6 +15,10 @@
     {
       "step": "Section 0 of docs/analysis/UI_ANALYSIS.md says the 'All files' coverage row was not captured; coverage summary prints 100% on all four metrics (1904/1537/769/1749). Use it as evidence in the doc.",
       "done": false
+    },
+    {
+      "step": "UI_ANALYSIS.md F1 says the value of VITE_API_URL 'is not present in the repo'; .env.example, services/demo-ui/ui/.env.example give http://localhost:8080 (BFF origin, so debug WS works locally) and .env.production.example gives https://your-production-domain. Cite these instead of 'unverified'.",
+      "done": false
     }
   ]
 }
