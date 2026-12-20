@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "yarn lint 0 problems; yarn build green; diff is behaviour-neutral (named function expression for recursion; 'as any' -> typed casts); no eslint config change. vitest: 22 failures at localStorage.clear under Node 26 are pre-existing (all pass with NODE_OPTIONS=--no-webstorage; owned by fix-ui-tests-node26-webstorage). Coverage totals unchanged (71.6% stmts, owned by coverage-100-demo-ui). Go checks not judged (go-format-lint-baseline in flight). Full docker smoke not run: no behaviour change, shared Podman host in use by parallel agent."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:02:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn lint (0 problems, rc 0), yarn build (green), vitest with NODE_OPTIONS=--no-webstorage (59 files, 304 tests pass). Skimmed full diff: lint-only (named function expressions in PartyDetail/PartyList useCallback, as any -> typed casts in 3 ordering tests), behaviour-neutral so skipping docker smoke is acceptable. Followup task for flaky PartyFormPage test present. Branch up to date with origin/main. Go checks out of scope."
   }
 }
