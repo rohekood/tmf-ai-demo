@@ -23,6 +23,18 @@
     {
       "step": "gap-010 is L and unsplit; once Q3 is answered split it into BFF/UI and backend tasks as its description says",
       "done": false
+    },
+    {
+      "step": "GAP_ANALYSIS.md section 10 rows are stale after the chains: GAP-002 does not mention gap-023-pricing-service, GAP-010 omits gap-021-otel and ui-component-lazy-route, GAP-032 and GAP-003 rows omit the new ordering; update them after the inversion fixes",
+      "done": false
+    },
+    {
+      "step": "gap-010 role-model doc says \"docs/ or service docs\": if it lands in docs/ARCHITECTURE.md it edits a sharedArea and is not ordered against gap-025/gap-027 (nor gap-011); decide service docs or add depends_on gap-027",
+      "done": false
+    },
+    {
+      "step": "gap-031-dead-code-cleanup waits on Q2 (gap-023-pricing-scope-decision) for the whole task; consider splitting so the dead-code items independent of Q2 are not blocked",
+      "done": false
     }
   ]
 }

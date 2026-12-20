@@ -50,7 +50,7 @@
       "rationale": "Reviewer found tasks touching the same shared area without an order. Tasks that only cite a shared path as a read-only reference (e.g. gap-002, gap-019 citing pkg/rabbitmq or pkg/ in grep results) are not editors and are not chained; rejected chaining them to avoid needless serialization. coverage-100-pkg is not edited (in flight); it is already the head of the pkg chain via gap-006-rabbitmq-dlq-retry-lib."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/analysis-gap-tasks",
     "pr_number": 216,
@@ -58,31 +58,21 @@
     "pushed_at": "2026-12-20T23:40:22Z"
   },
   "review": {
-    "reviewed_at": "2026-12-20T23:42:21Z",
+    "reviewed_at": "2026-12-20T23:46:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "pkg/ is a sharedArea but gap-010-jwt-roles-scopes-authorization and gap-021-otel-tracing-metrics-all-services (both list pkg in area, both after gap-045) are not ordered against each other; add depends_on from one to the other",
-        "file": "task/gap-021-otel-tracing-metrics-all-services.json",
+        "summary": "Inversion: gap-032-dockerfile-go-version (otherwise ready after gap-003) now depends on gap-023-pricing-service, which is blocked transitively by Q2 (gap-023-pricing-scope-decision), only for go.work ordering. Reverse it: remove gap-023-pricing-service from gap-032 depends_on and add gap-032-dockerfile-go-version to gap-023-pricing-service depends_on (serializes go.work equally; new pricing Dockerfile also gets the settled Go version). If Q2 drops pricing-service nothing is orphaned.",
+        "file": "task/gap-032-dockerfile-go-version.json",
         "line": 1
       },
       {
-        "summary": "gap-010 changes services/demo-ui/ui/src/components/layout/Sidebar.tsx (hide /debug) in sharedArea components/ but is not serialized with the ui-component-* chain (ui-component-app-shell rewrites Sidebar); add depends_on on the last ui-component task or ui-component-app-shell",
-        "file": "task/gap-010-jwt-roles-scopes-authorization.json",
-        "line": 1
-      },
-      {
-        "summary": "docker-compose.yml is a sharedArea: gap-024-catalog-entrypoint edits docker-compose build refs and gap-002-order-management-step wires the order step into compose, neither ordered against gap-003 / gap-023-pricing-service (or go-format-lint-baseline-followups); add depends_on",
-        "file": "task/gap-024-catalog-entrypoint.json",
-        "line": 1
-      },
-      {
-        "summary": "pkg/ also touched by in-flight go-format-lint-baseline-followups item 1 (pkg/rabbitmq AuthContextKey move); gap-006-rabbitmq-dlq-retry-lib, gap-010, gap-043, gap-045 are not ordered after it (coverage-100-pkg only depends on go-format-lint-baseline)",
-        "file": "task/gap-006-rabbitmq-dlq-retry-lib.json",
+        "summary": "Inversion: gap-012-outbox-token-storage (no owner question of its own) depends on gap-010-jwt-roles-scopes-authorization, which carries unanswered Q3, so an unblocked task waits on a blocked one. Its checklist already has its own decide-what-downstream-needs step. Drop gap-010 from gap-012 depends_on and, if file overlap in customer/party needs serializing, make gap-010 depend on gap-012 instead (gap-010 is blocked anyway; it already depends on gap-021-otel, which is after the pkg chain).",
+        "file": "task/gap-012-outbox-token-storage.json",
         "line": 1
       }
     ],
-    "notes": "Coverage complete (45/45 index gaps mapped, 046/047 covered-only), 42 tasks, no cycles, validator clean, no existing task edited, 0 behind origin/main. Only blocking: sharedArea serialization gaps. Non-blocking items tracked in analysis-gap-tasks-followups."
+    "notes": "Round 2. sharedArea serialization verified transitively with no cycles and no missing ids: pkg/ (coverage-100-pkg > gap-006-lib > gap-043 > gap-045 > gap-021-otel > gap-010), docker-compose.yml (gap-024 > gap-003 > gap-023-pricing-service > gap-002), tmf-platform umbrella (gap-003 > gap-028-charts > gap-020 > gap-030 > gap-023-pricing-service), go.work, components/ (every ui-component-* is an ancestor of ui-component-lazy-route and gap-010), docs ANALYSIS/ARCHITECTURE (gap-025 > gap-027). Cite-only classification spot-checked OK for gap-002 (pkg/), gap-019 (per-service charts and main.go, not the umbrella or pkg), gap-018-*, gap-004, gap-014. gap-002 waiting on gap-023-pricing-service is acceptable: gap-002 is itself blocked by Q1 via gap-025 and a pricing-service closed as not needed leaves no orphan. Round-1 follow-up fixes (GAP-018 full ids, gap-002 Q1 dedup) confirmed. Diff vs main is docs/analysis/GAP_ANALYSIS.md plus task JSON only; coverage-100-pkg and ui-component-storybook-repair untouched; analysis-gap-followups only flips a done flag. Validator clean. Non-blocking items in analysis-gap-tasks-followups."
   }
 }
