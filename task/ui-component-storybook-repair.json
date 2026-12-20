@@ -34,7 +34,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:28:13Z",
@@ -54,5 +54,11 @@
       "decision": "Do not run story tests in vitest now: leave @storybook/addon-vitest listed in .storybook/main.ts (the Storybook UI test widget) but keep stories excluded from vitest.config.ts.",
       "rationale": "Running stories through vitest needs the storybookTest plugin plus browser mode (@vitest/browser-playwright, already present) as a separate vitest project and CI browser install; that is its own task and risks the 5s timeouts/flaky coverage gate. Stories are excluded from coverage and the 100% thresholds are untouched. Rejected: enabling it here, since this task is a repair and the current component tests already cover the source at 100%."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-storybook-repair",
+    "pr_number": 215,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/215",
+    "pushed_at": "2026-12-20T23:28:30Z"
+  }
 }
