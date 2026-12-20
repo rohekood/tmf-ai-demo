@@ -59,7 +59,7 @@ jobs:
       - name: Semantic Release
         id: semantic
         if: github.ref == 'refs/heads/main'
-        uses: cycjimmy/semantic-release-action@v6
+        uses: cycjimmy/semantic-release-action@v8
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
