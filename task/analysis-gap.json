@@ -61,7 +61,17 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/214",
     "verdict": "needs_work",
     "comments": [
-      "pr-decision: (1) docs/analysis/GAP_ANALYSIS.md:139 GAP-044 owner 'none' and :421/:459 call the ui-component-* tasks unconfirmed; origin/main now has them incl. ui-component-storybook-repair (owns GAP-044). analysis-gap-tasks uses the Owner column to avoid duplicates, so fix here. (2) GAP-015 claims no golang-migrate import under services/pocv, but app_test.go and postgres_repo_integration_test.go import it; say no non-test code does and tests use SQL migrations while production uses AutoMigrate."
+      {
+        "summary": "GAP-044 owner 'none' and ui-component-* tasks called unconfirmed, but origin/main has them (ui-component-storybook-repair owns GAP-044); would cause duplicate tasks downstream. Update Owner column and GAP-047 text.",
+        "file": "docs/analysis/GAP_ANALYSIS.md",
+        "line": 139,
+        "blocking": true
+      },
+      {
+        "summary": "GAP-015 says no golang-migrate import under services/pocv; app_test.go and postgres_repo_integration_test.go import it. State that no non-test code does and tests apply SQL migrations while production uses AutoMigrate.",
+        "file": "docs/analysis/GAP_ANALYSIS.md",
+        "blocking": true
+      }
     ],
     "notes": "Docs-only; no smoke run (no visible surface). Re-verified blockers GAP-001/002/003, majors GAP-012/014/015/020/006/009, build-tag correction, pkg 44.8% with consumer.go/publisher.go 0%. Non-blocking findings in analysis-gap-followups. Rebase on origin/main (clean) needed before merge. pr-decision override: accept reverted; the two items above were filed as non-blocking but are false/stale inputs to analysis-gap-tasks. Rebase on origin/main, fix them (and GAP-009 configure caveat), then re-review. Other spot-checks held."
   },
