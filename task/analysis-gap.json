@@ -1,7 +1,7 @@
 {
   "title": "Gap analysis: target (docs) vs current implementation",
   "description": "Compare docs/analysis/CURRENT_STATE.md against the target defined in docs/ARCHITECTURE.md, docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md, docs/architecture/*_STANDARDS.md, docs/design/*.md, docs/interfaces/*.json, docs/plans/*.md and each service's docs/. Also gaps against the repository rules: 100% coverage on all code, tests for every functionality, CI quality gates (CI today builds and releases but runs no lint/test gates). For every gap: id (GAP-NNN), area/service, expected (with doc reference), actual (with code reference), impact, severity (blocker/major/minor), size estimate, dependencies on other gaps. Output docs/analysis/GAP_ANALYSIS.md. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/GAP_ANALYSIS.md",
   "skill": "service-architecture-review",
@@ -11,23 +11,23 @@
   "checklist": [
     {
       "step": "Read every target doc listed",
-      "done": false
+      "done": true
     },
     {
       "step": "Run service-architecture-review per service",
-      "done": false
+      "done": true
     },
     {
       "step": "Check repository-rule gaps (coverage, tests, CI gates)",
-      "done": false
+      "done": true
     },
     {
       "step": "Number every gap GAP-NNN with severity, size and dependencies",
-      "done": false
+      "done": true
     },
     {
       "step": "Write docs/analysis/GAP_ANALYSIS.md",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -36,6 +36,19 @@
       "recorded_by": "manual",
       "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
       "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:25:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The report states that no Go file has a build tag, contradicting the task context that integration-tagged tests are excluded from the coverage gate. It also splits the Go coverage shortfall into one GAP per module, linked to the existing coverage-100-* tasks.",
+      "rationale": "git grep for go:build finds nothing, and pkg consumer.go/publisher.go are 0% because no test calls them. One umbrella gap was rejected so analysis-gap-tasks can link each module to its own task."
+    },
+    {
+      "timestamp": "2026-12-20T23:25:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Blockers are limited to GAP-001 (saga id mismatch), GAP-002 (no order management) and GAP-003 (mock-billing not deployable). CI gates and the e2e failure are rated major.",
+      "rationale": "Blocker was defined as a documented core flow that cannot work on the deployable stack. CI and e2e are rule and quality gaps with workarounds."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
