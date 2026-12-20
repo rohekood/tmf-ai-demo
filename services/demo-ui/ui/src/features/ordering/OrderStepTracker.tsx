@@ -25,12 +25,10 @@ function getStepStatus(stepId: StepId, sagaStatus: SagaStatusResponse['status'] 
             if ((PAYMENT_COMPLETED_STATES as readonly string[]).includes(sagaStatus)) return 'completed';
             if (sagaStatus === 'PAYMENT_FAILED') return 'failed';
             return sagaStatus === 'INVENTORY_RESERVED' ? 'current' : 'pending';
-        case 'order':
+        default:
             if (sagaStatus === 'COMPLETED') return 'completed';
             if (sagaStatus === 'FAILED') return 'failed';
             return sagaStatus === 'PAYMENT_AUTHORIZED' ? 'current' : 'pending';
-        default:
-            return 'pending';
     }
 }
 

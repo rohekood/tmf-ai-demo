@@ -16,9 +16,9 @@ export default function CartPage() {
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
 
     const handleRemove = (itemId: string) => {
-        if (!cartId) return;
+        // Items only render once a cart has loaded, which requires a cartId.
         removeItem(
-            { cartId, itemId },
+            { cartId: cartId!, itemId },
             {
                 onSuccess: () => {
                     queryClient.invalidateQueries({ queryKey: ['cart', cartId] });
