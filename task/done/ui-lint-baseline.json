@@ -1,7 +1,7 @@
 {
   "title": "Make demo-ui eslint green (18 errors)",
   "description": "`yarn lint` in services/demo-ui/ui reports 18 errors on main (e.g. react-hooks/immutability on a confirm() call in a delete handler). Fix the code, don't relax the eslint config. yarn build must stay green.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "services/demo-ui/ui",
   "skill": "typescript-react-lint-validation",
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T21:58:21Z",
@@ -33,5 +32,12 @@
     "pr_number": 204,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/204",
     "pushed_at": "2026-12-20T21:58:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:01:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/204",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "yarn lint 0 problems; yarn build green; diff is behaviour-neutral (named function expression for recursion; 'as any' -> typed casts); no eslint config change. vitest: 22 failures at localStorage.clear under Node 26 are pre-existing (all pass with NODE_OPTIONS=--no-webstorage; owned by fix-ui-tests-node26-webstorage). Coverage totals unchanged (71.6% stmts, owned by coverage-100-demo-ui). Go checks not judged (go-format-lint-baseline in flight). Full docker smoke not run: no behaviour change, shared Podman host in use by parallel agent."
   }
 }
