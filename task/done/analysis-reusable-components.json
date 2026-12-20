@@ -1,7 +1,7 @@
 {
   "title": "Identify reusable UI components and plan their extraction",
   "description": "Find duplicated or near-duplicated UI patterns in services/demo-ui/ui (buttons, forms/inputs, cards, tables/lists, dialogs, badges, loading/empty/error states, layout, data-fetching hooks, formatting utils) and what already exists in src/components/ and Storybook. For each candidate: where it is duplicated (file:line), proposed component API, Storybook story and tests needed, migration order. Output docs/analysis/REUSABLE_COMPONENTS.md, then create one task per component extraction with harness:add-task (id prefix ui-component-, milestone M2), noting that src/components/ is a sharedArea so these tasks are serialized.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
   "skill": "ui-architecture-review",
@@ -57,27 +57,10 @@
     "pushed_at": "2026-12-20T23:16:58Z"
   },
   "review": {
-    "reviewed_at": "2026-12-20T23:18:05Z",
+    "reviewed_at": "2026-12-20T23:21:58Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/212",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Wrong counts in evidence doc: lazy() imports are 26 not 30 (D9 and ui-component-lazy-route description); path is src/router.tsx",
-        "file": "docs/analysis/REUSABLE_COMPONENTS.md",
-        "line": 150
-      },
-      {
-        "summary": "status-badge '30 in 18 files' is labelled .tsx only but includes 5 CSS files (tsx-only 14 lines / 13 files); loading-state/error-state 13/11 should be 11/10",
-        "file": "docs/analysis/REUSABLE_COMPONENTS.md",
-        "line": 58
-      },
-      {
-        "summary": "ui-component-storybook-repair needs a Dependabot grouping/ignore step for storybook and @storybook/* (npm block ungrouped), must name eslint-plugin-storybook and @chromatic-com/storybook, and a verifiable alignment step with the 10.x-vs-11 rationale in decisions",
-        "file": "task/ui-component-storybook-repair.json",
-        "line": null
-      }
-    ],
-    "notes": "Docs and task files only; no code run. Evidence spot-checked (status-badge 30/18 incl CSS, 3 CSS definitions, 9 confirm + 3 alert, 31 Suspense, loading/error state). Minor count inaccuracies tracked in analysis-reusable-components-followups. validate_tasks.py clean. OVERRIDE by pr-decision: wrong counts in an evidence document that are also copied into an actionable task description must be fixed in this PR, not a follow-up that depends on this task; the Dependabot step is the root cause of the storybook task and belongs in it. See comments."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Docs and task files only; no smoke run (no visible surface). Re-ran counts from services/demo-ui/ui: lazy 26, Suspense 31, status-badge 14/13 tsx and 30/18 all, loading-state 11/11 tsx, error-state 10/10 tsx, btn 111/47, form-group 110/15 (101/14 tsx), Loader2 51 lines / 24 imports, count-badge 9/6 and 8/5, form-field 14/3 (12/2), empty-text 33/22 (31/20): all match the doc and task descriptions. storybook-repair names all packages, has verifiable alignment step, Dependabot groups step with YAML check, decisions step; dependabot.yml is not in humanMergePaths. Followups items 1-4 done, lazy-route chaining open. validate_tasks.py clean. Only the doc and task JSON changed."
+  }
 }
