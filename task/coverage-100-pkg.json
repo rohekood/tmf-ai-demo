@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:58:56Z",
@@ -46,5 +46,11 @@
       "decision": "No coverage exclusions. Known gaps GAP-006 (no consumer reconnect, no DLQ) are not implemented; tests document current behaviour (nack with requeue=false drops the message, a consumer does not survive a lost connection) only where it is incidental.",
       "rationale": "Task scope is coverage; reconnect and DLQ are separate tasks. Noted but not changed: RPCClient.reconnectLoop does not close the old connection when only the consumer channel was lost."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-pkg",
+    "pr_number": 247,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/247",
+    "pushed_at": "2026-12-20T23:59:09Z"
+  }
 }
