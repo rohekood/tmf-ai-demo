@@ -4,9 +4,10 @@ import '@testing-library/jest-dom'
 // --localstorage-file, is undefined and shadows jsdom's implementation.
 // Restore jsdom's storages so tests behave the same on every Node version.
 // Vitest exposes the active JSDOM instance as `globalThis.jsdom`.
-const jsdomWindow = (globalThis as unknown as { jsdom: { window: Window } }).jsdom.window
+// Guarded so a non-jsdom vitest project does not throw in setup.
+const jsdomWindow = (globalThis as unknown as { jsdom?: { window?: Window } }).jsdom?.window
 for (const name of ['localStorage', 'sessionStorage'] as const) {
-    if (globalThis[name] === undefined) {
+    if (jsdomWindow && globalThis[name] === undefined) {
         Object.defineProperty(globalThis, name, {
             configurable: true,
             value: jsdomWindow[name],
