@@ -1,0 +1,66 @@
+import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { Sidebar } from './Sidebar'
+
+type TestUser = { name?: string; email?: string; picture?: string }
+let auth: { isAuthenticated: boolean; isLoading: boolean; user?: TestUser } = { isAuthenticated: false, isLoading: false }
+vi.mock('../../auth/context', () => ({
+    useAuth: () => ({ ...auth, enabled: true, loginWithRedirect: vi.fn(), logout: vi.fn() }),
+}))
+vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
+
+const renderSidebar = (props: { collapsed?: boolean; mobileOpen?: boolean; at?: string } = {}) =>
+    render(
+        <MemoryRouter initialEntries={[props.at ?? '/']}>
+            <Sidebar collapsed={props.collapsed ?? false} mobileOpen={props.mobileOpen ?? false} onToggleCollapse={() => {}} />
+        </MemoryRouter>,
+    )
+
+describe('Sidebar states', () => {
+    it('anonymous: only public nav plus a login prompt', () => {
+        auth = { isAuthenticated: false, isLoading: false }
+        renderSidebar()
+        expect(screen.queryByRole('link', { name: 'Parties' })).not.toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Check Availability' })).toBeInTheDocument()
+        expect(screen.getByText('Please login to continue')).toBeInTheDocument()
+    })
+
+    it('anonymous and collapsed: no login prompt', () => {
+        auth = { isAuthenticated: false, isLoading: false }
+        renderSidebar({ collapsed: true })
+        expect(screen.queryByText('Please login to continue')).not.toBeInTheDocument()
+    })
+
+    it('loading: no user section at all', () => {
+        auth = { isAuthenticated: false, isLoading: true }
+        renderSidebar()
+        expect(screen.queryByText('Please login to continue')).not.toBeInTheDocument()
+    })
+
+    it('authenticated without picture or name falls back to "U"', () => {
+        auth = { isAuthenticated: true, isLoading: false, user: {} }
+        renderSidebar()
+        expect(screen.getByText('U')).toBeInTheDocument()
+    })
+
+    it('authenticated without a picture shows the first initial', () => {
+        auth = { isAuthenticated: true, isLoading: false, user: { name: 'Zed' } }
+        renderSidebar()
+        expect(screen.getByText('Z')).toBeInTheDocument()
+    })
+
+    it('picture without a name uses the generic alt text', () => {
+        auth = { isAuthenticated: true, isLoading: false, user: { picture: 'http://x/y.png' } }
+        renderSidebar()
+        expect(screen.getByAltText('User')).toHaveAttribute('src', 'http://x/y.png')
+    })
+
+    it('marks the current route active and applies mobile-open class', () => {
+        auth = { isAuthenticated: true, isLoading: false, user: { name: 'A' } }
+        const { container } = renderSidebar({ at: '/parties', mobileOpen: true })
+        expect(screen.getByRole('link', { name: 'Parties' })).toHaveClass('sidebar-nav-item--active')
+        expect(screen.getByRole('link', { name: 'Customers' })).not.toHaveClass('sidebar-nav-item--active')
+        expect(container.querySelector('aside')).toHaveClass('sidebar--open')
+    })
+})

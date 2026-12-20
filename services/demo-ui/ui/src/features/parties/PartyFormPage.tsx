@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { useParty, useCreateParty, useUpdateParty } from './api';
-import type { PartyType, CreatePartyPayload, UpdatePartyPayload, ContactMedium, Identification, TaxExemption, ExternalReference, Attachment, RelatedParty } from './types';
+import type { PartyType, PartyUnion, CreatePartyPayload, UpdatePartyPayload, ContactMedium, Identification, TaxExemption, ExternalReference, Attachment, RelatedParty } from './types';
 import PartyPicker from './components/PartyPicker';
 import { getPartyDisplayName } from './types';
 import { DateInput } from '../../design-system/components/common/DateInput';
@@ -46,6 +46,62 @@ const initialState: FormState = {
     relatedParties: [],
 };
 
+function formFromParty(party: PartyUnion): FormState {
+    const person = party['@type'] === 'Individual' ? party : undefined;
+    const org = party['@type'] === 'Organization' ? party : undefined;
+    return {
+        type: party['@type'],
+        givenName: person?.givenName ?? '',
+        familyName: person?.familyName ?? '',
+        middleName: person?.middleName || '',
+        birthDate: person?.birthDate || '',
+        gender: person?.gender || '',
+        tradingName: org?.tradingName ?? '',
+        isLegalEntity: org ? org.isLegalEntity : true,
+        organizationType: org?.organizationType || '',
+        contactMediums: party.contactMediums || [],
+        identifications: party.identifications || [],
+        taxExemptions: party.taxExemptions || [],
+        externalReferences: party.externalReferences || [],
+        attachments: party.attachments || [],
+        relatedParties: party.relatedParties || [],
+    };
+}
+
+// Sub-resources are only sent when the user added some.
+function nonEmpty<T>(items: unknown[]): T[] | undefined {
+    return items.length > 0 ? (items as T[]) : undefined;
+}
+
+function payloadFromForm(form: FormState) {
+    const subResources = {
+        contactMediums: nonEmpty<Omit<ContactMedium, 'id'>>(form.contactMediums),
+        identifications: nonEmpty<Omit<Identification, 'id'>>(form.identifications),
+        taxExemptions: nonEmpty<Omit<TaxExemption, 'id'>>(form.taxExemptions),
+        externalReferences: nonEmpty<Omit<ExternalReference, 'id' | 'partyId'>>(form.externalReferences),
+        attachments: nonEmpty<Omit<Attachment, 'id' | 'ownerId'>>(form.attachments),
+        relatedParties: nonEmpty<Omit<RelatedParty, 'id'>>(form.relatedParties),
+    };
+    if (form.type === 'Individual') {
+        return {
+            '@type': 'Individual' as const,
+            givenName: form.givenName,
+            familyName: form.familyName,
+            middleName: form.middleName || undefined,
+            birthDate: form.birthDate || undefined,
+            gender: form.gender || undefined,
+            ...subResources,
+        };
+    }
+    return {
+        '@type': 'Organization' as const,
+        tradingName: form.tradingName,
+        isLegalEntity: form.isLegalEntity,
+        organizationType: form.organizationType || undefined,
+        ...subResources,
+    };
+}
+
 export default function PartyFormPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
@@ -55,49 +111,12 @@ export default function PartyFormPage() {
     const createMutation = useCreateParty();
     const updateMutation = useUpdateParty();
 
-    const [form, setForm] = useState<FormState>(() => {
-        if (existingParty) {
-            return {
-                type: existingParty['@type'],
-                givenName: existingParty['@type'] === 'Individual' ? existingParty.givenName : '',
-                familyName: existingParty['@type'] === 'Individual' ? existingParty.familyName : '',
-                middleName: existingParty['@type'] === 'Individual' ? existingParty.middleName || '' : '',
-                birthDate: existingParty['@type'] === 'Individual' ? existingParty.birthDate || '' : '',
-                gender: existingParty['@type'] === 'Individual' ? existingParty.gender || '' : '',
-                tradingName: existingParty['@type'] === 'Organization' ? existingParty.tradingName : '',
-                isLegalEntity: existingParty['@type'] === 'Organization' ? existingParty.isLegalEntity : true,
-                organizationType: existingParty['@type'] === 'Organization' ? existingParty.organizationType || '' : '',
-                contactMediums: existingParty.contactMediums || [],
-                identifications: existingParty.identifications || [],
-                taxExemptions: existingParty.taxExemptions || [],
-                externalReferences: existingParty.externalReferences || [],
-                attachments: existingParty.attachments || [],
-                relatedParties: existingParty.relatedParties || [],
-            };
-        }
-        return initialState;
-    });
+    const [form, setForm] = useState<FormState>(() => (existingParty ? formFromParty(existingParty) : initialState));
 
     useEffect(() => {
         if (existingParty) {
             // eslint-disable-next-line react-hooks/set-state-in-effect
-            setForm({
-                type: existingParty['@type'],
-                givenName: existingParty['@type'] === 'Individual' ? existingParty.givenName : '',
-                familyName: existingParty['@type'] === 'Individual' ? existingParty.familyName : '',
-                middleName: existingParty['@type'] === 'Individual' ? existingParty.middleName || '' : '',
-                birthDate: existingParty['@type'] === 'Individual' ? existingParty.birthDate || '' : '',
-                gender: existingParty['@type'] === 'Individual' ? existingParty.gender || '' : '',
-                tradingName: existingParty['@type'] === 'Organization' ? existingParty.tradingName : '',
-                isLegalEntity: existingParty['@type'] === 'Organization' ? existingParty.isLegalEntity : true,
-                organizationType: existingParty['@type'] === 'Organization' ? existingParty.organizationType || '' : '',
-                contactMediums: existingParty.contactMediums || [],
-                identifications: existingParty.identifications || [],
-                taxExemptions: existingParty.taxExemptions || [],
-                externalReferences: existingParty.externalReferences || [],
-                attachments: existingParty.attachments || [],
-                relatedParties: existingParty.relatedParties || [],
-            });
+            setForm(formFromParty(existingParty));
         }
     }, [existingParty]);
 
@@ -105,66 +124,11 @@ export default function PartyFormPage() {
         e.preventDefault();
 
         try {
+            const payload = payloadFromForm(form);
             if (isEdit && id) {
-                const payload: UpdatePartyPayload = form.type === 'Individual'
-                    ? {
-                        id,
-                        '@type': 'Individual',
-                        givenName: form.givenName,
-                        familyName: form.familyName,
-                        middleName: form.middleName || undefined,
-                        birthDate: form.birthDate || undefined,
-                        gender: form.gender || undefined,
-                        contactMediums: form.contactMediums.length > 0 ? form.contactMediums as Omit<ContactMedium, 'id'>[] : undefined,
-                        identifications: form.identifications.length > 0 ? form.identifications as Omit<Identification, 'id'>[] : undefined,
-                        taxExemptions: form.taxExemptions.length > 0 ? form.taxExemptions as Omit<TaxExemption, 'id'>[] : undefined,
-                        externalReferences: form.externalReferences.length > 0 ? form.externalReferences as Omit<ExternalReference, 'id' | 'partyId'>[] : undefined,
-                        attachments: form.attachments.length > 0 ? form.attachments as Omit<Attachment, 'id' | 'ownerId'>[] : undefined,
-                        relatedParties: form.relatedParties.length > 0 ? form.relatedParties as Omit<RelatedParty, 'id'>[] : undefined,
-                    }
-                    : {
-                        id,
-                        '@type': 'Organization',
-                        tradingName: form.tradingName,
-                        isLegalEntity: form.isLegalEntity,
-                        organizationType: form.organizationType || undefined,
-                        contactMediums: form.contactMediums.length > 0 ? form.contactMediums as Omit<ContactMedium, 'id'>[] : undefined,
-                        identifications: form.identifications.length > 0 ? form.identifications as Omit<Identification, 'id'>[] : undefined,
-                        taxExemptions: form.taxExemptions.length > 0 ? form.taxExemptions as Omit<TaxExemption, 'id'>[] : undefined,
-                        externalReferences: form.externalReferences.length > 0 ? form.externalReferences as Omit<ExternalReference, 'id' | 'partyId'>[] : undefined,
-                        attachments: form.attachments.length > 0 ? form.attachments as Omit<Attachment, 'id' | 'ownerId'>[] : undefined,
-                        relatedParties: form.relatedParties.length > 0 ? form.relatedParties as Omit<RelatedParty, 'id'>[] : undefined,
-                    };
-                await updateMutation.mutateAsync(payload);
+                await updateMutation.mutateAsync({ id, ...payload } as UpdatePartyPayload);
             } else {
-                const payload: CreatePartyPayload = form.type === 'Individual'
-                    ? {
-                        '@type': 'Individual',
-                        givenName: form.givenName,
-                        familyName: form.familyName,
-                        middleName: form.middleName || undefined,
-                        birthDate: form.birthDate || undefined,
-                        gender: form.gender || undefined,
-                        contactMediums: form.contactMediums.length > 0 ? form.contactMediums as Omit<ContactMedium, 'id'>[] : undefined,
-                        identifications: form.identifications.length > 0 ? form.identifications as Omit<Identification, 'id'>[] : undefined,
-                        taxExemptions: form.taxExemptions.length > 0 ? form.taxExemptions as Omit<TaxExemption, 'id'>[] : undefined,
-                        externalReferences: form.externalReferences.length > 0 ? form.externalReferences as Omit<ExternalReference, 'id' | 'partyId'>[] : undefined,
-                        attachments: form.attachments.length > 0 ? form.attachments as Omit<Attachment, 'id' | 'ownerId'>[] : undefined,
-                        relatedParties: form.relatedParties.length > 0 ? form.relatedParties as Omit<RelatedParty, 'id'>[] : undefined,
-                    }
-                    : {
-                        '@type': 'Organization',
-                        tradingName: form.tradingName,
-                        isLegalEntity: form.isLegalEntity,
-                        organizationType: form.organizationType || undefined,
-                        contactMediums: form.contactMediums.length > 0 ? form.contactMediums as Omit<ContactMedium, 'id'>[] : undefined,
-                        identifications: form.identifications.length > 0 ? form.identifications as Omit<Identification, 'id'>[] : undefined,
-                        taxExemptions: form.taxExemptions.length > 0 ? form.taxExemptions as Omit<TaxExemption, 'id'>[] : undefined,
-                        externalReferences: form.externalReferences.length > 0 ? form.externalReferences as Omit<ExternalReference, 'id' | 'partyId'>[] : undefined,
-                        attachments: form.attachments.length > 0 ? form.attachments as Omit<Attachment, 'id' | 'ownerId'>[] : undefined,
-                        relatedParties: form.relatedParties.length > 0 ? form.relatedParties as Omit<RelatedParty, 'id'>[] : undefined,
-                    };
-                await createMutation.mutateAsync(payload);
+                await createMutation.mutateAsync(payload as CreatePartyPayload);
             }
             navigate('/parties');
         } catch (err) {

@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', '.yarn']),
+  globalIgnores(['dist', '.yarn', 'coverage']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

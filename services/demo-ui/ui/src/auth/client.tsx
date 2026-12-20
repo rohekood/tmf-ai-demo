@@ -4,9 +4,6 @@ import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReas
 import { getRuntimeConfig } from '../config/runtime';
 
 const isSecureOrigin = () => {
-  if (typeof window === 'undefined') {
-    return true;
-  }
   const host = window.location.hostname;
   return window.isSecureContext || host === 'localhost' || host === '127.0.0.1';
 };
@@ -15,8 +12,6 @@ const isAuthConfigured = () => {
   const cfg = getRuntimeConfig();
   return Boolean(cfg.auth0Domain && cfg.auth0ClientId && cfg.auth0Audience);
 };
-
-const isAuthEnabled = () => isSecureOrigin() && isAuthConfigured();
 
 const getDisabledReason = (): AuthDisabledReason => {
   if (!isSecureOrigin()) return 'insecure-origin';
@@ -47,15 +42,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clientId = cfg.auth0ClientId;
   const audience = cfg.auth0Audience;
 
-  if (!isAuthEnabled()) {
-    if (!isSecureOrigin()) {
+  const disabledReason = getDisabledReason();
+  if (disabledReason) {
+    if (disabledReason === 'insecure-origin') {
       console.warn(`Auth0 disabled for origin ${window.location.origin}. Use HTTPS or localhost.`);
-    } else if (!isAuthConfigured()) {
+    } else {
       console.warn('Auth0 configuration missing, check AUTH0_* runtime env vars.');
     }
 
     return (
-      <AuthContext.Provider value={{ ...fallbackAuthClient, disabledReason: getDisabledReason() }}>
+      <AuthContext.Provider value={{ ...fallbackAuthClient, disabledReason }}>
         {children}
       </AuthContext.Provider>
     );

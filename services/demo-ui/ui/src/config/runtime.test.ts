@@ -57,3 +57,16 @@ describe('getRuntimeConfig', () => {
     expect(cfg.auth0Audience).toBe('https://prod/api');
   });
 });
+
+describe('getRuntimeConfig without a window', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('falls back to env vars when window is undefined (SSR)', () => {
+    vi.stubEnv('VITE_API_URL', 'http://ssr');
+    vi.stubGlobal('window', undefined);
+    expect(getRuntimeConfig().apiUrl).toBe('http://ssr');
+  });
+});

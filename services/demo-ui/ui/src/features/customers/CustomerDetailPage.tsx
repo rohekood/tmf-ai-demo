@@ -19,14 +19,6 @@ export default function CustomerDetailPage() {
     const deleteMutation = useDeleteCustomer();
     const [showLogInteraction, setShowLogInteraction] = useState(false);
 
-    const handleDelete = () => {
-        if (customer && confirm(`Are you sure you want to delete customer "${customer.name}" ? `)) {
-            deleteMutation.mutate(customer.id, {
-                onSuccess: () => navigate('/customers'),
-            });
-        }
-    };
-
     if (isLoading) {
         return (
             <div className="customer-detail-page">
@@ -50,6 +42,14 @@ export default function CustomerDetailPage() {
             </div>
         );
     }
+
+    const handleDelete = () => {
+        if (confirm(`Are you sure you want to delete customer "${customer.name}" ? `)) {
+            deleteMutation.mutate(customer.id, {
+                onSuccess: () => navigate('/customers'),
+            });
+        }
+    };
 
     return (
         <div className="customer-detail-page">
@@ -226,7 +226,7 @@ export default function CustomerDetailPage() {
             </div>
 
             {
-                showLogInteraction && customer && (
+                showLogInteraction && (
                     <LogInteractionModal
                         customerId={customer.id}
                         onClose={() => setShowLogInteraction(false)}

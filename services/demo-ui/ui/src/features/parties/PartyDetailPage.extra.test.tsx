@@ -1,0 +1,62 @@
+import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import PartyDetailPage from './PartyDetailPage'
+import * as api from './api'
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
+
+const mockNavigate = vi.fn()
+vi.mock('react-router-dom', async () => ({
+    ...(await vi.importActual<typeof import('react-router-dom')>('react-router-dom')),
+    useNavigate: () => mockNavigate,
+}))
+const getMock = vi.fn()
+vi.mock('../../api/client', () => ({ apiClient: { get: (...a: unknown[]) => getMock(...a) } }))
+vi.mock('./api', () => ({ useParty: vi.fn(), useDeleteParty: vi.fn() }))
+
+const person = {
+    id: 'p1', '@type': 'Individual', givenName: 'John', familyName: 'Doe', status: 'Active',
+    relatedParties: [{ id: 'r1', role: 'guardian', relatedPartyId: 'rp-77' }],
+}
+
+const renderPage = () => render(
+    <MemoryRouter initialEntries={['/parties/p1']}>
+        <NotificationProvider>
+            <Routes><Route path="/parties/:id" element={<PartyDetailPage />} /></Routes>
+        </NotificationProvider>
+    </MemoryRouter>,
+)
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(api.useDeleteParty).mockReturnValue({ mutate: (_id: string, o: { onSuccess: () => void }) => o.onSuccess(), isPending: false } as never)
+    window.confirm = vi.fn(() => true)
+})
+afterEach(() => vi.useRealTimers())
+
+describe('PartyDetailPage extras', () => {
+    it('says "Party not found" when loading finished with neither party nor error', () => {
+        vi.mocked(api.useParty).mockReturnValue({ data: undefined, isLoading: false, error: null } as never)
+        renderPage()
+        expect(screen.getByText(/Party not found/)).toBeInTheDocument()
+    })
+
+    it('falls back to the related party id when it has no name', () => {
+        vi.mocked(api.useParty).mockReturnValue({ data: person, isLoading: false, error: null } as never)
+        renderPage()
+        expect(screen.getByText('rp-77')).toBeInTheDocument()
+    })
+
+    it('reports an HTTP error from the status check that is not a 404', async () => {
+        vi.useFakeTimers()
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+        getMock.mockRejectedValue({ response: { status: 500 } })
+        vi.mocked(api.useParty).mockReturnValue({ data: person, isLoading: false, error: null } as never)
+        renderPage()
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+        await vi.advanceTimersByTimeAsync(600)
+        expect(err).toHaveBeenCalledWith('Error checking status', { response: { status: 500 } })
+        expect(mockNavigate).not.toHaveBeenCalled()
+        err.mockRestore()
+    })
+})

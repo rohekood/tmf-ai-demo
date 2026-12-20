@@ -1,0 +1,79 @@
+import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import CustomerDetailPage from './CustomerDetailPage'
+import * as api from './api'
+
+vi.mock('./api')
+vi.mock('./components/LogInteractionModal', () => ({
+    default: ({ customerId, onClose }: { customerId: string; onClose: () => void }) => (
+        <div data-testid="modal">modal for {customerId}<button onClick={onClose}>close-modal</button></div>
+    ),
+}))
+const mockNavigate = vi.fn()
+vi.mock('react-router-dom', async () => ({
+    ...(await vi.importActual<typeof import('react-router-dom')>('react-router-dom')),
+    useNavigate: () => mockNavigate,
+}))
+
+const mutate = vi.fn()
+const base = { id: 'c1', name: 'Acme', status: 'active', partyId: 'abcdefghijkl' }
+
+function renderWith(customer: unknown, error: unknown = null) {
+    vi.mocked(api.useCustomer).mockReturnValue({ data: customer, isLoading: false, error } as never)
+    return render(
+        <MemoryRouter initialEntries={['/customers/c1']}>
+            <Routes><Route path="/customers/:id" element={<CustomerDetailPage />} /></Routes>
+        </MemoryRouter>,
+    )
+}
+
+beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(api.useDeleteCustomer).mockReturnValue({ mutate, isPending: false } as never)
+})
+
+describe('CustomerDetailPage actions and empty states', () => {
+    it('shows the loader error message and a not-found fallback', () => {
+        const { unmount } = renderWith(undefined, new Error('boom'))
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load customer: boom')
+        unmount()
+        renderWith(undefined, null)
+        expect(screen.getByRole('alert')).toHaveTextContent('Customer not found')
+    })
+
+    it('uses a short party id when there is no party name, and shows empty sections', () => {
+        renderWith(base)
+        expect(screen.getByText(/Party: abcdefgh/)).toBeInTheDocument()
+        expect(screen.getByText('No credit profile')).toBeInTheDocument()
+        expect(screen.getByText('No customer accounts')).toBeInTheDocument()
+        expect(screen.getByText('No privacy consents')).toBeInTheDocument()
+    })
+
+    it('lists privacy consents with status', () => {
+        renderWith({ ...base, privacyConsents: [{ id: 'k1', consentType: 'Marketing', status: 'granted' }] })
+        expect(screen.getByText('Marketing')).toBeInTheDocument()
+        expect(screen.getByText('granted')).toHaveClass('consent-status--granted')
+    })
+
+    it('opens and closes the log-interaction modal', () => {
+        renderWith(base)
+        expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: /Log Interaction/ }))
+        expect(screen.getByTestId('modal')).toHaveTextContent('modal for c1')
+        fireEvent.click(screen.getByText('close-modal'))
+        expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
+    })
+
+    it('deletes after confirmation and navigates to the list on success', () => {
+        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+        renderWith(base)
+        fireEvent.click(screen.getByRole('button', { name: /Delete/ }))
+        expect(mutate).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: /Delete/ }))
+        expect(mutate).toHaveBeenCalledWith('c1', expect.objectContaining({ onSuccess: expect.any(Function) }))
+        mutate.mock.calls[0][1].onSuccess()
+        expect(mockNavigate).toHaveBeenCalledWith('/customers')
+        confirmSpy.mockRestore()
+    })
+})
