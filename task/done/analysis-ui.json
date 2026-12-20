@@ -1,0 +1,79 @@
+{
+  "title": "UI analysis of demo-ui (architecture, code, BFF boundary)",
+  "description": "Analyse services/demo-ui/ui and its BFF boundary (services/demo-ui/bff): routing, feature structure (src/features/*), state and data fetching (react-query, localStorage use), API layer and BFF contracts, auth (Auth0), design system and styling, component hierarchy, error/loading/empty states, accessibility basics, performance (bundle size from yarn build), Storybook coverage, unit test structure and coverage. Compare with docs and the ui-architecture-review skill's expectations. Output docs/analysis/UI_ANALYSIS.md, the base for UI issues and reusable components. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/UI_ANALYSIS.md",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Map routes, features and components",
+      "done": true
+    },
+    {
+      "step": "Document state/data flow and BFF contracts",
+      "done": true
+    },
+    {
+      "step": "Assess styling/design-system consistency",
+      "done": true
+    },
+    {
+      "step": "Assess a11y, performance (bundle), test and story coverage",
+      "done": true
+    },
+    {
+      "step": "Write docs/analysis/UI_ANALYSIS.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:04:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Reused the PR #209 reviewer's mocked-backend screenshots instead of taking new ones; documented the Storybook build failure as a finding rather than fixing it.",
+      "rationale": "No Auth0 credentials or real BFF here, so new screenshots would add nothing beyond the existing mocked ones; fixing Storybook needs package.json (sharedArea) and is outside an analysis task. Rejected: patching package.json (sharedArea, out of scope)."
+    },
+    {
+      "timestamp": "2026-12-20T23:08:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-graded F1 from High to Low and moved it to the Low section; answered open questions 1 and 2; fixed F7 confirm() count to 9.",
+      "rationale": "tmf-gitops ingress routes /ws and /api to the BFF, so the deployed path works; only the compose/standalone nginx lacks /ws. Rejected deleting F1 entirely because nginx.conf still lacks /ws and Upgrade headers. F2 root cause is Dependabot commit bffbcd9 (verified with git show --stat)."
+    },
+    {
+      "timestamp": "2026-12-20T23:09:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 3: reworded open question 2 (Storybook major) as an open recommendation instead of stating owner intent; replaced \"VITE_API_URL unverified\" in F1 with file:line citations and marked that followup item done (kept in the followups file rather than deleting, so the history stays visible); softened other unevidenced statements (useSagaStatus \"intended pattern\", debug topics \"by design\", useReactTable wrapper purpose, #209 websocket fix).",
+      "rationale": "Nothing in the repo records which Storybook major the owners want, so only the pre-bffbcd9 state is stated as fact. Rejected removing the followup item: done:true is the board convention for resolved items."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-ui",
+    "pr_number": 210,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/210",
+    "pushed_at": "2026-12-20T23:04:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:10:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/210",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: open question 2 reworded as fact plus recommendation; VITE_API_URL claim verified (runtime config.js via entrypoint; compose build arg unused by Dockerfile). Followups tracked in analysis-ui-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:11:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn build in services/demo-ui/ui: 1915 modules, 61 JS chunks, dist 1.1M, entry 478.82 kB/147.35 kB gzip and other chunk sizes match section 9. Spot-checked F3, F6, F7 (12 dialog sites at the cited lines: 9 confirm, 3 alert), F8 and the F9 radix/virtual claim against code: all accurate. Unverified items are labelled. Diff vs origin/main is docs/analysis/UI_ANALYSIS.md plus task JSON only; analysis-ui-followups.json is valid JSON."
+  }
+}
