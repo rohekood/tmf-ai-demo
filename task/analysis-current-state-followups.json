@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from analysis-current-state review",
+  "description": "Non-blocking findings from the review of task analysis-current-state (PR #211, https://github.com/rohekood/tmf-ai-demo/pull/211).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "depends_on": [
+    "analysis-current-state"
+  ],
+  "checklist": [
+    {
+      "step": "CURRENT_STATE.md section 5.8 lists 'Storybook 11' without noting the build is broken by Dependabot PR #114 (UI_ANALYSIS.md F2); add the cross-reference so the docs do not read as contradictory.",
+      "done": false
+    },
+    {
+      "step": "getWebSocketUrl line refs in CURRENT_STATE.md (useDebugWebSocket.ts:23-29) are off by one (function is at :22-28).",
+      "done": false
+    },
+    {
+      "step": "Refresh CURRENT_STATE.md once go-format-lint-baseline-followups merges (header names baseline commits only).",
+      "done": false
+    }
+  ]
+}
