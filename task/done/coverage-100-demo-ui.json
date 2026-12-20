@@ -1,7 +1,7 @@
 {
   "title": "Raise demo-ui (React) test coverage to 100% and enforce it in vitest config",
   "description": "New requirement: 100% coverage of all code. Run `scripts/coverage-gate.sh ui` (vitest --coverage --coverage.thresholds.100). Add tests until all four metrics (statements, branches, functions, lines) are 100%, then set coverage.thresholds to 100 in services/demo-ui/ui/vitest.config.ts so `yarn vitest --run --coverage` enforces it by itself.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui",
   "skill": "react-unit-test-coverage-validation",
@@ -27,7 +27,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:45:52Z",
@@ -89,5 +88,12 @@
     "pr_number": 209,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/209",
     "pushed_at": "2026-12-20T22:46:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:53:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/209",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate run twice: 100/100/100/100 (1904/1537/769/1749), ~21s each; yarn lint, build, lint:classes green. No ignore comments; exclusions only tests/stories/src/test/d.ts. Removed branches verified unreachable (StepId is a 3-member union; cart items render only with a loaded cart, query enabled by cartId; customer non-null after early return; isNew=!id). PartyFormPage payloads equivalent by code reading and observed in browser. Smoke: Auth0 faked and API/ws mocked (no Auth0 creds, no full compose stack), pages driven in Chromium, screenshots in .smoke/. Debug ws unmount fix confirmed (single socket). 3 follow-ups tracked in coverage-100-demo-ui-followups."
   }
 }
