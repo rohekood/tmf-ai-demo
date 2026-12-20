@@ -44,5 +44,11 @@
       "rationale": "One PR per task. Chained with depends_on where tasks edit the same files or sharedAreas (pkg chain: coverage-100-pkg > gap-006 lib > gap-043 > gap-045 > gap-010/021; docker-compose: after go-format-lint-baseline-followups; charts: gap-028 > gap-020 > gap-030). Q1-Q4 are recorded as unanswered questions on the tasks that need them, not answered. Rejected: editing existing tasks' checklists (two are in flight) and a task per GAP-033..040 (duplicates of coverage-100-*)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-gap-tasks",
+    "pr_number": 216,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
+    "pushed_at": "2026-12-20T23:40:22Z"
+  }
 }
