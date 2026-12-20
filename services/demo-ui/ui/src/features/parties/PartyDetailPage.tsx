@@ -18,7 +18,7 @@ export default function PartyDetailPage() {
     const { showToast } = useNotification();
     const [isDeleting, setIsDeleting] = useState(false);
 
-    const checkDeletionStatus = useCallback(async (partyId: string, attempts = 0) => {
+    const checkDeletionStatus = useCallback(async function checkDeletionStatus(partyId: string, attempts = 0) {
         if (attempts > 15) {
             setIsDeleting(false);
             showToast('Deletion operation timed out. Please check status manually.', 'info');

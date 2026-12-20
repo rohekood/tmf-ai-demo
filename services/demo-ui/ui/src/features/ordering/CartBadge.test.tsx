@@ -20,7 +20,7 @@ beforeEach(() => {
 
 describe('CartBadge', () => {
     it('renders nothing when cart is empty', () => {
-        vi.mocked(api.useCart).mockReturnValue({ data: { items: [] } } as any);
+        vi.mocked(api.useCart).mockReturnValue({ data: { items: [] } } as unknown as ReturnType<typeof api.useCart>);
         localStorage.setItem('cartId', 'cart-1');
 
         const { container } = render(withQueryClient(<CartBadge />));
@@ -28,7 +28,7 @@ describe('CartBadge', () => {
     });
 
     it('renders nothing when there is no cartId in localStorage', () => {
-        vi.mocked(api.useCart).mockReturnValue({ data: undefined } as any);
+        vi.mocked(api.useCart).mockReturnValue({ data: undefined } as unknown as ReturnType<typeof api.useCart>);
 
         const { container } = render(withQueryClient(<CartBadge />));
         expect(container.firstChild).toBeNull();
@@ -42,7 +42,7 @@ describe('CartBadge', () => {
                     { id: 'i2', offeringId: 'o2', quantity: 2, price: 20, currency: 'EUR' },
                 ],
             },
-        } as any);
+        } as unknown as ReturnType<typeof api.useCart>);
         localStorage.setItem('cartId', 'cart-1');
 
         render(withQueryClient(<CartBadge />));
@@ -57,7 +57,7 @@ describe('CartBadge', () => {
             data: {
                 items: [{ id: 'i1', offeringId: 'o1', quantity: 1, price: 10, currency: 'EUR' }],
             },
-        } as any);
+        } as unknown as ReturnType<typeof api.useCart>);
         localStorage.setItem('cartId', 'cart-1');
 
         render(withQueryClient(<CartBadge />));
@@ -66,7 +66,7 @@ describe('CartBadge', () => {
     });
 
     it('reads cartId from localStorage and passes it to useCart', () => {
-        vi.mocked(api.useCart).mockReturnValue({ data: undefined } as any);
+        vi.mocked(api.useCart).mockReturnValue({ data: undefined } as unknown as ReturnType<typeof api.useCart>);
         localStorage.setItem('cartId', 'my-cart-id');
 
         render(withQueryClient(<CartBadge />));
