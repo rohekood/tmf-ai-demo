@@ -56,6 +56,14 @@ updates:
     directory: /services/demo-ui/ui
     schedule:
       interval: weekly
+    groups:
+      # Storybook packages share one major version; bump them together.
+      storybook:
+        patterns:
+          - "storybook"
+          - "@storybook/*"
+          - "eslint-plugin-storybook"
+          - "@chromatic-com/storybook"
 
   # Docker
   - package-ecosystem: docker
