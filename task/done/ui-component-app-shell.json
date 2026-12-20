@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "lint, lint:classes, build, build-storybook pass; coverage gate ui 100%. Grep: no remaining refs to deleted TopBar/Footer/ButtonArea/design-system layout (IconButtonArea kept). Smoke: Storybook Expanded/Collapsed/Guest and the production build (desktop Layout, mobile toggle opens the sidebar) looked at, no console errors. Three non-blocking follow-ups in ui-component-app-shell-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:51:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, yarn lint, lint:classes, yarn build, scripts/coverage-gate.sh ui (100%), validate_tasks.py (no violations). Grep shows no refs to deleted TopBar/Footer/ButtonArea/design-system layout in src or .storybook (IconButtonArea kept). Skimmed full diff: Sidebar.css renamed into components/layout, one import changed, Sidebar.stories.tsx added, dead components removed. Looked at desktop and mobile-open smoke screenshots: fine. git merge-tree against origin/main clean. The API online decision cites a placeholder ui-NNN; the follow-up task tracks it, so no text correction is needed in this PR."
   }
 }
