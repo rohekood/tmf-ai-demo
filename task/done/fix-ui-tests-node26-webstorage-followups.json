@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only guard verified: vitest 304/304 on Node 26, lint 0 errors, board valid. UI coverage gate is below 100% as pre-existing (coverage-100-demo-ui open); touched file not in coverage scope; ratchet not lowered. No smoke (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:23:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran vitest on Node 26 without NODE_OPTIONS: 304/304 pass. Read full diff: setup.ts optional-chaining guard only plus task file move. eslint on setup.ts clean. Coverage gate shortfall is pre-existing (coverage-100-demo-ui); test-only file."
   }
 }
