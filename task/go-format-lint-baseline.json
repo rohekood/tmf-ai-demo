@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:11:01Z",
@@ -49,6 +49,9 @@
     }
   ],
   "git": {
-    "branch": "task/go-format-lint-baseline"
+    "branch": "task/go-format-lint-baseline",
+    "pr_number": 206,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/206",
+    "pushed_at": "2026-12-20T22:11:14Z"
   }
 }
