@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: 304/304 pass on Node 26 without NODE_OPTIONS in 3 consecutive runs (+1 coverage run); origin/main shows 22 failed. lint 0 errors, build ok. Coverage total 71.6% unchanged (pre-existing gap, coverage-100-demo-ui). Dockerfile only builds, does not run tests. No PartyFormPage flake seen in 4 runs. Non-blocking: setup.ts dereferences globalThis.jsdom unguarded (throws if a project uses a non-jsdom env)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:10:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran vitest on Node 26.15.1 without NODE_OPTIONS: 59 files, 304/304 pass. Lint 0 errors; 3 warnings are in git-ignored generated coverage/*.js, not from the PR. Diff skimmed: setup.ts only plus task files; follow-up task (optional chaining on globalThis.jsdom) is valid and non-blocking since vitest.config uses jsdom. Dockerfile only builds."
   }
 }
