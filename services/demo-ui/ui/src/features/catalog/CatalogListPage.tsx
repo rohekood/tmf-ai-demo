@@ -16,6 +16,7 @@ import type { Catalog } from './types';
 import './SpecificationListPage.css'; // Reuse common catalog styles
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 const columnHelper = createColumnHelper<Catalog>();
 
@@ -50,9 +51,7 @@ export default function CatalogListPage() {
             columnHelper.accessor('lifecycleStatus', {
                 header: 'Status',
                 cell: (info) => (
-                    <span className={`status-badge ${info.getValue().toLowerCase()}`}>
-                        {info.getValue()}
-                    </span>
+                    <StatusBadge status={info.getValue()} />
                 ),
                 size: 120,
             }),

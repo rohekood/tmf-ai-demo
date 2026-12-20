@@ -113,59 +113,6 @@
     border-bottom: none;
 }
 
-/* Badges */
-.party-type-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    padding: 0.25rem 0.625rem;
-    border-radius: 6px;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    border: none;
-    cursor: pointer;
-    font-family: inherit;
-    transition: opacity 0.2s;
-}
-
-.party-type-badge:hover {
-    opacity: 0.8;
-}
-
-.party-type-badge.individual {
-    background: rgba(59, 130, 246, 0.1);
-    color: #3b82f6;
-}
-
-.party-type-badge.organization {
-    background: rgba(168, 85, 247, 0.1);
-    color: #a855f7;
-}
-
-.status-badge {
-    display: inline-block;
-    padding: 0.25rem 0.5rem;
-    border-radius: 4px;
-    font-size: 0.75rem;
-    font-weight: 500;
-    text-transform: capitalize;
-}
-
-.status-badge.active {
-    background: rgba(16, 185, 129, 0.1);
-    color: #10b981;
-}
-
-.status-badge.inactive {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
-}
-
-.status-badge.initialized {
-    background: rgba(234, 179, 8, 0.1);
-    color: #eab308;
-}
-
 .party-name {
     font-weight: 500;
     color: #f8fafc;

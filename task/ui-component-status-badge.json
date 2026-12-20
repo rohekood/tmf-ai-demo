@@ -1,7 +1,7 @@
 {
   "title": "Extract a shared StatusBadge for status/type/count chips",
   "description": "status-badge appears in 14 lines / 13 `.tsx` files (30 lines / 18 files counting 5 `.css` files; `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e status-badge src`) and is styled by three independent, differently coloured CSS definitions (SpecificationListPage.css:31-44, PartyDetailPage.css:96-130, CategoryPicker.css:207); party-type-badge, type-badge, bundle-badge and count-badge are further variants (REUSABLE_COMPONENTS.md D2). Recommendation: `<StatusBadge status tone? />` with a central status-to-tone map, using the .badge tokens in index.css:432-448.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D2. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -11,35 +11,62 @@
   "checklist": [
     {
       "step": "StatusBadge created with a documented tone map; case handling is uniform (no per-call toLowerCase)",
-      "done": false
+      "done": true
     },
     {
       "step": "All status-badge, party-type-badge, type-badge call sites migrated; the three duplicate CSS definitions removed",
-      "done": false
+      "done": true
     },
     {
       "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
-      "done": false
+      "done": true
     },
     {
       "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "StatusBadge renders the shared .badge/.badge-<tone> tokens from index.css (added .badge-info); tone map lives in components/StatusBadge/tones.ts (react-refresh lint forbids non-component exports); lookup lowercases once.",
+      "rationale": "Task says to use the .badge tokens. Rejected per-variant CSS to preserve exact colours: the old rules were global, mutually conflicting (three .status-badge definitions with different colours/shapes, cascade dependent on page load order), so there was no single 'identical' appearance to keep."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Visual change: all status/type chips are now pill-shaped with one palette per tone (draft/inactive neutral, initialized/prospecting/suspended warning, active/validated success, retired/deleted danger, individual primary, organization/command info, event warning, query success). Party list status previously had no styling due to un-lowercased class; now toned. Uppercase prop keeps message-type chips uppercase.",
+      "rationale": "Unifying the three divergent definitions is the purpose of the task."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyListPage's type chip was a <button> with no handler (aria-label 'Filter by X'); replaced by a non-interactive badge, and its test now asserts the badge text/tone.",
+      "rationale": "A button that does nothing is misleading to assistive tech; rejected keeping the button wrapper."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "count-badge, bundle-badge and char-type-badge left as-is.",
+      "rationale": "Not in the checklist scope (status/party-type/type call sites); they are separate chip kinds with a single CSS definition each and no duplication to remove."
     }
   ]
 }

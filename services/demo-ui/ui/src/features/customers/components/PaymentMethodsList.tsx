@@ -1,5 +1,6 @@
 import type { PaymentMethod } from '../types';
 import { CreditCard } from 'lucide-react';
+import { StatusBadge } from '../../../components/StatusBadge/StatusBadge';
 
 interface PaymentMethodsListProps {
     items: PaymentMethod[];
@@ -20,7 +21,7 @@ export default function PaymentMethodsList({ items }: PaymentMethodsListProps) {
                             <span className="row-title">{item.type}</span>
                             <span className="row-subtitle">{item.token}</span>
                         </div>
-                        {item.isDefault && <span className="status-badge active">Default</span>}
+                        {item.isDefault && <StatusBadge status="active">Default</StatusBadge>}
                     </div>
                 </li>
             ))}

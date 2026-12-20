@@ -18,6 +18,7 @@ import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { useQueryClient } from '@tanstack/react-query';
 import './PartyListPage.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 const columnHelper = createColumnHelper<PartyUnion>();
 
@@ -141,16 +142,11 @@ export default function PartyListPage() {
                 header: 'Type',
                 cell: (info) => {
                     const value = info.getValue();
-                    const badgeClass = value ? value.toLowerCase() : 'unknown';
                     return (
-                        <button
-                            type="button"
-                            className={`party-type-badge ${badgeClass}`}
-                            aria-label={`Filter by ${value}`}
-                        >
+                        <StatusBadge status={value || 'unknown'}>
                             {value === 'Individual' ? <User size={14} /> : <Building2 size={14} />}
                             {value}
-                        </button>
+                        </StatusBadge>
                     );
                 },
                 size: 140,
@@ -163,9 +159,7 @@ export default function PartyListPage() {
             columnHelper.accessor('status', {
                 header: 'Status',
                 cell: (info) => (
-                    <span className={`status-badge ${info.getValue()}`}>
-                        {info.getValue()}
-                    </span>
+                    <StatusBadge status={info.getValue()} />
                 ),
                 size: 100,
             }),

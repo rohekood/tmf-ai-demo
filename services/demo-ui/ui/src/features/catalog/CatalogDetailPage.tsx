@@ -3,6 +3,7 @@ import { ArrowLeft, Edit, Loader2, Clock, CheckCircle, XCircle, AlertCircle } fr
 import { useCatalog } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './CatalogDetail.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -75,9 +76,7 @@ export default function CatalogDetailPage() {
                                     <span className="label">Lifecycle Status</span>
                                     <div className="value-with-icon">
                                         {getStatusIcon(catalog.lifecycleStatus)}
-                                        <span className={`status-badge ${catalog.lifecycleStatus.toLowerCase()}`}>
-                                            {catalog.lifecycleStatus}
-                                        </span>
+                                        <StatusBadge status={catalog.lifecycleStatus} />
                                     </div>
                                 </div>
                                 <div className="metadata-item">

@@ -29,18 +29,3 @@
     color: #64748b;
 }
 
-/* Status badges */
-.status-badge.prospecting {
-    background: rgba(234, 179, 8, 0.1);
-    color: #eab308;
-}
-
-.status-badge.suspended {
-    background: rgba(249, 115, 22, 0.1);
-    color: #f97316;
-}
-
-.status-badge.deleted {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
-}

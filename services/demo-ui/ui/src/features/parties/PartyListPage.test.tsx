@@ -89,8 +89,8 @@ describe('PartyListPage', () => {
         expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
 
         // Check for Type badges (accessible as buttons)
-        expect(screen.getByRole('button', { name: /individual/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /organization/i })).toBeInTheDocument();
+        expect(screen.getByText('Individual')).toHaveClass('badge-primary');
+        expect(screen.getByText('Organization')).toHaveClass('badge-info');
 
         // Cells
         expect(screen.getByRole('cell', { name: 'John Doe' })).toBeInTheDocument();

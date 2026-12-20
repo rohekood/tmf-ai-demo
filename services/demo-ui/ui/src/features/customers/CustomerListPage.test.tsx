@@ -106,10 +106,9 @@ describe('CustomerListPage', () => {
             </MemoryRouter>
         );
 
-        // Verify that the class name is lowercased
+        // Tone comes from the central map regardless of the value's casing
         const statusBadge = screen.getByText('Active');
-        expect(statusBadge).toHaveClass('status-badge', 'active');
-        expect(statusBadge).not.toHaveClass('Active');
+        expect(statusBadge).toHaveClass('badge', 'badge-success');
     });
 
     it('renders empty state', () => {
