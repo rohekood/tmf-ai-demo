@@ -35,6 +35,10 @@
     {
       "step": "gap-031-dead-code-cleanup waits on Q2 (gap-023-pricing-scope-decision) for the whole task; consider splitting so the dead-code items independent of Q2 are not blocked",
       "done": true
+    },
+    {
+      "step": "Section 10 GAP-031 row: the depends_on column lists only gap-023-pricing-scope-decision (the dependency of gap-031-dead-code-cleanup); say 'gap-031-dead-code-cleanup-general: -' so every task named in the row has its depends_on shown",
+      "done": false
     }
   ]
 }

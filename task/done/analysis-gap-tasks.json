@@ -1,7 +1,7 @@
 {
   "title": "Create a board task for every gap in GAP_ANALYSIS.md",
   "description": "For every GAP-NNN in docs/analysis/GAP_ANALYSIS.md create a task file in task/ with the harness:add-task skill: kebab-case id (prefix gap-NNN-), title, description citing the gap and target doc, area, skill (a project skill where one fits), depends_on between gap tasks as the analysis states, milestone M2 (blockers/majors) or M3 (minors), and a checklist that includes tests and the 100% coverage gate. Gaps already covered by an existing task (coverage-100-*, baselines) are linked, not duplicated. Large gaps are split into tasks one PR can finish. Add a table GAP -> task id to GAP_ANALYSIS.md. The board must validate (harness:validate-task-board).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "task/, docs/analysis/GAP_ANALYSIS.md",
   "skill": "harness:add-task",
@@ -56,7 +56,6 @@
       "rationale": "Remaining transitive-on-question tasks are genuine prerequisites and justified in their own decisions: gap-023-pricing-service (needs Q2 decision), gap-023-tax-calculation (needs the service), gap-031-dead-code-cleanup (HandleUpdatePrice depends on Q2), gap-027-documentation-drift (docs reflect Q1/Q2 answers), gap-002-order-management-step (Q1 answer on gap-025; pricing-service edge is ordering only and reversing it would make the pricing service wait on Q1). Everything else was reversed or removed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-gap-tasks",
     "pr_number": 216,
@@ -64,21 +63,10 @@
     "pushed_at": "2026-12-20T23:48:10Z"
   },
   "review": {
-    "reviewed_at": "2026-12-20T23:46:06Z",
+    "reviewed_at": "2026-12-20T23:49:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Inversion: gap-032-dockerfile-go-version (otherwise ready after gap-003) now depends on gap-023-pricing-service, which is blocked transitively by Q2 (gap-023-pricing-scope-decision), only for go.work ordering. Reverse it: remove gap-023-pricing-service from gap-032 depends_on and add gap-032-dockerfile-go-version to gap-023-pricing-service depends_on (serializes go.work equally; new pricing Dockerfile also gets the settled Go version). If Q2 drops pricing-service nothing is orphaned.",
-        "file": "task/gap-032-dockerfile-go-version.json",
-        "line": 1
-      },
-      {
-        "summary": "Inversion: gap-012-outbox-token-storage (no owner question of its own) depends on gap-010-jwt-roles-scopes-authorization, which carries unanswered Q3, so an unblocked task waits on a blocked one. Its checklist already has its own decide-what-downstream-needs step. Drop gap-010 from gap-012 depends_on and, if file overlap in customer/party needs serializing, make gap-010 depend on gap-012 instead (gap-010 is blocked anyway; it already depends on gap-021-otel, which is after the pkg chain).",
-        "file": "task/gap-012-outbox-token-storage.json",
-        "line": 1
-      }
-    ],
-    "notes": "Round 2. sharedArea serialization verified transitively with no cycles and no missing ids: pkg/ (coverage-100-pkg > gap-006-lib > gap-043 > gap-045 > gap-021-otel > gap-010), docker-compose.yml (gap-024 > gap-003 > gap-023-pricing-service > gap-002), tmf-platform umbrella (gap-003 > gap-028-charts > gap-020 > gap-030 > gap-023-pricing-service), go.work, components/ (every ui-component-* is an ancestor of ui-component-lazy-route and gap-010), docs ANALYSIS/ARCHITECTURE (gap-025 > gap-027). Cite-only classification spot-checked OK for gap-002 (pkg/), gap-019 (per-service charts and main.go, not the umbrella or pkg), gap-018-*, gap-004, gap-014. gap-002 waiting on gap-023-pricing-service is acceptable: gap-002 is itself blocked by Q1 via gap-025 and a pricing-service closed as not needed leaves no orphan. Round-1 follow-up fixes (GAP-018 full ids, gap-002 Q1 dedup) confirmed. Diff vs main is docs/analysis/GAP_ANALYSIS.md plus task JSON only; coverage-100-pkg and ui-component-storybook-repair untouched; analysis-gap-followups only flips a done flag. Validator clean. Non-blocking items in analysis-gap-tasks-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Both round-2 inversions fixed: gap-032 no longer depends on gap-023-pricing-service (reverse edge added), gap-012 no longer depends on gap-010 (gap-010 now depends on gap-012); no cycles. Board-wide scan: exactly five tasks without own question transitively wait on Q-blocked tasks (gap-023-pricing-service, gap-023-tax-calculation, gap-031-dead-code-cleanup, gap-027-documentation-drift, gap-002-order-management-step); each is a genuine prerequisite or accepted ordering-only edge, justified in decisions. gap-031-dead-code-cleanup-general is ready with no shared-area items. gap-010 role-model doc moved to service docs. Section 10 depends_on column matches task JSON (42 of 43 task rows exact; the GAP-031 row lists only the blocked task, tracked as follow-up). go.work, docker-compose.yml and component areas fully ordered. validate_tasks.py clean. Diff is GAP_ANALYSIS.md plus task JSON only."
   }
 }
