@@ -1,0 +1,212 @@
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import PartyListPage from './PartyListPage'
+import * as api from './api'
+
+vi.mock('./api')
+const showToast = vi.fn()
+vi.mock('../../design-system/components/common/Toast', () => ({ useNotification: () => ({ showToast }) }))
+const invalidateQueries = vi.fn()
+vi.mock('@tanstack/react-query', async () => ({
+    ...(await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query')),
+    useQueryClient: () => ({ invalidateQueries }),
+}))
+const getMock = vi.fn()
+vi.mock('../../api/client', () => ({ apiClient: { get: (...a: unknown[]) => getMock(...a) } }))
+
+const john = { id: 'p1', '@type': 'Individual', givenName: 'John', familyName: 'Doe', status: 'Active', identifications: [{ identificationType: 'ID', identificationId: '9' }] }
+const acme = { id: 'p2', '@type': 'Organization', tradingName: 'Acme', status: 'Active' }
+const gone = { id: 'p3', '@type': 'Individual', givenName: 'Gus', familyName: 'Gone', status: 'Deleted', identifications: [] }
+
+const del = vi.fn()
+const purge = vi.fn()
+let deleteMutation: { mutate: typeof del; isPending: boolean }
+
+function setup(data: unknown[] = [john, acme], error: unknown = null) {
+    vi.mocked(api.useParties).mockReturnValue({ data, isLoading: false, error } as never)
+    vi.mocked(api.useDeleteParty).mockReturnValue(deleteMutation as never)
+    vi.mocked(api.usePurgeParty).mockReturnValue({ mutate: purge, isPending: false } as never)
+}
+const renderPage = (entry = '/parties') => render(<MemoryRouter initialEntries={[entry]}><PartyListPage /></MemoryRouter>)
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    deleteMutation = { mutate: del, isPending: false }
+    window.confirm = vi.fn(() => true)
+    setup()
+})
+afterEach(() => vi.useRealTimers())
+
+describe('PartyListPage search and filters', () => {
+    it('only lists Active parties by default, and drops the status filter when showing deleted', () => {
+        renderPage()
+        expect(api.useParties).toHaveBeenLastCalledWith({ status: 'Active' })
+        fireEvent.click(screen.getByLabelText('Show deleted'))
+        expect(api.useParties).toHaveBeenLastCalledWith(undefined)
+    })
+
+    it('searches through the url (q) and combines with show-deleted', () => {
+        renderPage('/parties?q=zed')
+        expect(api.useParties).toHaveBeenLastCalledWith({ search: 'zed', status: 'Active' })
+        fireEvent.click(screen.getByLabelText('Show deleted'))
+        expect(api.useParties).toHaveBeenLastCalledWith({ search: 'zed' })
+    })
+
+    it('submitting the search form sets q, and an empty term clears it', () => {
+        renderPage()
+        const input = screen.getByPlaceholderText(/Search by name/)
+        fireEvent.change(input, { target: { value: 'acme' } })
+        fireEvent.submit(input.closest('form')!)
+        expect(api.useParties).toHaveBeenLastCalledWith({ search: 'acme', status: 'Active' })
+        fireEvent.change(input, { target: { value: '' } })
+        fireEvent.submit(input.closest('form')!)
+        expect(api.useParties).toHaveBeenLastCalledWith({ status: 'Active' })
+    })
+
+    it('shows an error alert', () => {
+        setup([], new Error('nope'))
+        renderPage()
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load parties: nope')
+    })
+})
+
+describe('PartyListPage table', () => {
+    it('renders sparse rows: unknown type badge and No ID', () => {
+        setup([{ id: 'p9', givenName: 'X', familyName: 'Y', status: 'Active' }, acme])
+        const { container } = renderPage()
+        expect(container.querySelector('.party-type-badge.unknown')).toBeInTheDocument()
+        expect(screen.getAllByText('No ID')).toHaveLength(2)
+    })
+
+    it('sorts by name asc then desc, and by identifier using given/trading names', () => {
+        setup([john, acme, { ...john, id: 'p4', givenName: 'Abe', familyName: 'Zed', identifications: [] }])
+        const { container } = renderPage()
+        const order = () => Array.from(container.querySelectorAll('.party-name')).map(e => e.textContent)
+        fireEvent.click(screen.getByText('Name'))
+        expect(order()).toEqual(['Abe Zed', 'Acme', 'John Doe'])
+        fireEvent.click(screen.getByText('Name'))
+        expect(order()).toEqual(['John Doe', 'Acme', 'Abe Zed'])
+        fireEvent.click(screen.getByText('Identifier'))
+        // identifier keys: "Abe" (given), "Acme" (trading), "John" (given)
+        expect(order()).toEqual(['Abe Zed', 'Acme', 'John Doe'])
+    })
+
+    it('deleted parties get a purge action instead of edit/delete', () => {
+        setup([gone])
+        renderPage()
+        expect(screen.queryByTitle('Edit')).not.toBeInTheDocument()
+        expect(screen.queryByTitle('Delete')).not.toBeInTheDocument()
+        expect(screen.getByTitle('Permanently Delete')).toBeInTheDocument()
+    })
+
+    it('purges after confirmation, toasting and refreshing', () => {
+        setup([gone])
+        renderPage()
+        vi.mocked(window.confirm).mockReturnValueOnce(false)
+        fireEvent.click(screen.getByTitle('Permanently Delete'))
+        expect(purge).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByTitle('Permanently Delete'))
+        expect(purge).toHaveBeenCalledWith('p3', expect.any(Object))
+        purge.mock.calls[0][1].onSuccess()
+        expect(showToast).toHaveBeenCalledWith('Party permanently deleted', 'success')
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['parties'] })
+        purge.mock.calls[0][1].onError(new Error('locked'))
+        expect(showToast).toHaveBeenCalledWith('Failed to permanently delete: locked', 'error')
+    })
+})
+
+describe('PartyListPage delete initiation errors', () => {
+    const clickDelete = () => fireEvent.click(screen.getAllByTitle('Delete')[0])
+
+    it('does nothing when the confirmation is declined', () => {
+        vi.mocked(window.confirm).mockReturnValue(false)
+        renderPage()
+        clickDelete()
+        expect(del).not.toHaveBeenCalled()
+    })
+
+    it('explains a 409 conflict, using the server message when present', () => {
+        renderPage()
+        clickDelete()
+        const { onError } = del.mock.calls[0][1]
+        onError({ response: { status: 409, data: 'Has customers' } })
+        expect(showToast).toHaveBeenLastCalledWith('Has customers', 'error')
+        onError({ response: { status: 409 } })
+        expect(showToast).toHaveBeenLastCalledWith('Cannot delete: party has linked customers.', 'error')
+    })
+
+    it('reports other failures with their message', () => {
+        renderPage()
+        clickDelete()
+        del.mock.calls[0][1].onError(new Error('boom'))
+        expect(showToast).toHaveBeenLastCalledWith('Failed to initiate deletion: boom', 'error')
+    })
+})
+
+describe('PartyListPage deletion polling', () => {
+    async function startDelete() {
+        vi.useFakeTimers()
+        renderPage()
+        fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await act(async () => { del.mock.calls[0][1].onSuccess() })
+        expect(showToast).toHaveBeenCalledWith('Deletion initiated...', 'info')
+    }
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+    it('reports success once the party is Deleted', async () => {
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        await startDelete()
+        expect(getMock).toHaveBeenCalledWith('/api/parties/p1')
+        expect(showToast).toHaveBeenLastCalledWith('Party deleted successfully', 'success')
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['parties'] })
+    })
+
+    it('reports failure when the party is still Active', async () => {
+        getMock.mockResolvedValue({ data: { status: 'Active' } })
+        await startDelete()
+        expect(showToast).toHaveBeenLastCalledWith('Deletion failed: Party has active linked customers.', 'error')
+    })
+
+    it('reports any other final status', async () => {
+        getMock.mockResolvedValue({ data: { status: 'Archived' } })
+        await startDelete()
+        expect(showToast).toHaveBeenLastCalledWith('Deletion ended with status: Archived', 'info')
+    })
+
+    it('polls every second while DeletionPending and gives up after 10 retries', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        await startDelete()
+        expect(getMock).toHaveBeenCalledTimes(1)
+        await tick(1000)
+        expect(getMock).toHaveBeenCalledTimes(2)
+        await tick(15000)
+        expect(getMock).toHaveBeenCalledTimes(11) // attempts 0..10
+        expect(showToast).toHaveBeenLastCalledWith('Deletion operation timed out. Please check status manually.', 'info')
+        // the spinner is cleared, so the row can be deleted again
+        expect(within(screen.getAllByRole('row')[1]).getByTitle('Delete')).not.toBeDisabled()
+    })
+
+    it('treats a 404 while polling as deleted', async () => {
+        getMock.mockRejectedValue({ response: { status: 404 } })
+        await startDelete()
+        expect(showToast).toHaveBeenLastCalledWith('Party deleted successfully', 'success')
+    })
+
+    it('logs and toasts other polling errors, including non-object ones', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+        getMock.mockRejectedValue({ response: { status: 500 } })
+        await startDelete()
+        expect(showToast).toHaveBeenLastCalledWith('Error checking deletion status', 'error')
+        err.mockRestore()
+    })
+
+    it('handles a plain string rejection', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+        getMock.mockRejectedValue('offline')
+        await startDelete()
+        expect(err).toHaveBeenCalledWith('Error checking status', 'offline')
+        expect(showToast).toHaveBeenLastCalledWith('Error checking deletion status', 'error')
+        err.mockRestore()
+    })
+})
