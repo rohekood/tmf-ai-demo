@@ -1,7 +1,7 @@
 {
   "title": "UI analysis of demo-ui (architecture, code, BFF boundary)",
   "description": "Analyse services/demo-ui/ui and its BFF boundary (services/demo-ui/bff): routing, feature structure (src/features/*), state and data fetching (react-query, localStorage use), API layer and BFF contracts, auth (Auth0), design system and styling, component hierarchy, error/loading/empty states, accessibility basics, performance (bundle size from yarn build), Storybook coverage, unit test structure and coverage. Compare with docs and the ui-architecture-review skill's expectations. Output docs/analysis/UI_ANALYSIS.md, the base for UI issues and reusable components. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/UI_ANALYSIS.md",
   "skill": "ui-architecture-review",
@@ -58,7 +58,6 @@
       "rationale": "Nothing in the repo records which Storybook major the owners want, so only the pre-bffbcd9 state is stated as fact. Rejected removing the followup item: done:true is the board convention for resolved items."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-ui",
     "pr_number": 210,
@@ -66,16 +65,10 @@
     "pushed_at": "2026-12-20T23:04:22Z"
   },
   "review": {
-    "reviewed_at": "2026-12-20T23:09:30Z",
+    "reviewed_at": "2026-12-20T23:10:39Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/210",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Section 4 open question 2 states project intent as fact ('the intended major is 10 until a deliberate upgrade ... is done'). No evidence of intent exists: it is only that 10.x was the prior state before Dependabot #114. Reword as a recommendation (e.g. 'Recommend pinning/reverting storybook and @storybook/addon-vitest to 10.x, or upgrading all @storybook/* to 11 together; owner to choose') and leave the question open for the owners.",
-        "file": "docs/analysis/UI_ANALYSIS.md",
-        "line": 160
-      }
-    ],
-    "notes": "Round 2: F1 re-grade verified against tmf-gitops ingress (/api,/ws -> bff:8080 for both hosts); F2 wording matches bffbcd9 (only package.json+yarn.lock, 2026-12-20); F7 confirm()=9 and alert()=3 re-grepped; section 0 coverage 1904/1537/769/1749 matches; board validates; only docs/analysis + task files changed, no sharedArea edits. Only blocker is the invented-intent wording."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: open question 2 reworded as fact plus recommendation; VITE_API_URL claim verified (runtime config.js via entrypoint; compose build arg unused by Dockerfile). Followups tracked in analysis-ui-followups."
   }
 }
