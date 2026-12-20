@@ -1,7 +1,7 @@
 {
   "title": "Repair the Storybook build (mixed 10.x/11.x packages)",
   "description": "Storybook cannot be built on main: Dependabot PR #114 moved `storybook` and `@storybook/addon-vitest` to 11.0.7 while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y` and `@storybook/addon-docs` stayed on 10.x, and `yarn build-storybook` fails with `The requested module 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'` (docs/analysis/UI_ANALYSIS.md F2). Every component-extraction task that asks for stories needs a working Storybook, so this comes first. package.json is a sharedArea. If a task from analysis-ui-issues already covers this, close one as a duplicate.\n\nRoot cause: .github/dependabot.yml has an ungrouped npm block (~line 55, directory /services/demo-ui/ui), so Dependabot bumps `storybook` alone; this task also adds a `groups` rule so that cannot recur. .github/dependabot.yml is not under humanMergePaths in .claude/harness.json (only CLAUDE.md, .claude/, .mcp.json, .github/instructions/, .github/workflows/), so this PR does not need a human merge on that account; package.json is a sharedArea, not a human-merge path.\n\nPlan: docs/analysis/REUSABLE_COMPONENTS.md section 0.\n\nOrdering: package.json is a sharedArea and this task is first in the serialized ui-component-* chain (plan: docs/analysis/REUSABLE_COMPONENTS.md, section 0).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock, services/demo-ui/ui/.storybook",
   "skill": "ui-architecture-review",
@@ -34,7 +34,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:28:13Z",
@@ -60,5 +59,12 @@
     "pr_number": 215,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/215",
     "pushed_at": "2026-12-20T23:28:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:30:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/215",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-ran yarn install --immutable, alignment loop, yarn why storybook, build-storybook, lint, build, coverage gate ui (100%); own headless smoke: 36/36 stories load, no error display, no page errors. Only 404 is /api/categories (a story calling the BFF with no backend), not a Storybook asset. vitest peer warning confirmed pre-existing on main (vitest 4.1.11 vs @vitest/* 4.1.8 in main's yarn.lock). yarn.lock diff limited to storybook/chromatic family and their transitives. @chromatic-com/storybook 5.6.1 peer range includes ^11. Dependabot groups syntax valid, in correct npm block. Follow-ups filed in ui-component-storybook-repair-followups."
   }
 }
