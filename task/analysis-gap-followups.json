@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from analysis-gap review",
+  "description": "Non-blocking findings from the review of task analysis-gap (PR #214, https://github.com/rohekood/tmf-ai-demo/pull/214).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/GAP_ANALYSIS.md",
+  "depends_on": [
+    "analysis-gap"
+  ],
+  "checklist": [
+    {
+      "step": "Rebase task/analysis-gap on origin/main (9d0dba4, #212 merged; clean merge-tree) and update GAP_ANALYSIS.md: header baseline is 1a559e6; section 5 GAP-047 and the unverified list item 5 say the 12 ui-component-* tasks are unconfirmed, but task/ui-component-*.json (including ui-component-storybook-repair, which owns GAP-044) now exist on main. Reference them by id and set GAP-044 'Owner task' to ui-component-storybook-repair.",
+      "done": false
+    },
+    {
+      "step": "GAP-009 downgrade reasoning: scripts/rabbitmq-setup-prod.sh sets configure=\"\" while customer-management's listener declares its command queue at startup (listener.go ~62, 'failed to declare queue'). State that the runtime bind only works if the queue already exists with matching arguments (declare then needs no creation) and add the configure permission to the unverified list; the write/read '.*' grant alone does not prove the bind succeeds.",
+      "done": false
+    },
+    {
+      "step": "Section 1 'Corrections' and GAP-033 text: both correctly say no build tags exist. Remove the 'user-reported testcontainers leak' narrative or move it to GAP-045 only, so analysis-gap-tasks does not read it as a finding about this branch.",
+      "done": false
+    },
+    {
+      "step": "GAP-015 evidence: the doc says no golang-migrate import under services/pocv; precise statement is that no non-test code imports it (it is in go.mod and imported by app_test.go and postgres_repo_integration_test.go, so POCV tests apply the SQL migrations while production uses AutoMigrate). Add that detail: tests do not exercise the production schema path.",
+      "done": false
+    },
+    {
+      "step": "analysis-gap-tasks needs owner answers before it can task GAP-002, GAP-025 (Q1), GAP-023 (Q2), GAP-010/029 target (Q3) and the gitops part of GAP-006/009 (Q4). Record Q1-Q4 as task questions on analysis-gap-tasks (or tell it to create those gaps as 'decide X' tasks with a decisions requirement) so the board blocks correctly.",
+      "done": false
+    }
+  ]
+}
