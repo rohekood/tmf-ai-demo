@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 		log.Fatalf("failed to get postgres connection string: %v", err)
 	}
 
-	os.Setenv("DB_URL", connStr)
+	_ = os.Setenv("DB_URL", connStr)
 
 	code := m.Run()
 

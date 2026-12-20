@@ -30,7 +30,6 @@ func TestHandleCreateParty_IndividualPublishCreatedError(t *testing.T) {
 	assert.Contains(t, err.Error(), "pub error")
 }
 
-
 func TestHandleCreateParty_OrgPublishError(t *testing.T) {
 	h, repo, pub := setupHandlerWithMocks()
 	ctx := context.Background()
@@ -44,7 +43,6 @@ func TestHandleCreateParty_OrgPublishError(t *testing.T) {
 	err := h.HandleCreateParty(ctx, amqp.Delivery{Body: body})
 	assert.Error(t, err)
 }
-
 
 // ========== Update Party Error Paths ==========
 

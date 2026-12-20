@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"gorm.io/gorm"
 )
 
 func TestCustomer_TableName(t *testing.T) {
@@ -69,9 +68,4 @@ func TestHooks_BeforeCreate_GeneratesID(t *testing.T) {
 	_ = ci.BeforeCreate(nil)
 	assert.NotEmpty(t, ci.ID)
 	assert.Equal(t, "customer_interactions", ci.TableName())
-}
-
-// Mock DB for hooks that might use it (none currently do, but good practice)
-func mockDB() *gorm.DB {
-	return &gorm.DB{}
 }

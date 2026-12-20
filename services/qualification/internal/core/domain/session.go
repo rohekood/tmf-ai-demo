@@ -29,7 +29,7 @@ type QualifiedOffer struct {
 	OfferingID   string   `json:"offeringId"`
 	OfferingName string   `json:"offeringName"`
 	Price        Price    `json:"price"`
-	PriceType    string   `json:"priceType"` // "generic" | "customer"
+	PriceType    string   `json:"priceType"`   // "generic" | "customer"
 	Eligibility  string   `json:"eligibility"` // "QUALIFIED", "NOT_AVAILABLE"
 	Constraints  []string `json:"constraints,omitempty"`
 }

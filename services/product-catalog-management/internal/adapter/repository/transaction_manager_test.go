@@ -11,7 +11,7 @@ import (
 
 func TestTransactionManager_Run(t *testing.T) {
 	tm := repository.NewTransactionManager(sharedDB)
-	
+
 	err := tm.Run(context.Background(), func(ctx context.Context) error {
 		tx := repository.GetTx(ctx, sharedDB)
 		assert.NotNil(t, tx)

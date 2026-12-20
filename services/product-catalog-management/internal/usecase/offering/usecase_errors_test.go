@@ -126,7 +126,7 @@ func TestListOfferings_AllFilters(t *testing.T) {
 	}
 
 	repo.On("List", ctx, mock.Anything).Return([]*domain.ProductOffering{}, nil)
-	
+
 	_, err := uc.Execute(ctx, ports.ListProductOfferingsInput{Filters: filters})
 	assert.NoError(t, err)
 }
@@ -147,7 +147,7 @@ func TestUpdateOffering_AllFields(t *testing.T) {
 	vf := domain.TimePeriod{StartDateTime: &start, EndDateTime: &end}
 	isBundle := true
 	isSellable := true
-	
+
 	specID := "specId"
 	cats := []string{"catId"}
 	prices := []domain.ProductOfferingPrice{}
@@ -157,9 +157,9 @@ func TestUpdateOffering_AllFields(t *testing.T) {
 	specRepo.On("Get", ctx, specID).Return(&domain.ProductSpecification{ID: specID, LifecycleStatus: "Active"}, nil)
 	repo.On("Update", ctx, mock.Anything).Return(nil)
 	pub.On("PublishProductOfferingUpdated", ctx, mock.Anything).Return(nil)
-	
+
 	// mock spec repo for Create offering? Oh wait, CreateOffering error test didn't test all fields.
-	
+
 	_, err := uc.Execute(ctx, ports.UpdateProductOfferingInput{
 		ID:              "1",
 		Name:            &name,
@@ -192,7 +192,7 @@ func TestCreateOffering_AllFields(t *testing.T) {
 	isBundle := true
 	isSellable := true
 	specID := "specId"
-	
+
 	cats := []string{"catId"}
 	prices := []domain.ProductOfferingPrice{}
 	atts := []domain.Attachment{{Name: "test"}}

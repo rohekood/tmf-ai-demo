@@ -356,7 +356,7 @@ func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {
 	defer func() { _ = ch.Close() }()
 
 	qQual, _ := ch.QueueDeclare("", false, true, true, false, nil)
-	ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
+	_ = ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
 	msgsQual, _ := ch.Consume(qQual.Name, "", true, false, false, false, nil)
 
 	// City = "Nowhere" triggers mock failure
@@ -395,7 +395,7 @@ func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 
 	// 2. Monitor Compensation Event
 	qComp, _ := ch.QueueDeclare("", false, true, true, false, nil)
-	ch.QueueBind(qComp.Name, "cmd.inventory.resource.release", "ex.domain.order", false, nil)
+	_ = ch.QueueBind(qComp.Name, "cmd.inventory.resource.release", "ex.domain.order", false, nil)
 	msgsComp, _ := ch.Consume(qComp.Name, "", true, false, false, false, nil)
 
 	// 3. Checkout

@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from go-format-lint-baseline review",
+  "description": "Non-blocking findings from the review of go-format-lint-baseline (PR #206, https://github.com/rohekood/tmf-ai-demo/pull/206).",
+  "status": "open",
+  "milestone": "M0",
+  "area": "pkg/, services/, tests/e2e",
+  "depends_on": [
+    "go-format-lint-baseline"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management: internal/domain imports tmf/pkg/rabbitmq (and so transitively amqp) only for AuthContextKey, against docs/ARCHITECTURE.md 2.2 (domain must not import amqp). Move the key out of domain: have the transport middleware/extractUser and the outbox publisher use rabbitmq.Key(rabbitmq.HeaderAuthorization) directly (or a neutral shared package), keeping auth_forwarding_test.go green",
+      "done": false
+    },
+    {
+      "step": "Smoke environment: docker compose build fails with BuildKit/buildx on the remote Podman (needs DOCKER_BUILDKIT=0); document or fix",
+      "done": false
+    },
+    {
+      "step": "Smoke environment: scripts/db-init.sql bind mount does not work on remote Podman so databases (e.g. tmf_customer_db) are not created and customer-management crash-loops; make db-init work without a host bind mount (e.g. bake into an image)",
+      "done": false
+    },
+    {
+      "step": "Smoke environment: RabbitMQ exchanges/queues topology is not provisioned at compose up, services race with rabbitmq (connection refused on start); add a topology init or startup retry/healthcheck depends_on",
+      "done": false
+    },
+    {
+      "step": "tests/e2e Test3_UnhappyPath_PaymentDeclined times out waiting for compensation (fails on main too); investigate",
+      "done": false
+    }
+  ]
+}

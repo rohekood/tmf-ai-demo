@@ -120,12 +120,12 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 		}
 		if cmd.SessionID != "" {
 			_, _ = uc.sessionRepo.Create(ctx, &domain.QualificationSession{
-				ID:        cmd.SessionID,
+				ID:         cmd.SessionID,
 				CustomerID: cmd.CustomerID,
-				Address:   cmd.Address,
-				Status:    string(domain.StatusError),
-				CreatedAt: time.Now().UTC(),
-				ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+				Address:    cmd.Address,
+				Status:     string(domain.StatusError),
+				CreatedAt:  time.Now().UTC(),
+				ExpiresAt:  time.Now().UTC().Add(24 * time.Hour),
 			})
 		}
 		return uc.publishResult(ctx, cmd, result)

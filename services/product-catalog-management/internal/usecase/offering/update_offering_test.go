@@ -32,7 +32,7 @@ func TestUpdateOffering_Execute(t *testing.T) {
 			name: "Success: Draft to Active",
 			input: ports.UpdateProductOfferingInput{
 				ID:              offeringID,
-				LifecycleStatus: strPtr(domain.LifecycleStatusActive),
+				LifecycleStatus: new(domain.LifecycleStatusActive),
 			},
 			setupMocks: func() {
 				mockRepo.On("Get", mock.Anything, offeringID).Return(&domain.ProductOffering{
@@ -60,7 +60,7 @@ func TestUpdateOffering_Execute(t *testing.T) {
 			name: "Failure: Invalid Transition (Retired -> Active)",
 			input: ports.UpdateProductOfferingInput{
 				ID:              offeringID,
-				LifecycleStatus: strPtr(domain.LifecycleStatusActive),
+				LifecycleStatus: new(domain.LifecycleStatusActive),
 			},
 			setupMocks: func() {
 				mockRepo.On("Get", mock.Anything, offeringID).Return(&domain.ProductOffering{
@@ -75,7 +75,7 @@ func TestUpdateOffering_Execute(t *testing.T) {
 			name: "Failure: Spec is Retired on Activation",
 			input: ports.UpdateProductOfferingInput{
 				ID:              offeringID,
-				LifecycleStatus: strPtr(domain.LifecycleStatusActive),
+				LifecycleStatus: new(domain.LifecycleStatusActive),
 			},
 			setupMocks: func() {
 				mockRepo.On("Get", mock.Anything, offeringID).Return(&domain.ProductOffering{
@@ -107,9 +107,4 @@ func TestUpdateOffering_Execute(t *testing.T) {
 			}
 		})
 	}
-}
-
-//go:fix inline
-func strPtr(s string) *string {
-	return new(s)
 }

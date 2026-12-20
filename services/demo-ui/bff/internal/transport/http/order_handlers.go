@@ -71,7 +71,7 @@ func (h *OrderHandler) CheckQualification(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -199,7 +199,7 @@ func (h *OrderHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -226,14 +226,14 @@ func (h *OrderHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
 		slog.Error("error publishing add cart item command", "error", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
 
 	// Return the cartId so the UI can persist it in localStorage and use it for
 	// subsequent cart queries and the checkout flow.
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"cartId": cartID})
+	_ = json.NewEncoder(w).Encode(map[string]string{"cartId": cartID})
 }
 
 func (h *OrderHandler) GetCart(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +301,7 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {

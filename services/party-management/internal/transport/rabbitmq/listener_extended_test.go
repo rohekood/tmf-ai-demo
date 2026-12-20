@@ -109,7 +109,7 @@ func TestListener_MessageProcessing(t *testing.T) {
 
 	ch, err := sharedConn.Channel()
 	require.NoError(t, err)
-	defer ch.Close()
+	defer func() { _ = ch.Close() }()
 
 	// Setup valid user header for AuthMiddleware
 	authHeaders := amqp.Table{

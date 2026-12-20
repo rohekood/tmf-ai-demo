@@ -1,0 +1,74 @@
+{
+  "title": "Make Go gofmt, go vet and golangci-lint green on all 9 modules",
+  "description": "Baseline measured 2026-12-20 on main: gofmt -l flags 10 files (customer-management cmd/server/main.go and test.go, demo-ui/bff cmd/server/main.go and middleware_test.go, party-management cmd/server/main.go, main_test.go, handlers_errorpaths_test.go, pocv rabbitmq_handler.go, product-catalog-management transaction_manager_test.go, usecase_errors_test.go). golangci-lint v2.16.0 fails in pkg (2), customer-management (18), demo-ui/bff (5), party-management (5), product-catalog-management (3), shopping-cart (2), tests/e2e (2); pocv and qualification pass. go vet passes everywhere. Fix the code; never disable linters or add blanket nolint. Also look at stray root files test_gorm.go, test_sig_test.go and services/customer-management/test.go: remove them if they are scratch files (record the decision).",
+  "status": "closed",
+  "milestone": "M0",
+  "area": "pkg/, services/, tests/e2e",
+  "skill": "go-lint-validation",
+  "checklist": [
+    {
+      "step": "gofmt -l clean across all modules",
+      "done": true
+    },
+    {
+      "step": "golangci-lint clean in all 9 modules (no new nolint without a justification comment)",
+      "done": true
+    },
+    {
+      "step": "go vet still clean",
+      "done": true
+    },
+    {
+      "step": "go build and existing tests still pass (container-free packages pass; testcontainers packages cannot reach the Podman-mapped ports from this devcontainer: connection refused)",
+      "done": true
+    },
+    {
+      "step": "Decide on scratch files test_gorm.go, test_sig_test.go, services/customer-management/test.go",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T22:11:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted scratch files test_gorm.go, test_sig_test.go, services/customer-management/test.go.",
+      "rationale": "All three are throwaway experiments (package main with ad-hoc main/test, not wired to anything, root files belong to no module). Kept-and-fixed rejected: no value."
+    },
+    {
+      "timestamp": "2026-12-20T22:11:01Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management JWTMiddleware and extractUser now store the Authorization value under domain.AuthContextKey instead of a raw string / function-local type.",
+      "rationale": "Fixes SA1029 properly; the outbox publisher already reads domain.AuthContextKey, so the old keys were never visible to it. Rejected nolint."
+    },
+    {
+      "timestamp": "2026-12-20T22:11:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced //go:fix inline strPtr test helper with the builtin new(expr) (Go 1.26) and removed the helper; removed unused mockDB helper.",
+      "rationale": "govet inline analyzer demands inlining; helpers had no other users."
+    },
+    {
+      "timestamp": "2026-12-20T22:43:33Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management's domain.AuthContextKey is now rabbitmq.Key(rabbitmq.HeaderAuthorization) (typed key from pkg/rabbitmq), shared by JWTMiddleware, extractUser, the outbox publisher and pkg/rabbitmq's injectContextHeaders.",
+      "rationale": "Fixes the review finding (Authorization no longer forwarded to party-management because the typed key differed from the raw 'authorization' string pkg read) while staying SA1029-clean. Rejected: storing the value under two keys (duplication, easy to drift) and keeping a domain-local key plus a second write (same). Cost: the domain package now imports tmf/pkg/rabbitmq for the key only. Proven by auth_forwarding_test.go, which fails with the old domain-local key."
+    }
+  ],
+  "git": {
+    "branch": "task/go-format-lint-baseline",
+    "pr_number": 206,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/206",
+    "pushed_at": "2026-12-20T22:11:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:47:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/206",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: Authorization forwarding fixed (typed key shared by JWTMiddleware, extractUser, outbox publisher and pkg); auth_forwarding_test.go has no build tag, runs in the gate and passes against real RabbitMQ. gofmt/vet/golangci-lint clean in 9 modules; customer-management coverage 87.3% unchanged; only e2e Test3 fails (fails on main too). Smoke artifacts show Authorization reaching party-management (missing party -> 'party nope not found'). .smoke/ not in diff. Non-blocking follow-ups in go-format-lint-baseline-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:50:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt/go vet/golangci-lint across all 9 modules: clean. Re-ran auth_forwarding_test.go: passes against real RabbitMQ; with the pre-fix key (plain contextKey) temporarily restored it fails (Authorization header nil), so it guards the round-1 regression. customer-management coverage 87.3% (unchanged); pkg/rabbitmq and party-management cmd tests pass. Skimmed full diff (gofmt/lint fixes, removed stray scratch files test_gorm.go/test_sig_test.go/test.go); .smoke/ artifacts show Authorization reaching party-management. domain -> pkg/rabbitmq import accepted as non-blocking (domain already imports gorm; no behavioural impact; follow-up filed). Followups file is valid JSON with all 5 items."
+  }
+}

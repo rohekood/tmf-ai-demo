@@ -44,8 +44,8 @@ func TestRun_Success(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	os.Setenv("HTTP_PORT", "0")
-	defer os.Unsetenv("HTTP_PORT")
+	_ = os.Setenv("HTTP_PORT", "0")
+	defer func() { _ = os.Unsetenv("HTTP_PORT") }()
 	envFn := func(s string) string { return "0" } // random port
 
 	dbDialFn := func(dsn string) (*gorm.DB, error) {
@@ -178,4 +178,3 @@ func TestRun_ListenerError(t *testing.T) {
 		t.Fatalf("expected listener error, got %v", err)
 	}
 }
-

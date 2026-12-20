@@ -52,7 +52,7 @@ func TestHandlers_ErrorPaths(t *testing.T) {
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{{ID: "cust-1", Name: "Old"}}, nil).Once()
 	mockRepo.On("PatchCustomer", mock.Anything, "cust-1", mock.Anything).Return(errors.New("patch error")).Once()
 	// No error returned, just logged, but we hit the branch!
-	h.handlePartyUpdated(ctx, PartyEventPayload{ID: "party-1", Type: "Individual", GivenName: "New"})
+	_ = h.handlePartyUpdated(ctx, PartyEventPayload{ID: "party-1", Type: "Individual", GivenName: "New"})
 
 	// 4. handlePartyDeleted Repo Error
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer(nil), errors.New("db error")).Once()
@@ -61,7 +61,7 @@ func TestHandlers_ErrorPaths(t *testing.T) {
 	// 4b. handlePartyDeleted Repo Error (Patch fails)
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{{ID: "cust-1"}}, nil).Once()
 	mockRepo.On("PatchCustomer", mock.Anything, "cust-1", mock.Anything).Return(errors.New("patch error")).Once()
-	h.handlePartyDeleted(ctx, PartyEventPayload{ID: "party-1"})
+	_ = h.handlePartyDeleted(ctx, PartyEventPayload{ID: "party-1"})
 
 	// 5. handlePartyDeletionInitiated Repo Error
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer(nil), errors.New("db error")).Once()

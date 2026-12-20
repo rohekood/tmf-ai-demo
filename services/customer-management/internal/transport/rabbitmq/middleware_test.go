@@ -87,7 +87,7 @@ func TestJWTMiddleware(t *testing.T) {
 		}
 
 		handler := func(ctx context.Context, d amqp.Delivery) error {
-			authVal := ctx.Value("authorization")
+			authVal := ctx.Value(domain.AuthContextKey)
 			assert.Equal(t, "Bearer token123", authVal)
 			return nil
 		}
