@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
 	"github.com/stretchr/testify/assert"
@@ -41,7 +42,7 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 
 	// 2. Publish with Context Headers
 	ctxWithUser := context.WithValue(ctx, domain.UserContextKey, "user-123")
-	ctxWithUser = context.WithValue(ctxWithUser, domain.AuthContextKey, "Bearer token")
+	ctxWithUser = context.WithValue(ctxWithUser, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer token")
 
 	err = pub.Publish(ctxWithUser, "test.headers", payload)
 	require.NoError(t, err)
@@ -58,4 +59,12 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "user-123", headers["user"])
 	assert.Equal(t, "Bearer token", headers["Authorization"])
+}
+
+func TestOutboxPublisher_Publish_UnmarshalablePayload(t *testing.T) {
+	pub := NewOutboxPublisher(NewOutboxRepository(sharedDB))
+
+	err := pub.Publish(context.Background(), "test.bad", func() {})
+
+	require.Error(t, err)
 }

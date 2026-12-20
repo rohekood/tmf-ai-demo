@@ -380,10 +380,10 @@ func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 	// 1. Cart with Expensive Item
 	cartID := uuid.New().String()
 
-	// Seed Catalog
-	_ = ch.ExchangeDeclare("ex.domain.catalog", "topic", true, false, false, false, nil)
+	// Seed Catalog (shopping-cart consumes offering events from the catalog_events exchange)
+	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
 	offeringID := uuid.New().String()
-	s.publish(ch, "ex.domain.catalog", "evt.catalog.offering.created",
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
 		fmt.Sprintf(`{"id": "%s", "price": {"amount": 2000, "currency": "EUR"}}`, offeringID))
 	time.Sleep(100 * time.Millisecond)
 

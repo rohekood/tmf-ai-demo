@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"testing"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -87,7 +88,7 @@ func TestJWTMiddleware(t *testing.T) {
 		}
 
 		handler := func(ctx context.Context, d amqp.Delivery) error {
-			authVal := ctx.Value(domain.AuthContextKey)
+			authVal := ctx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization))
 			assert.Equal(t, "Bearer token123", authVal)
 			return nil
 		}

@@ -7,19 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-
-	"tmf/pkg/rabbitmq"
 )
 
 type contextKey string
 
 const UserContextKey contextKey = "user_id"
-
-// AuthContextKey is the context key under which the caller's Authorization
-// header is stored. It deliberately is the key pkg/rabbitmq reads when
-// injecting AMQP headers on outgoing RPCs (e.g. the party check), so the
-// writer (JWTMiddleware, extractUser) and the reader share one typed key.
-var AuthContextKey = rabbitmq.Key(rabbitmq.HeaderAuthorization)
 
 // CustomerStatus represents the lifecycle state of a customer.
 type CustomerStatus string
