@@ -1,0 +1,77 @@
+{
+  "title": "Create a board task for every gap in GAP_ANALYSIS.md",
+  "description": "For every GAP-NNN in docs/analysis/GAP_ANALYSIS.md create a task file in task/ with the harness:add-task skill: kebab-case id (prefix gap-NNN-), title, description citing the gap and target doc, area, skill (a project skill where one fits), depends_on between gap tasks as the analysis states, milestone M2 (blockers/majors) or M3 (minors), and a checklist that includes tests and the 100% coverage gate. Gaps already covered by an existing task (coverage-100-*, baselines) are linked, not duplicated. Large gaps are split into tasks one PR can finish. Add a table GAP -> task id to GAP_ANALYSIS.md. The board must validate (harness:validate-task-board).",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "task/, docs/analysis/GAP_ANALYSIS.md",
+  "skill": "harness:add-task",
+  "depends_on": [
+    "analysis-gap"
+  ],
+  "checklist": [
+    {
+      "step": "One task per gap (or a split per gap too large for one PR)",
+      "done": true
+    },
+    {
+      "step": "Dependencies between gap tasks set",
+      "done": true
+    },
+    {
+      "step": "No duplicates of existing tasks",
+      "done": true
+    },
+    {
+      "step": "GAP -> task table appended to GAP_ANALYSIS.md",
+      "done": true
+    },
+    {
+      "step": "validate_tasks.py passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:40:14Z",
+      "recorded_by": "task-worker",
+      "decision": "42 gap tasks created (gap-NNN-*); GAP-033..042, 044, 046, 047 mapped to existing tasks without new tasks; existing tasks untouched. Large gaps split: 006 (lib/gitops), 018 (per service), 021 (2), 023 (decision/service/tax), 028 (charts/gitops).",
+      "rationale": "One PR per task. Chained with depends_on where tasks edit the same files or sharedAreas (pkg chain: coverage-100-pkg > gap-006 lib > gap-043 > gap-045 > gap-010/021; docker-compose: after go-format-lint-baseline-followups; charts: gap-028 > gap-020 > gap-030). Q1-Q4 are recorded as unanswered questions on the tasks that need them, not answered. Rejected: editing existing tasks' checklists (two are in flight) and a task per GAP-033..040 (duplicates of coverage-100-*)."
+    },
+    {
+      "timestamp": "2026-12-20T23:44:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1 fixes: serialized every sharedArea chain via depends_on (pkg/: coverage-100-pkg > 006-lib > 043 > 045 > 021-otel > 010; docker-compose.yml: 024 > 003 > 023-pricing > 002; go.work: 023-pricing > 032; components/: ui-component-lazy-route > 010; docs ANALYSIS/ARCHITECTURE: 025 > 027).",
+      "rationale": "Reviewer found tasks touching the same shared area without an order. Tasks that only cite a shared path as a read-only reference (e.g. gap-002, gap-019 citing pkg/rabbitmq or pkg/ in grep results) are not editors and are not chained; rejected chaining them to avoid needless serialization. coverage-100-pkg is not edited (in flight); it is already the head of the pkg chain via gap-006-rabbitmq-dlq-retry-lib."
+    },
+    {
+      "timestamp": "2026-12-20T23:48:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: reversed the gap-032/gap-023-pricing-service and gap-012/gap-010 edges, split gap-031, regenerated the section 10 depends_on column, and audited every non-question task that transitively depends on a question-blocked one.",
+      "rationale": "Remaining transitive-on-question tasks are genuine prerequisites and justified in their own decisions: gap-023-pricing-service (needs Q2 decision), gap-023-tax-calculation (needs the service), gap-031-dead-code-cleanup (HandleUpdatePrice depends on Q2), gap-027-documentation-drift (docs reflect Q1/Q2 answers), gap-002-order-management-step (Q1 answer on gap-025; pricing-service edge is ordering only and reversing it would make the pricing service wait on Q1). Everything else was reversed or removed."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-gap-tasks",
+    "pr_number": 216,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
+    "pushed_at": "2026-12-20T23:48:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:49:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Both round-2 inversions fixed: gap-032 no longer depends on gap-023-pricing-service (reverse edge added), gap-012 no longer depends on gap-010 (gap-010 now depends on gap-012); no cycles. Board-wide scan: exactly five tasks without own question transitively wait on Q-blocked tasks (gap-023-pricing-service, gap-023-tax-calculation, gap-031-dead-code-cleanup, gap-027-documentation-drift, gap-002-order-management-step); each is a genuine prerequisite or accepted ordering-only edge, justified in decisions. gap-031-dead-code-cleanup-general is ready with no shared-area items. gap-010 role-model doc moved to service docs. Section 10 depends_on column matches task JSON (42 of 43 task rows exact; the GAP-031 row lists only the blocked task, tracked as follow-up). go.work, docker-compose.yml and component areas fully ordered. validate_tasks.py clean. Diff is GAP_ANALYSIS.md plus task JSON only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:49:53Z",
+    "verdict": "merge",
+    "notes": "Docs/task-JSON only change (diff vs origin/main: docs/analysis/GAP_ANALYSIS.md + task/*.json); merge-tree clean. Scripted check over 87 tasks: no cycles, all depends_on resolve, gap-032 and gap-012 do not depend on gap-023-pricing-service / gap-010 (reverse holds), exactly 5 transitively question-blocked unblocked tasks each with decisions entries, ready set includes gap-001/014/015/031-general. validate_tasks.py passes. Read gap-001, gap-023-pricing-scope-decision, gap-045: well-formed with checklists, questions and decisions. No code changed, so no coverage/smoke applicable."
+  }
+}

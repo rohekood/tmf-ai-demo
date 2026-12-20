@@ -1,0 +1,39 @@
+{
+  "title": "Remove dead cart price handler unless the Pricing service is built",
+  "description": "Minor. Split: the Q2-independent dead-code items moved to gap-031-dead-code-cleanup-general. This task keeps HandleUpdatePrice (services/shopping-cart rabbitmq_handler.go:55): remove it if the Q2 answer keeps qualification pricing, keep it (record as kept) if the Pricing service is built. Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "skill": "go-lint-validation",
+  "depends_on": [
+    "gap-023-pricing-scope-decision"
+  ],
+  "checklist": [
+    {
+      "step": "Verify HandleUpdatePrice still exists and is unused; apply the Q2 answer (remove it, or record it as kept because the Pricing service consumes cmd.cart.price.update)",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: the Q2 decision (GAP-023) decides whether the cart price path is dead.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: narrowed to the Q2-dependent HandleUpdatePrice; other items moved to gap-031-dead-code-cleanup-general.",
+      "rationale": "Dependency on gap-023-pricing-scope-decision is a genuine prerequisite (the Q2 answer decides whether the handler is dead); this task holds no question of its own."
+    }
+  ]
+}

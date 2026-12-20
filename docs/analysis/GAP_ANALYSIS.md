@@ -40,10 +40,10 @@ listed so the follow-up task `analysis-gap-tasks` links it instead of duplicatin
 ### Blockers
 
 | ID | Gap | Why blocker |
-|---|---|---|
-| GAP-001 | BFF/POCV saga id mismatch: checkout status cannot be resolved | Documented checkout flow's status page can never find its saga (verified) |
-| GAP-002 | Order-management step has no implementation: saga can never reach COMPLETED | Documented saga (design 04) cannot finish (verified) |
-| GAP-003 | `mock-billing` is not deployable (compose, Dockerfile, chart), so the saga stalls at PAYMENT | Checkout stalls on the deployable stack (verified) |
+|---|---|---|---|
+| GAP-001 | BFF/POCV saga id mismatch: checkout status cannot be resolved | Documented checkout flow's status page can never find its saga (verified) | - |
+| GAP-002 | Order-management step has no implementation: saga can never reach COMPLETED | Documented saga (design 04) cannot finish (verified) | - |
+| GAP-003 | `mock-billing` is not deployable (compose, Dockerfile, chart), so the saga stalls at PAYMENT | Checkout stalls on the deployable stack (verified) | - |
 
 ### Corrections to the task context (re-verified today)
 
@@ -414,11 +414,11 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 ## 5. Covered by in-flight work (not new)
 
 | Item | Where | Owner |
-|---|---|---|
-| GAP-046 Smoke environment: compose build under Podman, `scripts/db-init.sql` bind mount, RabbitMQ topology not provisioned at compose up and startup races, `RABBITMQ_AUTO_DECLARE` read only by party-management (CS-F3) | `docker-compose.yml`, services | `task/go-format-lint-baseline-followups.json` (items 2-4). CS-F3 fact: `grep AUTO_DECLARE` finds only `party-management/internal/config/config.go:23` (re-verified). Severity if unowned: major. |
+|---|---|---|---|
+| GAP-046 Smoke environment: compose build under Podman, `scripts/db-init.sql` bind mount, RabbitMQ topology not provisioned at compose up and startup races, `RABBITMQ_AUTO_DECLARE` read only by party-management (CS-F3) | `docker-compose.yml`, services | `task/go-format-lint-baseline-followups.json` (items 2-4). CS-F3 fact: `grep AUTO_DECLARE` finds only `party-management/internal/config/config.go:23` (re-verified). Severity if unowned: major. | - |
 | customer-management domain imports `pkg/rabbitmq` | `internal/domain/customer.go:11` | same task, item 1 (see GAP-018 for the rest of the domain-purity gap) |
 | e2e Test3 investigation | `tests/e2e/e2e_test.go:409` | same task, item 5 (GAP-041) |
-| GAP-047 UI findings UI-F3..UI-F16 (duplicated layout shell, unused documented stack, hand-rolled polling, auth-token race, no error boundary/404, native dialogs, hard-coded "API online", `/ws` not proxied by nginx, two lockfiles, orphan files, large components) and component extraction | `services/demo-ui/ui` | `task/analysis-ui-issues.json` (will create tasks), `task/analysis-reusable-components.json`, and the 12 `ui-component-*` tasks on `main` (`ui-component-app-shell`, `-button`, `-confirm-dialog`, `-deletion-polling`, `-detail-section`, `-form-field`, `-lazy-route`, `-list-scaffold`, `-page-header`, `-state-cards`, `-status-badge`, `-storybook-repair`; listed from `task/` on `9d0dba4`). UI test coverage is already 100%. Severity per UI_ANALYSIS: UI-F3 High, UI-F4..F10 Medium, UI-F1, F11-F16 Low. |
+| GAP-047 UI findings UI-F3..UI-F16 (duplicated layout shell, unused documented stack, hand-rolled polling, auth-token race, no error boundary/404, native dialogs, hard-coded "API online", `/ws` not proxied by nginx, two lockfiles, orphan files, large components) and component extraction | `services/demo-ui/ui` | `task/analysis-ui-issues.json` (will create tasks), `task/analysis-reusable-components.json`, and the 12 `ui-component-*` tasks on `main` (`ui-component-app-shell`, `-button`, `-confirm-dialog`, `-deletion-polling`, `-detail-section`, `-form-field`, `-lazy-route`, `-list-scaffold`, `-page-header`, `-state-cards`, `-status-badge`, `-storybook-repair`; listed from `task/` on `9d0dba4`). UI test coverage is already 100%. Severity per UI_ANALYSIS: UI-F3 High, UI-F4..F10 Medium, UI-F1, F11-F16 Low. | - |
 | Coverage-100 per module | see GAP-033..GAP-040 | `task/coverage-100-*.json` |
 | CI gates | GAP-042 | `task/ci-quality-gates.json` |
 | Follow-ups of analyses | stale line refs in CURRENT_STATE/UI_ANALYSIS | `task/analysis-current-state-followups.json`, `task/analysis-ui-followups.json`, `task/coverage-100-demo-ui-followups.json` |
@@ -472,3 +472,65 @@ grep -rn "order.management|TIMED_OUT|checkout.failed|pocv_checkout" --include=*.
 docker manifest inspect golang:1.27.0
 tmf-gitops: grep -n routingKey bindings.yaml ; grep x-dead-letter */queues.yaml   # read-only
 ```
+
+## 10. GAP -> task mapping
+
+Created by `task/analysis-gap-tasks.json`. Milestone M2 = blocker/major, M3 = minor. "Blocked (Qn)" = the task carries an
+unanswered `questions` entry for owner question Qn (section 7) and is not ready until the user answers; a task that only
+`depends_on` a blocked task is blocked transitively. Gaps owned by an existing task get no new task. No existing task was edited
+(`go-format-lint-baseline-followups` and `ui-component-storybook-repair` are in flight/untouched), so where the owner's checklist does not
+name the gap, that is stated here.
+
+| Gap | Task(s) | State / note | `depends_on` (generated from the task JSON) |
+|---|---|---|---|
+| GAP-001 | `gap-001-saga-id-mismatch` | ready (M2) | - |
+| GAP-002 | `gap-002-order-management-step` | blocked transitively by Q1 (answer recorded on `gap-025-order-to-cash-scope`); also after `gap-023-pricing-service` (compose/go.work ordering) | `gap-025-order-to-cash-scope`, `gap-007-saga-handler-idempotency`, `gap-023-pricing-service` |
+| GAP-003 | `gap-003-mock-billing-deployable` | after `go-format-lint-baseline-followups` (shares `docker-compose.yml`) | `go-format-lint-baseline-followups`, `gap-024-catalog-entrypoint` |
+| GAP-004 | `gap-004-saga-compensation-completes` | after GAP-001, GAP-003; its e2e re-run overlaps item 5 of `go-format-lint-baseline-followups` | `gap-001-saga-id-mismatch`, `gap-003-mock-billing-deployable` |
+| GAP-005 | `gap-005-saga-timeout-monitor` | after GAP-001, GAP-004 | `gap-001-saga-id-mismatch`, `gap-004-saga-compensation-completes` |
+| GAP-006 | `gap-006-rabbitmq-dlq-retry-lib` (after `coverage-100-pkg`); `gap-006-dlq-queue-topology-gitops` | library part ready after pkg coverage; gitops part blocked (Q4) | gap-006-rabbitmq-dlq-retry-lib: `coverage-100-pkg`; gap-006-dlq-queue-topology-gitops: `gap-006-rabbitmq-dlq-retry-lib` |
+| GAP-007 | `gap-007-saga-handler-idempotency` | after GAP-005 (same file) | `gap-005-saga-timeout-monitor` |
+| GAP-008 | `gap-008-catalog-cart-offering-payload` | ready (M2) | - |
+| GAP-009 | `gap-009-customer-get-binding-gitops` | blocked (Q4); includes the unverified runtime-bind check | - |
+| GAP-010 | `gap-010-jwt-roles-scopes-authorization` | blocked (Q3); after the pkg chain (`gap-045`, `gap-021-otel`), `ui-component-lazy-route` and GAP-012; role model documented in service docs, not `docs/ARCHITECTURE.md` | `gap-045-testcontainers-cleanup`, `gap-021-otel-tracing-metrics-all-services`, `ui-component-lazy-route`, `gap-012-outbox-token-storage` |
+| GAP-011 | `gap-011-ws-events-auth-origin` | ready (M2) | - |
+| GAP-012 | `gap-012-outbox-token-storage` | after GAP-013; no longer waits on GAP-010 (GAP-010 now follows GAP-012) | `gap-013-outbox-skip-locked` |
+| GAP-013 | `gap-013-outbox-skip-locked` | after GAP-022 (same worker files) | `gap-022-slog-migration` |
+| GAP-014 | `gap-014-qualification-outbox` | ready (M2) | - |
+| GAP-015 | `gap-015-pocv-golang-migrate` | ready (M2) | - |
+| GAP-016 | `gap-016-audit-current-user` | after GAP-015, GAP-014 | `gap-015-pocv-golang-migrate`, `gap-014-qualification-outbox` |
+| GAP-017 | `gap-017-tx-ownership-gettx` | after GAP-016 | `gap-016-audit-current-user` |
+| GAP-018 | `gap-018-domain-purity-customer-management`, `gap-018-domain-purity-party-management`, `gap-018-domain-purity-shopping-cart`, `gap-018-domain-purity-pocv` | split per service, each after its `coverage-100-*` task; customer-management also after `go-format-lint-baseline-followups` (item 1 is the `pkg/rabbitmq` import, not repeated) | gap-018-domain-purity-customer-management: `go-format-lint-baseline-followups`, `coverage-100-customer-management`; gap-018-domain-purity-party-management: `coverage-100-party-management`; gap-018-domain-purity-shopping-cart: `coverage-100-shopping-cart`; gap-018-domain-purity-pocv: `coverage-100-pocv`, `gap-017-tx-ownership-gettx` |
+| GAP-019 | `gap-019-db-pool-settings` | after GAP-024, GAP-015 | `gap-024-catalog-entrypoint`, `gap-015-pocv-golang-migrate` |
+| GAP-020 | `gap-020-health-endpoints-probes` | after GAP-024, 019, 022 and `gap-028-mock-provider-charts` (shared main.go / umbrella chart) | `gap-024-catalog-entrypoint`, `gap-019-db-pool-settings`, `gap-022-slog-migration`, `gap-028-mock-provider-charts` |
+| GAP-021 | `gap-021-otel-tracing-metrics-all-services`, `gap-021-business-metrics-log-fields` | split (L); after GAP-020 and the pkg chain | gap-021-otel-tracing-metrics-all-services: `gap-020-health-endpoints-probes`, `gap-045-testcontainers-cleanup`; gap-021-business-metrics-log-fields: `gap-021-otel-tracing-metrics-all-services` |
+| GAP-022 | `gap-022-slog-migration` | after GAP-011 (BFF files) | `gap-011-ws-events-auth-origin` |
+| GAP-023 | `gap-023-pricing-scope-decision` (blocked Q2), `gap-023-pricing-service`, `gap-023-tax-calculation` | service and tax follow the decision (service also after GAP-032); if the answer is "keep qualification pricing" they are closed as not needed | gap-023-pricing-service: `gap-023-pricing-scope-decision`, `gap-003-mock-billing-deployable`, `gap-028-mock-provider-charts`, `gap-030-chart-resources-hpa-pdb-netpol`, `gap-032-dockerfile-go-version`; gap-023-tax-calculation: `gap-023-pricing-service` |
+| GAP-024 | `gap-024-catalog-entrypoint` | ready (M3) | - |
+| GAP-025 | `gap-025-order-to-cash-scope` | blocked (Q1) | - |
+| GAP-026 | `gap-026-interface-contract-drift` | after GAP-003, GAP-007 | `gap-003-mock-billing-deployable`, `gap-007-saga-handler-idempotency` |
+| GAP-027 | `gap-027-documentation-drift` | after GAP-002, `gap-023-pricing-scope-decision`, GAP-025 (so blocked while Q1/Q2 are open). Existing `analysis-current-state-followups` does not name CS-F10, so it is not an owner | `gap-002-order-management-step`, `gap-023-pricing-scope-decision`, `gap-025-order-to-cash-scope` |
+| GAP-028 | `gap-028-mock-provider-charts`; `gap-028-mock-provider-gitops` | charts after GAP-003; gitops part blocked (Q4) | gap-028-mock-provider-charts: `gap-003-mock-billing-deployable`; gap-028-mock-provider-gitops: `gap-028-mock-provider-charts` |
+| GAP-029 | `gap-029-anonymous-session-ownership` | blocked (Q3), after GAP-010 | `gap-010-jwt-roles-scopes-authorization` |
+| GAP-030 | `gap-030-chart-resources-hpa-pdb-netpol` | after GAP-020 | `gap-020-health-endpoints-probes` |
+| GAP-031 | `gap-031-dead-code-cleanup-general` (ready); `gap-031-dead-code-cleanup` (only `HandleUpdatePrice`) | general part ready; the `HandleUpdatePrice` part is after `gap-023-pricing-scope-decision` (blocked while Q2 open) | `gap-023-pricing-scope-decision` |
+| GAP-032 | `gap-032-dockerfile-go-version` | after GAP-003 (pocv Dockerfile); `gap-023-pricing-service` follows it (go.work) | `gap-003-mock-billing-deployable` |
+| GAP-033 | existing `coverage-100-pkg` | no new task; `gap-006-rabbitmq-dlq-retry-lib`, `gap-043`, `gap-045` wait for it | - |
+| GAP-034 | existing `coverage-100-customer-management` | no new task | - |
+| GAP-035 | existing `coverage-100-bff` | no new task | - |
+| GAP-036 | existing `coverage-100-party-management` | no new task | - |
+| GAP-037 | existing `coverage-100-pocv` | no new task | - |
+| GAP-038 | existing `coverage-100-product-catalog-management` | no new task | - |
+| GAP-039 | existing `coverage-100-qualification` | no new task | - |
+| GAP-040 | existing `coverage-100-shopping-cart` | no new task | - |
+| GAP-041 | existing `coverage-100-e2e` (coverage) and `go-format-lint-baseline-followups` item 5 (Test3 investigation) | no new task; the likely cause is GAP-004, whose task re-runs Test3. Neither owner's checklist names GAP-004/GAP-041, noted here only | - |
+| GAP-042 | existing `ci-quality-gates` | no new task; covers it fully | - |
+| GAP-043 | `gap-043-cross-service-contract-tests` | after GAP-001, GAP-008, `gap-006-rabbitmq-dlq-retry-lib` | `gap-001-saga-id-mismatch`, `gap-008-catalog-cart-offering-payload`, `gap-006-rabbitmq-dlq-retry-lib` |
+| GAP-044 | existing `ui-component-storybook-repair` | no new task | - |
+| GAP-045 | `gap-045-testcontainers-cleanup` | after `coverage-100-pkg`, GAP-043 | `coverage-100-pkg`, `gap-043-cross-service-contract-tests` |
+| GAP-046 | existing `go-format-lint-baseline-followups` (items 2-4) | covered-only row | - |
+| GAP-047 | existing `analysis-ui-issues`, `analysis-reusable-components`, `ui-component-*` | covered-only row | - |
+
+Owner questions on the board: Q1 on `gap-025-order-to-cash-scope` (`gap-002-order-management-step` takes its answer); Q2 on
+`gap-023-pricing-scope-decision`; Q3 on `gap-010-jwt-roles-scopes-authorization` and `gap-029-anonymous-session-ownership`; Q4 on
+`gap-006-dlq-queue-topology-gitops`, `gap-009-customer-get-binding-gitops` and `gap-028-mock-provider-gitops`. All are unanswered.

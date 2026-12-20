@@ -1,0 +1,41 @@
+{
+  "title": "Fix documentation drift (CS-F10) after the scope decisions",
+  "description": "Minor. Plan docs/plans/FINAL_IMPLEMENTATION_PLAN.md is APPROVED with every box unchecked and lists services/pricing; releases/README.md references a missing releases/flux/; docs/design/04 shows an Order Mgmt participant that does not exist; POSTGRES_STANDARDS.md s.1 names V1__init_schema.up.sql while all services use 000001_*.up.sql (golang-migrate numeric convention); services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 overstates JWT (GAP-010); docs/ARCHITECTURE.md (UI) lists Radix/Virtual/useReducer that are not used (UI-F9). docs/ARCHITECTURE.md and docs/ANALYSIS.md are shared areas and any edit needs the owner decisions Q1/Q2 first. Source: docs/analysis/GAP_ANALYSIS.md GAP-027 (CS-F10). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "docs/, releases/README.md, services/*/docs",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-002-order-management-step",
+    "gap-023-pricing-scope-decision",
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "Each drift item fixed or recorded as intentionally kept, with the doc and line changed",
+      "done": false
+    },
+    {
+      "step": "Plan checkboxes reflect reality; migration naming convention updated in POSTGRES_STANDARDS.md",
+      "done": false
+    },
+    {
+      "step": "No remaining reference to non-existent files/services (link check by grep)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: decisions of GAP-002/023/025 change the target docs; docs/ARCHITECTURE.md and docs/ANALYSIS.md are shared areas and gap-025 also edits them.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: dependency on question-blocked tasks justified.",
+      "rationale": "Genuine prerequisite: the docs must describe the outcomes of the Q1 (gap-025, gap-002) and Q2 (gap-023-pricing-scope-decision) decisions, so they cannot be written before the answers land."
+    }
+  ]
+}

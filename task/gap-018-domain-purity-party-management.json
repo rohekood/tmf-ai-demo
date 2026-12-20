@@ -1,0 +1,41 @@
+{
+  "title": "Remove gorm tags and infrastructure imports from the party-management domain",
+  "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/party-management/internal/domain/{party,outbox}.go carry gorm tags. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/party-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "coverage-100-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Failing/characterisation tests first pin current repository behaviour (read/write round trip) before the refactor",
+      "done": false
+    },
+    {
+      "step": "gorm tags and imports removed from the domain package; DAO structs and mappers in the adapter/infrastructure layer",
+      "done": false
+    },
+    {
+      "step": "go list -deps of the domain package contains no gorm/amqp/gin (checked by a test or script)",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: refactors run after the service's coverage-100 task so 100% tests guard the change.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

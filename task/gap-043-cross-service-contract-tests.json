@@ -1,0 +1,43 @@
+{
+  "title": "Add cross-service contract tests for event/RPC payloads",
+  "description": "Major. docs/ARCHITECTURE.md s.1.5 (integration tests for event flows) and docs/design/04 s.4 (topics and payloads as contracts). CS-F1 (saga id), CS-F4 (offering payload) and GAP-026 survived green per-service suites because each side tests against its own mock (BFF unit tests use mocks, no test crosses the two services, CS s.5.5/6.4); the e2e suite is the only cross-service test. Pin the first two contracts (GAP-001, GAP-008) with shared payload structs in pkg or JSON-schema fixtures exercised by both producer and consumer tests, then a pattern for more. Source: docs/analysis/GAP_ANALYSIS.md GAP-043. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg, services/demo-ui/bff, services/pocv, services/shopping-cart, services/product-catalog-management",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-001-saga-id-mismatch",
+    "gap-008-catalog-cart-offering-payload",
+    "gap-006-rabbitmq-dlq-retry-lib"
+  ],
+  "checklist": [
+    {
+      "step": "Decide shared structs in pkg vs JSON-schema fixtures and record it",
+      "done": false
+    },
+    {
+      "step": "Contract tests for the saga command/status RPC (BFF<->POCV) and the catalog offering event (catalog->cart) run in each module's go test and fail on drift (demonstrate by a mutated field)",
+      "done": false
+    },
+    {
+      "step": "Docs: how to add a contract test",
+      "done": false
+    },
+    {
+      "step": "pkg and touched modules at 100% coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: the two contracts it pins must be fixed first; pkg/ is a shared area, sequenced after gap-006 library work.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

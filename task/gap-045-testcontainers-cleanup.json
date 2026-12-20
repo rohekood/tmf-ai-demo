@@ -1,0 +1,42 @@
+{
+  "title": "Make Go integration tests clean up their containers and document cleanup",
+  "description": "Minor, leak unverified. TESTCONTAINERS_RYUK_DISABLED=true in /workspaces/tmf-solution/.devcontainer/devcontainer.json:78 because rootless Podman cannot run the privileged reaper, so containers can stay on the shared host after failed or interrupted runs. The leak was not reproduced on analysis day. Reproduce first; then ensure every test helper terminates its containers via t.Cleanup/defer/TestMain and document a cleanup command using the label org.testcontainers.lang=go. The devcontainer file is outside this repository (workspace level): do not edit it, only document. Source: docs/analysis/GAP_ANALYSIS.md GAP-045. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "pkg, tests/e2e, services/*/internal (test helpers), docs",
+  "skill": "go-test-coverage-validation",
+  "depends_on": [
+    "coverage-100-pkg",
+    "gap-043-cross-service-contract-tests"
+  ],
+  "checklist": [
+    {
+      "step": "Reproduce or refute a leak (run each module's tests, compare podman ps before/after); record the result as a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Test helpers terminate their containers on pass, fail and panic; test proves the helper's cleanup runs",
+      "done": false
+    },
+    {
+      "step": "Documented cleanup command and the RYUK situation in the testing docs",
+      "done": false
+    },
+    {
+      "step": "pkg and touched modules at 100% coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: pkg/ test helpers are a shared area; sequenced after coverage-100-pkg and the gap-043 pkg changes.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

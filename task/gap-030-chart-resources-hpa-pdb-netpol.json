@@ -1,0 +1,33 @@
+{
+  "title": "Add resources, HPA, PDB and NetworkPolicy to the charts",
+  "description": "Minor (analyst recommendation, docs/KUBERNETES.md states nothing). resources: {} in releases/charts/{bff,customer-management,demo-ui,party-management,pocv}/values.yaml; no HPA/NetworkPolicy/PDB templates (CS s.7.3, carried). No requests/limits and no isolation of RabbitMQ/Postgres traffic. releases/charts/tmf-platform is a shared area. Source: docs/analysis/GAP_ANALYSIS.md GAP-030. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-020-health-endpoints-probes"
+  ],
+  "checklist": [
+    {
+      "step": "Decide per-service requests/limits, HPA defaults (off by default while outbox is single-replica, see GAP-013) and NetworkPolicy rules; record as decisions",
+      "done": false
+    },
+    {
+      "step": "Templates added behind enabled flags; helm lint and helm template render for every chart and the umbrella",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: same chart files as GAP-020 (probes) and the umbrella chart.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

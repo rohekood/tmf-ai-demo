@@ -1,0 +1,37 @@
+{
+  "title": "Replace log.* calls with log/slog in BFF, POCV and catalog",
+  "description": "Minor. docs/architecture/GENERAL_STANDARDS.md s.4 and docs/ARCHITECTURE.md s.1.4 require log/slog. 22 log.Print*/Fatal* calls in the BFF (cmd/server/main.go 10, internal/transport/http/websocket.go 6), 8 in POCV (adapter/handler/rabbitmq_handler.go 7, adapter/worker/outbox_worker.go 1) and 8 in catalog (adapter/worker/outbox_worker.go 6, adapter/publisher/rabbitmq_publisher.go 2) (counts from grep on analysis day; re-count). Unstructured lines in otherwise JSON logs. Source: docs/analysis/GAP_ANALYSIS.md GAP-022. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff, services/pocv, services/product-catalog-management",
+  "skill": "go-lint-validation",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin"
+  ],
+  "checklist": [
+    {
+      "step": "No log.Print*/Fatal*/Panic* remains in non-test code of the three services (grep proves it; consider a lint rule such as forbidigo, recorded as a decision, not weakening existing rules)",
+      "done": false
+    },
+    {
+      "step": "Behaviour-preserving: tests assert the log fields where logs carry meaning",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: BFF main.go/websocket.go are also edited by GAP-011.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

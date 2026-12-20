@@ -1,0 +1,37 @@
+{
+  "title": "Add Helm charts for mock-gis, mock-inventory and mock-billing",
+  "description": "Major. docs/plans/FINAL_IMPLEMENTATION_PLAN.md 2.3 (mock-inventory, mock-gis) and docs/interfaces/*.json require providers for qualification and the saga; releases/charts/ has no chart for mock-gis, mock-inventory or mock-billing (CS s.7.4), so in a cluster Check Availability's GIS/inventory RPCs and the saga's inventory/payment steps have no responder. Absence verified in this repo; cluster state unverified. The tmf-gitops side is gap-028-mock-provider-gitops. releases/charts/tmf-platform is a shared area. Source: docs/analysis/GAP_ANALYSIS.md GAP-028 (charts part). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "releases/charts",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-003-mock-billing-deployable"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether mocks are charted as separate charts or sub-charts of tmf-platform and gated by an enabled flag (default off in prod); record as decisions",
+      "done": false
+    },
+    {
+      "step": "Charts for the three mocks built from the same image/CMD_PATH as compose; helm lint passes for each and the umbrella",
+      "done": false
+    },
+    {
+      "step": "Umbrella tmf-platform dependencies and values updated; Chart.lock regenerated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: needs the deployable mock-billing image (GAP-003); releases/charts/tmf-platform is a shared area.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "title": "Decide pricing architecture: separate Pricing service or qualification-session pricing",
+  "description": "Major, scope decision. docs/design/03 s.1-5 (cart does not price; Pricing reacts to evt.cart.session.updated and answers cmd.cart.price.update with versions, tax, campaigns), plan 3.2 (services/pricing) and docs/design/01 s.2.2 describe a Pricing service; none exists. The cart takes the price from the qualification session (manage_items.go:95-130), cmd.cart.price.update and evt.cart.session.priced have no real consumer/producer (CS s.4.2, s.5.5), TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67) and customer-tier discounts live in qualification (pricing.go:27-83). This task records the answer to Q2 and corrects the docs accordingly (design 03, plan, GAP-027 follow-on); the build is gap-023-pricing-service. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (decision). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docs/design/03_cart_pricing_flow.md, docs/plans",
+  "skill": "harness:add-task",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Owner answer to Q2 recorded on this task and as a decisions entry",
+      "done": false
+    },
+    {
+      "step": "If kept in qualification: docs/design/03, docs/design/01 s.2.2 and the plan corrected, gap-023-pricing-service and gap-023-tax-calculation closed as not needed (or tax retargeted to qualification) with a decisions entry",
+      "done": false
+    },
+    {
+      "step": "If separate service: gap-023-pricing-service and gap-023-tax-calculation confirmed as the work",
+      "done": false
+    },
+    {
+      "step": "validate_tasks.py passes",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q2: Should pricing move to a separate Pricing service (docs/design/03_cart_pricing_flow.md, plan 3.2: cart reacts to evt.cart.session.updated, Pricing answers cmd.cart.price.update, with versions and tax) or is 'price comes from the qualification session' the accepted design (then the docs are corrected instead)? Needed for this task: whether to build a separate Pricing service or accept qualification-session pricing, and which docs to correct.",
+      "context": "Owner question Q2 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ]
+}

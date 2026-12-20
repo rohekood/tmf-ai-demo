@@ -1,0 +1,82 @@
+{
+  "title": "Define roles/scopes and enforce authorization beyond 'has a token'",
+  "description": "Major, L. Only the BFF validates JWTs; customer-management and party-management only require that an Authorization header exists (services/customer-management/internal/transport/rabbitmq/middleware.go:57-84), other services check nothing, the BFF has no role/scope check (CS s.5.7) and the SPA shows /debug to every authenticated user (Sidebar.tsx:123-131). Any authenticated user can run all CRUD, delete parties and read the debug stream (PII). services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 claims more than the code does. No doc defines roles, so the target is undefined (Q3). Split into BFF/UI and backend tasks once the model is answered. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, services/customer-management, services/party-management, pkg",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-045-testcontainers-cleanup",
+    "gap-021-otel-tracing-metrics-all-services",
+    "ui-component-lazy-route",
+    "gap-012-outbox-token-storage"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answer to Q3 recorded: roles/scopes, route-to-role matrix, who may delete parties and read /ws/debug",
+      "done": false
+    },
+    {
+      "step": "Role model documented in the service docs (services/demo-ui/docs, services/customer-management/docs, services/party-management/docs), not in docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: unauthorised role gets 403 on each protected BFF route; backends reject tokens without required scope",
+      "done": false
+    },
+    {
+      "step": "SPA hides /debug and admin actions for unprivileged users",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "UI changes: UI coverage stays 100% (scripts/coverage-gate.sh ui), yarn lint and yarn build pass",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q3: What roles/scopes exist and who may call which BFF route, delete parties or read /ws/debug? No doc defines a role model, so the target of GAP-010 (and the ownership rule of GAP-029) is undefined. Needed for this task: the role/scope model and the route/permission matrix to implement.",
+      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: may touch pkg/ (shared area), sequenced after the pkg chain (coverage-100-pkg, gap-006, gap-043, gap-045).",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:43:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: added depends_on gap-021-otel-tracing-metrics-all-services, ui-component-lazy-route.",
+      "rationale": "pkg/ is a sharedArea touched by both gap-010 and gap-021-otel-tracing-metrics-all-services; the pkg chain is coverage-100-pkg > gap-006-rabbitmq-dlq-retry-lib > gap-043 > gap-045 > gap-021-otel > gap-010 (021 is first because it is needed earlier by the health/metrics line; 010 is L and blocked on owner Q3 anyway). gap-010 also edits services/demo-ui/ui/src/components/layout/Sidebar.tsx (shared components/); the ui-component-* tasks form a single chain (storybook-repair > app-shell > ... > lazy-route) and app-shell rewrites the Sidebar, so it is ordered after the last task of the chain, ui-component-lazy-route, which is safer than only app-shell because later tasks in the chain also edit components/. Rejected: ordering after app-shell only (would still run in parallel with other components/ tasks)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: added depends_on gap-012-outbox-token-storage.",
+      "rationale": "Reversal of the old gap-012 -> gap-010 edge. gap-012 changes what security context the customer/party/catalog consumers receive (claims instead of the raw token); gap-010 enforces roles/scopes on those same consumer middleware paths, so it runs after gap-012. gap-010 is blocked on Q3 anyway, so this costs nothing. No cycle: gap-012 depends only on gap-013 (-> gap-022)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: role-model doc goes in service docs, not docs/ARCHITECTURE.md.",
+      "rationale": "docs/ARCHITECTURE.md is a sharedArea; gap-010 is not ordered against gap-025/gap-027/gap-011 on it. Keeping the doc in services/*/docs avoids the shared area. Rejected: adding depends_on gap-027 (would make gap-010 wait on gap-027, itself blocked on Q1/Q2, for no reason)."
+    }
+  ]
+}
