@@ -44,11 +44,39 @@
       "rationale": "One PR per task. Chained with depends_on where tasks edit the same files or sharedAreas (pkg chain: coverage-100-pkg > gap-006 lib > gap-043 > gap-045 > gap-010/021; docker-compose: after go-format-lint-baseline-followups; charts: gap-028 > gap-020 > gap-030). Q1-Q4 are recorded as unanswered questions on the tasks that need them, not answered. Rejected: editing existing tasks' checklists (two are in flight) and a task per GAP-033..040 (duplicates of coverage-100-*)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/analysis-gap-tasks",
     "pr_number": 216,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
     "pushed_at": "2026-12-20T23:40:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:42:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/216",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pkg/ is a sharedArea but gap-010-jwt-roles-scopes-authorization and gap-021-otel-tracing-metrics-all-services (both list pkg in area, both after gap-045) are not ordered against each other; add depends_on from one to the other",
+        "file": "task/gap-021-otel-tracing-metrics-all-services.json",
+        "line": 1
+      },
+      {
+        "summary": "gap-010 changes services/demo-ui/ui/src/components/layout/Sidebar.tsx (hide /debug) in sharedArea components/ but is not serialized with the ui-component-* chain (ui-component-app-shell rewrites Sidebar); add depends_on on the last ui-component task or ui-component-app-shell",
+        "file": "task/gap-010-jwt-roles-scopes-authorization.json",
+        "line": 1
+      },
+      {
+        "summary": "docker-compose.yml is a sharedArea: gap-024-catalog-entrypoint edits docker-compose build refs and gap-002-order-management-step wires the order step into compose, neither ordered against gap-003 / gap-023-pricing-service (or go-format-lint-baseline-followups); add depends_on",
+        "file": "task/gap-024-catalog-entrypoint.json",
+        "line": 1
+      },
+      {
+        "summary": "pkg/ also touched by in-flight go-format-lint-baseline-followups item 1 (pkg/rabbitmq AuthContextKey move); gap-006-rabbitmq-dlq-retry-lib, gap-010, gap-043, gap-045 are not ordered after it (coverage-100-pkg only depends on go-format-lint-baseline)",
+        "file": "task/gap-006-rabbitmq-dlq-retry-lib.json",
+        "line": 1
+      }
+    ],
+    "notes": "Coverage complete (45/45 index gaps mapped, 046/047 covered-only), 42 tasks, no cycles, validator clean, no existing task edited, 0 behind origin/main. Only blocking: sharedArea serialization gaps. Non-blocking items tracked in analysis-gap-tasks-followups."
   }
 }

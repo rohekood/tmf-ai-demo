@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from analysis-gap-tasks review",
+  "description": "Non-blocking findings from the review of PR #216 (analysis-gap-tasks, https://github.com/rohekood/tmf-ai-demo/pull/216).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "task/, docs/analysis/GAP_ANALYSIS.md",
+  "depends_on": [
+    "analysis-gap-tasks"
+  ],
+  "checklist": [
+    {
+      "step": "Q4 (gap-006-dlq-queue-topology-gitops, gap-009-customer-get-binding-gitops, gap-028-mock-provider-gitops) is a process question the worker could decide: workspace CLAUDE.md says each repository has its own board, so gitops changes belong on the tmf-gitops board. Reword as a decision or answer it so the S-sized gap-009 is not blocked on the user",
+      "done": false
+    },
+    {
+      "step": "Section 10 GAP-018 row abbreviates task ids ('-party-management', '-pocv', '-shopping-cart') and GAP-043/045 appear only in other rows; write the full task ids so the table is greppable",
+      "done": false
+    },
+    {
+      "step": "gap-002-order-management-step carries the same Q1 text as gap-025 although it already depends on gap-025; drop the duplicate question or reference gap-025's answer",
+      "done": false
+    },
+    {
+      "step": "gap-010 is L and unsplit; once Q3 is answered split it into BFF/UI and backend tasks as its description says",
+      "done": false
+    }
+  ]
+}
