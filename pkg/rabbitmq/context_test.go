@@ -30,6 +30,38 @@ func TestInjectContextHeaders(t *testing.T) {
 			},
 		},
 		{
+			name: "Typed context keys and user id",
+			ctx: func() context.Context {
+				ctx := context.Background()
+				ctx = context.WithValue(ctx, Key(HeaderCorrelationID), "from-key")
+				ctx = context.WithValue(ctx, ContextKeyCorrelationID, "from-typed-key")
+				ctx = context.WithValue(ctx, Key(HeaderUserID), "u-1")
+				ctx = context.WithValue(ctx, ContextKeyUser, "alice")
+				return ctx
+			}(),
+			expected: amqp.Table{
+				HeaderCorrelationID: "from-typed-key", // ContextKeyCorrelationID overrides
+				HeaderUserID:        "u-1",
+				HeaderUser:          "alice",
+			},
+		},
+		{
+			name: "Plain string authorization key overrides typed key",
+			ctx: func() context.Context {
+				ctx := context.WithValue(context.Background(), Key(HeaderAuthorization), "Bearer typed")
+				return context.WithValue(ctx, "authorization", "Bearer plain") //nolint:staticcheck // services use the plain string key
+			}(),
+			expected: amqp.Table{HeaderAuthorization: "Bearer plain"},
+		},
+		{
+			name: "Non-string values are ignored",
+			ctx: func() context.Context {
+				ctx := context.WithValue(context.Background(), Key(HeaderCorrelationID), 42)
+				return context.WithValue(ctx, Key(HeaderAuthorization), []byte("x"))
+			}(),
+			expected: amqp.Table{},
+		},
+		{
 			name:     "No headers",
 			ctx:      context.Background(),
 			expected: amqp.Table{},
@@ -53,6 +85,12 @@ func TestInjectContextHeaders(t *testing.T) {
 			assert.Equal(t, tt.expected, got)
 		})
 	}
+}
+
+func TestExtractContextHeaders_IgnoresNonStringValues(t *testing.T) {
+	ctx := extractContextHeaders(amqp.Table{"n": int32(5), "s": "v"})
+	assert.Equal(t, "v", ctx.Value(Key("s")))
+	assert.Nil(t, ctx.Value(Key("n")))
 }
 
 func TestExtractContextHeaders(t *testing.T) {

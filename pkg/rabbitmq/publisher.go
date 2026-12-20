@@ -25,7 +25,11 @@ type rabbitPublisher struct {
 }
 
 func NewPublisher(url string) (Publisher, error) {
-	conn, err := amqp.Dial(url)
+	return newPublisher(amqp.Dial, url)
+}
+
+func newPublisher(dial func(string) (*amqp.Connection, error), url string) (Publisher, error) {
+	conn, err := dial(url)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect: %w", err)
 	}

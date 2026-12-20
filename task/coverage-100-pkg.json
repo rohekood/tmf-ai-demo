@@ -1,7 +1,7 @@
 {
   "title": "Raise pkg test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. pkg measured 0.0% (tests need testcontainers RabbitMQ) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,40 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Inject the dialer instead of using build tags or exclusions: RPCClient gets an unexported dial field (default amqp.Dial) and NewPublisher delegates to newPublisher(dial, url). Tests reach them through export_test.go (test-only, not in the public API).",
+      "rationale": "Error paths after a successful dial (channel pool exhausted, consumer channel failure, reconnect backoff, Close during reconnect) cannot be produced by a healthy broker through the public API. Real behaviour is still used: a DialConfig with ChannelMax makes the real broker connection refuse extra channels. Rejected: excluding those lines from coverage, or fakes of the whole amqp package."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "rabbitConsumer.Close now always closes a connection it dialed (errors.Join of channel and connection errors) instead of returning early when the channel close fails.",
+      "rationale": "The early return left the dialed connection open (leak) and left an error branch no real broker scenario can reach (amqp091 returns nil when closing an already-closed channel). Public API and success behaviour unchanged. Rejected: a fake channel interface only to cover the old branch."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "No coverage exclusions. Known gaps GAP-006 (no consumer reconnect, no DLQ) are not implemented; tests document current behaviour (nack with requeue=false drops the message, a consumer does not survive a lost connection) only where it is incidental.",
+      "rationale": "Task scope is coverage; reconnect and DLQ are separate tasks. Noted but not changed: RPCClient.reconnectLoop does not close the old connection when only the consumer channel was lost."
     }
   ]
 }

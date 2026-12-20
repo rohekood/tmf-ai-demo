@@ -81,6 +81,7 @@ func (p *channelPool) drain() {
 // RPCClient handles Request-Reply messaging over RabbitMQ with automatic reconnection.
 type RPCClient struct {
 	url        string
+	dial       func(url string) (*amqp.Connection, error) // amqp.Dial unless a test injects another
 	replyQueue string
 	exchange   string
 	poolSize   int
@@ -124,6 +125,7 @@ func WithPoolSize(n int) RPCClientOption {
 func NewRPCClient(url string, opts ...RPCClientOption) (*RPCClient, error) {
 	client := &RPCClient{
 		url:      url,
+		dial:     amqp.Dial,
 		exchange: "",
 		done:     make(chan struct{}),
 	}
@@ -146,7 +148,7 @@ func NewRPCClient(url string, opts ...RPCClientOption) (*RPCClient, error) {
 
 // connect dials, creates the pool and consumer channel, and installs them under connMu write lock.
 func (c *RPCClient) connect() error {
-	conn, err := amqp.Dial(c.url)
+	conn, err := c.dial(c.url)
 	if err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}

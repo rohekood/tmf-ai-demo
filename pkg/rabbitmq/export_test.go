@@ -1,0 +1,58 @@
+package rabbitmq
+
+import (
+	"context"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+// Test-only access to internals so error paths can be driven deterministically.
+
+// Dialer is the connection factory type used by RPCClient and the publisher.
+type Dialer = func(url string) (*amqp.Connection, error)
+
+// WithDialer replaces amqp.Dial in an RPCClient.
+func WithDialer(d Dialer) RPCClientOption {
+	return func(c *RPCClient) { c.dial = d }
+}
+
+// NewPublisherDial builds a Publisher with an injected dialer.
+func NewPublisherDial(d Dialer, url string) (Publisher, error) { return newPublisher(d, url) }
+
+// NewBareRPCClient returns a client that never connected.
+func NewBareRPCClient() *RPCClient { return &RPCClient{done: make(chan struct{})} }
+
+// Connect exposes RPCClient.connect.
+func (c *RPCClient) Connect() error { return c.connect() }
+
+// ConsumerChannel returns the channel used for replies and RPC publishes.
+func (c *RPCClient) ConsumerChannel() *amqp.Channel {
+	c.connMu.RLock()
+	defer c.connMu.RUnlock()
+	return c.consumerCh
+}
+
+// PoolAcquire takes a channel out of the fire-and-forget pool.
+func (c *RPCClient) PoolAcquire(ctx context.Context) (*amqp.Channel, error) {
+	return c.pool.acquire(ctx)
+}
+
+// PoolRelease puts a channel back into the fire-and-forget pool.
+func (c *RPCClient) PoolRelease(ch *amqp.Channel) { c.pool.release(ch) }
+
+// ChannelPool is the exported alias of channelPool.
+type ChannelPool = channelPool
+
+// NewChannelPool exposes newChannelPool.
+func NewChannelPool(conn *amqp.Connection, size int) (*ChannelPool, error) {
+	return newChannelPool(conn, size)
+}
+
+// Acquire exposes channelPool.acquire.
+func (p *channelPool) Acquire(ctx context.Context) (*amqp.Channel, error) { return p.acquire(ctx) }
+
+// Release exposes channelPool.release.
+func (p *channelPool) Release(ch *amqp.Channel) { p.release(ch) }
+
+// ConsumerConn returns the connection held by a Consumer built by this package.
+func ConsumerConn(c Consumer) *amqp.Connection { return c.(*rabbitConsumer).conn }
