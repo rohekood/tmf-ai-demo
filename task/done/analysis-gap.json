@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2, docs-only (no smoke run). Diff vs origin/main: GAP_ANALYSIS.md + task JSON only. GAP-044 owner ui-component-storybook-repair; GAP-047 lists the 12 ui-component-* ids; no 'unconfirmed' left. Owner column cross-checked against task/ and task/done/: no duplicates or misses. GAP-015 verified by grep (only app_test.go:12 and postgres_repo_integration_test.go:12 import golang-migrate; app.go:47 AutoMigrate). GAP-009 caveat verified: listener uses QueueDeclarePassive (listener.go:51,61,87) and QueueBind needs write on queue and read on exchange; still unverified at runtime, major. Header 9d0dba4 / code on 1a559e6; severity table tallies 3/21/21. Followups: items 1,2,4 done; 3,5 open. validate_tasks.py clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:30:30Z",
+    "verdict": "merge",
+    "notes": "Round 2. Diff vs origin/main is only GAP_ANALYSIS.md plus task JSON; merge-tree clean; validate_tasks.py clean (41 files). GAP-044 owner ui-component-storybook-repair, no 'unconfirmed' left, GAP-047 lists the 12 ui-component-* ids. Owner 'none' spot-checks (GAP-005,006,010,011,020) match no task on board. GAP-015 text matches grep (only 2 test files import golang-migrate; app.go:47 AutoMigrate). GAP-009 caveat present, still unverified/major. Severity 3/21/21. Docs-only, no code changed, so coverage/checks/smoke not re-run (identical to main). Minor nit: GAP-009 cites listener.go:67 for QueueDeclarePassive; actual lines 51/61/87."
   }
 }
