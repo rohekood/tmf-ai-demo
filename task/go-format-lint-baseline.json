@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:11:01Z",
@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "Replaced //go:fix inline strPtr test helper with the builtin new(expr) (Go 1.26) and removed the helper; removed unused mockDB helper.",
       "rationale": "govet inline analyzer demands inlining; helpers had no other users."
+    },
+    {
+      "timestamp": "2026-12-20T22:43:33Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management's domain.AuthContextKey is now rabbitmq.Key(rabbitmq.HeaderAuthorization) (typed key from pkg/rabbitmq), shared by JWTMiddleware, extractUser, the outbox publisher and pkg/rabbitmq's injectContextHeaders.",
+      "rationale": "Fixes the review finding (Authorization no longer forwarded to party-management because the typed key differed from the raw 'authorization' string pkg read) while staying SA1029-clean. Rejected: storing the value under two keys (duplication, easy to drift) and keeping a domain-local key plus a second write (same). Cost: the domain package now imports tmf/pkg/rabbitmq for the key only. Proven by auth_forwarding_test.go, which fails with the old domain-local key."
     }
   ],
   "git": {
