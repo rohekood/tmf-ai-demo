@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: Authorization forwarding fixed (typed key shared by JWTMiddleware, extractUser, outbox publisher and pkg); auth_forwarding_test.go has no build tag, runs in the gate and passes against real RabbitMQ. gofmt/vet/golangci-lint clean in 9 modules; customer-management coverage 87.3% unchanged; only e2e Test3 fails (fails on main too). Smoke artifacts show Authorization reaching party-management (missing party -> 'party nope not found'). .smoke/ not in diff. Non-blocking follow-ups in go-format-lint-baseline-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:50:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt/go vet/golangci-lint across all 9 modules: clean. Re-ran auth_forwarding_test.go: passes against real RabbitMQ; with the pre-fix key (plain contextKey) temporarily restored it fails (Authorization header nil), so it guards the round-1 regression. customer-management coverage 87.3% (unchanged); pkg/rabbitmq and party-management cmd tests pass. Skimmed full diff (gofmt/lint fixes, removed stray scratch files test_gorm.go/test_sig_test.go/test.go); .smoke/ artifacts show Authorization reaching party-management. domain -> pkg/rabbitmq import accepted as non-blocking (domain already imports gorm; no behavioural impact; follow-up filed). Followups file is valid JSON with all 5 items."
   }
 }
