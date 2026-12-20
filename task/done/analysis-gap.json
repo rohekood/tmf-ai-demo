@@ -1,0 +1,77 @@
+{
+  "title": "Gap analysis: target (docs) vs current implementation",
+  "description": "Compare docs/analysis/CURRENT_STATE.md against the target defined in docs/ARCHITECTURE.md, docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md, docs/architecture/*_STANDARDS.md, docs/design/*.md, docs/interfaces/*.json, docs/plans/*.md and each service's docs/. Also gaps against the repository rules: 100% coverage on all code, tests for every functionality, CI quality gates (CI today builds and releases but runs no lint/test gates). For every gap: id (GAP-NNN), area/service, expected (with doc reference), actual (with code reference), impact, severity (blocker/major/minor), size estimate, dependencies on other gaps. Output docs/analysis/GAP_ANALYSIS.md. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/GAP_ANALYSIS.md",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "analysis-current-state"
+  ],
+  "checklist": [
+    {
+      "step": "Read every target doc listed",
+      "done": true
+    },
+    {
+      "step": "Run service-architecture-review per service",
+      "done": true
+    },
+    {
+      "step": "Check repository-rule gaps (coverage, tests, CI gates)",
+      "done": true
+    },
+    {
+      "step": "Number every gap GAP-NNN with severity, size and dependencies",
+      "done": true
+    },
+    {
+      "step": "Write docs/analysis/GAP_ANALYSIS.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:25:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The report states that no Go file has a build tag, contradicting the task context that integration-tagged tests are excluded from the coverage gate. It also splits the Go coverage shortfall into one GAP per module, linked to the existing coverage-100-* tasks.",
+      "rationale": "git grep for go:build finds nothing, and pkg consumer.go/publisher.go are 0% because no test calls them. One umbrella gap was rejected so analysis-gap-tasks can link each module to its own task."
+    },
+    {
+      "timestamp": "2026-12-20T23:25:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Blockers are limited to GAP-001 (saga id mismatch), GAP-002 (no order management) and GAP-003 (mock-billing not deployable). CI gates and the e2e failure are rated major.",
+      "rationale": "Blocker was defined as a documented core flow that cannot work on the deployable stack. CI and e2e are rule and quality gaps with workarounds."
+    },
+    {
+      "timestamp": "2026-12-20T23:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept GAP-009 at major and severity totals at 3/21/21; GAP-027 owner left as 'covers CS-F10'.",
+      "rationale": "configure=\"\" with passive declare leaves the self-bind unverified, so the downgrade condition is not met. Rejected downgrading to minor on reasoning alone. No other task on main owns a gap beyond those already listed (matched against task/*.json and task/done/*.json)."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-gap",
+    "pr_number": 214,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/214",
+    "pushed_at": "2026-12-20T23:27:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:29:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/214",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2, docs-only (no smoke run). Diff vs origin/main: GAP_ANALYSIS.md + task JSON only. GAP-044 owner ui-component-storybook-repair; GAP-047 lists the 12 ui-component-* ids; no 'unconfirmed' left. Owner column cross-checked against task/ and task/done/: no duplicates or misses. GAP-015 verified by grep (only app_test.go:12 and postgres_repo_integration_test.go:12 import golang-migrate; app.go:47 AutoMigrate). GAP-009 caveat verified: listener uses QueueDeclarePassive (listener.go:51,61,87) and QueueBind needs write on queue and read on exchange; still unverified at runtime, major. Header 9d0dba4 / code on 1a559e6; severity table tallies 3/21/21. Followups: items 1,2,4 done; 3,5 open. validate_tasks.py clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:30:30Z",
+    "verdict": "merge",
+    "notes": "Round 2. Diff vs origin/main is only GAP_ANALYSIS.md plus task JSON; merge-tree clean; validate_tasks.py clean (41 files). GAP-044 owner ui-component-storybook-repair, no 'unconfirmed' left, GAP-047 lists the 12 ui-component-* ids. Owner 'none' spot-checks (GAP-005,006,010,011,020) match no task on board. GAP-015 text matches grep (only 2 test files import golang-migrate; app.go:47 AutoMigrate). GAP-009 caveat present, still unverified/major. Severity 3/21/21. Docs-only, no code changed, so coverage/checks/smoke not re-run (identical to main). Minor nit: GAP-009 cites listener.go:67 for QueueDeclarePassive; actual lines 51/61/87."
+  }
+}
