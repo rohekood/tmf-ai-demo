@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3: open question 2 reworded as fact plus recommendation; VITE_API_URL claim verified (runtime config.js via entrypoint; compose build arg unused by Dockerfile). Followups tracked in analysis-ui-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:11:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn build in services/demo-ui/ui: 1915 modules, 61 JS chunks, dist 1.1M, entry 478.82 kB/147.35 kB gzip and other chunk sizes match section 9. Spot-checked F3, F6, F7 (12 dialog sites at the cited lines: 9 confirm, 3 alert), F8 and the F9 radix/virtual claim against code: all accurate. Unverified items are labelled. Diff vs origin/main is docs/analysis/UI_ANALYSIS.md plus task JSON only; analysis-ui-followups.json is valid JSON."
   }
 }
