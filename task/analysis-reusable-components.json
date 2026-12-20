@@ -44,5 +44,11 @@
       "rationale": "No board task covered the Storybook break (UI_ANALYSIS F2) and stories are required by every extraction; package.json and src/components/ are sharedAreas so tasks must be serialized. Rejected: fixing Storybook here (package.json is a sharedArea, out of scope for a docs task) and parallel tasks with only a shared dependency (would allow concurrent edits to src/components/). Also rejected: tasks for pickers and date helpers (not enough evidence of duplication, listed in the doc instead)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-reusable-components",
+    "pr_number": 212,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/212",
+    "pushed_at": "2026-12-20T23:16:58Z"
+  }
 }
