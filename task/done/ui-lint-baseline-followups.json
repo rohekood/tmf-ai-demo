@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from ui-lint-baseline review",
+  "description": "Non-blocking findings from the review of ui-lint-baseline (PR #204, https://github.com/rohekood/tmf-ai-demo/pull/204).",
+  "status": "closed",
+  "milestone": "M0",
+  "area": "services/demo-ui/ui",
+  "depends_on": [
+    "ui-lint-baseline"
+  ],
+  "checklist": [
+    {
+      "step": "Fix flaky 5s timeout in PartyFormPage.sections.test.tsx 'removes an item from every section' (failed once under vitest --coverage load, passed on rerun): raise timeout or speed up the test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T22:16:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Sped up the test (plain DOM queries) instead of raising the 5s timeout.",
+      "rationale": "Time was dominated by repeated getAllByRole('button') / getByRole accessibility-tree queries over the whole form, amplified by coverage instrumentation (2.6-3.3s under coverage). querySelectorAll on button.btn-icon--danger and button text brings it to ~0.4s under coverage. Rejected raising the timeout: it would hide the cost."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-lint-baseline-followups",
+    "pr_number": 207,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/207",
+    "pushed_at": "2026-12-20T22:16:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:18:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/207",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. File alone 3x (10/10) and full suite with coverage 3x (304/304, All files 71.6/81.38/66.71/71.91 each run) on final head. Assertions preserved: 6 danger buttons asserted, all six empty-state texts asserted. yarn lint 0 errors, 3 coverage/ warnings. No smoke run (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:19:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran PartyFormPage.sections.test.tsx (10/10), full vitest coverage run (304/304, All files 71.6/81.38/66.71/71.91), yarn lint (0 errors, 3 coverage/ warnings). Read the diff: one test file changed, assertions kept (6 danger buttons, empty-state texts). buttons.find takes first regex match; acceptable since the count of 6 danger buttons guards that each add click added a section. No smoke (test-only)."
+  }
+}

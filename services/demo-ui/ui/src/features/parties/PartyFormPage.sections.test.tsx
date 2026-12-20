@@ -126,14 +126,16 @@ describe('PartyFormPage repeatable sections', () => {
         setup();
         renderNew();
         const adds = [/add contact/i, /add id/i, /add exemption/i, /add reference/i, /add attachment/i, /add relationship/i];
-        adds.forEach((re) => fireEvent.click(screen.getByRole('button', { name: re })));
+        const buttons = Array.from(document.querySelectorAll<HTMLElement>('button'));
+        adds.forEach((re) => fireEvent.click(buttons.find((b) => re.test(b.textContent ?? ''))!));
 
         // Every section now has a delete (danger icon) button; remove them all.
-        let danger = screen.getAllByRole('button').filter((b) => b.className.includes('btn-icon--danger'));
-        expect(danger.length).toBe(6);
-        while (danger.length > 0) {
-            fireEvent.click(danger[0]);
-            danger = screen.getAllByRole('button').filter((b) => b.className.includes('btn-icon--danger'));
+        // Plain DOM queries: repeated getAllByRole('button') over the whole form is
+        // slow (accessibility-tree computation) and made this test flaky under coverage load.
+        const dangerButtons = () => Array.from(document.querySelectorAll<HTMLElement>('button.btn-icon--danger'));
+        expect(dangerButtons().length).toBe(6);
+        while (dangerButtons().length > 0) {
+            fireEvent.click(dangerButtons()[0]);
         }
 
         expect(screen.getByText('No contact mediums added')).toBeInTheDocument();
