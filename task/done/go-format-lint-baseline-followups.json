@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from go-format-lint-baseline review",
   "description": "Non-blocking findings from the review of go-format-lint-baseline (PR #206, https://github.com/rohekood/tmf-ai-demo/pull/206).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "pkg/, services/, tests/e2e",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:20:31Z",
@@ -73,5 +72,31 @@
     "pr_number": 213,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/213",
     "pushed_at": "2026-12-20T23:20:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:37:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/213",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Keep scripts/rabbitmq/definitions.json in sync with tmf-gitops clusters/dev/release/rabbitmq: it is hand-copied (vhost / instead of tmf) with no generator script or CI drift check; add a script or check that regenerates/compares it (and note guest/guest dev-only in a README beside it)"
+      },
+      {
+        "summary": "party-management: auto-declare mode (RABBITMQ_AUTO_DECLARE=true) declares party queues with different arguments than the gitops topology (PRECONDITION_FAILED), and the other services in docker-compose.yml still run auto-declare=true on top of the pre-provisioned topology; align the services' declare args with gitops (or set auto-declare false everywhere in compose) so dev matches production"
+      },
+      {
+        "summary": "Services do not reconnect to RabbitMQ after a broker restart: after docker restart tmf-rabbitmq (healthy again) every queue had 0 consumers and the services stayed up but idle; add reconnect handling in pkg/rabbitmq consumers or fail fast so the restart policy recovers them"
+      },
+      {
+        "summary": "tests/e2e Test3 seeds a hand-made offering event {id, price:{amount,currency}} while product-catalog-management publishes ProductOffering with productOfferingPrice[] (no top-level price) to catalog_events and shopping-cart's HandleCatalogEvent reads price.amount (CURRENT_STATE F4): add a contract test feeding a real catalog event into the cart handler, and fix the shape mismatch"
+      },
+      {
+        "summary": "docs/ARCHITECTURE.md 2.2: customer-management internal/domain still imports gorm.io/gorm (domain must stay infrastructure-free); the amqp import is gone with this PR"
+      },
+      {
+        "summary": "customer-management transport/rabbitmq/handlers.go still has 7 handlers below 100% (covered by coverage-100-customer-management); verify that task covers them"
+      }
+    ],
+    "notes": "Format, vet, golangci-lint, build all green; Go coverage gate run (all tests pass, no module regressed, touched files except handlers.go at 100%); compose smoke run healthy (13 containers, no panics, topology present). Branch is based on 8350cc0; rebase onto origin/main needed (merge-tree shows no conflicts). definitions.json holds only dev guest/guest credentials; no real secrets. e2e Test3: product-catalog publishes to catalog_events and cart consumes it, so the test change fixes a test bug, not a production bug."
   }
 }
