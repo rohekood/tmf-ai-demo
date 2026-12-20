@@ -46,11 +46,34 @@
       "rationale": "No Auth0 credentials or real BFF here, so new screenshots would add nothing beyond the existing mocked ones; fixing Storybook needs package.json (sharedArea) and is outside an analysis task. Rejected: patching package.json (sharedArea, out of scope)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/analysis-ui",
     "pr_number": 210,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/210",
     "pushed_at": "2026-12-20T23:04:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:06:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/210",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "F1 (High) is factually wrong/incomplete: tmf-gitops clusters/dev/release/apps/tmf-platform-ingress.yaml routes /api and /ws (Prefix) to tmf-platform-bff:8080 and / to tmf-platform-demo-ui for both hosts, so /ws/debug reaches the BFF (nginx ingress passes WebSocket upgrades natively). Re-grade (not High), state the ingress route as verified, note the UI nginx.conf /api proxy is bypassed in k8s, and remove/answer open question 1 in section 4 and the F1 mention in section 3.",
+        "file": "docs/analysis/UI_ANALYSIS.md",
+        "line": 30
+      },
+      {
+        "summary": "F2 omits root cause: the Storybook build succeeds on the parent of bffbcd9 (Dependabot PR #114, 'bump storybook 10.6.2 to 11.0.7', merged 2026-12-20; only package.json + yarn.lock changed) and fails on main after it. State explicitly that it is a regression from that bump (Storybook 11 core vs 10.x react-vite/builder-vite/addon-a11y/addon-docs), not a long-standing state; answer open question 2 accordingly.",
+        "file": "docs/analysis/UI_ANALYSIS.md",
+        "line": 37
+      },
+      {
+        "summary": "F7 says confirm() in 10 places but lists 9, and grep over non-test tsx gives 9; fix the count (alert() 3 uses verified).",
+        "file": "docs/analysis/UI_ANALYSIS.md",
+        "line": 59
+      }
+    ],
+    "notes": "Verified OK: F2 failure reproduced (babelParser export missing), F3 (TopBar/Footer/ButtonArea no app users, two Sidebars 198 vs 212 lines, Sidebar.tsx:7 imports design-system CSS), F4 (dynamic import/setTimeout polling at the cited lines), F6 (no errorElement/ErrorBoundary/* route), F8 (hard-coded API online, Sidebar.tsx:179), F9 (no radix/react-virtual imports, deps present), F10 (demo-ui-ci.yml has no lint/test steps; no other workflow references demo-ui), F11, F13, REST route claims against BFF RegisterRoutes (all spot-checked paths exist; PATCH parties unused), bundle numbers (1915 modules, entry 478.82 kB/147.35 kB gzip). yarn lint clean; vitest 100% coverage thresholds met (1904/1537/769/1749) on rerun; validate-task-board clean. Unverified items are labelled as such. No overlap with coverage-100-demo-ui-followups; sharedAreas untouched. Flakiness at load 64 is tracked in analysis-ui-followups."
   }
 }
