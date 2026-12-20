@@ -1,0 +1,52 @@
+{
+  "title": "Fix 22 demo-ui tests failing on Node 26 (localStorage undefined)",
+  "description": "On Node 26 (devcontainer and services/demo-ui/ui/Dockerfile node:26-slim) `yarn vitest --run` fails 22 tests in 3 files (CartBadge.test.tsx, CartPage.test.tsx, ...) with `TypeError: Cannot read properties of undefined (reading 'setItem'/'clear')`. Cause verified: Node 26's built-in Web Storage global shadows jsdom's localStorage; with NODE_OPTIONS=--no-webstorage all 304 tests pass. Fix it in the repository (e.g. vitest config execArgv/poolOptions or test setup), not by an environment variable a developer must remember. Must also pass in CI.",
+  "status": "closed",
+  "milestone": "M0",
+  "area": "services/demo-ui/ui",
+  "skill": "react-unit-test-coverage-validation",
+  "checklist": [
+    {
+      "step": "Reproduce: yarn vitest --run shows 22 failures on Node 26",
+      "done": true
+    },
+    {
+      "step": "Fix in vitest config or test setup so plain `yarn test --run` passes",
+      "done": true
+    },
+    {
+      "step": "Verify all 304+ tests pass without NODE_OPTIONS",
+      "done": true
+    },
+    {
+      "step": "Record the chosen fix in decisions",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T22:07:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix in src/test/setup.ts: if globalThis.localStorage/sessionStorage is undefined, redefine it from vitest's globalThis.jsdom.window. package.json and vitest.config.ts untouched.",
+      "rationale": "Version-independent and applies in CI and the Node 26 Docker image. Rejected test.execArgv ['--no-webstorage']: the flag is unknown (fatal) on older Node and relies on worker flag propagation. Rejected NODE_OPTIONS in package.json scripts: bypassed by direct vitest/IDE runs."
+    }
+  ],
+  "git": {
+    "branch": "task/fix-ui-tests-node26-webstorage",
+    "pr_number": 205,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/205",
+    "pushed_at": "2026-12-20T22:07:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T22:09:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/205",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: 304/304 pass on Node 26 without NODE_OPTIONS in 3 consecutive runs (+1 coverage run); origin/main shows 22 failed. lint 0 errors, build ok. Coverage total 71.6% unchanged (pre-existing gap, coverage-100-demo-ui). Dockerfile only builds, does not run tests. No PartyFormPage flake seen in 4 runs. Non-blocking: setup.ts dereferences globalThis.jsdom unguarded (throws if a project uses a non-jsdom env)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:10:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran vitest on Node 26.15.1 without NODE_OPTIONS: 59 files, 304/304 pass. Lint 0 errors; 3 warnings are in git-ignored generated coverage/*.js, not from the PR. Diff skimmed: setup.ts only plus task files; follow-up task (optional chaining on globalThis.jsdom) is valid and non-blocking since vitest.config uses jsdom. Dockerfile only builds."
+  }
+}

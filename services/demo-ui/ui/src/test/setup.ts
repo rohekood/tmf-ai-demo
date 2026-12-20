@@ -1,1 +1,15 @@
 import '@testing-library/jest-dom'
+
+// Node 25+ ships a built-in Web Storage global that, without
+// --localstorage-file, is undefined and shadows jsdom's implementation.
+// Restore jsdom's storages so tests behave the same on every Node version.
+// Vitest exposes the active JSDOM instance as `globalThis.jsdom`.
+const jsdomWindow = (globalThis as unknown as { jsdom: { window: Window } }).jsdom.window
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+    if (globalThis[name] === undefined) {
+        Object.defineProperty(globalThis, name, {
+            configurable: true,
+            value: jsdomWindow[name],
+        })
+    }
+}
