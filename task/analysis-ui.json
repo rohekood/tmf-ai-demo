@@ -50,9 +50,15 @@
       "recorded_by": "task-worker",
       "decision": "Re-graded F1 from High to Low and moved it to the Low section; answered open questions 1 and 2; fixed F7 confirm() count to 9.",
       "rationale": "tmf-gitops ingress routes /ws and /api to the BFF, so the deployed path works; only the compose/standalone nginx lacks /ws. Rejected deleting F1 entirely because nginx.conf still lacks /ws and Upgrade headers. F2 root cause is Dependabot commit bffbcd9 (verified with git show --stat)."
+    },
+    {
+      "timestamp": "2026-12-20T23:09:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 3: reworded open question 2 (Storybook major) as an open recommendation instead of stating owner intent; replaced \"VITE_API_URL unverified\" in F1 with file:line citations and marked that followup item done (kept in the followups file rather than deleting, so the history stays visible); softened other unevidenced statements (useSagaStatus \"intended pattern\", debug topics \"by design\", useReactTable wrapper purpose, #209 websocket fix).",
+      "rationale": "Nothing in the repo records which Storybook major the owners want, so only the pre-bffbcd9 state is stated as fact. Rejected removing the followup item: done:true is the board convention for resolved items."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/analysis-ui",
     "pr_number": 210,

@@ -18,7 +18,7 @@
     },
     {
       "step": "UI_ANALYSIS.md F1 says the value of VITE_API_URL 'is not present in the repo'; .env.example, services/demo-ui/ui/.env.example give http://localhost:8080 (BFF origin, so debug WS works locally) and .env.production.example gives https://your-production-domain. Cite these instead of 'unverified'.",
-      "done": false
+      "done": true
     }
   ]
 }
