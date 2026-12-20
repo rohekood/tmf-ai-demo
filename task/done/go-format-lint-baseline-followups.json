@@ -98,5 +98,10 @@
       }
     ],
     "notes": "Format, vet, golangci-lint, build all green; Go coverage gate run (all tests pass, no module regressed, touched files except handlers.go at 100%); compose smoke run healthy (13 containers, no panics, topology present). Branch is based on 8350cc0; rebase onto origin/main needed (merge-tree shows no conflicts). definitions.json holds only dev guest/guest credentials; no real secrets. e2e Test3: product-catalog publishes to catalog_events and cart consumes it, so the test change fixes a test bug, not a production bug."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:39:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran build/vet/golangci-lint (0 issues) on customer-management, product-catalog-management, shopping-cart; gofmt clean; customer-management go test ./... all pass; docker compose config valid; validate_tasks.py clean. Skimmed the full diff: go.mod/go.sum are tidy-only (amqp091-go v1.17.0), definitions.json holds only dev guest/guest, AuthContextKey move is behaviour-preserving (same typed key), Test3 now publishes to catalog_events which shopping-cart and product-catalog both use. Did not run a full compose up (other stacks on host) nor e2e Test3. Follow-ups (reconnect, Test3 payload/F4 mismatch) are pre-existing issues, tracked in the followups task, not regressions. Branch is behind main (420dca2) but merge-tree is conflict-free."
   }
 }
