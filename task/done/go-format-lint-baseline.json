@@ -1,7 +1,7 @@
 {
   "title": "Make Go gofmt, go vet and golangci-lint green on all 9 modules",
   "description": "Baseline measured 2026-12-20 on main: gofmt -l flags 10 files (customer-management cmd/server/main.go and test.go, demo-ui/bff cmd/server/main.go and middleware_test.go, party-management cmd/server/main.go, main_test.go, handlers_errorpaths_test.go, pocv rabbitmq_handler.go, product-catalog-management transaction_manager_test.go, usecase_errors_test.go). golangci-lint v2.16.0 fails in pkg (2), customer-management (18), demo-ui/bff (5), party-management (5), product-catalog-management (3), shopping-cart (2), tests/e2e (2); pocv and qualification pass. go vet passes everywhere. Fix the code; never disable linters or add blanket nolint. Also look at stray root files test_gorm.go, test_sig_test.go and services/customer-management/test.go: remove them if they are scratch files (record the decision).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "pkg/, services/, tests/e2e",
   "skill": "go-lint-validation",
@@ -27,7 +27,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:11:01Z",
@@ -61,16 +60,10 @@
     "pushed_at": "2026-12-20T22:11:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-20T22:31:47Z",
+    "reviewed_at": "2026-12-20T22:47:27Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/206",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "JWTMiddleware now stores Authorization under typed domain.AuthContextKey; pkg/rabbitmq injectContextHeaders only reads the raw string key \"authorization\" (and rabbitmq.Key(HeaderAuthorization)), so PartyCheckerRPC no longer forwards Authorization to party-management, whose JWTMiddleware rejects it. Also set the pkg-readable key and add a test.",
-        "file": "services/customer-management/internal/transport/rabbitmq/middleware.go",
-        "line": 79
-      }
-    ],
-    "notes": "Gofmt/vet/build/lint clean in 9 modules; coverage not lowered (customer-management 86.8->87.3); e2e Test3 fails on main too; branch needs rebase on main (#204,#205)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: Authorization forwarding fixed (typed key shared by JWTMiddleware, extractUser, outbox publisher and pkg); auth_forwarding_test.go has no build tag, runs in the gate and passes against real RabbitMQ. gofmt/vet/golangci-lint clean in 9 modules; customer-management coverage 87.3% unchanged; only e2e Test3 fails (fails on main too). Smoke artifacts show Authorization reaching party-management (missing party -> 'party nope not found'). .smoke/ not in diff. Non-blocking follow-ups in go-format-lint-baseline-followups."
   }
 }
