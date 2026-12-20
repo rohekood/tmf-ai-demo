@@ -1,0 +1,37 @@
+{
+  "title": "Repair the Storybook build (mixed 10.x/11.x packages)",
+  "description": "Storybook cannot be built on main: Dependabot PR #114 moved `storybook` and `@storybook/addon-vitest` to 11.0.7 while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y` and `@storybook/addon-docs` stayed on 10.x, and `yarn build-storybook` fails with `The requested module 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'` (docs/analysis/UI_ANALYSIS.md F2). Every component-extraction task that asks for stories needs a working Storybook, so this comes first. package.json is a sharedArea. If a task from analysis-ui-issues already covers this, close one as a duplicate.\n\nRoot cause: .github/dependabot.yml has an ungrouped npm block (~line 55, directory /services/demo-ui/ui), so Dependabot bumps `storybook` alone; this task also adds a `groups` rule so that cannot recur. .github/dependabot.yml is not under humanMergePaths in .claude/harness.json (only CLAUDE.md, .claude/, .mcp.json, .github/instructions/, .github/workflows/), so this PR does not need a human merge on that account; package.json is a sharedArea, not a human-merge path.\n\nPlan: docs/analysis/REUSABLE_COMPONENTS.md section 0.\n\nOrdering: package.json is a sharedArea and this task is first in the serialized ui-component-* chain (plan: docs/analysis/REUSABLE_COMPONENTS.md, section 0).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock, services/demo-ui/ui/.storybook",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "analysis-reusable-components"
+  ],
+  "checklist": [
+    {
+      "step": "Align `storybook`, every `@storybook/*` package (addon-a11y, addon-docs, addon-onboarding, addon-vitest, react-vite, builder-vite), `eslint-plugin-storybook` (^10.4.2) and `@chromatic-com/storybook` (^4.1.3, check its peer range for the chosen major) to one major version (11.x or pinned 10.x); add a `decisions` entry recording the 10.x-vs-11 choice with rationale and the rejected option (open to the owners, UI_ANALYSIS open question 2)",
+      "done": false
+    },
+    {
+      "step": "Alignment is verifiable: after `yarn install --immutable` in services/demo-ui/ui, `for p in node_modules/storybook node_modules/@storybook/* node_modules/eslint-plugin-storybook node_modules/@chromatic-com/storybook; do node -p \"require('./$p/package.json').name+' '+require('./$p/package.json').version\"; done` lists every installed storybook package with one major (the two plugins may differ only if their peer range allows the chosen major; justify in decisions); `yarn why storybook` shows no second copy; paste the output into the PR",
+      "done": false
+    },
+    {
+      "step": "In .github/dependabot.yml add to the npm block (directory /services/demo-ui/ui, ~line 55) `groups: storybook: patterns: [\"storybook\", \"@storybook/*\", \"eslint-plugin-storybook\", \"@chromatic-com/storybook\"]` so these are bumped in one PR; keep the file valid YAML (`python3 -c 'import yaml;yaml.safe_load(open(\".github/dependabot.yml\"))'`); record in decisions that the file is outside humanMergePaths",
+      "done": false
+    },
+    {
+      "step": "`yarn install --immutable` then `yarn build-storybook` succeeds; the output is checked (all existing stories render, a11y addon loads)",
+      "done": false
+    },
+    {
+      "step": "Decide and record whether story tests should run in vitest (`.storybook/main.ts` lists @storybook/addon-vitest but vitest.config.ts excludes stories, UI_ANALYSIS F2); do not lower any threshold",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn build` pass; UI coverage stays 100/100/100/100 (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    }
+  ]
+}

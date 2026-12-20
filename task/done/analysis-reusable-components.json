@@ -1,0 +1,71 @@
+{
+  "title": "Identify reusable UI components and plan their extraction",
+  "description": "Find duplicated or near-duplicated UI patterns in services/demo-ui/ui (buttons, forms/inputs, cards, tables/lists, dialogs, badges, loading/empty/error states, layout, data-fetching hooks, formatting utils) and what already exists in src/components/ and Storybook. For each candidate: where it is duplicated (file:line), proposed component API, Storybook story and tests needed, migration order. Output docs/analysis/REUSABLE_COMPONENTS.md, then create one task per component extraction with harness:add-task (id prefix ui-component-, milestone M2), noting that src/components/ is a sharedArea so these tasks are serialized.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "analysis-ui"
+  ],
+  "checklist": [
+    {
+      "step": "Inventory existing shared components and stories",
+      "done": true
+    },
+    {
+      "step": "Find duplicated patterns with file:line evidence",
+      "done": true
+    },
+    {
+      "step": "Propose API, stories and tests per component",
+      "done": true
+    },
+    {
+      "step": "Write REUSABLE_COMPONENTS.md",
+      "done": true
+    },
+    {
+      "step": "One task per extraction, validate_tasks.py passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:16:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Added a prerequisite task ui-component-storybook-repair and chained all 12 ui-component-* tasks linearly with depends_on.",
+      "rationale": "No board task covered the Storybook break (UI_ANALYSIS F2) and stories are required by every extraction; package.json and src/components/ are sharedAreas so tasks must be serialized. Rejected: fixing Storybook here (package.json is a sharedArea, out of scope for a docs task) and parallel tasks with only a shared dependency (would allow concurrent edits to src/components/). Also rejected: tasks for pickers and date helpers (not enough evidence of duplication, listed in the doc instead)."
+    },
+    {
+      "timestamp": "2026-12-20T23:20:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed review round 1 in this PR: recounted every grep count in the doc and the ui-component-* descriptions, labelled each as .tsx-only or all files, and added the Dependabot grouping and a verifiable alignment step to ui-component-storybook-repair; marked the matching followups done.",
+      "rationale": "pr-decision overrode the accept: wrong counts copied into actionable task descriptions must be fixed here. Rejected leaving them to the follow-up task, which depends on this one. .github/dependabot.yml is outside humanMergePaths, so the storybook PR needs no human merge for it."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-reusable-components",
+    "pr_number": 212,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/212",
+    "pushed_at": "2026-12-20T23:16:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:21:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/212",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Docs and task files only; no smoke run (no visible surface). Re-ran counts from services/demo-ui/ui: lazy 26, Suspense 31, status-badge 14/13 tsx and 30/18 all, loading-state 11/11 tsx, error-state 10/10 tsx, btn 111/47, form-group 110/15 (101/14 tsx), Loader2 51 lines / 24 imports, count-badge 9/6 and 8/5, form-field 14/3 (12/2), empty-text 33/22 (31/20): all match the doc and task descriptions. storybook-repair names all packages, has verifiable alignment step, Dependabot groups step with YAML check, decisions step; dependabot.yml is not in humanMergePaths. Followups items 1-4 done, lazy-route chaining open. validate_tasks.py clean. Only the doc and task JSON changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:22:40Z",
+    "verdict": "merge",
+    "notes": "Round 2. Docs/task-JSON-only diff (REUSABLE_COMPONENTS.md + task/*.json), so no code coverage/smoke applicable. Re-ran counts in services/demo-ui/ui: lazy 26, status-badge .tsx 14 lines/13 files and all-files 30/18, loading-state .tsx 11/11; all match the doc. ui-component-storybook-repair names every @storybook/*, eslint-plugin-storybook and @chromatic-com/storybook, has a verifiable one-major step, a Dependabot groups step (dependabot.yml valid YAML, npm block at line 55) and a decisions step for 10.x-vs-11. ui-component-list-scaffold is right-sized with a coverage 100/100/100/100 checklist item. validate_tasks.py clean (39 files)."
+  }
+}

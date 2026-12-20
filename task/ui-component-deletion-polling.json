@@ -1,0 +1,33 @@
+{
+  "title": "Replace hand-rolled party deletion polling with a TanStack Query hook",
+  "description": "PartyListPage.tsx:57-100 and PartyDetailPage.tsx:25-72 each implement the same recursive setTimeout poll (10 attempts, 1 s, Deleted/Active/DeletionPending/404 branches) via a dynamic import of the API client (UI_ANALYSIS F4, REUSABLE_COMPONENTS.md D6). Recommendation: a `useDeletionPolling` hook using refetchInterval, modelled on useSagaStatus (src/features/ordering/api.ts:94-), keeping the toast texts and the differing post-actions (list invalidates `parties`, detail navigates). Not under src/components/, but it edits pages touched by neighbouring tasks, hence the chain.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D6. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-confirm-dialog"
+  ],
+  "checklist": [
+    {
+      "step": "useDeletionPolling hook created with tests for Deleted, Active, DeletionPending, 404, timeout and error (fake timers)",
+      "done": false
+    },
+    {
+      "step": "PartyListPage and PartyDetailPage use it; no recursive setTimeout polling or `await import('../../api/client')` remains there (grep)",
+      "done": false
+    },
+    {
+      "step": "Existing delete tests (PartyListPage.actions, PartyDetailPage.delete) updated, not weakened",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn build` pass; UI coverage stays 100/100/100/100 (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of delete flow on list and detail pages with screenshots looked at",
+      "done": false
+    }
+  ]
+}

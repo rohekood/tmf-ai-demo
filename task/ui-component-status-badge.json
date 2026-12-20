@@ -1,0 +1,45 @@
+{
+  "title": "Extract a shared StatusBadge for status/type/count chips",
+  "description": "status-badge appears in 14 lines / 13 `.tsx` files (30 lines / 18 files counting 5 `.css` files; `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e status-badge src`) and is styled by three independent, differently coloured CSS definitions (SpecificationListPage.css:31-44, PartyDetailPage.css:96-130, CategoryPicker.css:207); party-type-badge, type-badge, bundle-badge and count-badge are further variants (REUSABLE_COMPONENTS.md D2). Recommendation: `<StatusBadge status tone? />` with a central status-to-tone map, using the .badge tokens in index.css:432-448.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D2. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-app-shell"
+  ],
+  "checklist": [
+    {
+      "step": "StatusBadge created with a documented tone map; case handling is uniform (no per-call toLowerCase)",
+      "done": false
+    },
+    {
+      "step": "All status-badge, party-type-badge, type-badge call sites migrated; the three duplicate CSS definitions removed",
+      "done": false
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": false
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": false
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ]
+}

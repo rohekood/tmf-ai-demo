@@ -1,0 +1,41 @@
+{
+  "title": "Extract a LazyRoute wrapper for the route Suspense boilerplate",
+  "description": "src/router.tsx repeats `<Suspense fallback={<PageLoader />}>` 31 times (src/router.tsx:61-172; `grep -c '<Suspense fallback={<PageLoader />}>' src/router.tsx`) around 26 lazy() imports (src/router.tsx:9-42; `grep -c '= lazy(' src/router.tsx`) (REUSABLE_COMPONENTS.md D9). Recommendation: a `LazyRoute` wrapper (or helper that builds route elements) in src/components so the fallback is defined once. Lowest priority; keeps router.test.tsx green.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D9. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/LazyRoute, services/demo-ui/ui/src/router.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-detail-section"
+  ],
+  "checklist": [
+    {
+      "step": "LazyRoute created; router.tsx has a single Suspense/PageLoader definition (grep count is 1)",
+      "done": false
+    },
+    {
+      "step": "router.test.tsx still covers every route",
+      "done": false
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": false
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ]
+}
