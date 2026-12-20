@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. Both round-2 inversions fixed: gap-032 no longer depends on gap-023-pricing-service (reverse edge added), gap-012 no longer depends on gap-010 (gap-010 now depends on gap-012); no cycles. Board-wide scan: exactly five tasks without own question transitively wait on Q-blocked tasks (gap-023-pricing-service, gap-023-tax-calculation, gap-031-dead-code-cleanup, gap-027-documentation-drift, gap-002-order-management-step); each is a genuine prerequisite or accepted ordering-only edge, justified in decisions. gap-031-dead-code-cleanup-general is ready with no shared-area items. gap-010 role-model doc moved to service docs. Section 10 depends_on column matches task JSON (42 of 43 task rows exact; the GAP-031 row lists only the blocked task, tracked as follow-up). go.work, docker-compose.yml and component areas fully ordered. validate_tasks.py clean. Diff is GAP_ANALYSIS.md plus task JSON only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:49:53Z",
+    "verdict": "merge",
+    "notes": "Docs/task-JSON only change (diff vs origin/main: docs/analysis/GAP_ANALYSIS.md + task/*.json); merge-tree clean. Scripted check over 87 tasks: no cycles, all depends_on resolve, gap-032 and gap-012 do not depend on gap-023-pricing-service / gap-010 (reverse holds), exactly 5 transitively question-blocked unblocked tasks each with decisions entries, ready set includes gap-001/014/015/031-general. validate_tasks.py passes. Read gap-001, gap-023-pricing-scope-decision, gap-045: well-formed with checklists, questions and decisions. No code changed, so no coverage/smoke applicable."
   }
 }
