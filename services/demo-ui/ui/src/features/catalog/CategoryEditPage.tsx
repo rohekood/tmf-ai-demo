@@ -164,9 +164,9 @@ export default function CategoryEditPage() {
         try {
             if (isNew) {
                 await createMutation.mutateAsync(payload as CreateCategoryPayload);
-            } else if (id) {
+            } else {
                 await updateMutation.mutateAsync({
-                    id,
+                    id: id!,
                     payload: payload as Partial<Category>,
                 });
             }

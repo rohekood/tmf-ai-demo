@@ -71,6 +71,15 @@ describe('CatalogListPage', () => {
         expect(screen.getByText('Consumer')).toBeInTheDocument();
     });
 
+    it('toggles to descending on a second header click', () => {
+        setup(catalogs);
+        const { container } = renderPage();
+        fireEvent.click(screen.getByText('Name'));
+        fireEvent.click(screen.getByText('Name'));
+        expect(container.querySelectorAll('th svg').length).toBeGreaterThan(0);
+        expect(screen.getAllByRole('row')[1]).toHaveTextContent('Consumer');
+    });
+
     it('deletes a catalog after confirmation', () => {
         const mutate = vi.fn();
         setup(catalogs, { mutate });
