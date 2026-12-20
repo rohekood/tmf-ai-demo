@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. File alone 3x (10/10) and full suite with coverage 3x (304/304, All files 71.6/81.38/66.71/71.91 each run) on final head. Assertions preserved: 6 danger buttons asserted, all six empty-state texts asserted. yarn lint 0 errors, 3 coverage/ warnings. No smoke run (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T22:19:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran PartyFormPage.sections.test.tsx (10/10), full vitest coverage run (304/304, All files 71.6/81.38/66.71/71.91), yarn lint (0 errors, 3 coverage/ warnings). Read the diff: one test file changed, assertions kept (6 danger buttons, empty-state texts). buttons.find takes first regex match; acceptable since the count of 6 danger buttons guards that each add click added a section. No smoke (test-only)."
   }
 }
