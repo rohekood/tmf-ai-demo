@@ -66,5 +66,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-ran yarn install --immutable, alignment loop, yarn why storybook, build-storybook, lint, build, coverage gate ui (100%); own headless smoke: 36/36 stories load, no error display, no page errors. Only 404 is /api/categories (a story calling the BFF with no backend), not a Storybook asset. vitest peer warning confirmed pre-existing on main (vitest 4.1.11 vs @vitest/* 4.1.8 in main's yarn.lock). yarn.lock diff limited to storybook/chromatic family and their transitives. @chromatic-com/storybook 5.6.1 peer range includes ^11. Dependabot groups syntax valid, in correct npm block. Follow-ups filed in ui-component-storybook-repair-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:43:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, yarn build-storybook (success), yarn lint (0), scripts/coverage-gate.sh ui (100%; first run had 47 failures under machine load ~48, rerun at low load passed). Skimmed full diff: package.json versions all 11.0.7 / chromatic 5.6.1, yarn.lock limited to storybook/chromatic family and transitives (typescript-eslint utils via eslint-plugin-storybook), dependabot groups valid YAML in the demo-ui npm block, storybook-static gitignored. Decisions record 10.x-vs-11 choice with rejected option; follow-ups task filed. validate_tasks.py clean. GitHub checks all SUCCESS (earlier pending CodeQL analyze jobs have completed)."
   }
 }
