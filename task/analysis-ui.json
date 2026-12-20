@@ -46,5 +46,11 @@
       "rationale": "No Auth0 credentials or real BFF here, so new screenshots would add nothing beyond the existing mocked ones; fixing Storybook needs package.json (sharedArea) and is outside an analysis task. Rejected: patching package.json (sharedArea, out of scope)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-ui",
+    "pr_number": 210,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/210",
+    "pushed_at": "2026-12-20T23:04:22Z"
+  }
 }
