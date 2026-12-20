@@ -1,0 +1,29 @@
+{
+  "title": "Repair the Storybook build (mixed 10.x/11.x packages)",
+  "description": "Storybook cannot be built on main: Dependabot PR #114 moved `storybook` and `@storybook/addon-vitest` to 11.0.7 while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y` and `@storybook/addon-docs` stayed on 10.x, and `yarn build-storybook` fails with `The requested module 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'` (docs/analysis/UI_ANALYSIS.md F2). Every component-extraction task that asks for stories needs a working Storybook, so this comes first. package.json is a sharedArea. If a task from analysis-ui-issues already covers this, close one as a duplicate.\n\nPlan: docs/analysis/REUSABLE_COMPONENTS.md section 0.\n\nOrdering: package.json is a sharedArea and this task is first in the serialized ui-component-* chain (plan: docs/analysis/REUSABLE_COMPONENTS.md, section 0).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock, services/demo-ui/ui/.storybook",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "analysis-reusable-components"
+  ],
+  "checklist": [
+    {
+      "step": "Align all storybook and @storybook/* packages to one major version (choose and record in decisions whether to go to 11.x or pin 10.x)",
+      "done": false
+    },
+    {
+      "step": "`yarn install --immutable` then `yarn build-storybook` succeeds; the output is checked (all existing stories render, a11y addon loads)",
+      "done": false
+    },
+    {
+      "step": "Decide and record whether story tests should run in vitest (`.storybook/main.ts` lists @storybook/addon-vitest but vitest.config.ts excludes stories, UI_ANALYSIS F2); do not lower any threshold",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn build` pass; UI coverage stays 100/100/100/100 (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Identify reusable UI components and plan their extraction",
   "description": "Find duplicated or near-duplicated UI patterns in services/demo-ui/ui (buttons, forms/inputs, cards, tables/lists, dialogs, badges, loading/empty/error states, layout, data-fetching hooks, formatting utils) and what already exists in src/components/ and Storybook. For each candidate: where it is duplicated (file:line), proposed component API, Storybook story and tests needed, migration order. Output docs/analysis/REUSABLE_COMPONENTS.md, then create one task per component extraction with harness:add-task (id prefix ui-component-, milestone M2), noting that src/components/ is a sharedArea so these tasks are serialized.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
   "skill": "ui-architecture-review",
@@ -11,23 +11,23 @@
   "checklist": [
     {
       "step": "Inventory existing shared components and stories",
-      "done": false
+      "done": true
     },
     {
       "step": "Find duplicated patterns with file:line evidence",
-      "done": false
+      "done": true
     },
     {
       "step": "Propose API, stories and tests per component",
-      "done": false
+      "done": true
     },
     {
       "step": "Write REUSABLE_COMPONENTS.md",
-      "done": false
+      "done": true
     },
     {
       "step": "One task per extraction, validate_tasks.py passes",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -36,6 +36,13 @@
       "recorded_by": "manual",
       "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
       "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:16:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Added a prerequisite task ui-component-storybook-repair and chained all 12 ui-component-* tasks linearly with depends_on.",
+      "rationale": "No board task covered the Storybook break (UI_ANALYSIS F2) and stories are required by every extraction; package.json and src/components/ are sharedAreas so tasks must be serialized. Rejected: fixing Storybook here (package.json is a sharedArea, out of scope for a docs task) and parallel tasks with only a shared dependency (would allow concurrent edits to src/components/). Also rejected: tasks for pickers and date helpers (not enough evidence of duplication, listed in the doc instead)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

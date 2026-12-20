@@ -1,0 +1,45 @@
+{
+  "title": "Extract a shared Button over the .btn classes",
+  "description": "className=\"btn ...\" is hand-written in 111 lines / 47 files (index.css:237-328) with no component, while the design-system ButtonArea is unused (UI_ANALYSIS F3) and .btn-icon sits in PartyDetailPage.css:403 (REUSABLE_COMPONENTS.md D7). Recommendation: `<Button variant size loading? icon? />` (primary/secondary/ghost/success/danger/link) forwarding native button props, and move .btn-icon next to the other button styles. Decide in `decisions` whether to migrate all call sites in one PR or by feature; if split, create follow-up tasks chained after this one.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D7. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/Button, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-form-field"
+  ],
+  "checklist": [
+    {
+      "step": "Button created with variant, size, loading and disabled states; forwards native props and refs",
+      "done": false
+    },
+    {
+      "step": "Call sites migrated (or a documented, task-linked plan for the remainder); .btn-icon moved out of a page stylesheet",
+      "done": false
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": false
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": false
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ]
+}
