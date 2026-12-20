@@ -35,7 +35,7 @@ Review the changes in the current working tree against the project's architectur
    - Unit tests for domain/usecase logic
    - Integration tests for use cases, event flows, and DB interactions
    - For bugs: confirm a failing test was written before the fix
-   - Coverage must be ≥ 90% for changed files
+   - Coverage must be 100% for all code (`scripts/coverage-gate.sh`)
 
 4. **Report findings** in this order:
    - Architecture violations (blocking)

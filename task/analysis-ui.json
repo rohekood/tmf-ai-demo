@@ -1,0 +1,43 @@
+{
+  "title": "UI analysis of demo-ui (architecture, code, BFF boundary)",
+  "description": "Analyse services/demo-ui/ui and its BFF boundary (services/demo-ui/bff): routing, feature structure (src/features/*), state and data fetching (react-query, localStorage use), API layer and BFF contracts, auth (Auth0), design system and styling, component hierarchy, error/loading/empty states, accessibility basics, performance (bundle size from yarn build), Storybook coverage, unit test structure and coverage. Compare with docs and the ui-architecture-review skill's expectations. Output docs/analysis/UI_ANALYSIS.md, the base for UI issues and reusable components. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/UI_ANALYSIS.md",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Map routes, features and components",
+      "done": false
+    },
+    {
+      "step": "Document state/data flow and BFF contracts",
+      "done": false
+    },
+    {
+      "step": "Assess styling/design-system consistency",
+      "done": false
+    },
+    {
+      "step": "Assess a11y, performance (bundle), test and story coverage",
+      "done": false
+    },
+    {
+      "step": "Write docs/analysis/UI_ANALYSIS.md",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "title": "Create a board task for every gap in GAP_ANALYSIS.md",
+  "description": "For every GAP-NNN in docs/analysis/GAP_ANALYSIS.md create a task file in task/ with the harness:add-task skill: kebab-case id (prefix gap-NNN-), title, description citing the gap and target doc, area, skill (a project skill where one fits), depends_on between gap tasks as the analysis states, milestone M2 (blockers/majors) or M3 (minors), and a checklist that includes tests and the 100% coverage gate. Gaps already covered by an existing task (coverage-100-*, baselines) are linked, not duplicated. Large gaps are split into tasks one PR can finish. Add a table GAP -> task id to GAP_ANALYSIS.md. The board must validate (harness:validate-task-board).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "task/, docs/analysis/GAP_ANALYSIS.md",
+  "skill": "harness:add-task",
+  "depends_on": [
+    "analysis-gap"
+  ],
+  "checklist": [
+    {
+      "step": "One task per gap (or a split per gap too large for one PR)",
+      "done": false
+    },
+    {
+      "step": "Dependencies between gap tasks set",
+      "done": false
+    },
+    {
+      "step": "No duplicates of existing tasks",
+      "done": false
+    },
+    {
+      "step": "GAP -> task table appended to GAP_ANALYSIS.md",
+      "done": false
+    },
+    {
+      "step": "validate_tasks.py passes",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    }
+  ]
+}

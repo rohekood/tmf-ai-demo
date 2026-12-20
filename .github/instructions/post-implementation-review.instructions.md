@@ -18,7 +18,7 @@ After implementation is done, always perform a review pass before declaring comp
 - For changes in Go services, run and report: all tests, `golangci-lint`, and `go vet`.
 - For changes in `services/demo-ui/ui`, run and report: `yarn test` and lint.
 - Call out known risks, assumptions, or gaps explicitly in the final response.
-- Test coverage must be 90% or higher for changed files, unless explicitly approved otherwise.
+- Test coverage must be 100% for ALL code (every Go module and the demo-ui), enforced by `scripts/coverage-gate.sh`. No exceptions without explicit approval.
 
 ## Response Behavior
 

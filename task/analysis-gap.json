@@ -1,0 +1,41 @@
+{
+  "title": "Gap analysis: target (docs) vs current implementation",
+  "description": "Compare docs/analysis/CURRENT_STATE.md against the target defined in docs/ARCHITECTURE.md, docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md, docs/architecture/*_STANDARDS.md, docs/design/*.md, docs/interfaces/*.json, docs/plans/*.md and each service's docs/. Also gaps against the repository rules: 100% coverage on all code, tests for every functionality, CI quality gates (CI today builds and releases but runs no lint/test gates). For every gap: id (GAP-NNN), area/service, expected (with doc reference), actual (with code reference), impact, severity (blocker/major/minor), size estimate, dependencies on other gaps. Output docs/analysis/GAP_ANALYSIS.md. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/GAP_ANALYSIS.md",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "analysis-current-state"
+  ],
+  "checklist": [
+    {
+      "step": "Read every target doc listed",
+      "done": false
+    },
+    {
+      "step": "Run service-architecture-review per service",
+      "done": false
+    },
+    {
+      "step": "Check repository-rule gaps (coverage, tests, CI gates)",
+      "done": false
+    },
+    {
+      "step": "Number every gap GAP-NNN with severity, size and dependencies",
+      "done": false
+    },
+    {
+      "step": "Write docs/analysis/GAP_ANALYSIS.md",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    }
+  ]
+}

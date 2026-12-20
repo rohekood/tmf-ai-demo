@@ -1,0 +1,30 @@
+{
+  "title": "Add lint, test and coverage gates to CI",
+  "description": "CI (.github/workflows/*-ci.yml, _service-ci-template.yml, demo-ui-ci.yml) builds and releases but runs no lint, vet, test or coverage step, so the harness checks are only enforced locally. Add the .claude/harness.json checks and scripts/coverage-gate.sh to CI per service on pull requests (testcontainers work on GitHub-hosted runners). .github/workflows/ is a human-merge path: the PR is merged by a human.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows/",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Go: gofmt, vet, golangci-lint, build, tests with coverage per module on PRs",
+      "done": false
+    },
+    {
+      "step": "UI: lint, build, vitest with coverage on PRs",
+      "done": false
+    },
+    {
+      "step": "Coverage gate enforced once coverage-100-* tasks are closed (document the switch)",
+      "done": false
+    },
+    {
+      "step": "CI runs green on the PR",
+      "done": false
+    }
+  ]
+}
