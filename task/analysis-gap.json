@@ -1,7 +1,7 @@
 {
   "title": "Gap analysis: target (docs) vs current implementation",
   "description": "Compare docs/analysis/CURRENT_STATE.md against the target defined in docs/ARCHITECTURE.md, docs/ANALYSIS.md, docs/ANALYSIS_BROADBAND.md, docs/architecture/*_STANDARDS.md, docs/design/*.md, docs/interfaces/*.json, docs/plans/*.md and each service's docs/. Also gaps against the repository rules: 100% coverage on all code, tests for every functionality, CI quality gates (CI today builds and releases but runs no lint/test gates). For every gap: id (GAP-NNN), area/service, expected (with doc reference), actual (with code reference), impact, severity (blocker/major/minor), size estimate, dependencies on other gaps. Output docs/analysis/GAP_ANALYSIS.md. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/GAP_ANALYSIS.md",
   "skill": "service-architecture-review",
@@ -59,8 +59,11 @@
   "review": {
     "reviewed_at": "2026-12-20T23:26:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/214",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Docs-only; no smoke run (no visible surface). Re-verified blockers GAP-001/002/003, majors GAP-012/014/015/020/006/009, build-tag correction, pkg 44.8% with consumer.go/publisher.go 0%. Non-blocking findings in analysis-gap-followups. Rebase on origin/main (clean) needed before merge."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "pr-decision: (1) docs/analysis/GAP_ANALYSIS.md:139 GAP-044 owner 'none' and :421/:459 call the ui-component-* tasks unconfirmed; origin/main now has them incl. ui-component-storybook-repair (owns GAP-044). analysis-gap-tasks uses the Owner column to avoid duplicates, so fix here. (2) GAP-015 claims no golang-migrate import under services/pocv, but app_test.go and postgres_repo_integration_test.go import it; say no non-test code does and tests use SQL migrations while production uses AutoMigrate."
+    ],
+    "notes": "Docs-only; no smoke run (no visible surface). Re-verified blockers GAP-001/002/003, majors GAP-012/014/015/020/006/009, build-tag correction, pkg 44.8% with consumer.go/publisher.go 0%. Non-blocking findings in analysis-gap-followups. Rebase on origin/main (clean) needed before merge. pr-decision override: accept reverted; the two items above were filed as non-blocking but are false/stale inputs to analysis-gap-tasks. Rebase on origin/main, fix them (and GAP-009 configure caveat), then re-review. Other spot-checks held."
+  },
+  "stage": "needs_work"
 }
