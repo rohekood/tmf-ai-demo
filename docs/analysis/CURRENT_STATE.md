@@ -2,8 +2,9 @@
 
 Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 
-- **Baseline:** `origin/main` at `8350cc0` (PR #206, gofmt/vet/golangci-lint green on all 9 Go modules).
-  PR #209 (UI coverage to 100%) is open and not merged. This document describes `main` as it is.
+- **Baseline:** `origin/main` at `45a2b9e` (PR #209, UI coverage at 100% enforced in `vitest.config.ts`),
+  which includes `8350cc0` (PR #206, gofmt/vet/golangci-lint green on all 9 Go modules). This document
+  describes `main` at that commit; the branch is rebased on it. Later merges are not reflected.
 - **Sibling repo:** `/workspaces/tmf-solution/tmf-gitops` (Flux manifests) was read only, at commit
   `061bcf9` on branch `chore/harness-setup`.
 - **Evidence convention:** `path:line` is relative to the tmf-ai-demo repo root unless it starts with
@@ -48,14 +49,14 @@ What is broken, missing or inconsistent (each is detailed in the cited section):
 | # | Finding | Section |
 |---|---------|---------|
 | F1 | Checkout/saga status cannot work through the BFF: the BFF generates a `sagaId` that POCV ignores (POCV creates its own UUID), and the BFF queries POCV with `{"id": ...}` while POCV reads `sagaId`. Static finding. | 6.4 |
-| F2 | The saga can never reach COMPLETED in this repo: nothing consumes `cmd.order.management.create` or emits `evt.order.management.created` (no order-management service). Payment is simulated by `pocv/cmd/mock-billing`, which is not in docker-compose, has no Dockerfile target and no chart; compose checkout therefore stalls at PAYMENT. | 6.4 |
+| F2 | The saga can never reach COMPLETED in this repo: nothing consumes `cmd.order.management.create` or emits `evt.order.management.created` (no order-management service). Payment is simulated by `pocv/cmd/mock-billing`, which is not in docker-compose, has no Dockerfile target (verified: `services/pocv/Dockerfile:8` builds only `./cmd/server/main.go` and has no build arg, unlike qualification's `CMD_PATH`) and no chart; compose checkout therefore stalls at PAYMENT. | 6.4 |
 | F3 | `RABBITMQ_AUTO_DECLARE` is set to `true` for 9 compose services but only party-management reads it. customer-management always uses passive declares, so it needs pre-provisioned topology. | 4.3 |
 | F4 | Catalog events carry `{"productOffering": {...}}` but the cart's catalog sync reads top-level `id` and `price.amount`, so the cart price table is probably never populated from catalog events. Static finding. | 5.5 |
 | F5 | In the dev cluster, `query.customer.get` on exchange `tmf.customer` (what the BFF sends) has no binding in `tmf-gitops`; only `customer.events -> customer_rpc_queue` is bound. Static finding. | 4.4 |
-| F6 | JWT handling: only the BFF validates JWTs. customer-management and party-management only check that an `Authorization` header is present, other services check nothing. The BFF has no role/scope authorization: any authenticated user can run all CRUD. `/ws/events` has no authentication and `CheckOrigin` accepts every origin. | 8 |
-| F7 | `pkg/rabbitmq` consumer `Nack(false,false)`s on any handler error with no DLX argument on the queues it declares; "return err // Retry" comments in POCV are therefore misleading. | 3 |
+| F6 | JWT handling: only the BFF validates JWTs. customer-management and party-management only check that an `Authorization` header is present, other services check nothing. The BFF has no role/scope authorization: any authenticated user can run all CRUD. `/ws/events` has no authentication and `CheckOrigin` accepts every origin (both **verified**, section 8). | 8 |
+| F7 | `pkg/rabbitmq` consumer `Nack(false,false)`s on any handler error and declares its queues with no arguments, hence no `x-dead-letter-exchange` (verified in `consumer.go:92-94`); "return err // Retry" comments in POCV are therefore misleading. A DLX argument exists only for party (compose auto-declare, `listener.go:110`) and in `tmf-gitops` only for the 4 customer/party queues (`customer.commands`, `customer.events`, `party.commands`, `party.events`); the bff, pocv, catalog, qualification and cart queues in gitops carry none. Customer-management's own queue is passive-declared and relies on that topology. | 3 |
 | F8 | All five outbox workers poll without `SKIP LOCKED`; more than one replica can publish an event twice. | 8 |
-| F9 | Go coverage is 45-91% per module (gate target is 100%); UI is about 72% statements; CI runs no lint, test or coverage gate. | 9 |
+| F9 | Go coverage is 45-91% per module (gate target is 100%); the UI is at 100/100/100/100 (109 files, 629 tests) with thresholds enforced in `vitest.config.ts`; CI runs no lint, test or coverage gate. | 9 |
 | F10 | Documentation drift: `releases/README.md` describes a `releases/flux/` that does not exist; `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` is "APPROVED" with every box unchecked and describes a separate Pricing service that does not exist. | 10 |
 
 ---
@@ -340,7 +341,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
   `https://tmf.rohekood.com/email` (`config.go:21`, `middleware.go:47`). There is no role, scope or ownership check anywhere in the BFF (grep for role/permission/scope found nothing in non-test code).
 - **Provisioning** (`me_handlers.go:122-195`): requires a verified email, idempotent find-or-create Party then Customer, re-resolves on unique-email conflict.
 - **Qualification** (`order_handlers.go:68-165`): generates `sessionId`, publishes the command and polls `query.qual.session.get` every 300 ms (`qualPollInterval`) until the session exists or 30 s elapse.
-- **Debug:** `DebugConsumer` binds a temporary queue to 5 exchanges and streams every message to authenticated `/ws/debug` clients. It includes request/response bodies, i.e. PII, and the SPA sidebar links to `/debug` (`src/components/layout/Sidebar.tsx:127`); whether the link is conditional on a role was not checked **[unverified]**.
+- **Debug:** `DebugConsumer` binds a temporary queue to 5 exchanges and streams every message to authenticated `/ws/debug` clients. It includes request/response bodies, i.e. PII, and the SPA sidebar links to `/debug` (`src/components/layout/Sidebar.tsx:127`); the link is shown to any authenticated user, with no role condition (`Sidebar.tsx:123-131`, `isAuthenticated &&` only; **verified**).
 - **Open items:** `// TODO: Extract proper CorrelationID or UserID from Token` (`cmd/server/main.go:101`); `/ws/events` accepts any `id` query parameter and any origin (`:25-27`).
 - **Config:** `RABBITMQ_URL`, `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `EMAIL_CLAIM_KEY`, `PORT` (`internal/config/config.go`).
 - **Tests:** about 20 test files; coverage 87.6%; `me_handlers.go` Provision 67%, `main` 66%.
@@ -351,10 +352,11 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
   (`services/demo-ui/ui/package.json`). Yarn 4.0.2 (`packageManager`); both `yarn.lock` and `package-lock.json` are checked in (`ls`).
 - **Routes** (`src/router.tsx`): public `/order/qualify` only; `RequireAuth` then `ProvisioningGate` for `/parties*`, `/customers*`, `/catalog/{catalogs,categories,specifications,offerings}*`, `/order/{cart,checkout,status/:sagaId,confirmation/:orderId}`, `/debug`;
   `/complete-profile` is authenticated but outside the provisioning gate. All pages are lazy loaded.
-- **Features:** `src/features/{auth,catalog,customers,debug,ordering,parties,provisioning}`, a `design-system`, 59 test files (`find src -name '*.test.*'`) and 10 stories.
+- **Features:** `src/features/{auth,catalog,customers,debug,ordering,parties,provisioning}`, a `design-system`, 109 test files (`find src -name '*.test.*'`) and 10 stories.
 - **Runtime config:** `window.__APP_CONFIG__` generated at container start by `docker-entrypoint.d/40-generate-config.sh` (Auth0 domain/client/audience, API URL), fallback to `VITE_*` (`src/config/runtime.ts`).
-- **Serving:** nginx proxies `/api/` to `${BFF_HOST}:8080` only (`nginx.conf`); `/ws` is not proxied. The debug WebSocket URL is built from `API_BASE_URL`/`API_URL` host (`src/features/debug/useDebugWebSocket.ts:23-29`), so in compose it needs `API_URL` to point directly at the BFF port (8080 is published). In the cluster the ingress routes `/ws` to the BFF (`tmf-gitops/clusters/dev/release/apps/tmf-platform-ingress.yaml:29-33`); the optional Emissary mapping only routes `/api/` and `/` (`releases/charts/tmf-platform/values.yaml`, `templates/emissary.yaml`).
-- **Tests on main (my run):** 59 files, 304 tests passed, 71.6% statements with all files counted (section 9). Lowest areas: `features/debug` 24.8%, `api/client.ts` 41%, `auth/context.ts` 43%, `features/customers` 64% (`api.ts` 2.7%), `features/catalog/api.ts` 4.3%.
+- **Serving:** nginx proxies `/api/` to `${BFF_HOST}:8080` only (`nginx.conf`); `/ws` is not proxied. The debug WebSocket URL is built from `API_BASE_URL`/`API_URL` host (`src/features/debug/useDebugWebSocket.ts:23-29`, `getWebSocketUrl`), so in compose it needs `API_URL` to point directly at the BFF port (8080 is published). In the cluster the ingress routes `/ws` to the BFF (`tmf-gitops/clusters/dev/release/apps/tmf-platform-ingress.yaml:29-33`); the optional Emissary mapping only routes `/api/` and `/` (`releases/charts/tmf-platform/values.yaml`, `templates/emissary.yaml`).
+- **Tests on main (my run):** 109 files, 629 tests passed; coverage 100% statements (1904/1904), branches (1537/1537), functions (769/769) and lines (1749/1749) over `src/**/*.{ts,tsx}` (section 9.3). Thresholds of 100 are enforced by `vitest.config.ts` itself.
+- **Debug socket:** `useDebugWebSocket` retries with capped exponential backoff (1 s doubling to 30 s, `MAX_RECONNECT_ATTEMPTS = 6`, then status `offline` and a manual `reconnect()`); on unmount the effect cleanup clears the timers and detaches `ws.onclose` before closing, so no reconnect fires after unmount (`:125-140`; fixed in #209).
 
 ---
 
@@ -451,7 +453,7 @@ Optional Emissary `Host`/`Mapping` (disabled by default). No `HorizontalPodAutos
 - **AuthN/Z:** see F6. Raw bearer tokens are forwarded to backends in an AMQP header and stored in outbox rows (`Authorization` header copied by `publisher/outbox_publisher.go:26-37` in catalog, and the customer/party outbox workers), i.e. credentials at rest in the database **[static]**.
 - **Secrets:** compose uses `guest/guest` and `postgres/password`; production approach in `docs/PRODUCTION_SECRETS.md`, `scripts/rabbitmq-setup-prod.sh`, `scripts/valkey-setup-prod.sh`.
 - **Reliability:** transactional outbox in customer, party, catalog, cart, pocv (none in qualification: its event is published directly after the DB write). F7 (no DLX for `pkg` queues) and F8 (no SKIP LOCKED) apply.
-- **CORS/WebSocket:** `CheckOrigin` returns true in two places (`bff/cmd/server/main.go:25`, `internal/transport/http/websocket.go:20`).
+- **CORS/WebSocket:** **verified** by reading both bodies: `CheckOrigin` is `return true` ("Allow all origins for demo") in the `/ws/events` upgrader (`bff/cmd/server/main.go:25-27`) and in the `/ws/debug` upgrader (`internal/transport/http/websocket.go:20-22`). `/ws/events` (`main.go:93`) is **verified unauthenticated**: the handler upgrades the connection directly; auth middleware only wraps paths starting with `/api`, and the handler takes the client id from the `id` query parameter (`:101-106`). `/ws/debug` validates a JWT in the sub-protocol header (`websocket.go:128-140`).
 
 ---
 
@@ -482,13 +484,15 @@ The coordinator's figures (pkg 44.8%, bff 87.7%) differ from my run by 0.1-0.3 p
 
 Every module is below the 100% bar, so the Go gate fails on main.
 
+The run was repeated on the branch rebased onto `45a2b9e`: every module figure and the Test3 failure reproduced identically (`TestE2ESuite/Test3_UnhappyPath_PaymentDeclined`, `e2e_test.go:409`, 61 s; the other e2e tests passed). The gate summary line lists every Go module plus `tests/e2e (tests)`.
+
 ### 9.3 UI
 
-`yarn vitest --run --coverage --coverage.all` (Node 26): 59 test files / 304 tests passed, statements 71.6%, branches 81.4%, functions 66.7%, lines 71.9%. `vitest.config.ts` has no `coverage` section, so `scripts/coverage-gate.sh ui` (`--coverage.thresholds.100`) fails as well. PR #209 is open to close this gap and is not in this baseline.
+`yarn vitest --run --coverage` in `services/demo-ui/ui` (Node 26, 2026-12-20, on the rebased branch = `45a2b9e` content): 109 test files / 629 tests passed; statements 100% (1904/1904), branches 100% (1537/1537), functions 100% (769/769), lines 100% (1749/1749). `vitest.config.ts` has a `coverage` section (provider v8, `include: src/**/*.{ts,tsx}`, excluding tests, stories, `src/test/**` and `.d.ts`) with 100 thresholds for all four metrics, so the UI gate passes. Only the Go gate fails.
 
 ### 9.4 E2E
 
-`tests/e2e` (testcontainers, builds each service from source, 7 ordered tests). Run once as part of the Go gate (9.2): only Test3 failed (`Timeout waiting for compensation`); the cause was not investigated. The committed `test_output.log` (2026-02-07) is a stale artefact in the repo.
+`tests/e2e` (testcontainers, builds each service from source, 7 ordered tests). Run twice as part of the Go gate (9.2; the second run after the rebase onto `45a2b9e`): both times only Test3 failed (`Timeout waiting for compensation`), so it is reproducible; the cause was not investigated. The committed `test_output.log` (2026-02-07) is a stale artefact in the repo.
 
 ---
 
@@ -511,7 +515,7 @@ Dead or unreachable code found by reading (no tool-based dead-code scan was run 
 - shopping-cart: `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
 - pocv: unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain events; SQL migrations never run; `HandleOrderCreated` unreachable in production.
 - `tests/e2e/test_output.log` and `antigravity_context.md` (an AI-tool context dump at the repo root) are committed artefacts.
-- `services/demo-ui/ui` has both `yarn.lock` and `package-lock.json`; `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
+- `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has both `yarn.lock` and `package-lock.json`; `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
 
 Doc drift:
 
@@ -527,10 +531,11 @@ Doc drift:
 
 Verified by running something:
 
-- `helm lint` on all 9 charts: pass.
-- Go coverage per module and one e2e run: `scripts/coverage-gate.sh go` (section 9.2).
-- UI: `yarn install --immutable` and `yarn vitest --run --coverage --coverage.all`: 304 tests pass, 71.6%.
+- `helm lint` on all 9 charts (`releases/charts/*/`), re-run after the rebase: 9 x "1 chart(s) linted, 0 chart(s) failed".
+- Go coverage per module and two e2e runs (identical results): `scripts/coverage-gate.sh go` (section 9.2).
+- UI: `yarn install --immutable` and `yarn vitest --run --coverage`: 109 files / 629 tests pass, 100% on all four metrics.
 - Repo-wide greps cited inline.
+- Read in code or manifests on the rebased branch (round 2): both `CheckOrigin` bodies return true; `/ws/events` is unauthenticated; no `x-dead-letter-exchange` argument in `pkg/rabbitmq` (F7), and in `tmf-gitops@061bcf9` only the customer and party queues have it; `services/pocv/Dockerfile` cannot build `mock-billing` (F2).
 
 Not verified (static reading only, or not done):
 
@@ -538,8 +543,8 @@ Not verified (static reading only, or not done):
 2. F1, F2, F4, F5 are conclusions from code and manifests; none was reproduced on a running stack.
 3. `golang:1.27.0` image availability; Flux rendering of tmf-gitops (`flux build` not run, no cluster credentials); the state of the live dev cluster.
 4. Whether duplicate replies occur on `query.catalog.offering.get` (5.3).
-5. Root cause of the e2e Test3 failure (observed once, not investigated).
-6. Whether the sidebar `/debug` link is conditional (no role exists in the BFF, so the API side is open to any authenticated user).
+5. Root cause of the e2e Test3 failure (observed twice, not investigated).
+6. (Resolved) The sidebar `/debug` link is conditional only on `isAuthenticated`, not on a role (`Sidebar.tsx:123-131`); no role exists in the BFF, so the API side is open to any authenticated user.
 7. Dead-code analysis was manual; no tool run.
 8. Claims in per-service `docs/*.md` and `docs/design/*.md` were not individually checked against code, except where cited above.
 
@@ -548,11 +553,11 @@ Not verified (static reading only, or not done):
 ## 12. Appendix: commands used
 
 ```
-git log --oneline -5                       # baseline 8350cc0
+git log --oneline -5                       # baseline 45a2b9e
 find services pkg tests -name '*.go' | xargs wc -l
 grep -rn "AUTO_DECLARE\|PASSIVE_DECLARE" --include=*.go --include=*.yml .
 grep -rnE "TODO|FIXME|XXX|HACK|Deprecated" ...
 for c in releases/charts/*/; do helm lint "$c"; done
 TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal scripts/coverage-gate.sh go
-cd services/demo-ui/ui && corepack yarn install --immutable && corepack yarn vitest --run --coverage --coverage.all
+cd services/demo-ui/ui && corepack yarn install --immutable && corepack yarn vitest --run --coverage
 ```

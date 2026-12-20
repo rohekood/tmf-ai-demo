@@ -48,14 +48,20 @@
       "recorded_by": "task-worker",
       "decision": "Treat 'TMF API implemented' as the RabbitMQ routing keys handled per service, and report cross-service payload/ID mismatches as static findings marked unverified.",
       "rationale": "Backend services expose no business HTTP API (only the BFF does). Rejected bringing up the compose stack to confirm: the smoke environment is broken and being fixed by a parallel task, so runtime confirmation is listed as unverified instead."
+    },
+    {
+      "timestamp": "2026-12-20T23:14:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: describe main at 45a2b9e (named in the header) and rewrite the UI sections; F7 narrowed to say DLX arguments exist for party (auto-declare) and for the 4 customer/party queues in tmf-gitops, none elsewhere.",
+      "rationale": "Reviewer flagged staleness only. Verified CheckOrigin bodies, unauthenticated /ws/events, mock-billing lacking a Dockerfile target, and DLX args in code and gitops, and replaced unverified labels. Rejected waiting for other in-flight PRs (go-format-lint-baseline-followups): they were not on main at rebase time."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/analysis-current-state",
     "pr_number": 211,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/211",
-    "pushed_at": "2026-12-20T23:08:36Z"
+    "pushed_at": "2026-12-20T23:14:22Z"
   },
   "review": {
     "reviewed_at": "2026-12-20T23:09:34Z",
