@@ -32,7 +32,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:57:47Z",
@@ -52,5 +52,11 @@
       "decision": "Smoke run used the real BFF order handlers (throwaway driver, not committed) over real RabbitMQ against the compose stack instead of a browser, because Auth0 is not configured so the BFF HTTP server rejects requests without a JWT. Evidence in .smoke/drive.log.",
       "rationale": "Playwright cannot log in without Auth0. The driver ran POST /api/orders/checkout then GET /api/orders/saga/{id}: the saga was found under the BFF id (currentStep PAYMENT, stalled as expected without mock-billing, GAP-003). Checklist step 4 (100% per touched file) is left unchecked because order_handlers.go still has pre-existing gaps owned by coverage-100-bff."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch",
+    "pr_number": 245,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/245",
+    "pushed_at": "2026-12-20T23:58:12Z"
+  }
 }
