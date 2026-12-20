@@ -1,0 +1,77 @@
+{
+  "title": "Full knowledge collection of the current implementation state",
+  "description": "Build a complete, evidence-based picture of what is implemented today across tmf-ai-demo (all 8 services + pkg + demo-ui ui/bff + tests/e2e + releases/charts + docker-compose + CI workflows) and, read-only, the sibling /workspaces/tmf-solution/tmf-gitops (Flux manifests). Per service: purpose, TMF API(s) and endpoints actually implemented, domain model, persistence (tables, migrations), RabbitMQ exchanges/queues/messages produced and consumed, saga participation, auth, config/env, tests and measured coverage, Dockerfile/chart, known TODOs. Cross-cutting: end-to-end flows that work today (qualification, cart/pricing, order capture saga, login/provisioning, anonymous access), deployment path, observability. Output docs/analysis/CURRENT_STATE.md, the knowledge base the gap analysis builds on. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "skill": "architecture-overview",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Inventory every service, module and chart from code (not only docs)",
+      "done": true
+    },
+    {
+      "step": "Per-service section with endpoints, data, messaging, tests/coverage",
+      "done": true
+    },
+    {
+      "step": "Map end-to-end flows to the code that implements them",
+      "done": true
+    },
+    {
+      "step": "Summarize deployment (compose, charts, tmf-gitops, CI)",
+      "done": true
+    },
+    {
+      "step": "List TODO/FIXME and dead code found",
+      "done": true
+    },
+    {
+      "step": "Write docs/analysis/CURRENT_STATE.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Treat 'TMF API implemented' as the RabbitMQ routing keys handled per service, and report cross-service payload/ID mismatches as static findings marked unverified.",
+      "rationale": "Backend services expose no business HTTP API (only the BFF does). Rejected bringing up the compose stack to confirm: the smoke environment is broken and being fixed by a parallel task, so runtime confirmation is listed as unverified instead."
+    },
+    {
+      "timestamp": "2026-12-20T23:14:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: describe main at 45a2b9e (named in the header) and rewrite the UI sections; F7 narrowed to say DLX arguments exist for party (auto-declare) and for the 4 customer/party queues in tmf-gitops, none elsewhere.",
+      "rationale": "Reviewer flagged staleness only. Verified CheckOrigin bodies, unauthenticated /ws/events, mock-billing lacking a Dockerfile target, and DLX args in code and gitops, and replaced unverified labels. Rejected waiting for other in-flight PRs (go-format-lint-baseline-followups): they were not on main at rebase time."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-current-state",
+    "pr_number": 211,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/211",
+    "pushed_at": "2026-12-20T23:14:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:15:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/211",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: all round-1 staleness points fixed (#209 figures, App.tsx/App.css, useDebugWebSocket). Re-verified CheckOrigin x2, unauthenticated /ws/events, F7 DLX narrowing (pkg none; party listener.go:110; gitops 4 queues), F2 pocv Dockerfile, sidebar /debug link, ingress /ws routing; consistent with UI_ANALYSIS.md. Re-ran BFF go tests (ok). Docs-only: no smoke run. Non-blocking items in analysis-current-state-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:15:56Z",
+    "verdict": "merge",
+    "notes": "Docs-only diff (CURRENT_STATE.md, task JSON, followups JSON valid with 3 items); no code, so tests/coverage/smoke not applicable. Verified against files: F1 (BFF sets sagaId order_handlers.go:321, SubmitOrderCommand lacks it models.go:39-43, POCV UUID saga_lifecycle.go:45, BFF queries {id} :357 vs POCV reads sagaId rpc_handler.go), F2 (order.management only in pkg topics + e2e; no mock-billing in compose; Dockerfile builds only cmd/server), F4 (events.go:59,87 wrap vs cart top-level id/price), F6 CheckOrigin x2 and unauthenticated /ws/events. Static items labelled unverified. Minor nit: doc cites order_handlers.go:319-320 for sagaId assignment, actual 320-321 (non-blocking)."
+  }
+}
