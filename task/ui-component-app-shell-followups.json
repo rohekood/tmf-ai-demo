@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-component-app-shell review",
+  "description": "Non-blocking findings from the review of task ui-component-app-shell (PR https://github.com/rohekood/tmf-ai-demo/pull/244).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout, task/",
+  "depends_on": [
+    "ui-component-app-shell"
+  ],
+  "checklist": [
+    {
+      "step": "The 'API online' dot in components/layout/Sidebar.tsx is still hard-coded and the decision says it is split to a ui-NNN task, but no such task exists on the board (analysis-ui-issues does not cover F8). Add a ui-NNN issue task (real health check / useApiHealth, UI_ANALYSIS F8) or fold it into analysis-ui-issues",
+      "done": false
+    },
+    {
+      "step": "Update task/ui-component-button.json: its description says the design-system ButtonArea 'is unused'; ButtonArea was deleted by ui-component-app-shell, so reword it (and docs/analysis/REUSABLE_COMPONENTS.md C9 'decide fate of ButtonArea' is now resolved)",
+      "done": false
+    },
+    {
+      "step": "Sidebar.stories.tsx MobileOpen story is not distinguishable on a fullscreen desktop viewport; set a mobile viewport parameter so it shows the off-canvas state",
+      "done": false
+    }
+  ]
+}

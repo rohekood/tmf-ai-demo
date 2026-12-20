@@ -1,0 +1,78 @@
+{
+  "title": "Consolidate the duplicated app shell (Sidebar/TopBar/Footer/ButtonArea)",
+  "description": "The app uses services/demo-ui/ui/src/components/layout/Sidebar.tsx while src/design-system/components/layout/{Sidebar,TopBar,Footer}.tsx are used only by their stories and layout.test.tsx, and ButtonArea has no users outside the design system (UI_ANALYSIS F3). Two sources of truth for the sidebar and dead code held at 100% coverage. Also the sidebar hard-codes an 'API online' dot (Sidebar.tsx:171-180, F8). Recommendation: keep one Sidebar, delete or wire TopBar/Footer/ButtonArea, migrate stories and tests.\n\nDecide in `decisions` whether the shell lives in src/components/layout or the design system. Whether to add a real health check for the status dot may be split to a ui-NNN issue task from analysis-ui-issues; do not duplicate it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D1. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout, services/demo-ui/ui/src/design-system/components/layout, services/demo-ui/ui/src/design-system/components/common/ButtonArea*",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-storybook-repair",
+    "analysis-reusable-components"
+  ],
+  "checklist": [
+    {
+      "step": "Choose the single Sidebar implementation; the other copy and its CSS import are removed",
+      "done": true
+    },
+    {
+      "step": "TopBar, Footer and ButtonArea are either used by the app or deleted together with their stories/tests (grep shows no orphans)",
+      "done": true
+    },
+    {
+      "step": "layout.test.tsx and Sidebar*.test.tsx merged/updated; remaining shell components have stories",
+      "done": true
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": true
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The single app shell lives in src/components/layout; Sidebar.css moved there from the design system, and the design-system Sidebar, TopBar, Footer and ButtonArea (with stories, tests, CSS) were deleted.",
+      "rationale": "The app already uses components/layout/Sidebar.tsx (auth-aware, router NavLinks, CartBadge); the design-system copy took a generic navGroups/renderLink API nothing used. Rejected: wiring TopBar/Footer into Layout (no requirement or UI need, would add unrequested chrome) and keeping ButtonArea (no users; the app uses IconButtonArea, which stays; ui-component-button decides the Button API)."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The hard-coded 'API online' status dot is left unchanged in this task.",
+      "rationale": "The task says a real health check is split to a ui-NNN issue task and must not be duplicated here; no behaviour change is in scope."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-app-shell",
+    "pr_number": 244,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/244",
+    "pushed_at": "2026-12-20T23:47:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-20T23:50:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/244",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "lint, lint:classes, build, build-storybook pass; coverage gate ui 100%. Grep: no remaining refs to deleted TopBar/Footer/ButtonArea/design-system layout (IconButtonArea kept). Smoke: Storybook Expanded/Collapsed/Guest and the production build (desktop Layout, mobile toggle opens the sidebar) looked at, no console errors. Three non-blocking follow-ups in ui-component-app-shell-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:51:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, yarn lint, lint:classes, yarn build, scripts/coverage-gate.sh ui (100%), validate_tasks.py (no violations). Grep shows no refs to deleted TopBar/Footer/ButtonArea/design-system layout in src or .storybook (IconButtonArea kept). Skimmed full diff: Sidebar.css renamed into components/layout, one import changed, Sidebar.stories.tsx added, dead components removed. Looked at desktop and mobile-open smoke screenshots: fine. git merge-tree against origin/main clean. The API online decision cites a placeholder ui-NNN; the follow-up task tracks it, so no text correction is needed in this PR."
+  }
+}

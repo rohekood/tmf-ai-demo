@@ -4,7 +4,7 @@ import { LoginButton } from '../auth/LoginButton';
 import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
 import { CartBadge } from '../../features/ordering/CartBadge';
-import '../../design-system/components/layout/Sidebar.css';
+import './Sidebar.css';
 
 interface NavItemProps {
     to: string;
