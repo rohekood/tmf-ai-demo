@@ -1,5 +1,5 @@
 # Build Stage
-FROM golang:1.27.0 AS builder
+FROM golang:1.27.4 AS builder
 WORKDIR /workspace
 COPY pkg ./pkg
 COPY services/product-catalog-management ./services/product-catalog-management
