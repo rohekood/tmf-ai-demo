@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T22:45:52Z",
@@ -83,5 +83,11 @@
       "decision": "Raised thresholds in vitest.config.ts to 100 for statements, branches, functions and lines.",
       "rationale": "So `yarn vitest --run --coverage` and scripts/coverage-gate.sh ui enforce it by themselves. Result: 100 / 100 / 100 / 100 (1904 stmts, 1537 branches, 769 funcs, 1749 lines)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-demo-ui",
+    "pr_number": 209,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/209",
+    "pushed_at": "2026-12-20T22:46:11Z"
+  }
 }
