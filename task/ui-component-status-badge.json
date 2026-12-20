@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:58:00Z",
@@ -68,5 +68,11 @@
       "decision": "count-badge, bundle-badge and char-type-badge left as-is.",
       "rationale": "Not in the checklist scope (status/party-type/type call sites); they are separate chip kinds with a single CSS definition each and no duplication to remove."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge",
+    "pr_number": 246,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/246",
+    "pushed_at": "2026-12-20T23:59:00Z"
+  }
 }
