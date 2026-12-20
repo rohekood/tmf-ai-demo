@@ -44,9 +44,15 @@
       "recorded_by": "task-worker",
       "decision": "Reused the PR #209 reviewer's mocked-backend screenshots instead of taking new ones; documented the Storybook build failure as a finding rather than fixing it.",
       "rationale": "No Auth0 credentials or real BFF here, so new screenshots would add nothing beyond the existing mocked ones; fixing Storybook needs package.json (sharedArea) and is outside an analysis task. Rejected: patching package.json (sharedArea, out of scope)."
+    },
+    {
+      "timestamp": "2026-12-20T23:08:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-graded F1 from High to Low and moved it to the Low section; answered open questions 1 and 2; fixed F7 confirm() count to 9.",
+      "rationale": "tmf-gitops ingress routes /ws and /api to the BFF, so the deployed path works; only the compose/standalone nginx lacks /ws. Rejected deleting F1 entirely because nginx.conf still lacks /ws and Upgrade headers. F2 root cause is Dependabot commit bffbcd9 (verified with git show --stat)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/analysis-ui",
     "pr_number": 210,

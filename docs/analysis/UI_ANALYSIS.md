@@ -18,7 +18,7 @@ judgement of impact on maintainability, reuse and operability, not a security ra
 | Repo-level architecture | `docs/ARCHITECTURE.md` (read, not edited) |
 | Lint | `yarn lint` clean; `yarn lint:classes`: "No banned utility classes found." |
 | Build | `yarn build` OK, 1915 modules transformed (output in section 9) |
-| Unit tests | `yarn vitest --run --coverage`: 109 files / 629 tests pass, coverage thresholds (100%) enforced by `vitest.config.ts` (the "All files" summary row was not captured; the absence of a threshold error is the evidence) |
+| Unit tests | `yarn vitest --run --coverage`: 109 files / 629 tests pass, coverage thresholds (100%) enforced by `vitest.config.ts`. Coverage summary from my own re-run (round 2): Statements 100% (1904/1904), Branches 100% (1537/1537), Functions 100% (769/769), Lines 100% (1749/1749); the reviewer's independent run gave the same totals |
 | Storybook build | `yarn build-storybook` **fails** (finding F2) |
 | Screenshots | Reused from the PR #209 reviewer's smoke test: `_artifacts/coverage-100-demo-ui-pr209/*.png` (in the shared worktree folder `/workspaces/tmf-solution/.worktrees/tmf-ai-demo/_artifacts/`). **Backend, BFF and Auth0 were mocked there** (no Auth0 credentials in this environment); they show rendering, not real integration. I looked at `01-parties-list.png` and `13-debug-console.png` only; the others were not re-inspected. |
 | Not done | No live run against a real BFF/Auth0/RabbitMQ (docker compose was out of scope), no real accessibility audit (axe/Lighthouse), no screen-reader or keyboard walkthrough. |
@@ -27,14 +27,8 @@ judgement of impact on maintainability, reuse and operability, not a security ra
 
 ### High
 
-**F1. The live debug WebSocket has no documented or configured route in the shipped deployment artefacts (unverified end to end).**
-- The UI builds `ws(s)://<host>/ws/debug` from `apiBaseUrl || apiUrl || window.location.origin` (`src/features/debug/useDebugWebSocket.ts:24-28`) and sends the JWT as a subprotocol (`:74`; the BFF reads it, `services/demo-ui/bff/internal/transport/http/websocket.go:128-131`).
-- The UI container's nginx proxies only `/api/` to the BFF and serves everything else as the SPA with `try_files ... /index.html` (`services/demo-ui/ui/nginx.conf`); there is no `/ws/` location and no `Upgrade`/`Connection` headers.
-- `releases/charts/demo-ui/templates` and `releases/charts/bff/templates` contain only `deployment.yaml`, `service.yaml`, `_helpers.tpl`: no Ingress, so no route for `/ws/debug` is defined in this repo's charts (`tmf-gitops` was not inspected).
-- Consequence: the Debug Console works only if `API_URL`/`API_BASE_URL` points straight at the BFF origin (which is what `docker-compose.yml:52` does via `API_URL`), or if an external ingress routes `/ws/`. Whether the Kubernetes deployment does either is **unverified**.
-- Doc intent: `services/demo-ui/docs/ARCHITECTURE.md` section 3 shows the browser calling the BFF directly over HTTPS and says nothing about WebSockets.
-
-**F2. Storybook cannot be built: mixed Storybook major versions.**
+**F2. Storybook cannot be built: mixed Storybook major versions (regression from Dependabot PR #114).**
+- **Root cause (verified):** commit `bffbcd9` (2026-12-20, Dependabot PR #114, "bump storybook from 10.6.2 to 11.0.7") changed only `services/demo-ui/ui/package.json` and `yarn.lock` (`git show --stat bffbcd9`). It moved `storybook` (and `@storybook/addon-vitest`) to 11.x while `@storybook/react-vite`, `@storybook/builder-vite`, `@storybook/addon-a11y` and `@storybook/addon-docs` stayed on 10.x. The reviewer built Storybook successfully on `bffbcd9^` and it fails after, so this is a recent regression, not a long-standing state. (I reproduced the failure on current main; I did not re-build `bffbcd9^` myself.)
 - `yarn build-storybook` fails with `SyntaxError: The requested module 'storybook/internal/mocking-utils' does not provide an export named 'babelParser'` (run for this report).
 - Installed versions (from `node_modules/*/package.json`): `storybook` 11.0.7 and `@storybook/addon-vitest` 11.0.7, but `@storybook/react-vite` and `@storybook/builder-vite` 10.4.1, `@storybook/addon-a11y` and `@storybook/addon-docs` 10.3.6. The ranges in `services/demo-ui/ui/package.json` mix `^10` and `^11` (e.g. `storybook ^11.0.7`, `@storybook/react-vite ^10.4.1`).
 - Storybook is therefore a dead tool today, yet it is documented as the place to exercise reusable components (skill concern E/G). `package.json` is a sharedArea; fixing it needs its own task.
@@ -57,7 +51,7 @@ judgement of impact on maintainability, reuse and operability, not a security ra
 No `errorElement`, `ErrorBoundary` or `path: '*'` exists under `src/` (grep, test files excluded). An unmatched URL or a render exception falls to React Router's default error screen. The 401 interceptor only logs (`src/api/client.ts:38-41`): there is no re-login or token refresh on 401.
 
 **F7. Blocking native dialogs for destructive actions and errors.**
-`confirm(...)` in 10 places (`CategoryListPage.tsx:44`, `CatalogListPage.tsx:30`, `PartyListPage.tsx:104,124`, `CustomerListPage.tsx:45`, `CustomerDetailPage.tsx:47`, `SpecificationListPage.tsx:29`, `OfferingListPage.tsx:29`, `PartyDetailPage.tsx:72`) and `alert(...)` in `CheckoutPage.tsx:22,39` and `CustomerOnboardPage.tsx:42`, while a toast system exists (`design-system/components/common/Toast*.tsx`, used by Party pages and QualifyPage). Inconsistent feedback; native dialogs are unstyled, untestable by role and not accessible in the design system's terms. A reusable `ConfirmDialog` is the obvious extraction (Radix Dialog is already a dependency, see F9).
+`confirm(...)` in 9 places (`CategoryListPage.tsx:44`, `CatalogListPage.tsx:30`, `PartyListPage.tsx:104,124`, `CustomerListPage.tsx:45`, `CustomerDetailPage.tsx:47`, `SpecificationListPage.tsx:29`, `OfferingListPage.tsx:29`, `PartyDetailPage.tsx:72`) and `alert(...)` in 3 places (`CheckoutPage.tsx:22,39` and `CustomerOnboardPage.tsx:42`; grep over non-test `.tsx`, re-run in round 2), while a toast system exists (`design-system/components/common/Toast*.tsx`, used by Party pages and QualifyPage). Inconsistent feedback; native dialogs are unstyled, untestable by role and not accessible in the design system's terms. A reusable `ConfirmDialog` is the obvious extraction (Radix Dialog is already a dependency, see F9).
 
 **F8. Hard-coded "API online" status.**
 `src/components/layout/Sidebar.tsx:171-180` always renders a green dot, `role="status"`, `title="API connection online"` and "API online" with no health check behind it (no hook or query is referenced there). It can show "online" while the BFF is down. Visible in `01-parties-list.png`.
@@ -78,6 +72,12 @@ Impact: unused dependencies add install/audit surface; the architecture doc misl
 `.github/workflows/demo-ui-ci.yml` (inspected by grep for `yarn|lint|test|storybook|playwright`) only builds and pushes Docker images and runs semantic-release. The Dockerfile runs `yarn install --immutable` and `yarn build` (`services/demo-ui/ui/Dockerfile`), which includes `tsc -b` (`package.json` `build` script) but not eslint or vitest. The 100% coverage and lint gates exist locally (`scripts/coverage-gate.sh`, harness checks) but are not evidenced in this workflow. Other workflows were not read in full (unverified whether a different workflow gates the UI).
 
 ### Low
+
+**F1. (Re-graded from High to Low; applies to the docker-compose/standalone path only.) The UI's nginx has no `/ws` location or `Upgrade` headers; in Kubernetes this is bypassed by the ingress.**
+- The UI builds `ws(s)://<host>/ws/debug` from `apiBaseUrl || apiUrl || window.location.origin` (`src/features/debug/useDebugWebSocket.ts:24-28`) and sends the JWT as a subprotocol (`:74`; the BFF reads it, `services/demo-ui/bff/internal/transport/http/websocket.go:128-131`).
+- **Kubernetes route (verified, read in the tmf-gitops repo):** `clusters/dev/release/apps/tmf-platform-ingress.yaml` (Ingress `tmf-platform`, class `nginx`) routes, for both hosts `tmf.home.arpa` and `tmf.rohekood.com`, path `/api` (Prefix) and path `/ws` (Prefix) to service `tmf-platform-bff:8080`, and `/` (Prefix) to `tmf-platform-demo-ui:80`. So `/ws/debug` reaches the BFF and ingress-nginx handles WebSocket upgrades natively. The UI container's nginx `/api/` proxy is bypassed in this deployment. (Earlier draft of this report wrongly said the route was unverified and graded this High; that was an error because tmf-gitops had not been inspected.) Not verified: a live WebSocket handshake through the ingress.
+- **What remains true (verified):** `services/demo-ui/ui/nginx.conf` proxies only `/api/` to `${BFF_HOST}:8080` and serves everything else as the SPA (`try_files ... /index.html`); there is no `/ws/` location and no `Upgrade`/`Connection` headers. This matters only where the UI container is the entry point. In `docker-compose.yml` (service `demo-ui`, port 80:80, `BFF_HOST: bff`, `API_URL: ${VITE_API_URL}`) the WebSocket works only if `VITE_API_URL` points at the BFF origin (BFF is published on 8080); if it is empty or the UI origin, `/ws/debug` hits the SPA fallback. The value of `VITE_API_URL` is an environment setting not present in the repo (unverified).
+- Doc intent: `services/demo-ui/docs/ARCHITECTURE.md` section 3 shows the browser calling the BFF directly over HTTPS and says nothing about WebSockets (a doc gap, not a deployment defect).
 
 **F11. Two lockfiles.** `services/demo-ui/ui/yarn.lock` (used by the Dockerfile, Yarn 4) and `package-lock.json` coexist (`ls`). Risk of drift; `packageManager` says `yarn@4.0.2`.
 
@@ -148,7 +148,7 @@ Verified by grep only:
 |---|---|---|
 | A Routing | Mostly conforms | lazy page loading everywhere; guards separate; no 404/error route (F6); repetitive Suspense wrappers |
 | B Feature modularity | Conforms | catalog folder is large; stray `src/types/customer.ts` |
-| C API/BFF boundary | Conforms with caveats | single client and interceptor; every UI path exists in the BFF; WS routing unverified (F1); two pages bypass the hooks (F4) |
+| C API/BFF boundary | Conforms with caveats | single client and interceptor; every UI path exists in the BFF; `/ws` routed to the BFF by the tmf-gitops ingress, but not by the UI nginx used in compose (F1, low); two pages bypass the hooks (F4) |
 | D State | Partly | Query used consistently except polling; contexts narrow; doc's `useReducer` not used (F9) |
 | E Design system/reuse | Weak | duplicated Sidebar, unused TopBar/Footer/ButtonArea, hex colours and inline styles, Storybook broken (F2, F3) |
 | F Accessibility/UX | Partial, unaudited | roles present on states; modal and tables lack semantics; native dialogs (F7); hard-coded status (F8) |
@@ -156,8 +156,8 @@ Verified by grep only:
 
 ## 4. Open questions for the owners
 
-1. How is `/ws/debug` routed in Kubernetes (tmf-gitops ingress)? Is the debug console expected to work there (F1)?
-2. Which Storybook major (10 or 11) is intended (F2)?
+1. (Answered, F1) `/ws/debug` is routed to the BFF by the tmf-gitops ingress. Remaining optional question: should the compose/standalone nginx also proxy `/ws/` with `Upgrade` headers?
+2. (Answered, F2) The skew is a regression from the Dependabot 11.0.7 bump (#114); the intended major is 10 until a deliberate upgrade of all `@storybook/*` packages to 11 is done, which is the follow-up fix.
 3. Should `services/demo-ui/docs/ARCHITECTURE.md` be updated to the actual stack (Auth0 in the SPA, no Radix/Virtual/reducer in use) or should the code adopt the documented parts (F9)?
 4. Is `LoginPage.tsx` intended to be routed (F13)?
 
