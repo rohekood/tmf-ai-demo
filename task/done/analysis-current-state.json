@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: all round-1 staleness points fixed (#209 figures, App.tsx/App.css, useDebugWebSocket). Re-verified CheckOrigin x2, unauthenticated /ws/events, F7 DLX narrowing (pkg none; party listener.go:110; gitops 4 queues), F2 pocv Dockerfile, sidebar /debug link, ingress /ws routing; consistent with UI_ANALYSIS.md. Re-ran BFF go tests (ok). Docs-only: no smoke run. Non-blocking items in analysis-current-state-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-20T23:15:56Z",
+    "verdict": "merge",
+    "notes": "Docs-only diff (CURRENT_STATE.md, task JSON, followups JSON valid with 3 items); no code, so tests/coverage/smoke not applicable. Verified against files: F1 (BFF sets sagaId order_handlers.go:321, SubmitOrderCommand lacks it models.go:39-43, POCV UUID saga_lifecycle.go:45, BFF queries {id} :357 vs POCV reads sagaId rpc_handler.go), F2 (order.management only in pkg topics + e2e; no mock-billing in compose; Dockerfile builds only cmd/server), F4 (events.go:59,87 wrap vs cart top-level id/price), F6 CheckOrigin x2 and unauthenticated /ws/events. Static items labelled unverified. Minor nit: doc cites order_handlers.go:319-320 for sagaId assignment, actual 320-321 (non-blocking)."
   }
 }
