@@ -1,0 +1,35 @@
+{
+  "title": "Decide order-to-cash scope and align the target docs",
+  "description": "Major, scope decision (XL if built). docs/ANALYSIS.md s.2 lists about 40 ODA components and docs/ANALYSIS_BROADBAND.md s.1.1 lists Order Decomposition, Service Order, Resource Allocation, Credit Check, Quote and Rating/Invoicing/Payment Capture as in scope, while the implementation is a vertical slice (6 domain services plus GIS/inventory/billing mocks) and the APPROVED FINAL_IMPLEMENTATION_PLAN.md stops at Phase 5 checkout. This task records the owner's answer to Q1 and then creates one follow-up task per component that is in scope (using harness:add-task), or marks the broader landscape as vision in the docs. docs/ANALYSIS.md and docs/ARCHITECTURE.md are shared areas: edit them only after the answer, in this task only. Source: docs/analysis/GAP_ANALYSIS.md GAP-025. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docs/",
+  "skill": "harness:add-task",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Owner answer to Q1 recorded on this task (answer, answered_at) and as a decisions entry",
+      "done": false
+    },
+    {
+      "step": "If in scope: one task per component created (ids, depends_on, milestone) and referenced here; if not: docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md marked as long-term vision with the real scope stated",
+      "done": false
+    },
+    {
+      "step": "gap-002-order-management-step and gap-027-documentation-drift updated to match the answer",
+      "done": false
+    },
+    {
+      "step": "validate_tasks.py passes",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q1: Is the order-to-cash landscape in docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md (Order Decomposition, Billing, Quote, ... listed as in scope) a target for this repository, or a long-term vision with docs/plans/FINAL_IMPLEMENTATION_PLAN.md (stops at Phase 5 checkout) as the real scope? If a target: does the demo keep three saga steps with a minimal Order Management service (or a mock like mock-billing) answering cmd.order.management.create, or fold order creation into POCV? Needed for this task: scope of the order-to-cash landscape (target vs vision) and, if target, which components are in scope for this repository.",
+      "context": "Owner question Q1 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ]
+}

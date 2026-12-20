@@ -1,0 +1,42 @@
+{
+  "title": "Add OpenTelemetry tracing and /metrics to the remaining services",
+  "description": "Minor, L (split). docs/architecture/GENERAL_STANDARDS.md s.4 (propagate X-Correlation-ID and X-User-ID). OpenTelemetry and /metrics exist only in customer-management and party-management (internal/infrastructure/telemetry/otel.go, middleware.go) and their tracing middleware is commented out (listener.go:137,174, carried). AMQP correlation propagation exists (pkg/rabbitmq/headers.go:4-7). Business metrics are gap-021-business-metrics-log-fields. Source: docs/analysis/GAP_ANALYSIS.md GAP-021 (part 1). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff, services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, pkg",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-020-health-endpoints-probes",
+    "gap-045-testcontainers-cleanup"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether to share the telemetry setup in pkg (shared area) or copy per service; record as decisions",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: a request/consumed message produces a span with correlation id; /metrics exposes request metrics in each service",
+      "done": false
+    },
+    {
+      "step": "Commented-out tracing middleware in customer/party enabled or removed with a recorded reason",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: needs the shared HTTP listener from GAP-020; pkg/ is a shared area so it follows the pkg chain (gap-045).",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "title": "Implement the order-management saga step (cmd.order.management.create)",
+  "description": "Blocker, XL. docs/design/04 s.2 has an Order Mgmt participant replying evt.order.management.created and the saga completing (docs/ANALYSIS.md s.2.3, docs/ANALYSIS_BROADBAND.md s.4.2/5.1 TMF622 Submit). grep for order.management finds only the constants (pkg/rabbitmq/topics.go:13,23) and POCV's own emit/handle (saga_lifecycle.go, rabbitmq_handler.go:39); nothing consumes cmd.order.management.create or emits evt.order.management.created, and HandleOrderCreated (rabbitmq_handler.go:126) is reachable only from tests. A saga can never reach COMPLETED and no order record exists after checkout. If the answer to Q1 keeps three saga steps, the smallest change is a minimal Order Management service or a mock like mock-billing. Split into further tasks if the answer makes it larger than one PR. Source: docs/analysis/GAP_ANALYSIS.md GAP-002 (CS-F2). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, new order-management component",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-007-saga-handler-idempotency"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answer to Q1 recorded and the chosen approach written as a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Failing test first: a checkout saga reaches COMPLETED and an order record exists",
+      "done": false
+    },
+    {
+      "step": "Order step implemented per the decision (service or mock), wired in docker-compose.yml and the chart/gitops as a follow-up task if deployable",
+      "done": false
+    },
+    {
+      "step": "tests/e2e happy path asserts COMPLETED",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (checkout reaches COMPLETED)",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q1: Is the order-to-cash landscape in docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md (Order Decomposition, Billing, Quote, ... listed as in scope) a target for this repository, or a long-term vision with docs/plans/FINAL_IMPLEMENTATION_PLAN.md (stops at Phase 5 checkout) as the real scope? If a target: does the demo keep three saga steps with a minimal Order Management service (or a mock like mock-billing) answering cmd.order.management.create, or fold order creation into POCV? Needed for this task: whether order management is in scope and, if so, how the saga's order step is realised (new service, mock, or folded into POCV).",
+      "context": "Owner question Q1 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ]
+}

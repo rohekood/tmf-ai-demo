@@ -1,0 +1,42 @@
+{
+  "title": "Add saga timeout monitor (PENDING > 5 min -> TIMED_OUT + compensate)",
+  "description": "Major. docs/design/04 s.6 and services/pocv/docs/ARCHITECTURE.md:84,119 (timeout_monitor.go, TimeoutMonitor) require sagas pending over 5 minutes to become TIMED_OUT and compensate; services/pocv/internal has no monitor and no TIMED_OUT status (grep finds none outside docs). A lost reply (e.g. before GAP-003) leaves sagas in progress forever with no user notification. Source: docs/analysis/GAP_ANALYSIS.md GAP-005. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-001-saga-id-mismatch",
+    "gap-004-saga-compensation-completes"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test first: a saga pending past the timeout becomes TIMED_OUT and compensation is queued (timeout configurable, injectable clock)",
+      "done": false
+    },
+    {
+      "step": "TimeoutMonitor started and stopped with the app lifecycle; status exposed through the saga status RPC so the BFF/UI show it",
+      "done": false
+    },
+    {
+      "step": "Timed-out sagas are idempotent under repeated ticks",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: needs the correct saga id (GAP-001) and the compensation path (GAP-004); same pocv usecase files as GAP-004.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

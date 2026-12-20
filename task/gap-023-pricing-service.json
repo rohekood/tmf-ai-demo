@@ -1,0 +1,48 @@
+{
+  "title": "Build the Pricing service and make the cart reactive",
+  "description": "Major, XL (only if Q2 answer is 'separate service'; otherwise close as not needed). Implement services/pricing per docs/design/03 and plan 3.2: consume evt.cart.session.updated, answer cmd.cart.price.update with versioned prices, move customer-tier discounts out of qualification (services/qualification/internal/usecase/pricing.go:27-83), make the cart reactive and stop taking prices from the qualification session (services/shopping-cart manage_items.go:95-130). New service needs go.work entry, Dockerfile, compose service, chart in releases/charts and tmf-platform umbrella, db init: all shared areas. Split into more tasks (service skeleton, cart reactive, qualification cleanup) if one PR is too large. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (build). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pricing, services/shopping-cart, docker-compose.yml, releases/charts",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-scope-decision",
+    "gap-003-mock-billing-deployable",
+    "gap-028-mock-provider-charts",
+    "gap-030-chart-resources-hpa-pdb-netpol"
+  ],
+  "checklist": [
+    {
+      "step": "Scope decision (Q2) and approach recorded as decisions",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: cart update triggers pricing and the priced event updates the cart with version protection",
+      "done": false
+    },
+    {
+      "step": "Service follows GENERAL_STANDARDS (cmd/server/main.go, golang-migrate, outbox, slog, health) with its own Dockerfile, compose entry and chart",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (cart prices come from the Pricing service)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: needs the decision; sequenced after the compose (GAP-003) and chart (GAP-028, GAP-030) work since it edits docker-compose.yml, go.work and releases/charts/tmf-platform.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

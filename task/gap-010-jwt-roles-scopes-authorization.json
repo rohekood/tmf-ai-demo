@@ -1,0 +1,61 @@
+{
+  "title": "Define roles/scopes and enforce authorization beyond 'has a token'",
+  "description": "Major, L. Only the BFF validates JWTs; customer-management and party-management only require that an Authorization header exists (services/customer-management/internal/transport/rabbitmq/middleware.go:57-84), other services check nothing, the BFF has no role/scope check (CS s.5.7) and the SPA shows /debug to every authenticated user (Sidebar.tsx:123-131). Any authenticated user can run all CRUD, delete parties and read the debug stream (PII). services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 claims more than the code does. No doc defines roles, so the target is undefined (Q3). Split into BFF/UI and backend tasks once the model is answered. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, services/customer-management, services/party-management, pkg",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-045-testcontainers-cleanup"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answer to Q3 recorded: roles/scopes, route-to-role matrix, who may delete parties and read /ws/debug",
+      "done": false
+    },
+    {
+      "step": "Role model documented (docs/ or service docs)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: unauthorised role gets 403 on each protected BFF route; backends reject tokens without required scope",
+      "done": false
+    },
+    {
+      "step": "SPA hides /debug and admin actions for unprivileged users",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "UI changes: UI coverage stays 100% (scripts/coverage-gate.sh ui), yarn lint and yarn build pass",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q3: What roles/scopes exist and who may call which BFF route, delete parties or read /ws/debug? No doc defines a role model, so the target of GAP-010 (and the ownership rule of GAP-029) is undefined. Needed for this task: the role/scope model and the route/permission matrix to implement.",
+      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: may touch pkg/ (shared area), sequenced after the pkg chain (coverage-100-pkg, gap-006, gap-043, gap-045).",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

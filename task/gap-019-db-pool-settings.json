@@ -1,0 +1,38 @@
+{
+  "title": "Configure database connection pools in every DB service",
+  "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.4 (SetMaxIdleConns, SetMaxOpenConns) and docs/ARCHITECTURE.md s.1.3. grep finds no SetMaxOpenConns/SetMaxIdleConns in non-test code in services/ or pkg/; gorm.Open/sql.Open use defaults (pocv/internal/app/app.go:42, qualification/cmd/server/main.go:64). Unbounded connections can exhaust Postgres max_connections when replicas scale. Source: docs/analysis/GAP_ANALYSIS.md GAP-019. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/*/cmd, services/pocv/internal/app",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-024-catalog-entrypoint",
+    "gap-015-pocv-golang-migrate"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: configured pool limits (env vars with documented defaults) are applied to the *sql.DB of each service",
+      "done": false
+    },
+    {
+      "step": "Applied in customer, party, catalog, qualification, cart and pocv; env vars added to charts values if they are configurable there",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: touches the same main.go/app.go files as GAP-024 (catalog entrypoint rename) and GAP-015 (pocv app.go).",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

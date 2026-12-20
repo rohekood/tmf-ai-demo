@@ -1,0 +1,37 @@
+{
+  "title": "Make all POCV saga handlers idempotent",
+  "description": "Minor. docs/design/04 s.5 requires every saga event handler to be idempotent. HandleInventoryReserved and HandlePaymentAuthorized guard on CurrentStep (saga_lifecycle.go:81-83, :131-133) but HandleInventoryFailed (:112), HandlePaymentDeclined (:152) and HandleOrderCreated (:179) set status without a step/status check, so a redelivered declined queues a second release command. Source: docs/analysis/GAP_ANALYSIS.md GAP-007. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: redelivering inventory-failed, payment-declined and order-created events changes nothing the second time and queues no duplicate command",
+      "done": false
+    },
+    {
+      "step": "Add step/status guards to the three handlers consistent with the existing two",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: same file (saga_lifecycle.go) as GAP-001/004/005, sequenced after them.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

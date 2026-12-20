@@ -1,0 +1,35 @@
+{
+  "title": "Publish qualification events through a transactional outbox",
+  "description": "Major (documented MUST). docs/ARCHITECTURE.md s.3.1 and docs/architecture/POSTGRES_STANDARDS.md s.3 require every state change to be accompanied by an outbox event in the same transaction. Qualification saves the session (services/qualification/internal/usecase/check_eligibility.go:200) and then publishes evt.qual.checked directly (:215-224); there is no outbox_events table in its migrations and failure-path session-save errors are discarded (:122, _, _ =). A crash between save and publish loses the event. Source: docs/analysis/GAP_ANALYSIS.md GAP-014. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "skill": "service-architecture-review",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Failing test first: session save and outbox row are atomic; crash between them cannot lose the event",
+      "done": false
+    },
+    {
+      "step": "Migration for outbox_events (golang-migrate numbering) and an outbox worker modelled on the other services; direct publish removed",
+      "done": false
+    },
+    {
+      "step": "Discarded session-save errors on the failure path are handled or logged",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (qualification still produces evt.qual.checked)",
+      "done": false
+    }
+  ]
+}

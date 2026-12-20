@@ -1,7 +1,7 @@
 {
   "title": "Create a board task for every gap in GAP_ANALYSIS.md",
   "description": "For every GAP-NNN in docs/analysis/GAP_ANALYSIS.md create a task file in task/ with the harness:add-task skill: kebab-case id (prefix gap-NNN-), title, description citing the gap and target doc, area, skill (a project skill where one fits), depends_on between gap tasks as the analysis states, milestone M2 (blockers/majors) or M3 (minors), and a checklist that includes tests and the 100% coverage gate. Gaps already covered by an existing task (coverage-100-*, baselines) are linked, not duplicated. Large gaps are split into tasks one PR can finish. Add a table GAP -> task id to GAP_ANALYSIS.md. The board must validate (harness:validate-task-board).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "task/, docs/analysis/GAP_ANALYSIS.md",
   "skill": "harness:add-task",
@@ -11,23 +11,23 @@
   "checklist": [
     {
       "step": "One task per gap (or a split per gap too large for one PR)",
-      "done": false
+      "done": true
     },
     {
       "step": "Dependencies between gap tasks set",
-      "done": false
+      "done": true
     },
     {
       "step": "No duplicates of existing tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "GAP -> task table appended to GAP_ANALYSIS.md",
-      "done": false
+      "done": true
     },
     {
       "step": "validate_tasks.py passes",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -36,6 +36,13 @@
       "recorded_by": "manual",
       "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
       "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:40:14Z",
+      "recorded_by": "task-worker",
+      "decision": "42 gap tasks created (gap-NNN-*); GAP-033..042, 044, 046, 047 mapped to existing tasks without new tasks; existing tasks untouched. Large gaps split: 006 (lib/gitops), 018 (per service), 021 (2), 023 (decision/service/tax), 028 (charts/gitops).",
+      "rationale": "One PR per task. Chained with depends_on where tasks edit the same files or sharedAreas (pkg chain: coverage-100-pkg > gap-006 lib > gap-043 > gap-045 > gap-010/021; docker-compose: after go-format-lint-baseline-followups; charts: gap-028 > gap-020 > gap-030). Q1-Q4 are recorded as unanswered questions on the tasks that need them, not answered. Rejected: editing existing tasks' checklists (two are in flight) and a task per GAP-033..040 (duplicates of coverage-100-*)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

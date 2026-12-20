@@ -1,0 +1,27 @@
+{
+  "title": "Rename the catalog entrypoint to cmd/server/main.go",
+  "description": "Minor. docs/architecture/GENERAL_STANDARDS.md s.2 MUST: cmd/server/main.go. Catalog uses services/product-catalog-management/cmd/main.go and its Dockerfile builds ./cmd/main.go (Dockerfile:8). Convention only. Source: docs/analysis/GAP_ANALYSIS.md GAP-024. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/product-catalog-management",
+  "skill": "service-architecture-review",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "git mv cmd/main.go cmd/server/main.go; Dockerfile, docker-compose build and chart/CI references updated (grep for cmd/main.go is empty)",
+      "done": false
+    },
+    {
+      "step": "docker build of the catalog image succeeds",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ]
+}

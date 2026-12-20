@@ -1,0 +1,37 @@
+{
+  "title": "Remove dead code and committed artefacts",
+  "description": "Minor. Cart AddItemUseCase and CartRepository.AddItem (adapter/repository/cart_repo.go:19-48), HandleUpdatePrice (rabbitmq_handler.go:55; keep if the Pricing service is built), POCV ports.OrderRepository/EventPublisher/OrderUseCase, cmd.customer.patch bound without handler (customer-management listener.go:69 and the GetHandler switch), tests/e2e/test_output.log (2026-02-07) and antigravity_context.md at the repo root (carried from CS s.10; no dead-code tool was run). Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart, services/pocv, services/customer-management, tests/e2e, repo root",
+  "skill": "go-lint-validation",
+  "depends_on": [
+    "gap-023-pricing-scope-decision"
+  ],
+  "checklist": [
+    {
+      "step": "Run a dead-code tool (e.g. staticcheck U1000 / deadcode) and list findings; verify each cited item still exists before removing",
+      "done": false
+    },
+    {
+      "step": "Dead items removed or, where the Q2 answer keeps them, recorded as kept; tracked artefacts deleted and ignored in .gitignore",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: the Q2 decision (GAP-023) decides whether the cart price path is dead.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

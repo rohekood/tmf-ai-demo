@@ -1,0 +1,45 @@
+{
+  "title": "Add an ownership check to the anonymous qualification session read",
+  "description": "Minor. GET /api/qualification/session/{id} is public (services/demo-ui/bff/internal/auth/middleware.go:88-101) per docs/plans/07_anonymous_access.md and nothing ties the session to a caller (CS s.6.5, static), so a leaked id exposes address and offer data. No doc requires ownership; depends on the role/ownership model from GAP-010 (Q3). Source: docs/analysis/GAP_ANALYSIS.md GAP-029. Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff, services/qualification",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-010-jwt-roles-scopes-authorization"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answer to Q3 recorded for session ownership (anonymous cookie/session token vs user id)",
+      "done": false
+    },
+    {
+      "step": "Failing test first: a different caller cannot read another's session; the anonymous owner still can",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100% (scripts/coverage-gate.sh ui), yarn lint and yarn build pass",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (anonymous qualification flow)",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q3: What roles/scopes exist and who may call which BFF route, delete parties or read /ws/debug? No doc defines a role model, so the target of GAP-010 (and the ownership rule of GAP-029) is undefined. Needed for this task: how an anonymous qualification session is bound to its owner.",
+      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "title": "Make mock-billing deployable (Dockerfile build arg, compose service)",
+  "description": "Blocker. services/pocv/cmd/mock-billing/main.go exists but docker-compose.yml has mock-inventory (:185) and no billing service; services/pocv/Dockerfile:8 builds only ./cmd/server/main.go and takes no CMD_PATH build arg (qualification's does, docker-compose.yml:190); only the e2e suite builds it (tests/e2e/e2e_test.go:123-135). Result: in compose the saga stalls at PAYMENT and payment-declined compensation cannot be exercised outside go test (docs/interfaces/billing.json, plan 1.3). Mirror qualification's CMD_PATH pattern. Chart/cluster deployment is gap-028-mock-provider-charts. Source: docs/analysis/GAP_ANALYSIS.md GAP-003 (CS-F2). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docker-compose.yml, services/pocv",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "go-format-lint-baseline-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a CMD_PATH-style build arg to services/pocv/Dockerfile (default stays the server) and a mock-billing service to docker-compose.yml with healthy depends_on/queue wiring like mock-inventory",
+      "done": false
+    },
+    {
+      "step": "Test or script proves the compose-built mock-billing answers cmd.payment.transaction.authorize (authorized and declined paths)",
+      "done": false
+    },
+    {
+      "step": "docker-compose.yml is a shared area: rebase on the merged go-format-lint-baseline-followups changes (smoke environment items) before editing",
+      "done": false
+    },
+    {
+      "step": "Decide and record whether mock-billing is documented as compose-only or also charted (charts handled in gap-028-mock-provider-charts)",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (checkout passes PAYMENT in compose)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: go-format-lint-baseline-followups (in flight) edits docker-compose.yml for the smoke environment, a shared path, so this task starts after it closes.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    }
+  ]
+}

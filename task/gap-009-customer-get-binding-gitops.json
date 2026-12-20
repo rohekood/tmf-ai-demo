@@ -1,0 +1,35 @@
+{
+  "title": "Add the query.customer.get binding from tmf.customer in tmf-gitops",
+  "description": "Major (downgrade to minor only if confirmed on the live cluster). The BFF sends query.customer.get to tmf.customer (services/demo-ui/bff/internal/transport/http/customer_handlers.go:20,131) but tmf-gitops .../customer-management/bindings.yaml binds only cmd.customer.* and query.customer.search from tmf.customer; query.customer.get is bound only from customer.events to customer_rpc_queue (:164). Mitigation: customer-management binds it at startup (services/customer-management/internal/transport/rabbitmq/listener.go:66-82) but scripts/rabbitmq-setup-prod.sh grants configure=\"\" with write/read '.*', so the runtime bind only succeeds if the queue already exists with matching arguments; unverified. Declared and runtime topology disagree either way. The fix is one Binding in the tmf-gitops repo. Source: docs/analysis/GAP_ANALYSIS.md GAP-009 (CS-F5). Severity/size/dependencies as in the gap index there.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "tmf-gitops/clusters/dev/release/rabbitmq/customer-management",
+  "skill": "service-architecture-review",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Owner answer to Q4 recorded (which board/PR flow carries tmf-gitops changes)",
+      "done": false
+    },
+    {
+      "step": "Verify against the dev cluster (or flux build output) whether the runtime bind succeeds under configure=\"\"; record the result and the final severity as a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Binding for query.customer.get from tmf.customer to customer_rpc_queue added in tmf-gitops; flux build output attached",
+      "done": false
+    },
+    {
+      "step": "BFF customer fetch and provisioning lookup work after reconcile (or documented compose equivalent)",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "raised_by": "task-worker",
+      "question": "Q4: Are the tmf-gitops topology/deployment changes tasked on the tmf-gitops board or on this board? tmf-gitops is a separate repository and was read-only for the analysis; which board and which branch/PR flow should carry this change? Needed for this task: where the tmf-gitops Binding change is tasked and applied (this pipeline vs the gitops owners).",
+      "context": "Owner question Q4 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+    }
+  ]
+}

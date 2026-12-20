@@ -472,3 +472,65 @@ grep -rn "order.management|TIMED_OUT|checkout.failed|pocv_checkout" --include=*.
 docker manifest inspect golang:1.27.0
 tmf-gitops: grep -n routingKey bindings.yaml ; grep x-dead-letter */queues.yaml   # read-only
 ```
+
+## 10. GAP -> task mapping
+
+Created by `task/analysis-gap-tasks.json`. Milestone M2 = blocker/major, M3 = minor. "Blocked (Qn)" = the task carries an
+unanswered `questions` entry for owner question Qn (section 7) and is not ready until the user answers; a task that only
+`depends_on` a blocked task is blocked transitively. Gaps owned by an existing task get no new task. No existing task was edited
+(`go-format-lint-baseline-followups` and `ui-component-storybook-repair` are in flight/untouched), so where the owner's checklist does not
+name the gap, that is stated here.
+
+| Gap | Task(s) | State / note |
+|---|---|---|
+| GAP-001 | `gap-001-saga-id-mismatch` | ready (M2) |
+| GAP-002 | `gap-002-order-management-step` | blocked (Q1), depends on `gap-025-order-to-cash-scope` |
+| GAP-003 | `gap-003-mock-billing-deployable` | after `go-format-lint-baseline-followups` (shares `docker-compose.yml`) |
+| GAP-004 | `gap-004-saga-compensation-completes` | after GAP-001, GAP-003; its e2e re-run overlaps item 5 of `go-format-lint-baseline-followups` |
+| GAP-005 | `gap-005-saga-timeout-monitor` | after GAP-001, GAP-004 |
+| GAP-006 | `gap-006-rabbitmq-dlq-retry-lib` (after `coverage-100-pkg`); `gap-006-dlq-queue-topology-gitops` | library part ready after pkg coverage; gitops part blocked (Q4) |
+| GAP-007 | `gap-007-saga-handler-idempotency` | after GAP-005 (same file) |
+| GAP-008 | `gap-008-catalog-cart-offering-payload` | ready (M2) |
+| GAP-009 | `gap-009-customer-get-binding-gitops` | blocked (Q4); includes the unverified runtime-bind check |
+| GAP-010 | `gap-010-jwt-roles-scopes-authorization` | blocked (Q3); after `gap-045-testcontainers-cleanup` (pkg chain) |
+| GAP-011 | `gap-011-ws-events-auth-origin` | ready (M2) |
+| GAP-012 | `gap-012-outbox-token-storage` | after GAP-010 (blocked via Q3) and GAP-013 |
+| GAP-013 | `gap-013-outbox-skip-locked` | after GAP-022 (same worker files) |
+| GAP-014 | `gap-014-qualification-outbox` | ready (M2) |
+| GAP-015 | `gap-015-pocv-golang-migrate` | ready (M2) |
+| GAP-016 | `gap-016-audit-current-user` | after GAP-015, GAP-014 |
+| GAP-017 | `gap-017-tx-ownership-gettx` | after GAP-016 |
+| GAP-018 | `gap-018-domain-purity-customer-management`, `-party-management`, `-shopping-cart`, `-pocv` | split per service, each after its `coverage-100-*` task; customer-management also after `go-format-lint-baseline-followups` (item 1 is the `pkg/rabbitmq` import, not repeated) |
+| GAP-019 | `gap-019-db-pool-settings` | after GAP-024, GAP-015 |
+| GAP-020 | `gap-020-health-endpoints-probes` | after GAP-024, 019, 022 and `gap-028-mock-provider-charts` (shared main.go / umbrella chart) |
+| GAP-021 | `gap-021-otel-tracing-metrics-all-services`, `gap-021-business-metrics-log-fields` | split (L); after GAP-020 and the pkg chain |
+| GAP-022 | `gap-022-slog-migration` | after GAP-011 (BFF files) |
+| GAP-023 | `gap-023-pricing-scope-decision` (blocked Q2), `gap-023-pricing-service`, `gap-023-tax-calculation` | service and tax follow the decision; if the answer is "keep qualification pricing" they are closed as not needed |
+| GAP-024 | `gap-024-catalog-entrypoint` | ready (M3) |
+| GAP-025 | `gap-025-order-to-cash-scope` | blocked (Q1) |
+| GAP-026 | `gap-026-interface-contract-drift` | after GAP-003, GAP-007 |
+| GAP-027 | `gap-027-documentation-drift` | after GAP-002, `gap-023-pricing-scope-decision`, GAP-025 (so blocked while Q1/Q2 are open). Existing `analysis-current-state-followups` does not name CS-F10, so it is not an owner |
+| GAP-028 | `gap-028-mock-provider-charts`; `gap-028-mock-provider-gitops` | charts after GAP-003; gitops part blocked (Q4) |
+| GAP-029 | `gap-029-anonymous-session-ownership` | blocked (Q3), after GAP-010 |
+| GAP-030 | `gap-030-chart-resources-hpa-pdb-netpol` | after GAP-020 |
+| GAP-031 | `gap-031-dead-code-cleanup` | after `gap-023-pricing-scope-decision` (blocked while Q2 open) |
+| GAP-032 | `gap-032-dockerfile-go-version` | after GAP-003 (pocv Dockerfile) |
+| GAP-033 | existing `coverage-100-pkg` | no new task; `gap-006-rabbitmq-dlq-retry-lib`, `gap-043`, `gap-045` wait for it |
+| GAP-034 | existing `coverage-100-customer-management` | no new task |
+| GAP-035 | existing `coverage-100-bff` | no new task |
+| GAP-036 | existing `coverage-100-party-management` | no new task |
+| GAP-037 | existing `coverage-100-pocv` | no new task |
+| GAP-038 | existing `coverage-100-product-catalog-management` | no new task |
+| GAP-039 | existing `coverage-100-qualification` | no new task |
+| GAP-040 | existing `coverage-100-shopping-cart` | no new task |
+| GAP-041 | existing `coverage-100-e2e` (coverage) and `go-format-lint-baseline-followups` item 5 (Test3 investigation) | no new task; the likely cause is GAP-004, whose task re-runs Test3. Neither owner's checklist names GAP-004/GAP-041, noted here only |
+| GAP-042 | existing `ci-quality-gates` | no new task; covers it fully |
+| GAP-043 | `gap-043-cross-service-contract-tests` | after GAP-001, GAP-008, `gap-006-rabbitmq-dlq-retry-lib` |
+| GAP-044 | existing `ui-component-storybook-repair` | no new task |
+| GAP-045 | `gap-045-testcontainers-cleanup` | after `coverage-100-pkg`, GAP-043 |
+| GAP-046 | existing `go-format-lint-baseline-followups` (items 2-4) | covered-only row |
+| GAP-047 | existing `analysis-ui-issues`, `analysis-reusable-components`, `ui-component-*` | covered-only row |
+
+Owner questions on the board: Q1 on `gap-025-order-to-cash-scope` and `gap-002-order-management-step`; Q2 on
+`gap-023-pricing-scope-decision`; Q3 on `gap-010-jwt-roles-scopes-authorization` and `gap-029-anonymous-session-ownership`; Q4 on
+`gap-006-dlq-queue-topology-gitops`, `gap-009-customer-get-binding-gitops` and `gap-028-mock-provider-gitops`. All are unanswered.

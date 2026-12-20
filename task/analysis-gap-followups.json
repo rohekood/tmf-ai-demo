@@ -26,7 +26,7 @@
     },
     {
       "step": "analysis-gap-tasks needs owner answers before it can task GAP-002, GAP-025 (Q1), GAP-023 (Q2), GAP-010/029 target (Q3) and the gitops part of GAP-006/009 (Q4). Record Q1-Q4 as task questions on analysis-gap-tasks (or tell it to create those gaps as 'decide X' tasks with a decisions requirement) so the board blocks correctly.",
-      "done": false
+      "done": true
     }
   ]
 }
