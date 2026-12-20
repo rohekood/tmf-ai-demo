@@ -4,7 +4,8 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 
 - **Baseline:** `origin/main` at `45a2b9e` (PR #209, UI coverage at 100% enforced in `vitest.config.ts`),
   which includes `8350cc0` (PR #206, gofmt/vet/golangci-lint green on all 9 Go modules). This document
-  describes `main` at that commit; the branch is rebased on it. Later merges are not reflected.
+  describes `main` at that commit. The branch is rebased on `9e20aba` (PR #210), which only adds
+  `docs/analysis/UI_ANALYSIS.md` and task files, so no code described here changed. Later merges are not reflected.
 - **Sibling repo:** `/workspaces/tmf-solution/tmf-gitops` (Flux manifests) was read only, at commit
   `061bcf9` on branch `chore/harness-setup`.
 - **Evidence convention:** `path:line` is relative to the tmf-ai-demo repo root unless it starts with
