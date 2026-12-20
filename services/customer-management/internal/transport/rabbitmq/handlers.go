@@ -605,7 +605,7 @@ func (h *Handlers) extractUser(ctx context.Context, d amqp.Delivery) context.Con
 		ctx = context.WithValue(ctx, domain.UserContextKey, user)
 	}
 	if auth, ok := d.Headers["Authorization"].(string); ok && auth != "" {
-		ctx = context.WithValue(ctx, domain.AuthContextKey, auth)
+		ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), auth)
 	}
 	return ctx
 }

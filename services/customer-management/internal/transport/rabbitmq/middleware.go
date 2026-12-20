@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"fmt"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -76,7 +77,7 @@ func JWTMiddleware() Middleware {
 			if !ok || authHeader == "" {
 				return fmt.Errorf("missing Authorization header")
 			}
-			ctx = context.WithValue(ctx, domain.AuthContextKey, authHeader)
+			ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), authHeader)
 			return next(ctx, d)
 		}
 	}

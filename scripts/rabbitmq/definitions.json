@@ -1,0 +1,556 @@
+{
+  "users": [
+    {
+      "name": "guest",
+      "password": "guest",
+      "tags": "administrator"
+    }
+  ],
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "guest",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "tmf.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tmf.customer",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tmf.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "customer.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tmf.party",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "ex.domain.order",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "catalog_events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "ex.domain.market",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "ex.domain.commerce",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "q.bff.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "customer.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "customer.commands",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "tmf.dlx"
+      }
+    },
+    {
+      "name": "customer.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "tmf.dlx"
+      }
+    },
+    {
+      "name": "customer_rpc_queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "party.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "party.commands",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "tmf.dlx"
+      }
+    },
+    {
+      "name": "party.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "tmf.dlx"
+      }
+    },
+    {
+      "name": "q.pocv.saga",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pocv.rpc",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "catalog_commands",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "catalog_queries",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "catalog_rpc_queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.qual.command",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.qual.rpc",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.cart.commands",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.cart.catalog.sync",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.cart.rpc.v2",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "q.bff.events",
+      "destination_type": "queue",
+      "routing_key": "evt.#",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.dlx",
+      "vhost": "/",
+      "destination": "customer.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.customer",
+      "vhost": "/",
+      "destination": "customer.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.customer.onboard",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.customer",
+      "vhost": "/",
+      "destination": "customer.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.customer.update",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.customer",
+      "vhost": "/",
+      "destination": "customer.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.customer.patch",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.customer",
+      "vhost": "/",
+      "destination": "customer.commands",
+      "destination_type": "queue",
+      "routing_key": "query.customer.search",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.customer",
+      "vhost": "/",
+      "destination": "customer.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.customer.delete",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.customer",
+      "vhost": "/",
+      "destination": "customer.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.customer.interaction.log",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "customer.events",
+      "destination_type": "queue",
+      "routing_key": "evt.party.updated",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "customer.events",
+      "destination_type": "queue",
+      "routing_key": "evt.party.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "customer.events",
+      "destination_type": "queue",
+      "routing_key": "evt.party.deletion_initiated",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "customer_rpc_queue",
+      "destination_type": "queue",
+      "routing_key": "query.customer.get",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.dlx",
+      "vhost": "/",
+      "destination": "party.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.party.create",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.party.update",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.party.patch",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.party.delete",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.party.finalize_deletion",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.party.cancel_deletion",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "query.party.get",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
+      "routing_key": "query.party.search",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "party.events",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.created",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.pocv.saga",
+      "destination_type": "queue",
+      "routing_key": "#",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.pocv.rpc",
+      "destination_type": "queue",
+      "routing_key": "query.pocv.saga.get",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.catalog.catalog.*",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.catalog.category.*",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.catalog.specification.*",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.catalog.offering.*",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_queries",
+      "destination_type": "queue",
+      "routing_key": "query.catalog.catalog.#",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_queries",
+      "destination_type": "queue",
+      "routing_key": "query.catalog.category.#",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_queries",
+      "destination_type": "queue",
+      "routing_key": "query.catalog.specification.#",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "catalog_rpc_queue",
+      "destination_type": "queue",
+      "routing_key": "query.catalog.offering.#",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.market",
+      "vhost": "/",
+      "destination": "q.qual.command",
+      "destination_type": "queue",
+      "routing_key": "cmd.qual.eligibility.check",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.market",
+      "vhost": "/",
+      "destination": "q.qual.rpc",
+      "destination_type": "queue",
+      "routing_key": "query.qual.session.get",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.cart.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.cart.item.add",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.cart.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.cart.item.remove",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "q.cart.catalog.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.catalog.offering.#",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.cart.rpc.v2",
+      "destination_type": "queue",
+      "routing_key": "query.cart.session.get",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.cart.rpc.v2",
+      "destination_type": "queue",
+      "routing_key": "query.cart.get",
+      "arguments": {}
+    }
+  ]
+}

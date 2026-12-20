@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from go-format-lint-baseline review",
   "description": "Non-blocking findings from the review of go-format-lint-baseline (PR #206, https://github.com/rohekood/tmf-ai-demo/pull/206).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M0",
   "area": "pkg/, services/, tests/e2e",
   "depends_on": [
@@ -10,23 +10,62 @@
   "checklist": [
     {
       "step": "customer-management: internal/domain imports tmf/pkg/rabbitmq (and so transitively amqp) only for AuthContextKey, against docs/ARCHITECTURE.md 2.2 (domain must not import amqp). Move the key out of domain: have the transport middleware/extractUser and the outbox publisher use rabbitmq.Key(rabbitmq.HeaderAuthorization) directly (or a neutral shared package), keeping auth_forwarding_test.go green",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke environment: docker compose build fails with BuildKit/buildx on the remote Podman (needs DOCKER_BUILDKIT=0); document or fix",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke environment: scripts/db-init.sql bind mount does not work on remote Podman so databases (e.g. tmf_customer_db) are not created and customer-management crash-loops; make db-init work without a host bind mount (e.g. bake into an image)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke environment: RabbitMQ exchanges/queues topology is not provisioned at compose up, services race with rabbitmq (connection refused on start); add a topology init or startup retry/healthcheck depends_on",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e Test3_UnhappyPath_PaymentDeclined times out waiting for compensation (fails on main too); investigate",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:20:31Z",
+      "recorded_by": "task-worker",
+      "decision": "AuthContextKey removed from customer-management domain; transport and outbox publisher use rabbitmq.Key(rabbitmq.HeaderAuthorization) directly (no neutral package). Added tests for IsActive not-yet-started and an unmarshalable outbox payload; dropped the unreachable json.Marshal(map[string]string) error branch.",
+      "rationale": "A neutral shared package or a per-package alias var adds indirection for a one-line expression pkg/rabbitmq already exposes. handlers.go (touched for one line) still has 7 handlers below 100%; closing those belongs to coverage-100-customer-management, so the ratchet is met for domain/customer.go, outbox_publisher.go and middleware.go but not for handlers.go."
+    },
+    {
+      "timestamp": "2026-12-20T23:20:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Baked Postgres init and RabbitMQ topology into images (scripts/postgres.Dockerfile with scripts/db-init.sql; scripts/rabbitmq/Dockerfile with definitions.json + rabbitmq.conf) instead of bind mounts. sharedAreas touched: docker-compose.yml, scripts/db-init.sql (unchanged, now COPYed).",
+      "rationale": "Bind mounts resolve on the engine host, so they break on remote Podman. Rejected: an init container (extra service and ordering), management-API provisioning scripts (manual step), documentation only. definitions.json is generated from tmf-gitops clusters/dev/release/rabbitmq (vhost / instead of tmf) and also defines vhost / and guest/guest because RabbitMQ skips creating RABBITMQ_DEFAULT_USER once definitions create the vhost."
+    },
+    {
+      "timestamp": "2026-12-20T23:20:31Z",
+      "recorded_by": "task-worker",
+      "decision": "RabbitMQ healthcheck now requires check_port_connectivity and the imported queue customer.commands, run via gosu rabbitmq; party-management uses RABBITMQ_AUTO_DECLARE=false in compose; other services keep depends_on service_healthy.",
+      "rationale": "A bare ping passed before the listener was up (connection refused race). Running the CLI as root created .erlang.cookie as root and the broker failed with eacces on first start. party-management auto-declares party.events without the x-dead-letter-exchange argument the topology (mirroring gitops) has, causing PRECONDITION_FAILED; passive declare against provisioned topology matches production. Rejected: changing party-management queue args (out of scope, would need its own tests)."
+    },
+    {
+      "timestamp": "2026-12-20T23:20:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose build failure root cause was not BuildKit: Dockerfiles failed on stale go.mod/go.sum (missing amqp091-go entries) in customer-management, pocv, product-catalog-management and shopping-cart because the images build without go.work. Ran go mod tidy (GOWORK=off) in those four modules. BuildKit/buildx built fine here; documented DOCKER_BUILDKIT=0 COMPOSE_DOCKER_CLI_BUILD=0 fallback in README.",
+      "rationale": "Could not reproduce a buildx failure, so a code fix for it would be a guess; the documented fallback is cheap. Tidying go.mod/go.sum touches service areas outside this task but is required for compose build to work."
+    },
+    {
+      "timestamp": "2026-12-20T23:20:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Added ${DEMO_UI_PORT:-80} for the demo-ui host port and pointed qualification REDIS_ADDR at the valkey service (was nonexistent host redis).",
+      "rationale": "Rootless Podman cannot bind port 80 (smoke used DEMO_UI_PORT=8000); default is unchanged for other hosts. The redis hostname warned 'Redis not available' on every start."
+    },
+    {
+      "timestamp": "2026-12-20T23:20:31Z",
+      "recorded_by": "task-worker",
+      "decision": "e2e Test3 root cause: the test seeded the offering price on exchange ex.domain.catalog, but shopping-cart consumes offering events from catalog_events, so the cart priced at 0, mock-billing saw amount=0 and authorized instead of declining (no compensation). Fixed the test to publish to catalog_events; it now passes (amount=2e+07 declined).",
+      "rationale": "Test-side wiring bug, no saga logic change needed, so no question raised."
     }
   ]
 }

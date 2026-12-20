@@ -40,6 +40,14 @@ func TestCustomer_IsActive(t *testing.T) {
 			expected: false,
 		},
 		{
+			name: "Not yet started customer",
+			customer: Customer{
+				Status:        CustomerStatusActive,
+				ValidForStart: now.Add(time.Hour),
+			},
+			expected: false,
+		},
+		{
 			name: "Expired customer",
 			customer: Customer{
 				Status:        CustomerStatusActive,
