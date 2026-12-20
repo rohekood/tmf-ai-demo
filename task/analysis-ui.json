@@ -1,7 +1,7 @@
 {
   "title": "UI analysis of demo-ui (architecture, code, BFF boundary)",
   "description": "Analyse services/demo-ui/ui and its BFF boundary (services/demo-ui/bff): routing, feature structure (src/features/*), state and data fetching (react-query, localStorage use), API layer and BFF contracts, auth (Auth0), design system and styling, component hierarchy, error/loading/empty states, accessibility basics, performance (bundle size from yarn build), Storybook coverage, unit test structure and coverage. Compare with docs and the ui-architecture-review skill's expectations. Output docs/analysis/UI_ANALYSIS.md, the base for UI issues and reusable components. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/UI_ANALYSIS.md",
   "skill": "ui-architecture-review",
@@ -13,23 +13,23 @@
   "checklist": [
     {
       "step": "Map routes, features and components",
-      "done": false
+      "done": true
     },
     {
       "step": "Document state/data flow and BFF contracts",
-      "done": false
+      "done": true
     },
     {
       "step": "Assess styling/design-system consistency",
-      "done": false
+      "done": true
     },
     {
       "step": "Assess a11y, performance (bundle), test and story coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "Write docs/analysis/UI_ANALYSIS.md",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -38,6 +38,13 @@
       "recorded_by": "manual",
       "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
       "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-20T23:04:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Reused the PR #209 reviewer's mocked-backend screenshots instead of taking new ones; documented the Storybook build failure as a finding rather than fixing it.",
+      "rationale": "No Auth0 credentials or real BFF here, so new screenshots would add nothing beyond the existing mocked ones; fixing Storybook needs package.json (sharedArea) and is outside an analysis task. Rejected: patching package.json (sharedArea, out of scope)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
