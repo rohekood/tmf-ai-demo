@@ -1,7 +1,7 @@
 {
   "title": "Raise demo-ui (React) test coverage to 100% and enforce it in vitest config",
   "description": "New requirement: 100% coverage of all code. Run `scripts/coverage-gate.sh ui` (vitest --coverage --coverage.thresholds.100). Add tests until all four metrics (statements, branches, functions, lines) are 100%, then set coverage.thresholds to 100 in services/demo-ui/ui/vitest.config.ts so `yarn vitest --run --coverage` enforces it by itself.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui",
   "skill": "react-unit-test-coverage-validation",
@@ -12,19 +12,76 @@
   "checklist": [
     {
       "step": "Measure current coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests for every uncovered file/branch",
-      "done": false
+      "done": true
     },
     {
       "step": "thresholds: 100 in vitest.config.ts",
-      "done": false
+      "done": true
     },
     {
       "step": "yarn lint and build still green",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Set coverage.include to src/**/*.{ts,tsx} (excluding tests, stories, src/test, d.ts) in vitest.config.ts.",
+      "rationale": "Vitest v8 coverage only reports files a test imported, so the 71.6% baseline hid never-imported files (router, App, guards, auth client, ordering api, list pages...). With include set, the real baseline was 72.3 stmts / 74.5 branches / 71.2 funcs. Rejected: leaving it implicit, because a 100% threshold would then not mean 100% of the code."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "No coverage exclusions were added beyond tests, stories, src/test helpers and .d.ts files.",
+      "rationale": "main.tsx is covered by src/main.test.tsx (mocked react-dom/client and router), so it needed no exclusion. Rejected: excluding main.tsx and stories-only design-system layout components; they are small and testable."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted src/App.tsx and App.css.",
+      "rationale": "App.tsx stated it was unused (the app boots via main.tsx and the router), nothing imported it. Dead code; deleting beats testing a placeholder."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Added coverage/ to the eslint globalIgnores.",
+      "rationale": "coverage/ is generated and git-ignored; it produced 3 lint warnings from the HTML report assets. Linting generated output has no value."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Small production simplifications to remove unreachable branches instead of writing tests that force them: auth/client.tsx (drop SSR window guard; derive warnings from getDisabledReason), CategoryEditPage (else-if (id) is always true when not new), CustomerDetailPage (customer is non-null after the early returns; handlers moved below them), CartPage (remove-handler cartId guard unreachable since items only render with a cart), OrderStepTracker (switch default now handles the last step), SpecificationDetailPage (single characteristics entries computation).",
+      "rationale": "Each removed branch was provably unreachable, so covering it would have needed contrived tests. Behaviour is unchanged and verified by the existing and new tests. Rejected: istanbul ignore comments, which would hide the dead code."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Refactored PartyFormPage: extracted formFromParty() and payloadFromForm() instead of four near-identical inline payload literals and a duplicated state initialiser.",
+      "rationale": "The duplication produced ~100 near-identical branches, each needing separate coverage. The helpers keep the same payload shape (asserted by existing PartyFormPage tests plus new ones) and tsc -b passes. Rejected: leaving it and writing 4x the tests."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed useDebugWebSocket cleanup: detach ws.onclose before closing the socket on unmount.",
+      "rationale": "A test showed that closing on unmount fired onclose -> scheduleReconnect, so a new timer and a new socket were created after the component had unmounted (a real leak). Detaching the handler first fixes it."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests use shared helper src/test/queryWrapper.tsx and mock at the api/auth module boundary; sort/timer tests use fake timers.",
+      "rationale": "Keeps the suite fast (full run about 20s with coverage) and avoids the slow role queries that caused an earlier timeout flake; the helper dir is excluded from coverage."
+    },
+    {
+      "timestamp": "2026-12-20T22:45:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised thresholds in vitest.config.ts to 100 for statements, branches, functions and lines.",
+      "rationale": "So `yarn vitest --run --coverage` and scripts/coverage-gate.sh ui enforce it by themselves. Result: 100 / 100 / 100 / 100 (1904 stmts, 1537 branches, 769 funcs, 1749 lines)."
     }
   ]
 }

@@ -22,6 +22,13 @@ export default defineConfig({
         'src/test/**',
         'src/**/*.d.ts',
       ],
+      // Enforced by `yarn vitest --run --coverage` itself (see scripts/coverage-gate.sh).
+      thresholds: {
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100,
+      },
     },
   }
 });

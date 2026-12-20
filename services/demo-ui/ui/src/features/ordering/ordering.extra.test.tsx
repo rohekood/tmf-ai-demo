@@ -125,6 +125,12 @@ describe('OfferingCard price note', () => {
 })
 
 describe('OrderStatusPage while refetching with data', () => {
+    it('shows an error message when the status cannot be fetched', () => {
+        vi.mocked(api.useSagaStatus).mockReturnValue({ data: undefined, isLoading: false, error: new Error('x') } as never)
+        render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
+        expect(screen.getByText('Error fetching status.')).toBeInTheDocument()
+    })
+
     it('shows only the loader on first load without data', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({ data: undefined, isLoading: true, error: null } as never)
         render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
