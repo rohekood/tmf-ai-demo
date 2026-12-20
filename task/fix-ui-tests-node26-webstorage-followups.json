@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/fix-ui-tests-node26-webstorage-followups",
+    "pr_number": 208,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/208",
+    "pushed_at": "2026-12-20T22:22:34Z"
+  }
 }
