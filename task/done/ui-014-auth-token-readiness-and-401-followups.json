@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401 (PR https://github.com/rohekood/tmf-ai-demo/pull/293).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/main.tsx",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:52:30Z",
@@ -71,16 +70,10 @@
     "pushed_at": "2026-12-21T12:52:45Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T13:01:57Z",
+    "reviewed_at": "2026-12-21T13:15:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "safeReturnTo still returns a protocol-relative path for dot-segment inputs: new URL('/.//evil.com', origin).pathname is '//evil.com' (same for '/a/..//evil.com', '/%2e//evil.com', '/..//evil.com'). LocalAuthProvider location.assign lands on http://evil.com/ in Chromium; Auth0 replaceState throws and falls back to '/'. Collapse leading slashes (or return '/' if result starts with '//') and add tests.",
-        "file": "services/demo-ui/ui/src/auth/returnTo.ts",
-        "line": 10
-      }
-    ],
-    "notes": "Round 2. Tab/LF/CR and backslash cases are fixed; the dot-segment bypass remains. Coverage/lint/build not re-run since verdict is already needs_work."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. 20046 generated inputs (bypass list, dot chains, unicode slashes, NUL, tab inside %2e, random mixes) through safeReturnTo in headless Chromium: none start with // or /\\ and none leave the origin; 196 real location.assign + history.replaceState navigations stayed on origin. /catalog/catalogs?x=1#y and /parties/123 unchanged. Coverage gate 100%, lint, lint:classes, build pass; dist has no dev-login strings. Non-blocking: two URL-stub tests exercise defensive fixed-point branches (kept as defence in depth); LocalAuthProvider has no customer-ready gating itself (unit test covers /customers?x=1 assign)."
   }
 }

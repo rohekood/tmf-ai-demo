@@ -15,6 +15,10 @@
     {
       "step": "Auth0Provider onRedirectCallback: wrap replaceState in try/catch (history.replaceState throws SecurityError on off-origin input) so a rejected returnTo cannot break the login callback. (Done in ui-014 rework, PR #321.)",
       "done": true
+    },
+    {
+      "step": "returnTo.ts: the output fixed-point and second-origin checks are unreachable for real URL parsing (covered only by URL-stub tests, 20k-input fuzz found no case). Consider dropping those branches and stubs, or keep as documented defence in depth.",
+      "done": false
     }
   ]
 }
