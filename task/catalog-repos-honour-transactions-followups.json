@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:45:32Z",
@@ -41,5 +41,11 @@
       "decision": "failingPublisher is now a plain struct implementing all 12 EventPublisher methods (errRollback), with a compile-time interface assertion.",
       "rationale": "Rejected a generic fail-all helper/mock: explicit methods are simplest and the assertion catches interface growth at compile time."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups",
+    "pr_number": 317,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/317",
+    "pushed_at": "2026-12-21T12:45:50Z"
+  }
 }
