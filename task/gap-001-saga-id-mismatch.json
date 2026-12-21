@@ -32,7 +32,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:57:47Z",
@@ -58,5 +58,23 @@
     "pr_number": 245,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/245",
     "pushed_at": "2026-12-20T23:58:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:01:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/245",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "BLOCKING: a repeat checkout for a cart that already has a saga returns a fresh BFF sagaId that can never resolve. StartSaga returns nil when GetByCartID finds a saga, discarding the incoming id; the BFF still returns 202 with the new id and the status page polls an id POCV never stored (GetSagaStatus replies 200 {\"error\":\"saga not found\"}). This is reachable today: CheckoutPage.tsx hardcodes cartId 'default-cart' and nothing clears it, so every second Place Order (or double click after the first 202) hits this. It reintroduces GAP-001 for that path. Fix in this PR: e.g. POCV records the incoming id as an alias of the existing saga, or the BFF reuses a stable id per cart, or the duplicate is rejected with a reply the BFF surfaces; add a failing-first test.",
+        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
+        "line": 35
+      },
+      {
+        "summary": "BLOCKING: checklist step 4 unchecked. BFF Checkout is 90.3% because of the unreachable json.Marshal error branch on checkoutResponse (three string fields cannot fail). Remove the branch (e.g. json.NewEncoder(w).Encode(resp) with ignored error, or write via a helper) so Checkout/GetSagaStatus are 100%, then check the step. Module totals did not drop (bff 87.6% -> 87.9%, pocv 81.0% -> 81.1%) and POCV touched files are 100%; the other order_handlers.go gaps are pre-existing and owned by coverage-100-bff.",
+        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
+        "line": 340
+      }
+    ],
+    "notes": "Ran: go test with coverage for bff and pocv on the branch and on 18f3055 (pass), gofmt, go vet, go build, golangci-lint on both modules (clean); UI/helm checks not run (no UI/chart files changed). Spec conformance with docs/design/04 s.3-4 (sagaId on every command, status by sagaId) holds for the happy path. Smoke: reviewed worker's .smoke/drive.log (BFF handlers over real RabbitMQ; id resolves); did not re-run compose because Auth0 blocks the real BFF and the blocker is determinable from code. Follow-ups filed in gap-001-saga-id-mismatch-followups."
   }
 }
