@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:04:34Z",
@@ -41,5 +41,18 @@
     "pr_number": 353,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/353",
     "pushed_at": "2026-12-21T14:04:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:13:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/353",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "e2e Test1_HappyPath_FiberOrder fails: it never seeds a product offering, so with the new downgrade the empty-catalog qualification returns Unqualified ('No offering could be ordered at this address') and s.Contains(body, \"Qualified\") fails (reproduced). Seed an Internet offering in Test1 (s.seedProductOffering) as Test2 now does, and grep other e2e/compose/seed flows that qualify against an empty catalog.",
+        "file": "tests/e2e/e2e_test.go",
+        "line": 310
+      }
+    ],
+    "notes": "Qualification go test -race 100% with DB tests run; gofmt/vet/lint (all modules + e2e), check-modules-standalone, UI coverage gate, lint, lint:classes, build all pass. OfferingCard test fails on the main component (verified in scratch swap). e2e Test2 passes. Shopping-cart and BFF do not read session status or eligibleCategories (cart uses per-offer eligibility); only Test1 breaks."
   }
 }
