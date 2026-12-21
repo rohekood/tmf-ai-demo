@@ -50,5 +50,11 @@
       "rationale": "Scope: refactor only, behaviour preserved. Fixing the duplicate-content update is a separate behaviour change, so it is left for a follow-up rather than hidden in this PR."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management",
+    "pr_number": 348,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/348",
+    "pushed_at": "2026-12-21T13:53:11Z"
+  }
 }
