@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management review",
   "description": "Non-blocking findings from the review of PR #276 (https://github.com/rohekood/tmf-ai-demo/pull/276), parent task coverage-100-customer-management. Items for services/party-management were split into task party-management-listener-closed-channel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:14:48Z",
@@ -53,5 +52,12 @@
     "pr_number": 292,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/292",
     "pushed_at": "2026-12-21T11:15:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:24:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/292",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% all packages; -race cmd/server, gofmt, vet, golangci-lint, check-modules-standalone, TestDefinitions pass. Smoke under compose: forced listener-connection close logs 'listener stopped', 'Stopping Outbox Worker', 'service exited with error', exit 1, restarted; docker compose stop exits 0 with no error line. Non-blocking findings tracked in coverage-100-customer-management-followups-followups."
   }
 }
