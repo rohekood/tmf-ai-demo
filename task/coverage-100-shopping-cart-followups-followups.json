@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-shopping-cart-followups review",
   "description": "Non-blocking findings from the review of coverage-100-shopping-cart-followups (PR #312, https://github.com/rohekood/tmf-ai-demo/pull/312).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -9,12 +9,21 @@
   ],
   "checklist": [
     {
-      "step": "Outbox headers (user/correlation) still never reach published events (OutboxEventModel.Headers is gorm:\"-\", no column; Save path carries none). Tracked as task shopping-cart-outbox-store-request-headers (depends on gap-012-outbox-token-storage, aligned with pocv-outbox-store-request-headers); nothing further to do here beyond that task.",
-      "done": false
+      "step": "Outbox headers (user/correlation) still never reach published events (OutboxEventModel.Headers is gorm:\"-\", no column; Save path carries none). Tracked as task shopping-cart-outbox-store-request-headers (depends on gap-012-outbox-token-storage, aligned with pocv-outbox-store-request-headers); nothing further to do here beyond that task. (Ticked as tracked in shopping-cart-outbox-store-request-headers; no code here.)",
+      "done": true
     },
     {
       "step": "DELETE dead code (do not test or wire it): services/shopping-cart/internal/adapter/repository/cart_repo.go (CartRepository, NewLegacyCartRepository, AddItem, extractHeaders) is never constructed in production (main.go uses NewCartRepository -> postgresCartRepo); its only consumer is internal/usecase/add_item.go (AddItemUseCase, itself never constructed outside its own test). Delete cart_repo.go, cart_repo_test.go, the usecase add_item.go and its test, export_test.go's ExtractHeaders and TestExtractHeaders, keeping services/shopping-cart at 100% coverage",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:50:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Also deleted internal/adapter/repository/outbox_model.go (OutboxEventModel, NewOutboxEvent, TableName, Status* consts) and TestNewOutboxEvent, and recorded the overlap with gap-031-dead-code-cleanup-general without closing or ticking it.",
+      "rationale": "After removing the legacy repo, NewOutboxEvent had no production caller (production uses dao.go OutboxEventDAO via postgresCartRepo.Save), and its TableName was only covered through the legacy AddItem; keeping it would need tests for dead code. gap-031-dead-code-cleanup-general lists AddItemUseCase and CartRepository.AddItem, but its step bundles other items (POCV ports, customer-management binding, artefacts) and a dead-code tool run, so it is left untouched for its own worker; its description now partly done."
     }
   ]
 }
