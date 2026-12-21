@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Routing key matches code and bindings (BFF evt.#); qualification tests 100% with -race; gofmt/vet/lint/standalone-modules pass; no smoke (no visible surface). Other docs with the old name filed as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:39:19Z",
+    "verdict": "merge",
+    "notes": "Read full diff (doc rename, comment reflow, test goroutine now exits on sctx.Done). Trial-merged with origin/main in a throwaway worktree: clean; qualification go test -race -cover ./... 100% in all packages; check-modules-standalone passes; go.work.sum restored; merge-tree with PR #353 branch clean; no go.work.sum or humanMergePaths in diff; board validator clean. No smoke needed (no visible surface)."
   }
 }
