@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #378 (https://github.com/rohekood/tmf-ai-demo/pull/378), task gap-018-domain-purity-party-management-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/party-management",
+  "depends_on": [
+    "gap-018-domain-purity-party-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000013 backfill matches only party_attachments.id = attachment_contents.id. A content still referenced via ref_id by a live Internal attachment whose id differs (e.g. an update re-sending an Internal attachment without its id, which the DTO handler regenerates, keeping refId) is deleted as an orphan and its bytes lost. Backfill those from ref_id when exactly one party references the content (or log/count the deleted rows), and test it",
+      "done": true
+    },
+    {
+      "step": "The migration's backfill/delete is not covered by any committed test (repository tests migrate an empty DB). Add a test that applies migrations up to 000012, seeds legacy rows (owned, exploit-linked, unowned), applies 000013 and asserts the result, plus the down migration",
+      "done": true
+    },
+    {
+      "step": "Add a real concurrency test (two parallel updates of the same party, update racing DeleteParty, two parties upserting the same content id) with -race against postgres; today the race safety is by reasoning (UPDATE parties row lock, PK arbitration) only",
+      "done": true
+    },
+    {
+      "step": "The ErrInvalidPayload on a foreign content id echoes the content id and distinguishes existing from free ids, a small existence oracle. Return a generic error (or silently regenerate) and note the data deletion in 000013 in the release notes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:35:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: migration 000013 is not amended and no restoring migration is added; the loss is documented in services/party-management/docs/RELEASE_NOTES.md (with a detection query and a restore-from-backup/re-upload instruction), and the app tolerates dangling ref_ids (tested for reads and re-sends).",
+      "rationale": "000013 shipped: it is in tag party-management-v0.7.0, which tmf-gitops dev deploys through its image policy, so it has probably run and amending it would not change databases that applied it (golang-migrate never re-runs). A new migration cannot restore deleted bytes. Rejected: amending 000013 (no justification, diverges applied and fresh schemas)."
+    },
+    {
+      "timestamp": "2026-12-21T23:35:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: a client-supplied attachment id that another party already uses (attachment row or content) is silently regenerated, not rejected; the remaining lost-race path returns a generic ErrInvalidPayload without the id.",
+      "rationale": "A generic error alone still separates free ids (accepted) from taken ones (rejected), so it stays an oracle. Regeneration makes both outcomes succeed. Residual: the response carries a different attachment id for a taken id, which is far weaker; always regenerating client ids was rejected because it breaks the documented create contract that keeps client ids (existing tests)."
+    },
+    {
+      "timestamp": "2026-12-21T23:35:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrency test found a real deadlock (SQLSTATE 40P01) between UpdateX (locks parties, then individuals) and DeleteParty (locked individuals, then parties); DeleteParty now selects the party row FOR UPDATE first.",
+      "rationale": "Consistent lock order parties then children; alternative of retrying on deadlock rejected as masking."
+    },
+    {
+      "timestamp": "2026-12-21T23:35:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Release notes live in the new services/party-management/docs/RELEASE_NOTES.md.",
+      "rationale": "The repo has no CHANGELOG or release-notes doc; the service docs folder is within scope."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups",
+    "pr_number": 400,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/400",
+    "pushed_at": "2026-12-21T23:35:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:39:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/400",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage, concurrency+migration tests x5 pass, gofmt/vet/golangci-lint/standalone modules clean. Non-blocking: cross-party opposite-order deadlock, residual oracle undocumented in notes, detection query untested (see followups task)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:44:30Z",
+    "verdict": "merge",
+    "notes": "Read the diff (repository DeleteParty FOR UPDATE lock, foreignAttachmentIDs silent regeneration, generic error, fault-injection hooks, release notes, new tests). Trial-merged with origin/main: party-management go test -race -cover ./... all 100% (one transient testcontainers connection refusal in transport/rabbitmq on first run, passed on rerun), gofmt clean, check-modules-standalone passes, e2e TestE2ESuite passes. No go.work.sum, .github or humanMergePaths in the diff. Board validator clean."
+  }
+}
