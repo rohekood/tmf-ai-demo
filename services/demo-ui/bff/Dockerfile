@@ -1,5 +1,5 @@
-# Keep GO_VERSION equal to the go line in go.work (scripts/check-dockerfile-go-version.sh).
-ARG GO_VERSION=1.26.2
+# GO_VERSION: same major.minor as go.work, patch >= go.work (scripts/check-dockerfile-go-version.sh).
+ARG GO_VERSION=1.26.7
 FROM golang:${GO_VERSION} AS builder
 
 WORKDIR /workspace

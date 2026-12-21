@@ -349,7 +349,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-032 Dockerfile Go tag newer than `go.mod`
 - **Expected:** `.claude/harness.json` setup states Go 1.26.3 workspace.
-- **Actual:** `go 1.26.2` in `go.work`/`go.mod`; Dockerfiles use `golang:1.27.0` (e.g. `services/pocv/Dockerfile:2`). `docker manifest inspect golang:1.27.0` succeeded today, so the tag exists.
+- **Actual:** `go 1.26.2` in `go.work`/`go.mod`; Dockerfiles used `golang:1.27.0` when this was found (since fixed: they now build with `golang:1.26.7`, see `scripts/check-dockerfile-go-version.sh`).
 - **Impact:** images are built with a newer toolchain than development and CI-less local checks.
 - **Severity:** minor. **Size:** S. **Depends:** none. **Status:** verified (tag exists); no failure observed.
 
@@ -467,7 +467,7 @@ cd pkg && TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -coverpr
 grep -rn "AutoMigrate|SetMaxOpenConns|SetMaxIdleConns|app.current_user|x-dead-letter|AUTO_DECLARE" services pkg
 grep -rln 'gorm:"' services/*/internal/**/domain ; grep -rn "log\.Print|log\.Fatal" services
 grep -rn "order.management|TIMED_OUT|checkout.failed|pocv_checkout" --include=*.go .
-docker manifest inspect golang:1.27.0
+docker manifest inspect golang:1.26.7
 tmf-gitops: grep -n routingKey bindings.yaml ; grep x-dead-letter */queues.yaml   # read-only
 ```
 

@@ -1,6 +1,6 @@
 # Build Stage
-# Keep GO_VERSION equal to the go line in go.work (scripts/check-dockerfile-go-version.sh).
-ARG GO_VERSION=1.26.2
+# GO_VERSION: same major.minor as go.work, patch >= go.work (scripts/check-dockerfile-go-version.sh).
+ARG GO_VERSION=1.26.7
 FROM golang:${GO_VERSION} AS builder
 # CMD_PATH selects which binary to build (server by default; mock-billing overrides it
 # with ./cmd/mock-billing/main.go).

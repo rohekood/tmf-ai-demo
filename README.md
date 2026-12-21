@@ -153,6 +153,14 @@ Notes for local and remote (e.g. rootless Podman) container engines:
 - The demo-ui host port is `${DEMO_UI_PORT:-80}`; set e.g. `DEMO_UI_PORT=8000` where privileged ports are not allowed (rootless Podman).
 - If `docker compose build` fails in BuildKit/buildx on a remote engine, fall back to the classic builder: `DOCKER_BUILDKIT=0 COMPOSE_DOCKER_CLI_BUILD=0 docker compose up -d --build`.
 
+### Go toolchain patch bumps
+`go` in `go.work` and every `go.mod` is the **minimum** toolchain (kept at what the devcontainer ships, so no `GOTOOLCHAIN` download). Each Go Dockerfile builds with `ARG GO_VERSION=<x.y.z>` behind `FROM golang:${GO_VERSION}`; `scripts/check-dockerfile-go-version.sh` requires the same major.minor as `go.work` and a patch greater than or equal to it.
+Dependabot (docker ecosystem, patch updates allowed) cannot rewrite an `ARG` default behind `${GO_VERSION}`, so patch releases are bumped by hand:
+1. `docker manifest inspect golang:<x.y.z>` to confirm the tag exists.
+2. `sed -i 's/^ARG GO_VERSION=.*/ARG GO_VERSION=<x.y.z>/'` in every Go Dockerfile (`git grep -l 'ARG GO_VERSION'`).
+3. `scripts/check-dockerfile-go-version.sh`, then build an image to check it.
+Raise the `go` line of `go.work`/`go.mod` only when code needs a newer language or stdlib feature or the devcontainer toolchain moves.
+
 ### Kubernetes
 For production-like environments, the services are designed to be deployed on Kubernetes.
 - **Secrets**: Sensitive data (DB URLs, RabbitMQ credentials) should be managed via K8s Secrets.

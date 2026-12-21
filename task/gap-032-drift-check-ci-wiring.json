@@ -1,0 +1,20 @@
+{
+  "title": "Wire the Dockerfile Go version drift check into CI and harness checks",
+  "description": "Moved from gap-032-dockerfile-go-version-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/372). scripts/check-dockerfile-go-version.sh (arg: root) and its fixture test scripts/check-dockerfile-go-version.test.sh exist but are run by hand. Add both to CI and to the checks in .claude/harness.json. NEEDS A HUMAN MERGE: it touches .github/workflows/ and .claude/harness.json, which are humanMergePaths. Can be combined with ci-modules-standalone-guard.",
+  "status": "open",
+  "milestone": "M3",
+  "area": ".github/workflows, .claude/harness.json",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a CI job (or step in the modules-standalone guard job) running scripts/check-dockerfile-go-version.sh and scripts/check-dockerfile-go-version.test.sh",
+      "done": false
+    },
+    {
+      "step": "Add the drift script to the checks list in .claude/harness.json",
+      "done": false
+    }
+  ]
+}
