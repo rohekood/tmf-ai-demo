@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. Smoke at 769px (local auth): drawer open inerts skip link, aside, header, console header/filters/feed; Escape and Close both release; navigating away (history back) with drawer open leaves nothing inert on the next page. Counted request is released by effect cleanup (unmount, StrictMode remount nets to one). Layout sidebar drawer inerts layout-main so both cannot be usable at once; chromeInert is OR of both. Two follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:22:29Z",
+    "verdict": "merge",
+    "notes": "Read appChromeInert.tsx, Layout/Sidebar/DebugConsolePage/MessageFeed diffs: request() is called once per effect and released once by that effect's cleanup, so the count cannot go negative or stick above zero (Layout unmount drops the state). Trial-merged with origin/main c306d8d in a throwaway worktree (removed): coverage-gate ui 100%, yarn lint, lint:classes, build pass. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator: no violations."
   }
 }
