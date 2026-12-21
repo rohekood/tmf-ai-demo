@@ -49,5 +49,11 @@
       "rationale": "The qualification service never emits per-offer reasons: it only returns QUALIFIED offers, never sets `constraints` (omitempty, unused) and gives a reason only at session level (unavailabilityReason: 'Address outside service area' / 'No network capacity available'), which QualifyPage already shows for Unqualified. Inventing per-code reasons was rejected. Supplying real per-offer reasons needs a backend change in services/qualification check_eligibility.go to emit NOT_AVAILABLE offers with constraints; recommended as a follow-up. Rejected a title tooltip because it is not accessible; used aria-describedby on the disabled button."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-007-offering-eligibility-reasons",
+    "pr_number": 287,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/287",
+    "pushed_at": "2026-12-21T10:55:08Z"
+  }
 }
