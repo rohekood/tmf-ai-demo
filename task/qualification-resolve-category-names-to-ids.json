@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:37:24Z",
@@ -51,5 +51,11 @@
       "decision": "UI filter: no change. services/demo-ui/ui only declares categoryFilter?: string[] in features/ordering/types.ts and never sets it, so no literal names are sent there; callers outside the UI (e2e, docs) pass names, which the resolver now handles.",
       "rationale": "Nothing to change, so no follow-up needed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-resolve-category-names-to-ids",
+    "pr_number": 401,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/401",
+    "pushed_at": "2026-12-21T23:37:43Z"
+  }
 }
