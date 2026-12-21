@@ -130,6 +130,7 @@ func (attachmentModel) TableName() string { return "party_attachments" }
 
 type attachmentContentModel struct {
 	ID        string `gorm:"primaryKey"`
+	PartyID   string
 	Data      []byte `gorm:"type:bytea"`
 	CreatedAt time.Time
 }
