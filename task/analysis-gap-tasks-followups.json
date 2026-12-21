@@ -49,5 +49,11 @@
       "rationale": "Items resolved on main are marked done with this note instead of redone. gap-031 split stays warranted even with Q2 = separate pricing service: the Q2-independent dead code is unrelated to the handler and the handler task still has to verify whether the pricing service consumes it. Rejected: merging gap-031 back (re-blocks ready work)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-gap-tasks-followups",
+    "pr_number": 273,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/273",
+    "pushed_at": "2026-12-21T09:58:07Z"
+  }
 }
