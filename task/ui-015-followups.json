@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:20:42Z",
@@ -33,5 +33,11 @@
       "decision": "Docs-only change: coverage and smoke checks not run.",
       "rationale": "No code or UI changed. Extra stale references (07_anonymous_access.md:33, UI_ISSUES.md, UI_ANALYSIS F11/F13, REUSABLE_COMPONENTS.md) were annotated as resolved/historical rather than rewritten, to preserve the analysis snapshots."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-015-followups",
+    "pr_number": 334,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/334",
+    "pushed_at": "2026-12-21T13:21:03Z"
+  }
 }
