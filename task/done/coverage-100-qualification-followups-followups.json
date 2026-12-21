@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-qualification-followups review",
   "description": "Non-blocking findings from the review of task coverage-100-qualification-followups (PR #326, https://github.com/rohekood/tmf-ai-demo/pull/326).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:58:39Z",
@@ -31,5 +30,12 @@
     "pr_number": 391,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/391",
     "pushed_at": "2026-12-21T22:58:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:02:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/391",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification 100% (-race -count=1 -p 2), gofmt/vet/golangci-lint clean, standalone modules ok, e2e Test1/2 pass. Early-return test and signaller tests stable at -count=10 -race. Reorder only moves Consume/log later; queues/bindings unchanged; e2e waits on the log line which now means fully set up."
   }
 }
