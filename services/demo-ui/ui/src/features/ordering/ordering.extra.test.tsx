@@ -59,6 +59,7 @@ describe('CartPage', () => {
 describe('CheckoutPage', () => {
     const cart = { items: [{ id: 'i', offeringId: 'o', quantity: 1 }] }
     const setup = (mutate = vi.fn(), isPending = false, isLoading = false) => {
+        localStorage.setItem('cartId', 'cart-1')
         vi.mocked(api.useCheckout).mockReturnValue({ mutate, isPending } as never)
         vi.mocked(api.useCart).mockReturnValue({ data: cart, isLoading } as never)
     }
@@ -89,7 +90,7 @@ describe('CheckoutPage', () => {
         fireEvent.click(screen.getByRole('radio', { name: /Credit Card/i }))
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         expect(mutate).toHaveBeenCalledWith(
-            { cartId: 'default-cart', customerId: 'cust-1', paymentDetails: { method: 'credit_card', token: 'tok_visa_demo' } },
+            { cartId: 'cart-1', customerId: 'cust-1', paymentDetails: { method: 'credit_card', token: 'tok_visa_demo' } },
             expect.any(Object),
         )
         mutate.mock.calls[0][1].onSuccess({ sagaId: 'sg-1' })

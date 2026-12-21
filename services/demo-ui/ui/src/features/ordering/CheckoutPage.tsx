@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ShoppingCart } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useCheckout } from './api';
 import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
+import { EmptyState } from '../../components/state/EmptyState';
+import { CART_ID_KEY } from './storage';
 import './ordering.css';
 
 export default function CheckoutPage() {
     const navigate = useNavigate();
-    const cartId = 'default-cart';
+    // Same source as CartPage/CartBadge: the cart the user filled on the qualify page.
+    const cartId = localStorage.getItem(CART_ID_KEY) || undefined;
 
     const { data: cart, isLoading } = useCart(cartId);
     const { mutate: submitCheckout, isPending } = useCheckout();
@@ -25,7 +29,8 @@ export default function CheckoutPage() {
         }
         submitCheckout(
             {
-                cartId,
+                // Unreachable without a cart id: the empty-cart state has no checkout form.
+                cartId: cartId!,
                 customerId,
                 paymentDetails: {
                     method: paymentMethod,
@@ -42,6 +47,24 @@ export default function CheckoutPage() {
             }
         );
     };
+
+    if (!cartId) {
+        return (
+            <div className="page page--narrow">
+                <PageHeader title="Checkout" />
+                <EmptyState
+                    icon={<ShoppingCart size={48} />}
+                    title="Your cart is empty."
+                    description="Check service availability for an address to add offerings to your cart."
+                    action={
+                        <Link to="/order/qualify" className="btn btn-primary">
+                            Browse Services
+                        </Link>
+                    }
+                />
+            </div>
+        );
+    }
 
     if (isLoading) return <PageLoader />;
 
