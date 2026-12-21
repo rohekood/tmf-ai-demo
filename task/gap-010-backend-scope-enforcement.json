@@ -1,0 +1,49 @@
+{
+  "title": "Backends validate the JWT and require scopes (GAP-010, backend part)",
+  "description": "Major, M. Split from gap-010-jwt-roles-scopes-authorization. customer-management and party-management only require that an Authorization header exists (services/customer-management/internal/transport/rabbitmq/middleware.go:57-84) and the other services check nothing, so a token is never validated downstream. Owner answer to Q3 (2026-12-21, recorded on gap-010-jwt-roles-scopes-authorization): the BFF checks scopes and the backends re-check by validating the JWT. Validate the token (signature, issuer, expiry) in the customer-management, party-management and other command/query consumers and reject tokens without the scope the operation needs, using the scope names defined by gap-010-jwt-roles-scopes-authorization; honour the claims-instead-of-raw-token context from gap-012-outbox-token-storage. The local issuer (dev-local-token-issuer) supplies tokens for every role in tests. Document the enforced scopes in the service docs (services/customer-management/docs, services/party-management/docs) and correct services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33, which claims more than the code did; not docs/ARCHITECTURE.md. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/customer-management, services/party-management, pkg",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-010-jwt-roles-scopes-authorization",
+    "gap-012-outbox-token-storage",
+    "gap-045-testcontainers-cleanup",
+    "gap-021-otel-tracing-metrics-all-services",
+    "dev-local-token-issuer"
+  ],
+  "checklist": [
+    {
+      "step": "Verify against current main which services consume the token and where (customer-management middleware.go, party-management, others); list them in a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Scope names and claim taken from gap-010-jwt-roles-scopes-authorization (services/demo-ui/docs); role model documented in services/customer-management/docs and services/party-management/docs, PRODUCTION_GAP_ANALYSIS.md:33 corrected",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: backends reject a missing, expired or badly signed token and a token without the required scope; accept a local-issuer token with it",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) shows a customer and a party operation succeed with a permitted role and fail with a forbidden one; logs inspected, free of errors/panics; docker compose down afterwards",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:57:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as the backend half of the GAP-010 split; depends_on gap-010-jwt-roles-scopes-authorization, gap-012-outbox-token-storage, gap-045, gap-021-otel and dev-local-token-issuer.",
+      "rationale": "Backends re-check the scopes the BFF part defines, so they follow it; gap-012 changes what security context the consumers receive; pkg/ is a sharedArea so it follows the pkg chain (gap-045, gap-021-otel) like its sibling; dev-local-token-issuer per owner answer B to Q5 (tokens per role). Role-model doc in service docs, so no depends_on gap-027. No existing task covers backend JWT validation."
+    }
+  ]
+}

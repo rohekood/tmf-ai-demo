@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-gap-followups-followups review",
   "description": "Non-blocking finding from the review of task analysis-gap-followups-followups (PR #268, https://github.com/rohekood/tmf-ai-demo/pull/268).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/GAP_ANALYSIS.md",
   "depends_on": [
@@ -10,7 +10,15 @@
   "checklist": [
     {
       "step": "docs/analysis/GAP_ANALYSIS.md Q4 says 'see the decisions on GAP-006/009/028 tasks', but those tasks were removed from this board by PR #253 and now live on the tmf-gitops board. Point to the tmf-gitops board task ids (or only PR #253) so the reference resolves.",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:57:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Folded into analysis-gap-tasks-followups and closed in the same PR: GAP_ANALYSIS.md Q4 now names gap-006-dlq-queue-topology-gitops, gap-009-customer-get-binding-gitops and gap-028-mock-provider-gitops (tmf-gitops board, tmf-gitops PR #2) and PR #253.",
+      "rationale": "Same doc and same Q4 sentence as the other Q4 item; a separate PR for one line adds review cost. Task ids read from origin/task/import-tmf-ai-demo-gitops-gaps in tmf-gitops."
     }
   ]
 }

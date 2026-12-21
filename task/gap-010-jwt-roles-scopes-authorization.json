@@ -1,9 +1,9 @@
 {
-  "title": "Define roles/scopes and enforce authorization beyond 'has a token'",
-  "description": "Major, L. Only the BFF validates JWTs; customer-management and party-management only require that an Authorization header exists (services/customer-management/internal/transport/rabbitmq/middleware.go:57-84), other services check nothing, the BFF has no role/scope check (CS s.5.7) and the SPA shows /debug to every authenticated user (Sidebar.tsx:123-131). Any authenticated user can run all CRUD, delete parties and read the debug stream (PII). services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 claims more than the code does. No doc defines roles, so the target is undefined (Q3). Split into BFF/UI and backend tasks once the model is answered. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6). Severity/size/dependencies as in the gap index there.",
+  "title": "Enforce roles/scopes in the BFF and SPA (GAP-010, BFF/UI part)",
+  "description": "Major, M. Split from the original L task (backend part: gap-010-backend-scope-enforcement). The BFF has no role/scope check (CS s.5.7) and the SPA shows /debug to every authenticated user (Sidebar.tsx:123-131): any authenticated user can run all CRUD, delete parties and read the debug stream (PII). Owner answer to Q3 (2026-12-21, see questions): five roles (anonymous, customer, catalog_manager, customer_agent, admin) with fine-grained scopes from an Auth0 custom claim. This task implements the claim parsing and the route-to-scope matrix in the BFF (403 on missing scope, including DELETE /api/parties/{id}/purge and /ws/debug for admin only), hides /debug and admin actions in the SPA, and documents the role model in services/demo-ui/docs (not docs/ARCHITECTURE.md). Tests use tokens for every role from dev-local-token-issuer. The backends' own re-validation is gap-010-backend-scope-enforcement, which follows this task and reuses the scope names defined here. services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 (claims more than the code does) is corrected by the backend task. Source: docs/analysis/GAP_ANALYSIS.md GAP-010 (CS-F6).",
   "status": "open",
   "milestone": "M2",
-  "area": "services/demo-ui/bff, services/customer-management, services/party-management, pkg",
+  "area": "services/demo-ui/bff, services/demo-ui/ui, services/demo-ui/docs, pkg",
   "skill": "service-architecture-review",
   "depends_on": [
     "gap-045-testcontainers-cleanup",
@@ -18,11 +18,11 @@
       "done": true
     },
     {
-      "step": "Role model documented in the service docs (services/demo-ui/docs, services/customer-management/docs, services/party-management/docs), not in docs/ARCHITECTURE.md",
+      "step": "Role model (roles, scopes, route-to-scope matrix, claim name) documented in services/demo-ui/docs, not in docs/ARCHITECTURE.md; the scope names are the contract for gap-010-backend-scope-enforcement",
       "done": false
     },
     {
-      "step": "Failing tests first: unauthorised role gets 403 on each protected BFF route; backends reject tokens without required scope",
+      "step": "Failing tests first: a token without the required scope gets 403 on each protected BFF route (use local-issuer tokens per role from dev-local-token-issuer); admin-only routes (party purge, /ws/debug) reject every other role",
       "done": false
     },
     {
@@ -42,7 +42,7 @@
       "done": false
     },
     {
-      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards",
+      "step": "Smoke run (docker compose up -d --build, playwright skill) logged in through the local issuer as at least admin and customer shows the role-dependent UI; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards",
       "done": false
     }
   ],
@@ -92,6 +92,12 @@
       "recorded_by": "owner (rainoko), recorded by Claude",
       "decision": "Depends on dev-local-token-issuer.",
       "rationale": "Owner answer B to Q5: role checks must be tested with tokens for every role; the local issuer provides them."
+    },
+    {
+      "timestamp": "2026-12-21T09:57:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Split GAP-010 into this BFF/UI task (keeps the id, so gap-029 and the owner answer stay attached) and gap-010-backend-scope-enforcement (new). The backend task depends on this one.",
+      "rationale": "The description said to split once Q3 is answered. The BFF/UI part defines the scope names and the claim, the backends re-check the same scopes, so the order is BFF/UI first. dev-local-token-issuer stays a dependency of both (tests need a token per role). The role-model doc stays in the service docs (decision of review round 3): this task writes services/demo-ui/docs, the backend task the customer-management/party-management docs; no sharedArea doc is touched, so no depends_on gap-027. Rejected: new ids for both halves (would orphan the Q3 answer and gap-029's dependency); a single L task (too large for one PR)."
     }
   ]
 }

@@ -1,0 +1,70 @@
+{
+  "title": "Follow-ups from analysis-gap-tasks review",
+  "description": "Non-blocking findings from the review of PR #216 (analysis-gap-tasks, https://github.com/rohekood/tmf-ai-demo/pull/216).",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "task/, docs/analysis/GAP_ANALYSIS.md",
+  "depends_on": [
+    "analysis-gap-tasks"
+  ],
+  "checklist": [
+    {
+      "step": "Q4 (gap-006-dlq-queue-topology-gitops (moved to the tmf-gitops board), gap-009-customer-get-binding-gitops (moved to the tmf-gitops board), gap-028-mock-provider-gitops (moved to the tmf-gitops board)) is a process question the worker could decide: workspace CLAUDE.md says each repository has its own board, so gitops changes belong on the tmf-gitops board. Reword as a decision or answer it so the S-sized gap-009 is not blocked on the user",
+      "done": true
+    },
+    {
+      "step": "Section 10 GAP-018 row abbreviates task ids ('-party-management', '-pocv', '-shopping-cart') and GAP-043/045 appear only in other rows; write the full task ids so the table is greppable",
+      "done": true
+    },
+    {
+      "step": "gap-002-order-management-step carries the same Q1 text as gap-025 although it already depends on gap-025; drop the duplicate question or reference gap-025's answer",
+      "done": true
+    },
+    {
+      "step": "gap-010 is L and unsplit; once Q3 is answered split it into BFF/UI and backend tasks as its description says",
+      "done": true
+    },
+    {
+      "step": "GAP_ANALYSIS.md section 10 rows are stale after the chains: GAP-002 does not mention gap-023-pricing-service, GAP-010 omits gap-021-otel and ui-component-lazy-route, GAP-032 and GAP-003 rows omit the new ordering; update them after the inversion fixes",
+      "done": true
+    },
+    {
+      "step": "gap-010 role-model doc says \"docs/ or service docs\": if it lands in docs/ARCHITECTURE.md it edits a sharedArea and is not ordered against gap-025/gap-027 (nor gap-011); decide service docs or add depends_on gap-027",
+      "done": true
+    },
+    {
+      "step": "gap-031-dead-code-cleanup waits on Q2 (gap-023-pricing-scope-decision) for the whole task; consider splitting so the dead-code items independent of Q2 are not blocked",
+      "done": true
+    },
+    {
+      "step": "Section 10 GAP-031 row: the depends_on column lists only gap-023-pricing-scope-decision (the dependency of gap-031-dead-code-cleanup); say 'gap-031-dead-code-cleanup-general: -' so every task named in the row has its depends_on shown",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:57:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Verified each item against main 7869a20. Already done on main: full task ids in the GAP-018 row, GAP-043/045 have their own rows; gap-002-order-management-step has no questions entry (the duplicate Q1 was removed, its decisions say so); stale rows GAP-002/010/032/003 (gap-023-pricing-service, gap-021-otel, ui-component-lazy-route, ordering) were already updated; gap-031 was already split into gap-031-dead-code-cleanup-general (no depends_on) and gap-031-dead-code-cleanup (HandleUpdatePrice only); role-model doc already decided as service docs (gap-010 decisions, round 3). Done here: Q4 text now names the three tmf-gitops task ids and tmf-gitops PR #2 / PR #253; section 10 GAP-006/009/028 rows say the gitops tasks live on the tmf-gitops board; GAP-031 row lists depends_on per task (general: -); gap-010 split into gap-010-jwt-roles-scopes-authorization (BFF/UI) and new gap-010-backend-scope-enforcement, both keeping dev-local-token-issuer; Q1/Q2/Q3 answered states refreshed in the rows.",
+      "rationale": "Items resolved on main are marked done with this note instead of redone. gap-031 split stays warranted even with Q2 = separate pricing service: the Q2-independent dead code is unrelated to the handler and the handler task still has to verify whether the pricing service consumes it. Rejected: merging gap-031 back (re-blocks ready work)."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-gap-tasks-followups",
+    "pr_number": 273,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/273",
+    "pushed_at": "2026-12-21T09:58:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:58:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/273",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All already-done claims verified against origin/main. gap-010 split covers the original checklist (Q3 answer, doc, tests, SPA, Go and UI coverage, run-checks, smoke) between both tasks; deps acyclic; backend-after-BFF justified because scope names and claim are defined by the BFF/UI task. tmf-gitops task ids exist on origin/task/import-tmf-ai-demo-gitops-gaps. analysis-gap-followups-followups-followups closed in done/ with a decision. Board validator: no violations. Coverage/smoke n/a (docs and task JSON only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:59:39Z",
+    "verdict": "merge",
+    "notes": "Diffed original gap-010 checklist (8 items) against the two split files: all present (Q3, role doc, failing tests, SPA, Go coverage, UI coverage, run-checks, smoke), backend items split cleanly. Q3 answer text identical to original on gap-010-jwt-roles-scopes-authorization. Deps acyclic (backend -> BFF task). Skimmed GAP_ANALYSIS.md diff. tmf-gitops ids exist on origin/task/import-tmf-ai-demo-gitops-gaps. Board validator: 127 files, no violations. merge-tree against current origin/main is clean. Docs/task JSON only, no coverage or smoke needed."
+  }
+}
