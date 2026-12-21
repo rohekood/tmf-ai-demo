@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-status-badge-followups-followups review",
   "description": "Non-blocking findings from the review of ui-component-status-badge-followups-followups (PR #341, https://github.com/rohekood/tmf-ai-demo/pull/341).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Decide the StatusBadge tone for the outbox status DEAD (services' OutboxEventStatus; currently falls back to neutral, probably danger) and add it to STATUS_TONES with a test; record in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Tidy the STATUS_TONES doc comment in StatusBadge/tones.ts (awkward line wrap after 'never need their own toLowerCase()')",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:45:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Map outbox status DEAD to danger in STATUS_TONES.",
+      "rationale": "DEAD is the outbox's terminal state after the retry cap (needs manual replay), i.e. a failure like failed/paymentfailed. Rejected warning: it is not retried, so it is not transient. No smoke run: no existing page renders a DEAD badge differently in a way beyond the unit-tested class; covered by unit test."
     }
   ]
 }

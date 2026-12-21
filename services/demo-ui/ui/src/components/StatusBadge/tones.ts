@@ -3,9 +3,9 @@ export type BadgeTone = 'neutral' | 'primary' | 'info' | 'success' | 'warning' |
 /**
  * Central status/type -> tone map. Keys are normalised (see normaliseStatus):
  * lowercase with spaces, underscores and hyphens removed, so 'IN_PROGRESS',
- * 'In-Progress' and 'in progress' all use the key `inprogress` and callers
- * never need their own toLowerCase(). Anything not
- * listed renders with the neutral tone (or an explicit `tone`).
+ * 'In-Progress' and 'in progress' all use the key `inprogress`, so callers never
+ * need their own toLowerCase(). Anything not listed renders with the neutral tone
+ * (or an explicit `tone`).
  */
 export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
     // lifecycle / record status
@@ -43,6 +43,8 @@ export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
     paid: 'success',
     completed: 'success',
     failed: 'danger',
+    // DEAD is the outbox's terminal state after the retry cap: a failure, like failed.
+    dead: 'danger',
     cancelled: 'danger',
     canceled: 'danger',
     // qualification result: 'unqualified' is warning, not neutral: the user must act on it
