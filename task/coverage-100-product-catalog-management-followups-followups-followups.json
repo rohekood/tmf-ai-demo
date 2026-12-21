@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/351).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Other BFF RPC consumers are now inconsistent with the catalog handlers: party_handlers.go (~L273) and rpc_errors.go writeRPCFailure (L35) still map every service error reply to 422 regardless of `code`. Decide whether to share catalogReplyStatus (or a common helper) so NOT_FOUND/CONFLICT/INTERNAL map the same way across handlers.",
-      "done": false
+      "done": true
     },
     {
       "step": "error_reply.go classifyError doc comment is one very long line after the edit; rewrap it. Also validateLifecycleTransition echoes caller-supplied status strings (old/new) in the ValidationError detail: consider bounding their length or quoting them.",
-      "done": false
+      "done": true
     },
     {
       "step": "Catalog handlers use http.Error (text/plain) while rpc_errors.go replies JSON {error, correlationId}; the UI handles both, but consider unifying the catalog error body format.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:16:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Share one status mapper replyStatus(code, fallback) in rpc_errors.go (generalised from catalogReplyStatus) across catalog handlers, party delete/purge and writeRPCFailure (rpcReplyError now carries the code). INTERNAL maps to 502 as in #351.",
+      "rationale": "The BFF is a gateway; a failed upstream is 502 and the reply text is already generic. Only product-catalog-management sends `code` today; party-management does not, so party endpoints keep their historic fallbacks (delete 409, purge 422, writeRPCFailure 422) and change only when a service starts sending codes. Rejected: forcing 422 everywhere (loses NOT_FOUND/CONFLICT) and a per-handler copy of the switch."
+    },
+    {
+      "timestamp": "2026-12-21T14:16:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Truncate caller-supplied statuses in validateLifecycleTransition to 32 runes (appending ...) and %q-quote them; rewrapped the classifyError doc comment.",
+      "rationale": "Bounds echoed input and escapes control characters. Rune-based so multibyte text is not cut mid-character."
+    },
+    {
+      "timestamp": "2026-12-21T14:16:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Unify the error body: catalog handlers and party delete/purge now reply JSON {error, correlationId} through writeServiceReply, same as writeRPCFailure, instead of text/plain http.Error.",
+      "rationale": "One shape for all RPC failures. saveErrorMessage already extracts both a plain string and an `error` field, so catalog forms are unaffected. Found PartyListPage delete-409 toast used response.data directly (would have shown an object); switched it to saveErrorMessage and added a JSON-body test. Rejected: keeping text/plain (two shapes forever, no correlation id)."
     }
   ]
 }

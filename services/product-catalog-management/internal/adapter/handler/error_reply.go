@@ -21,9 +21,11 @@ const (
 // genericInternalMessage is the only text callers see for unexpected failures.
 const genericInternalMessage = "internal error"
 
-// classifyError maps an error to its code and a caller-safe message. Known
-// domain errors keep their own message (the sentinel's text, never any wrapped
-// infrastructure detail; a domain.ValidationError also shows its field-level detail); everything else is INTERNAL with a generic message.
+// classifyError maps an error to its code and a caller-safe message.
+//
+// Known domain errors keep their own message: the sentinel's text, never any
+// wrapped infrastructure detail; a domain.ValidationError also shows its
+// field-level detail. Everything else is INTERNAL with a generic message.
 func classifyError(err error) (code, message string) {
 	// Domain-authored validation detail is safe to show (field-level text only).
 	var ve *domain.ValidationError

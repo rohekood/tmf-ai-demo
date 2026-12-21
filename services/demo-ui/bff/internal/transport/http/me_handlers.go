@@ -292,14 +292,15 @@ func firstResult(respBytes []byte) (map[string]any, bool, error) {
 func replyError(respBytes []byte) error {
 	var env struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
 	}
 	if err := json.Unmarshal(respBytes, &env); err == nil && env.Error != "" {
-		return &rpcReplyError{msg: env.Error}
+		return &rpcReplyError{msg: env.Error, code: env.Code}
 	}
 	return nil
 }
 
-type rpcReplyError struct{ msg string }
+type rpcReplyError struct{ msg, code string }
 
 func (e *rpcReplyError) Error() string { return e.msg }
 
