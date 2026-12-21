@@ -94,5 +94,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework PR #257 accepted. Tests: qualification module 90.6% (main 86.7%), postgres package and session_repository.go 100%, pkg/rabbitmq 100%; gofmt, vet, golangci-lint clean on touched modules. Guard test mutation-checked: wrong DLX arg, missing DLQ binding, missing DLQ queue and a removed q.mock.billing queue each fail it. Definitions match pkg/rabbitmq consumer.go declareWithDeadLetter (fanout durable DLX, durable DLQ, bound with empty key, only x-dead-letter-exchange arg). Smoke (compose on fresh volumes, no bff/demo-ui because their images do not build on main; only rabbitmq, postgres, valkey, qualification, mock-gis, mock-inventory): qualification healthy, no PRECONDITION_FAILED, broker queues carry the DLX args; same sessionId delivered twice produced 1 session and 1 outbox event, command queue and DLQs empty. Catalog service was not in the subset so sessions were Error status (expected). Non-blocking findings in gap-014-qualification-outbox-followups: different-payload redelivery silently dropped, no idempotency without sessionId, guard test dynamic-name blind spots."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:49:46Z",
+    "verdict": "merge",
+    "notes": "Reviewer commit ba71b0e confirmed on origin. Re-ran qualification module (postgres, usecase 100%) and pkg/rabbitmq tests with Ryuk enabled: all pass. Board validator clean. Merge-tree against current origin/main is conflict-free; no go.work.sum in PR diff. Skimmed full diff. Finding 1 (ON CONFLICT DO NOTHING drops a different-payload redelivery): sessionId is caller-pre-generated in the async flow (check_eligibility.go:190), a uuid collision with a different payload is unrealistic, and the same-id redelivery being a no-op is the intended fix for lost-ack redelivery; follow-up task gap-014-qualification-outbox-followups already covers conflict detection, empty-sessionId idempotency and the guard test's dynamic-queue blind spot."
   }
 }
