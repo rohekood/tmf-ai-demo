@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-014-qualification-outbox review",
   "description": "Non-blocking findings from the review of gap-014-qualification-outbox (PR #251, https://github.com/rohekood/tmf-ai-demo/pull/251).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:14:26Z",
@@ -95,21 +94,10 @@
     "pushed_at": "2026-12-21T10:52:43Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T10:16:29Z",
+    "reviewed_at": "2026-12-21T10:56:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/277",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The 10s per-publish timeout does not bound a stalled publish. rabbitPublisher.Publish takes p.mu (not ctx-aware) and calls amqp091 v1.17 Channel.PublishWithContext, which only checks ctx.Err() before calling Publish and then does a blocking socket write (the channel is not in confirm mode, so ctx is never waited on). When the broker blocks the connection (flow control) or the socket stalls, the write blocks past 10s and the batch transaction with its FOR UPDATE SKIP LOCKED locks stays open, exactly the original finding. The decision's claim 'at most ~100s worst case' is therefore false. Make the bound real (e.g. run the publish in a goroutine and select on ctx so the worker abandons it and rolls back, or put the channel in confirm mode and wait on the deferred confirmation with ctx, or claim rows then publish outside the transaction) and add a test with a publisher that blocks until released, asserting ProcessBatch returns within the timeout and the rows stay pending.",
-        "file": "services/qualification/internal/infrastructure/postgres/outbox_worker.go",
-        "line": 125
-      },
-      {
-        "summary": "Test for the timeout only checks that ctx carries a deadline for a fake publisher; it cannot detect that a real publisher ignores it. Cover the blocking-publisher case.",
-        "file": "services/qualification/internal/infrastructure/postgres/outbox_test.go",
-        "line": 1
-      }
-    ],
-    "notes": "(b), (c), (d), (e) verified OK; coverage (qualification touched packages and pkg 100%), go vet, gofmt, golangci-lint, build and check-modules-standalone pass. Smoke not run this pass because of the blocking finding; re-run on the next pass. Blocking: (a) timeout ineffective against a stalled publish."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Claim-then-publish verified: SKIP LOCKED claim is race-safe (EvalPlanQual re-check on the locked row), lease 2m > 10s publish bound; no row locks during publish (NOWAIT tests); lease reclaim tested; migration 000006 sequential, down correct. go test -race, coverage 100% on touched packages, pkg/rabbitmq guard, vet/gofmt/golangci-lint, check-modules-standalone pass; no go.work.sum in diff; r2 smoke artifacts show migration applied and rows PUBLISHED with lease_until NULL. Non-blocking findings tracked in gap-014-qualification-outbox-followups-followups: stalled flag only bounds leak per batch (up to 10 goroutines), mark/release not conditional on lease holder (harmless duplicates only)."
   }
 }
