@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "bff 100.0% per package with -race -p 2; Hub -race -count=5 clean and Hub.Run owns h.clients (no outside accessor); gofmt/vet/golangci-lint clean; check-modules-standalone passes; test deps v0.45.0 match other modules, no go.work.sum. Smoke (compose lock held >50 min by another run, so not taken): real rabbitmq container + built bff + devissuer natively: token-authed /ws/debug opened, a published evt.customer.created and a BFF-issued cmd.customer.onboard both arrived on the websocket, no-token upgrade got 401."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:20:30Z",
+    "verdict": "merge",
+    "notes": "Read production diff (dead else-if removal hub.go/customer_handlers.go verified: Key(\"user\")==ContextKeyUser; debug_consumer openChannel seam; Hub.pingPeriod default 54s; main.go seam snapshots). Trial-merged with origin/main 52bcc12 in throwaway worktree: bff go test -race -count=1 -p 2 -cover ./... 100.0% in all 8 packages; pkg rabbitmq TestDefinitions|TestConsumerScanner pass; check-modules-standalone passes; no go.work.sum in diff (restored the one the script touched); board validator clean. Smoke not re-run: reviewer's native smoke accepted; change is test seams only."
   }
 }
