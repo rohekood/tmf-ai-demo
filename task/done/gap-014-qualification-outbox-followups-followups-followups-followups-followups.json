@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-014-qualification-outbox-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups-followups-followups-followups (PR #374, https://github.com/rohekood/tmf-ai-demo/pull/374).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:28:28Z",
@@ -31,5 +30,12 @@
     "pr_number": 387,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/387",
     "pushed_at": "2026-12-21T22:28:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:29:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/387",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Renames target the routing key only; no stale uses remain outside audit docs (CURRENT_STATE.md, GAP_ANALYSIS.md), whose retention is justified. No follow-ups."
   }
 }
