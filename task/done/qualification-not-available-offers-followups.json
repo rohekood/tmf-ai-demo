@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-not-available-offers review",
   "description": "Non-blocking findings from the review of qualification-not-available-offers (PR #344, https://github.com/rohekood/tmf-ai-demo/pull/344).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:04:34Z",
@@ -55,16 +54,10 @@
     "pushed_at": "2026-12-21T14:04:47Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T14:13:01Z",
+    "reviewed_at": "2026-12-21T14:25:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/353",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "e2e Test1_HappyPath_FiberOrder fails: it never seeds a product offering, so with the new downgrade the empty-catalog qualification returns Unqualified ('No offering could be ordered at this address') and s.Contains(body, \"Qualified\") fails (reproduced). Seed an Internet offering in Test1 (s.seedProductOffering) as Test2 now does, and grep other e2e/compose/seed flows that qualify against an empty catalog.",
-        "file": "tests/e2e/e2e_test.go",
-        "line": 310
-      }
-    ],
-    "notes": "Qualification go test -race 100% with DB tests run; gofmt/vet/lint (all modules + e2e), check-modules-standalone, UI coverage gate, lint, lint:classes, build all pass. OfferingCard test fails on the main component (verified in scratch swap). e2e Test2 passes. Shopping-cart and BFF do not read session status or eligibleCategories (cart uses per-offer eligibility); only Test1 breaks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Full e2e suite (TestE2ESuite) 7/7 pass with testcontainers env. Round-1 Test1 finding fixed (offering seeded). Tests 4-7 failure on main confirmed from code: customer-management listener.go declares customer.dlq/commands/events with QueueDeclarePassive unconditionally on main (since #340), so on a bare rabbitmq container it exits; main e2e is red and this PR fixes it via importRabbitDefinitions. Qualification coverage 100% all packages; gofmt/vet/golangci-lint e2e clean; check-modules-standalone passes. K8s: broker is NOT loaded with definitions.json; topology comes from the RabbitMQ Messaging Topology Operator CRDs in tmf-gitops clusters/dev/release/rabbitmq/customer-management (customer.dlq, customer.commands, customer.events all declared, names match), so no crash-loop in steady state; only a start-order race is possible. README/ARCHITECTURE seeding docs accurate (no seed in compose, scripts, or gitops). Follow-ups filed."
   }
 }
