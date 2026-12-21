@@ -1,7 +1,7 @@
 {
   "title": "Give every icon-only button an accessible name",
   "description": "axe reports `button-name` (critical) on the customer edit form (UX_ANALYSIS L3). The code has 14 icon-only buttons/links with no aria-label or title: CustomerEditForm.tsx:293,354; CustomerOnboardPage.tsx:183,297; PartyFormPage.tsx:433,492,566,625,697,784; CharacteristicEditor.tsx:87; AttachmentManager.tsx:59; CategoryPicker.tsx:164; and the download link in parties/components/AttachmentsSection.tsx:26. Good examples already exist (PaymentMethodsForm.tsx:77 `aria-label=\"Remove\"`). LogInteractionModal's close button is covered by ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-005). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/customers/CustomerEditForm.tsx, services/demo-ui/ui/src/features/customers/CustomerOnboardPage.tsx, services/demo-ui/ui/src/features/parties/PartyFormPage.tsx, services/demo-ui/ui/src/features/parties/components/AttachmentsSection.tsx, services/demo-ui/ui/src/features/catalog/components/CharacteristicEditor.tsx, services/demo-ui/ui/src/features/catalog/components/AttachmentManager.tsx, services/demo-ui/ui/src/features/catalog/components/CategoryPicker.tsx",
   "skill": "ui-architecture-review",
@@ -70,7 +70,6 @@
       "rationale": "Reviewer found PriceEditor missed because the earlier grep covered only btn-icon; this pass audited every IconButton usage and every icon-only button. Rejected adding a jsx-a11y lint rule (follow-up item 4, shared package.json)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-005-icon-button-accessible-names",
     "pr_number": 296,
@@ -78,16 +77,10 @@
     "pushed_at": "2026-12-21T11:47:16Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T11:42:30Z",
+    "reviewed_at": "2026-12-21T11:53:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/296",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "PriceEditor row remove buttons are still unnamed: IconButton with only an icon and no aria-label/title. axe button-name reports them on the offering edit page (2 nodes with two prices; the PR drops the page from 3 nodes to 2). The task is 'every icon-only button' and its grep claim ('no other unnamed icon-only buttons') is false: the grep looked for btn-icon, but this control uses the IconButton component (icon-btn classes). Add aria-label `Remove price ${index+1}` (or the price name) and a getByRole test in PriceEditor.test.tsx.",
-        "file": "services/demo-ui/ui/src/features/catalog/components/PriceEditor.tsx",
-        "line": 81
-      }
-    ],
-    "notes": "Failing-first verified (9 tests fail with main's sources, 0 changed files left after restore). coverage-gate ui 100%, yarn lint, lint:classes, build pass. Party form names are unique per page (12 names, each section distinct, no duplicate 'Remove attachment N'; PartyFormPage has one attachment section). Blocking: PriceEditor unnamed buttons on offering edit."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at afd76c7. Round-1 blocker fixed (PriceEditor 'Remove price N'). Own broad check: axe button-name/link-name/input-button-name on 33 routes (all app routes incl. new/detail/edit, Add-clicked forms, offering with prices/attachments/categories, list pages with 3-4 rows, LogInteractionModal open): 0 violations; code search of all 33 IconButton uses found each has aria-label/title. Failing-first: 12 tests across 10 files fail with round-1 sources, 64 pass at head, tree restored. coverage-gate ui 100%, yarn lint, lint:classes, build pass. Non-blocking: empty/missing row names give 'Edit ' / 'Edit undefined' (backend always emits name, degenerate), tracked in followups. LogInteractionModal 'Close' fix accepted; followup item 5 ticked, ui-component-confirm-dialog checklist item still consistent. Remaining followups (jsx-a11y guard, pre-existing axe violations) stay open."
   }
 }
