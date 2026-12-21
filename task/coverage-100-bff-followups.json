@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:25:28Z",
@@ -21,5 +21,11 @@
       "decision": "On a closed delivery channel (broker drop) the debug consumer logs and ends its loop; it does not resubscribe. DebugConsumer gains an idempotent Stop() (sync.Once channel close, shared with the broker-drop path), wired into cmd/server shutdown before the HTTP server shutdown; StartSubscribing is single-shot, refuses after Stop, and closes the channel on each of its own failure paths.",
       "rationale": "The BFF has no broker reconnect anywhere (rpc client, event consumer) and customer-management's listener returns on a closed delivery channel and lets the process restart; resubscribing on a dead connection would fail anyway, so exiting matches the rest of the BFF. Rejected: a resubscribe loop (needs connection-recovery machinery that does not exist) and a context-only API (Stop is simpler to wire into the existing shutdown and the test seam)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-bff-followups",
+    "pr_number": 306,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/306",
+    "pushed_at": "2026-12-21T12:25:38Z"
+  }
 }
