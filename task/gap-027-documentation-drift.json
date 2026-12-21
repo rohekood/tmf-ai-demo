@@ -1,6 +1,6 @@
 {
   "title": "Fix documentation drift (CS-F10) after the scope decisions",
-  "description": "Minor. Plan docs/plans/FINAL_IMPLEMENTATION_PLAN.md is APPROVED with every box unchecked and lists services/pricing; releases/README.md references a missing releases/flux/; docs/design/04 shows an Order Mgmt participant that does not exist; POSTGRES_STANDARDS.md s.1 names V1__init_schema.up.sql while all services use 000001_*.up.sql (golang-migrate numeric convention); services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 overstates JWT (GAP-010); docs/ARCHITECTURE.md (UI) lists Radix/Virtual/useReducer that are not used (UI-F9). docs/ARCHITECTURE.md and docs/ANALYSIS.md are shared areas and any edit needs the owner decisions Q1/Q2 first. Source: docs/analysis/GAP_ANALYSIS.md GAP-027 (CS-F10). Severity/size/dependencies as in the gap index there.",
+  "description": "Minor. Plan docs/plans/FINAL_IMPLEMENTATION_PLAN.md is APPROVED with every box unchecked and lists services/pricing; releases/README.md references a missing releases/flux/; docs/design/04 shows an Order Mgmt participant that is now a target, not drift (Q1 answer D; the service is built by gap-002-order-management-step), so update its status/note once gap-002 lands and do not remove it; POSTGRES_STANDARDS.md s.1 names V1__init_schema.up.sql while all services use 000001_*.up.sql (golang-migrate numeric convention); services/customer-management/docs/PRODUCTION_GAP_ANALYSIS.md:33 overstates JWT (GAP-010); docs/ARCHITECTURE.md (UI) lists Radix/Virtual/useReducer that are not used (UI-F9). docs/ARCHITECTURE.md and docs/ANALYSIS.md are shared areas and Q1 is answered (D: order-to-cash landscape is a target, docs/ANALYSIS.md already carries the scope note and status table from gap-025; do not re-add or remove them, only keep them accurate) and Q2 is answered (A). Source: docs/analysis/GAP_ANALYSIS.md GAP-027 (CS-F10). Severity/size/dependencies as in the gap index there.",
   "status": "open",
   "milestone": "M3",
   "area": "docs/, releases/README.md, services/*/docs",
@@ -22,6 +22,10 @@
     {
       "step": "No remaining reference to non-existent files/services (link check by grep)",
       "done": false
+    },
+    {
+      "step": "docs/design/04 Order Mgmt participant kept as a target and aligned with the delivered Order Management service; docs/ARCHITECTURE.md describes the order-to-cash target and links the component table in docs/ANALYSIS.md s.2.6",
+      "done": false
     }
   ],
   "decisions": [
@@ -36,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Review round 3: dependency on question-blocked tasks justified.",
       "rationale": "Genuine prerequisite: the docs must describe the outcomes of the Q1 (gap-025, gap-002) and Q2 (gap-023-pricing-scope-decision) decisions, so they cannot be written before the answers land."
+    },
+    {
+      "timestamp": "2026-12-21T09:30:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Aligned with Q1 answer D: the Order Mgmt participant and the ANALYSIS landscape are targets, not drift.",
+      "rationale": "docs/ARCHITECTURE.md remains owned by this task; gap-025 did not touch it."
     }
   ]
 }

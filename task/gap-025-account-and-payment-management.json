@@ -1,0 +1,34 @@
+{
+  "title": "Account Management and Payment Management (TMF666, TMF676)",
+  "description": "New, grouped (billing account and payment capture are tiny and coupled, docs/ANALYSIS.md s.2.2; BROADBAND Payment Capture). First slice: TMF666 billing account per customer and TMF676 payment capture against a mock gateway. Replacing the mock-billing payment step of the saga with this service is a later split; gap-003-mock-billing-deployable keeps the mock meanwhile. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/account-payment",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "TMF666 billing account created and read per customer",
+      "done": false
+    },
+    {
+      "step": "TMF676 payment capture against a mock gateway with idempotency key",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

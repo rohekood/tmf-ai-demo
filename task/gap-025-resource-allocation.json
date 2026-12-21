@@ -1,0 +1,35 @@
+{
+  "title": "Resource Allocation: resource ordering, pool and catalog (TMF652, TMF691, TMF634)",
+  "description": "New, grouped (tiny neighbours of the resource domain, docs/ANALYSIS.md s.2.5; docs/ANALYSIS_BROADBAND.md Resource Allocation). First slice: allocate a port/VLAN/ONT from a pool for an RFS and release it on cancel, with a minimal resource catalog; replaces the allocation part of the inventory mock. Real Resource Inventory (TMF639) replaces mock-inventory as a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/resource-allocation",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "Decide how allocation is requested (TMF652 ResourceOrder over events) and record a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Allocate and release a resource from a pool with a concurrency test (no double allocation)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

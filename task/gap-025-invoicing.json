@@ -1,0 +1,35 @@
+{
+  "title": "Invoicing: Customer Bill Management (TMF678)",
+  "description": "New. docs/ANALYSIS.md s.2.2 TMF678 and docs/ANALYSIS_BROADBAND.md s.1.1 (Invoicing). First slice: bill run turning rated charges of a billing account into a TMF678 CustomerBill with tax from gap-023-tax-calculation when available; dunning is out of scope per docs. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Bill run produces a CustomerBill from rated charges",
+      "done": false
+    },
+    {
+      "step": "CustomerBill read API per billing account",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

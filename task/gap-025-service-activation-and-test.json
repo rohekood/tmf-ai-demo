@@ -1,0 +1,36 @@
+{
+  "title": "Service Activation and Service Test (TMF640, TMF653)",
+  "description": "New, grouped (activation and the post-activation test are one fulfilment tail, docs/ANALYSIS.md s.2.4, s.4.2). First slice: an activation adapter against a mock network/NMS that applies configuration for an RFS and a post-activation service test result; failures are reported for fallout handling. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-activation",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-service-ordering-management",
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Activation command handled against a mock NMS and result published",
+      "done": false
+    },
+    {
+      "step": "Post-activation test result gates service order completion",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}
