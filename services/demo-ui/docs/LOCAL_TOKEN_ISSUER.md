@@ -31,6 +31,11 @@ issuer, audience, clock skew); only the issuer URL differs.
   The default (unset or `auth0`) trusts only `https://$AUTH0_DOMAIN/`.
 - `config.Validate()` makes the BFF refuse to start with `AUTH_ISSUER_MODE=local` when
   `KUBERNETES_SERVICE_HOST` is set (every pod) or `APP_ENV` is `production`/`prod`.
+- **Non-Kubernetes production has only `APP_ENV` as a guard.** Outside Kubernetes the only
+  production marker the BFF can see is `APP_ENV=production|prod`; no other variable (for example
+  `ENVIRONMENT`) and no `AUTH0_DOMAIN` value is checked. Any non-Kubernetes deployment (VM,
+  bare docker, compose in a shared environment) must therefore set `APP_ENV=production`, and
+  must never set `AUTH_ISSUER_MODE`.
 - The Helm charts never set these variables; `TestHelmChartsNeverEnableLocalIssuer`
   (`bff/internal/config`) fails if any file under `releases/charts/` mentions them.
 - The issuer is a docker compose service in the `dev-auth` profile only, published on
@@ -46,6 +51,11 @@ AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ \
 
 The key lives in memory and the BFF caches the JWKS for 5 minutes: if you restart the issuer,
 restart the BFF too.
+
+`POST /token` is unauthenticated: every container on the compose network can mint a token for any
+subject, role and scope. That is intended for the BFF (and the dev UI via the published port);
+the `127.0.0.1:9000` publish is the only exposure to the host. Do not attach unrelated
+containers to that network.
 
 ## Get a token per role
 

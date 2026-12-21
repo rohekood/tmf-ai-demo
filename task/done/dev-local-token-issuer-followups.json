@@ -1,0 +1,74 @@
+{
+  "title": "Follow-ups from dev-local-token-issuer review",
+  "description": "Non-blocking findings from the review of dev-local-token-issuer (PR #281, https://github.com/rohekood/tmf-ai-demo/pull/281).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, docs",
+  "depends_on": [
+    "dev-local-token-issuer"
+  ],
+  "checklist": [
+    {
+      "step": "Remove or use config.Config.IssuerURL() (services/demo-ui/bff/internal/config/config.go:53): it is only called from tests; newAuthValidator in cmd/server/main.go duplicates its branching. Make newAuthValidator use it, or delete it",
+      "done": true
+    },
+    {
+      "step": "Non-Kubernetes production has only APP_ENV=production|prod as a guard (config.validate); document in LOCAL_TOKEN_ISSUER.md that any non-k8s deployment must set APP_ENV, and consider also refusing local mode when AUTH0_DOMAIN is not the default/dev value or ENV markers such as ENVIRONMENT=production",
+      "done": true
+    },
+    {
+      "step": "Document in LOCAL_TOKEN_ISSUER.md that /token is unauthenticated for every container on the compose network (bff access is intended; the 127.0.0.1:9000 publish is the only host exposure) and that a restart of the issuer needs a bff restart (JWKS cached 5 min, in-memory key)",
+      "done": true
+    },
+    {
+      "step": "Pre-existing, noticed during review: go test -race failed in services/demo-ui/bff internal/transport/http TestHub_Run (data race). Resolved in task coverage-100-bff (PR #299): the race was test-only (the test read hub.clients owned by Run's goroutine); Hub itself is race-free",
+      "done": true
+    },
+    {
+      "step": "Pre-existing, noticed during review: customer-management internal/transport/rabbitmq test failed once in scripts/coverage-gate.sh go (outbox publish 'channel/connection is not open'); check whether it is flaky or real",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:39:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted config.Config.IssuerURL() and its test instead of wiring newAuthValidator to it.",
+      "rationale": "Auth0 mode needs the bare domain (NewAuth0Validator takes domain), so the method could only replace the local branch, where it equals cfg.AuthIssuerURL; deleting removes dead duplicated logic."
+    },
+    {
+      "timestamp": "2026-12-21T14:39:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the APP_ENV-only non-k8s guard and did not add extra refusal rules (AUTH0_DOMAIN default check, ENVIRONMENT marker).",
+      "rationale": "The checklist said 'consider'; AUTH0_DOMAIN has a legitimate default for local runs and arbitrary env markers are unreliable heuristics that give false confidence. Documentation makes APP_ENV an explicit deployment requirement."
+    },
+    {
+      "timestamp": "2026-12-21T14:39:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Flaky customer-management rabbitmq test: not reproduced, no code change.",
+      "rationale": "Ran go test -race -count=1 ./internal/transport/rabbitmq/ 5 times with testcontainers: 5/5 passed (80-106s). The one-off 'channel/connection is not open' is consistent with load-induced broker connection drops when the coverage gate runs many containerised packages in parallel; cause unproven. customer-management main.go/pkg untouched because PR #357 changes them."
+    }
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-followups",
+    "pr_number": 380,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/380",
+    "pushed_at": "2026-12-21T14:39:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T21:59:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/380",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Docs match config.validate (KUBERNETES_SERVICE_HOST, APP_ENV=production|prod) and docker-compose.yml (token-issuer in dev-auth profile, 127.0.0.1:9000, default compose network). Nothing else calls IssuerURL (only AuthIssuerURL field is used). Non-blocking: docker-compose.yml bff service does not forward APP_ENV, so the doc's advice that compose deployments set APP_ENV=production does not reach the container; filed as follow-up."
+      }
+    ],
+    "notes": "BFF go test -race -p 2 100% all packages; gofmt, vet, golangci-lint, check-modules-standalone pass. No smoke run (no visible surface). No containers left running."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:02:10Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 956ab69 with origin/main in a throwaway worktree: bff go test -race -p 2 -cover 100% all packages, check-modules-standalone.sh passes, board validator clean, no go.work.sum or humanMergePaths in diff, no leftover containers. Skimmed full diff. Compose does not forward APP_ENV so the doc's compose advice is ineffective, but the same paragraph says never set AUTH_ISSUER_MODE (which compose does forward only if set by the operator); low harm, tracked by the filed follow-up task."
+  }
+}
