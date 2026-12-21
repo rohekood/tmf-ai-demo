@@ -17,16 +17,18 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 - **Not covered:** `docs/ARCHITECTURE.md` and `docs/ANALYSIS.md` are shared areas and were only
   cited, not edited. Run-time behaviour on a live compose stack or cluster was not exercised.
 
-> **Changes since the baseline (`45a2b9e` to `0e0fd26`): read before trusting sections 5, 6, 8, 9.**
-> Refreshed after `go-format-lint-baseline-followups` merged (#213). Only merge titles and file lists were
-> read; the sections were not re-verified against the new code.
+> **Changes since the baseline (`45a2b9e` to `0e0fd26`): read before trusting sections 3, 5, 6, 8, 9.**
+> Refreshed after `go-format-lint-baseline-followups` merged (#213). The stale findings named below were
+> re-checked against `8b4f9d5` and marked inline in their sections (marked "stale after #NNN"); the remaining
+> claims in sections 5 to 9 were not re-verified, see the last bullet.
 >
 > - #213: compose smoke environment fixed (db-init and RabbitMQ topology baked into images, `scripts/rabbitmq/definitions.json`), customer-management `AuthContextKey` moved out of the domain package, stale `go.mod`/`go.sum` tidied so images build, e2e Test3 fixed (offering price seeded on `catalog_events`). The Test3 failure in 6.4 and 9.2/9.4 no longer holds on main.
 > - #215: Storybook build repaired (5.8, `UI_ANALYSIS.md` F2).
 > - #245: BFF/POCV saga id mismatch fixed, so checkout status resolves (6.4 F1 no longer holds).
-> - #247: `pkg` coverage raised to 100% (the `pkg` row of 9.2 is outdated). #249: DLX/DLQ and bounded retry for `pkg/rabbitmq` consumers. #251: qualification events published through a transactional outbox.
+> - #247: `pkg` coverage raised to 100% (the `pkg` row of 9.2 is outdated). #249: DLX/DLQ and bounded retry for `pkg/rabbitmq` consumers; this invalidates F7 (section 1 and 3) and the F7 mentions in 5.6 and 8; #257 then added the local RabbitMQ definitions for the DLX/DLQ queues (`scripts/rabbitmq/definitions.json`). #251: qualification events published through a transactional outbox, with `FOR UPDATE SKIP LOCKED`; this invalidates the "no outbox in qualification" claim in 8 and 5.4, and F8 no longer covers qualification.
 > - #244, #246, #248, #250, #252: shared demo-ui components extracted (app shell, `StatusBadge`, `LoadingState`/`ErrorState`, `PageHeader`, `SearchBar`/`DataTable`); UI paths and counts in 5.8 may differ.
 > - #212, #214, #216, #253, #255, #256: analysis, gap and decision docs and board tasks (no code).
+> - Not re-verified: a full pass over sections 4 to 9 (file/line numbers, coverage, per-service claims) against current main is larger than one PR and is tracked by the board task `analysis-current-state-reverify`. Until it lands, treat line numbers in those sections as approximate.
 
 ## Contents
 
@@ -68,8 +70,8 @@ What is broken, missing or inconsistent (each is detailed in the cited section):
 | F4 | Catalog events carry `{"productOffering": {...}}` but the cart's catalog sync reads top-level `id` and `price.amount`, so the cart price table is probably never populated from catalog events. Static finding. | 5.5 |
 | F5 | In the dev cluster, `query.customer.get` on exchange `tmf.customer` (what the BFF sends) has no binding in `tmf-gitops`; only `customer.events -> customer_rpc_queue` is bound. Static finding. | 4.4 |
 | F6 | JWT handling: only the BFF validates JWTs. customer-management and party-management only check that an `Authorization` header is present, other services check nothing. The BFF has no role/scope authorization: any authenticated user can run all CRUD. `/ws/events` has no authentication and `CheckOrigin` accepts every origin (both **verified**, section 8). | 8 |
-| F7 | `pkg/rabbitmq` consumer `Nack(false,false)`s on any handler error and declares its queues with no arguments, hence no `x-dead-letter-exchange` (verified in `consumer.go:92-94`); "return err // Retry" comments in POCV are therefore misleading. A DLX argument exists only for party (compose auto-declare, `listener.go:110`) and in `tmf-gitops` only for the 4 customer/party queues (`customer.commands`, `customer.events`, `party.commands`, `party.events`); the bff, pocv, catalog, qualification and cart queues in gitops carry none. Customer-management's own queue is passive-declared and relies on that topology. | 3 |
-| F8 | All five outbox workers poll without `SKIP LOCKED`; more than one replica can publish an event twice. | 8 |
+| F7 | **Stale after #249 (and #257):** `pkg/rabbitmq` consumers now declare their queues with `x-dead-letter-exchange` (`consumer.go:204`), retry transient errors with backoff and dead-letter the rest; see section 3. The gitops queue state below was read at `061bcf9` and not re-checked. Baseline text: `pkg/rabbitmq` consumer `Nack(false,false)`s on any handler error and declares its queues with no arguments, hence no `x-dead-letter-exchange` (verified in `consumer.go:92-94`); "return err // Retry" comments in POCV are therefore misleading. A DLX argument exists only for party (compose auto-declare, `listener.go:110`) and in `tmf-gitops` only for the 4 customer/party queues (`customer.commands`, `customer.events`, `party.commands`, `party.events`); the bff, pocv, catalog, qualification and cart queues in gitops carry none. Customer-management's own queue is passive-declared and relies on that topology. | 3 |
+| F8 | Partly stale after #251 (the new qualification worker uses `SKIP LOCKED`): the other outbox workers poll without `SKIP LOCKED` (grep finds the keyword only in the qualification worker and two comments); more than one replica can publish an event twice. | 8 |
 | F9 | Go coverage is 45-91% per module (gate target is 100%); the UI is at 100/100/100/100 (109 files, 629 tests) with thresholds enforced in `vitest.config.ts`; CI runs no lint, test or coverage gate. | 9 |
 | F10 | Documentation drift: `releases/README.md` describes a `releases/flux/` that does not exist; `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` is "APPROVED" with every box unchecked and describes a separate Pricing service that does not exist. | 10 |
 
@@ -127,8 +129,12 @@ Files: `consumer.go` (271 lines), `publisher.go` (119), `rpc.go` (391), `context
 - **Consumer** (`consumer.go:53-111`): declares a durable topic exchange and durable queue, unless
   `RABBITMQ_PASSIVE_DECLARE=true` (`:80`, `:91`), in which case it only checks existence. `Subscribe`
   binds the queue and starts one consume loop per queue (`:114`). Per-message timeout via `WithMessageTimeout`.
-  Unmatched routing key: logged and `Ack`ed (`:160-164`). Handler error: `Nack(false, false)`, i.e. dropped
-  (or dead-lettered only if the queue has a DLX argument, which this library never sets) (`:198-201`).
+  Unmatched routing key: logged and `Ack`ed (`:160-164`). Handler error: stale after #249. The
+  consumer now retries a transient error up to `DefaultMaxRetries` (3) times with doubling backoff from 500 ms,
+  then `Nack(false, false)`s; a `Permanent(err)` is nacked on the first failure (`consumer.go:31-50,74-80,271-296`).
+  Non-passive declaration creates the queue with `x-dead-letter-exchange` = `<queue>.dlx` (override with
+  `WithDeadLetterExchange`) (`:188-204`); in passive mode the DLX topology must be provisioned externally (`:174`),
+  locally via `scripts/rabbitmq/definitions.json` (#257).
 - **Publisher** (`publisher.go`): `Publish(ctx, exchange, key, body)`, `PublishToQueue` (used for RPC replies),
   `DeclareTopicExchange` (passive when `RABBITMQ_PASSIVE_DECLARE=true`, `:55-62`).
 - **RPC client** (`rpc.go:82-391`): Direct Reply-To (`amq.rabbitmq.reply-to`, `:18`), channel pool for
@@ -136,7 +142,7 @@ Files: `consumer.go` (271 lines), `publisher.go` (119), `rpc.go` (391), `context
   Plan `docs/plans/05_rpc_client_hardening.md` ("Status: IMPLEMENTED") describes this.
 - **Context propagation** (`context.go`): `X-Correlation-ID`, `X-User-ID`, `user`, `Authorization` are copied
   between `context.Context` and AMQP headers. The raw JWT travels as an AMQP header between services.
-- **Tests:** `rpc_integration_test.go` (749 lines), routing and context tests. Coverage 45.1% in my run (section 9).
+- **Tests:** `rpc_integration_test.go` (749 lines), routing and context tests. Coverage 45.1% in my baseline run (section 9); stale after #247, which raised `pkg` to 100%.
 
 ---
 
@@ -289,7 +295,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 
 - **Purpose:** serviceability check (Check Availability). Scatter-gather over GIS, Inventory and Catalog using
   `errgroup` (`internal/usecase/check_eligibility.go:72-115`); decision `qualified` iff inside polygon and ports > 0 (`core/domain/rules.go:4-12`).
-  Persists a `qualification_sessions` row valid 24 h (`check_eligibility.go:99,168`) and publishes `evt.qual.checked`.
+  Persists a `qualification_sessions` row valid 24 h (`check_eligibility.go:99,168`) and publishes `evt.qual.checked` (stale after #251: the session and an outbox row are written in one transaction in `saveResult`, `check_eligibility.go:212-250`, and `internal/infrastructure/postgres/outbox_worker.go` relays the event; the Authorization header is deliberately not stored in the outbox).
   Error results are persisted as `StatusError` sessions as well (`:88-99`).
 - **Pricing:** `CalculateGenericPrice` for anonymous users (catalog base price); `CalculatePrice` with customer tier discounts
   VIP 20%, Premium 10%, Standard 0% (`internal/usecase/pricing.go:27-83`). `TaxIncluded` always false, `// TODO: Add tax calculation` (`:67`).
@@ -333,7 +339,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
   and no code runs them: they are dead. The audit schema is therefore not applied in this service **[static]**.
 - **Outbox worker:** 200 ms poll (`adapter/worker/outbox_worker.go:30`), publishes to `ex.domain.order`.
 - **Consumers:** queue `q.pocv.saga` bound to `#` on `ex.domain.order` (`app.go:77-84`), queue `q.pocv.rpc` for `query.pocv.saga.get`.
-  Handler errors are nacked without requeue by `pkg/rabbitmq` (F7), although POCV comments say "Retry" (`rabbitmq_handler.go:55,114-117`).
+  Stale after #249: `pkg/rabbitmq` now retries transient handler errors with backoff before dead-lettering (F7), so POCV's "Retry" comments (`rabbitmq_handler.go:63`) are no longer misleading, though line numbers may have moved. Baseline text: handler errors are nacked without requeue by `pkg/rabbitmq`, although POCV comments say "Retry" (`rabbitmq_handler.go:55,114-117`).
 - **Unused ports:** `ports.OrderRepository`, `EventPublisher`, `OrderUseCase` (`internal/core/ports/ports.go:9-24`) and `domain.Order*` events
   are defined and used nowhere outside tests (grep). Leftover from the earlier design.
 - **Config:** `DATABASE_URL`, `RABBITMQ_URL` (`cmd/server/main.go`); exchange/queue names hard-coded in `DefaultConfig` (`app.go:30-36`).
@@ -404,13 +410,13 @@ POCV starts a saga and walks INVENTORY -> PAYMENT -> ORDER_CREATION via mocks (`
 
 Gaps found by reading code:
 
-- **F1 (identifier mismatch):** `payload["sagaId"] = sagaID` is added by the BFF (`order_handlers.go:319-320`) but `domain.SubmitOrderCommand` has only `cartId`, `customerId`, `items` (`pocv/internal/core/domain/models.go:39-43`);
+- **F1 (identifier mismatch), stale after #245:** the BFF still adds `sagaId` (`order_handlers.go:342`), `SubmitOrderCommand` now carries `SagaID` (`pocv/internal/core/domain/models.go:40-42`, adopted in `saga_lifecycle.go`), and `GetSagaStatus` queries `{"sagaId": ...}` (`order_handlers.go:373`), matching the POCV RPC handler (`rpc_handler.go:32`). Baseline text: `payload["sagaId"] = sagaID` is added by the BFF (`order_handlers.go:319-320`) but `domain.SubmitOrderCommand` has only `cartId`, `customerId`, `items` (`pocv/internal/core/domain/models.go:39-43`);
   POCV generates a new UUID (`saga_lifecycle.go:45`). `GetSagaStatus` then queries `{"id": sagaId}` (`order_handlers.go:357`) while the POCV handler decodes `sagaId` (`pocv/.../rpc_handler.go:30-33`).
   The status page can therefore not resolve the saga that was started. The BFF unit tests use mocks and do not cross-check. **[static; not run]**
 - **F2 (no order management):** no producer of `evt.order.management.created`; `HandleOrderCreated` is only reachable from tests.
   In compose and in the cluster `mock-billing` is not deployed (`docker-compose.yml` has no such service; `pocv/Dockerfile:8` builds only `./cmd/server/main.go`; no chart), so even PAYMENT is not reached. Only the e2e suite starts it via `go build` (`tests/e2e/e2e_test.go:123-135`).
 - `cmd.inventory.resource.release` has no consumer; the saga ends COMPENSATING (5.6).
-- `tests/e2e` `Test3_UnhappyPath_PaymentDeclined` fails on main (confirmed in my own run, section 9.2; the committed log `tests/e2e/test_output.log` is from 2026-02-07 and is stale: it shows Test1 and Test4-7 failing and Test3 passing).
+- Stale after #213: `Test3_UnhappyPath_PaymentDeclined` no longer fails (the offering price is seeded, `tests/e2e/e2e_test.go:259`). Baseline text: it fails on main (confirmed in my own run, section 9.2; the committed log `tests/e2e/test_output.log` is from 2026-02-07 and is stale: it shows Test1 and Test4-7 failing and Test3 passing).
 
 ### 6.5 Anonymous access - implemented as a route allowlist
 
@@ -466,7 +472,7 @@ Optional Emissary `Host`/`Mapping` (disabled by default). No `HorizontalPodAutos
 - **Health:** `/health` on customer and party only; charts probe only those (7.3).
 - **AuthN/Z:** see F6. Raw bearer tokens are forwarded to backends in an AMQP header and stored in outbox rows (`Authorization` header copied by `publisher/outbox_publisher.go:26-37` in catalog, and the customer/party outbox workers), i.e. credentials at rest in the database **[static]**.
 - **Secrets:** compose uses `guest/guest` and `postgres/password`; production approach in `docs/PRODUCTION_SECRETS.md`, `scripts/rabbitmq-setup-prod.sh`, `scripts/valkey-setup-prod.sh`.
-- **Reliability:** transactional outbox in customer, party, catalog, cart, pocv (none in qualification: its event is published directly after the DB write). F7 (no DLX for `pkg` queues) and F8 (no SKIP LOCKED) apply.
+- **Reliability:** transactional outbox in customer, party, catalog, cart, pocv (qualification too since #251; the "none in qualification, event published directly after the DB write" claim in the baseline is stale). F7 (no DLX for `pkg` queues) is stale after #249; F8 (no SKIP LOCKED) still applies to party and catalog, not to qualification, whose worker uses `FOR UPDATE SKIP LOCKED` (`qualification/.../outbox_worker.go:45`).
 - **CORS/WebSocket:** **verified** by reading both bodies: `CheckOrigin` is `return true` ("Allow all origins for demo") in the `/ws/events` upgrader (`bff/cmd/server/main.go:25-27`) and in the `/ws/debug` upgrader (`internal/transport/http/websocket.go:20-22`). `/ws/events` (`main.go:93`) is **verified unauthenticated**: the handler upgrades the connection directly; auth middleware only wraps paths starting with `/api`, and the handler takes the client id from the `id` query parameter (`:101-106`). `/ws/debug` validates a JWT in the sub-protocol header (`websocket.go:128-140`).
 
 ---

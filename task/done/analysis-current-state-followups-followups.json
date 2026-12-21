@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from analysis-current-state-followups review",
+  "description": "Non-blocking findings from the review of task analysis-current-state-followups (PR #262, https://github.com/rohekood/tmf-ai-demo/pull/262).",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "depends_on": [
+    "analysis-current-state-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CURRENT_STATE.md 'Changes since the baseline' block: mark F7 (section 3, no DLX/DLQ in pkg/rabbitmq consumers) as stale after #249 (pkg/rabbitmq/consumer.go:204 now sets x-dead-letter-exchange); the block lists #249 but does not say which finding it invalidates.",
+      "done": true
+    },
+    {
+      "step": "CURRENT_STATE.md: the block says 'read before trusting sections 5, 6, 8, 9' but F7 and F1 live in sections 3 and 6.4 and the 'no outbox in qualification' statement (line ~469, section 8) is stale after #251; add section 3 and name the qualification-outbox claim.",
+      "done": true
+    },
+    {
+      "step": "CURRENT_STATE.md: the block says the sections were not re-verified; schedule a real re-verification pass (or fold the stale findings into the sections) so the baseline stops drifting.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:53:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Folded the cheap stale findings (F7, F8, F1, Test3, qualification outbox, pkg coverage) into CURRENT_STATE.md inline and created follow-up task analysis-current-state-reverify for the full pass over sections 4-9.",
+      "rationale": "Re-verifying every citation and re-running coverage and gitops reads is clearly bigger than one docs PR; rejected doing a partial silent pass since the block would then overstate what was verified."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-current-state-followups-followups",
+    "pr_number": 271,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/271",
+    "pushed_at": "2026-12-21T09:53:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:54:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/271",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified against code: DefaultMaxRetries=3, backoff 500ms doubling (500ms,1s,2s), Permanent() nacked on first failure, x-dead-letter-exchange at consumer.go:204, SKIP LOCKED only in qualification outbox_worker.go:45 (party/catalog have only TODO/comment), saveResult now writes session+outbox, BFF/POCV sagaId fixed, Test3 seeding at e2e_test.go:259. New task analysis-current-state-reverify is well-formed, not a duplicate. Board validator clean. Coverage/smoke n/a (docs only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:55:09Z",
+    "verdict": "merge",
+    "notes": "Diff skimmed: only docs/analysis/CURRENT_STATE.md and task/ files, no go.mod/go.sum. Confirmed on origin/main DefaultMaxRetries=3, DefaultRetryBackoff=500ms, x-dead-letter-exchange at consumer.go:204, SKIP LOCKED only in qualification outbox_worker.go:45 (others TODO/comment). Board validator clean (122 files). merge-tree against origin/main is conflict-free. Coverage/smoke n/a for docs-only."
+  }
+}
