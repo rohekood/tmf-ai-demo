@@ -91,6 +91,9 @@ services:
       # --profile dev-auth) makes the BFF trust the local token issuer below. Unset = Auth0.
       - AUTH_ISSUER_MODE=${AUTH_ISSUER_MODE:-}
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-}
+      # Production marker: the BFF refuses AUTH_ISSUER_MODE=local when this is production|prod.
+      # Empty is treated like unset. Set APP_ENV=production for any shared/production compose run.
+      - APP_ENV=${APP_ENV:-}
       # Exact browser origins allowed to open /ws/events and /ws/debug (the UI is served
       # from another origin than the BFF). nginx passes Host ($http_host, with the port), Origin
       # and Sec-WebSocket-Protocol through, so the nginx-served origin is already the BFF's

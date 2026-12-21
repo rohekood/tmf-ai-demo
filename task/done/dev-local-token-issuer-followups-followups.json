@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from dev-local-token-issuer-followups review",
+  "description": "Non-blocking findings from the review of dev-local-token-issuer-followups (PR #380, https://github.com/rohekood/tmf-ai-demo/pull/380).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, docs",
+  "depends_on": [
+    "dev-local-token-issuer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docker-compose.yml bff service does not pass APP_ENV through, so LOCAL_TOKEN_ISSUER.md's instruction that compose deployments set APP_ENV=production has no effect unless the bff environment lists it: add `- APP_ENV=${APP_ENV:-}` to the bff service (or reword the doc to say set it in the container environment)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:15:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Added APP_ENV=${APP_ENV:-} passthrough to the bff compose service; no Go change; no passthrough added to other services.",
+      "rationale": "BFF config.validate uses LookupEnv and isProduction(\"\") is false, so empty equals unset (dev behaviour unchanged). Only the BFF reads APP_ENV (grep across repo). Rejected rewording the doc: the passthrough makes the documented advice work. Compose config verified with and without APP_ENV."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2026-12-21T23:15:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/394",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Empty APP_ENV equals unset (isProduction(\"\") false) so dev issuer stays enabled; only BFF reads APP_ENV; compose config verified with/without APP_ENV; no go.work.sum; board validator clean; no Go change."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:16:19Z",
+    "verdict": "merge",
+    "notes": "Read diff (compose APP_ENV passthrough + 2 doc lines); isProduction(\"\") is false; docker compose config shows APP_ENV \"\" unset and production when set; git merge-tree with origin/main clean; no go.work.sum or humanMergePaths touched; board validator clean."
+  }
+}
