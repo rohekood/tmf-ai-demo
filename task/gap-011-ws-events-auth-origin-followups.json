@@ -37,7 +37,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:00:23Z",
@@ -81,5 +81,11 @@
       "decision": "EnableCompression is not restored on the shared upgrader; documented in ARCHITECTURE s.3.2 together with the host-only origin comparison and the ui-020 proxy requirement (pass Host, Origin, Sec-WebSocket-Protocol).",
       "rationale": "Events are small JSON frames; permessage-deflate adds CPU and per-connection memory for little gain. No scheme check added since the BFF is served over plain HTTP behind a proxy today."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin-followups",
+    "pr_number": 352,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/352",
+    "pushed_at": "2026-12-21T14:00:41Z"
+  }
 }
