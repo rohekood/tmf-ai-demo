@@ -28,7 +28,11 @@ type Config struct {
 	AuthIssuerMode string
 	// AuthIssuerURL is the local issuer's base URL, used only in local mode.
 	AuthIssuerURL string
-	Port          string
+	// WSAllowedOrigins are the exact browser origins (scheme://host[:port]) allowed
+	// to open /ws/events and /ws/debug besides the BFF's own origin
+	// (WS_ALLOWED_ORIGINS, comma separated). Empty = same-origin only.
+	WSAllowedOrigins []string
+	Port             string
 }
 
 func Load() *Config {
@@ -41,6 +45,7 @@ func Load() *Config {
 		AuthIssuerURL:  getEnv("AUTH_ISSUER_URL", ""),
 		Port:           getEnv("PORT", "8080"),
 	}
+	cfg.WSAllowedOrigins = splitList(getEnv("WS_ALLOWED_ORIGINS", ""))
 	// An empty value (e.g. compose passing ${AUTH_ISSUER_MODE:-}) means the default.
 	if cfg.AuthIssuerMode == "" {
 		cfg.AuthIssuerMode = IssuerModeAuth0
@@ -98,4 +103,15 @@ func getEnv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// splitList splits a comma separated list, dropping blanks.
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

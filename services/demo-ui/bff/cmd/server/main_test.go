@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/auth0/go-jwt-middleware/v2/validator"
 	"io"
 	"log"
 	"net/http"
@@ -23,7 +24,10 @@ import (
 type mockTokenValidator struct{}
 
 func (m *mockTokenValidator) ValidateToken(ctx context.Context, tokenString string) (any, error) {
-	return nil, nil
+	if tokenString == "bad" {
+		return nil, errors.New("invalid token")
+	}
+	return &validator.ValidatedClaims{RegisteredClaims: validator.RegisteredClaims{Subject: "user-" + tokenString}}, nil
 }
 
 type mockConsumer struct{}

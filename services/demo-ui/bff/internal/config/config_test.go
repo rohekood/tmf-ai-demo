@@ -181,3 +181,15 @@ func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
 		t.Fatal("no chart files scanned")
 	}
 }
+
+func TestLoad_WSAllowedOrigins(t *testing.T) {
+	t.Setenv("WS_ALLOWED_ORIGINS", " http://localhost:5173, ,https://app.example.com ")
+	got := Load().WSAllowedOrigins
+	if len(got) != 2 || got[0] != "http://localhost:5173" || got[1] != "https://app.example.com" {
+		t.Errorf("WSAllowedOrigins = %v", got)
+	}
+	t.Setenv("WS_ALLOWED_ORIGINS", "")
+	if got := Load().WSAllowedOrigins; len(got) != 0 {
+		t.Errorf("empty = same-origin only, got %v", got)
+	}
+}

@@ -197,3 +197,12 @@ func EnsureValidToken(tokenValidator TokenValidator, domain, audience string) fu
 		}))
 	}
 }
+
+// SubjectFromClaims returns the sub claim of claims produced by ValidateToken,
+// or "" when claims carry no subject (or are not validated JWT claims).
+func SubjectFromClaims(claims any) string {
+	if vc, ok := claims.(*validator.ValidatedClaims); ok && vc != nil {
+		return vc.RegisteredClaims.Subject
+	}
+	return ""
+}

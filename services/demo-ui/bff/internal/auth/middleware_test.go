@@ -216,3 +216,14 @@ func TestOptionalToken_IgnoresInvalidToken(t *testing.T) {
 		t.Errorf("expected request to proceed despite invalid token, called=%v code=%v", called, rr.Code)
 	}
 }
+
+func TestSubjectFromClaims(t *testing.T) {
+	if got := SubjectFromClaims(&validator.ValidatedClaims{RegisteredClaims: validator.RegisteredClaims{Subject: "user-1"}}); got != "user-1" {
+		t.Errorf("subject = %q, want user-1", got)
+	}
+	for name, in := range map[string]any{"nil": nil, "string": "valid", "empty claims": &validator.ValidatedClaims{}} {
+		if got := SubjectFromClaims(in); got != "" {
+			t.Errorf("%s: subject = %q, want empty", name, got)
+		}
+	}
+}
