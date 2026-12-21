@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race x5 clean; failing-first (Sleep backoff) fails; postgres -count=2 fails on origin/main, passes on PR; 13/13 tables truncated; coverage 100%; lint/vet/modules/pkg tests pass. Non-blocking findings tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:13:51Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: party-management go test -race -count=1 -p 2 -cover ./... all 8 packages 100%; pkg/rabbitmq TestDefinitions|TestConsumerScanner pass; check-modules-standalone passes; board validator clean; diff has no go.work.sum or humanMergePaths. Read connection.go diff: dial and channel open outside lock, closed re-check under lock, old conn/channel closed on supersede, ctx-aware backoff, isStale. cmd/server calls Connect once and passes GetConnection() once, so superseding is never hit in production; on reconnect the old conn is already dead, so closing it is a no-op. No new path where publisher silently keeps a dead conn; the stale-connection-after-reconnect issue (ReconnectNotify unused) is unchanged and stays a follow-up."
   }
 }
