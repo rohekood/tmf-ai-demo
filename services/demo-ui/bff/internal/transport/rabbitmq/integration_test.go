@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -266,6 +267,12 @@ type fakeChannel struct {
 	declareErr, bindErr, consumeErr error
 	deliveries                      chan amqp.Delivery
 	bound                           []string
+	closes                          atomic.Int32
+}
+
+func (f *fakeChannel) Close() error {
+	f.closes.Add(1)
+	return nil
 }
 
 func (f *fakeChannel) QueueDeclare(string, bool, bool, bool, bool, amqp.Table) (amqp.Queue, error) {

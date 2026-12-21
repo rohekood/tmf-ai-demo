@@ -33,7 +33,7 @@ func TestDebugConsumer_HandleMessages(t *testing.T) {
 	msgs := make(chan amqp.Delivery, 1)
 
 	// Run handleMessages in a goroutine
-	go consumer.handleMessages(msgs)
+	go consumer.handleMessages(nil, msgs)
 
 	// Send a test message
 	timestamp := time.Now()
@@ -90,7 +90,7 @@ func TestDebugConsumer_HandleMessages_Raw(t *testing.T) {
 	}
 
 	msgs := make(chan amqp.Delivery, 1)
-	go consumer.handleMessages(msgs)
+	go consumer.handleMessages(nil, msgs)
 
 	// Send invalid JSON
 	msgs <- amqp.Delivery{
@@ -176,7 +176,7 @@ func TestDebugConsumer_HandleMessages_OrderingExchanges(t *testing.T) {
 			}
 
 			msgs := make(chan amqp.Delivery, 1)
-			go consumer.handleMessages(msgs)
+			go consumer.handleMessages(nil, msgs)
 
 			msgs <- amqp.Delivery{
 				MessageId:  "msg-order",
