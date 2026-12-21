@@ -49,7 +49,7 @@ describe('DebugConsolePage', () => {
 
     it('renders message list', () => {
         render(<DebugConsolePage />);
-        const items = screen.getAllByRole('listitem');
+        const items = screen.getAllByRole('option');
         expect(items).toHaveLength(2);
         expect(items[0]).toHaveTextContent('tmf.party.created');
         expect(items[1]).toHaveTextContent('tmf.customer.onboard');
@@ -61,7 +61,7 @@ describe('DebugConsolePage', () => {
         const searchInput = screen.getByPlaceholderText('Search payload or topic...');
         await user.type(searchInput, 'party');
 
-        const items = screen.getAllByRole('listitem');
+        const items = screen.getAllByRole('option');
         expect(items).toHaveLength(1);
         expect(items[0]).toHaveTextContent('tmf.party.created');
         expect(screen.queryByText('tmf.customer.onboard')).not.toBeInTheDocument();
@@ -73,7 +73,7 @@ describe('DebugConsolePage', () => {
         const eventChip = screen.getByRole('button', { name: 'event' });
         await user.click(eventChip);
 
-        const items = screen.getAllByRole('listitem');
+        const items = screen.getAllByRole('option');
         expect(items).toHaveLength(1);
         expect(items[0]).toHaveTextContent('tmf.party.created');
         expect(screen.queryByText('tmf.customer.onboard')).not.toBeInTheDocument();

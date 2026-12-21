@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { DebugMessage } from '../types';
 import { ArrowRight, Activity, Database, Terminal } from 'lucide-react';
 import './MessageFeed.css';
@@ -8,7 +9,14 @@ interface MessageFeedProps {
     onSelect: (message: DebugMessage) => void;
 }
 
+/**
+ * A listbox with a roving tabindex: exactly one option is a tab stop (the active one), the arrow keys,
+ * Home and End move it, Enter/Space select. The listbox itself is not focusable; the tabbable option
+ * inside the scroll container also satisfies axe's scrollable-region-focusable.
+ */
 export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps) {
+    const [activeId, setActiveId] = useState<string | null>(null);
+
     if (messages.length === 0) {
         return (
             <div className="message-feed empty">
@@ -18,22 +26,58 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
         );
     }
 
+    // The tab stop: the last item the user moved to, else the selection, else the first message.
+    const tabStopId = [activeId, selectedId].find((id) => messages.some((m) => m.id === id)) ?? messages[0].id;
+
+    const moveTo = (index: number, list: HTMLElement) => {
+        const target = messages[index];
+        setActiveId(target.id);
+        list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.id)}"]`)?.focus();
+    };
+
+    const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, msg: DebugMessage, index: number) => {
+        const list = e.currentTarget.parentElement as HTMLElement;
+        const last = messages.length - 1;
+        switch (e.key) {
+            case 'Enter':
+            case ' ':
+                e.preventDefault();
+                onSelect(msg);
+                break;
+            case 'ArrowDown':
+                e.preventDefault();
+                moveTo(Math.min(index + 1, last), list);
+                break;
+            case 'ArrowUp':
+                e.preventDefault();
+                moveTo(Math.max(index - 1, 0), list);
+                break;
+            case 'Home':
+                e.preventDefault();
+                moveTo(0, list);
+                break;
+            case 'End':
+                e.preventDefault();
+                moveTo(last, list);
+                break;
+        }
+    };
+
     return (
-        <div className="message-feed" role="list" aria-label="Captured messages" tabIndex={0}>
-            {messages.map((msg) => (
+        <div className="message-feed" role="listbox" aria-label="Captured messages">
+            {messages.map((msg, index) => (
                 <div
                     key={msg.id}
                     className={`feed-item ${msg.type} ${selectedId === msg.id ? 'selected' : ''}`}
                     data-message-id={msg.id}
-                    tabIndex={0}
-                    onClick={() => onSelect(msg)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onSelect(msg);
-                        }
+                    tabIndex={msg.id === tabStopId ? 0 : -1}
+                    onClick={() => {
+                        setActiveId(msg.id);
+                        onSelect(msg);
                     }}
-                    role="listitem"
+                    onKeyDown={(e) => onKeyDown(e, msg, index)}
+                    role="option"
+                    aria-selected={selectedId === msg.id}
                 >
                     <div className="feed-item-icon">
                         {msg.type === 'command' && <Terminal size={16} />}

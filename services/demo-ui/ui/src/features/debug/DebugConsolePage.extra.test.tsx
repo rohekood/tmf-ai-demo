@@ -45,24 +45,24 @@ describe('DebugConsolePage extras', () => {
     it('filters by service and un-filters when the chip is toggled off', () => {
         render(<DebugConsolePage />)
         fireEvent.click(screen.getByRole('button', { name: 'customer' }))
-        expect(screen.getAllByRole('listitem')).toHaveLength(1)
+        expect(screen.getAllByRole('option')).toHaveLength(1)
         expect(screen.getByText('tmf.customer.onboard')).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'customer' }))
-        expect(screen.getAllByRole('listitem')).toHaveLength(2)
+        expect(screen.getAllByRole('option')).toHaveLength(2)
     })
 
     it('combines the type chip toggle on/off', () => {
         render(<DebugConsolePage />)
         fireEvent.click(screen.getByRole('button', { name: 'event' }))
-        expect(screen.getAllByRole('listitem')).toHaveLength(1)
+        expect(screen.getAllByRole('option')).toHaveLength(1)
         fireEvent.click(screen.getByRole('button', { name: 'event' }))
-        expect(screen.getAllByRole('listitem')).toHaveLength(2)
+        expect(screen.getAllByRole('option')).toHaveLength(2)
     })
 
     it('matches search against the payload too', () => {
         render(<DebugConsolePage />)
         fireEvent.change(screen.getByPlaceholderText('Search payload or topic...'), { target: { value: 'zed' } })
-        expect(screen.getAllByRole('listitem')).toHaveLength(1)
+        expect(screen.getAllByRole('option')).toHaveLength(1)
     })
 
     it('selects a message to show its details (reply-to, correlation id) and closes them', () => {
