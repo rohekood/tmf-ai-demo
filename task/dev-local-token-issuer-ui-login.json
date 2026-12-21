@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:23:37Z",
@@ -52,5 +52,11 @@
       "decision": "Per-role scopes in devAuth.ts are placeholders.",
       "rationale": "gap-010 has not defined the scope names yet; it should update them (roles claim key is already the agreed one)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-ui-login",
+    "pr_number": 311,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/311",
+    "pushed_at": "2026-12-21T12:35:08Z"
+  }
 }
