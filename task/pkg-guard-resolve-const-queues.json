@@ -2,7 +2,7 @@
   "title": "Fix main: guard scanner resolves const/var queue names",
   "description": "Main is red: TestDefinitionsMatchConsumerTopology fails with 'consumer call pocv/cmd/mock-billing/main.go|billingQueue has a non-literal queue argument'. #277's scanner (pkg/rabbitmq/definitions_guard_test.go) was trial-merged before #289 landed services/pocv/cmd/mock-billing/main.go, which passes the package-level const billingQueue (\"q.mock.billing\") to newConsumerFunc. Teach the scanner to resolve an identifier bound to a package-level string constant (or a never-reassigned string-literal var) of the same package, so such queues are checked against definitions.json like literals, instead of growing the allowlist.",
   "status": "inprogress",
-  "stage": "in_review",
+  "stage": "needs_work",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [],
@@ -37,5 +37,18 @@
     "pr_number": 300,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/300",
     "pushed_at": "2026-12-21T11:54:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:01:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/300",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "markAssigned misses range-assign: `for _, rq = range xs` (RangeStmt with Tok ASSIGN, Key/Value) reassigns a package-level var but is not marked, so a mutable var is resolved as a fixed queue (confirmed: scanner returns the literal for such a var). Handle *ast.RangeStmt Key/Value when Tok != DEFINE and add a fixture.",
+        "file": "pkg/rabbitmq/definitions_guard_test.go",
+        "line": 169
+      }
+    ],
+    "notes": "Main fails as described; PR head merged with origin/main passes go test -race ./rabbitmq/ (one earlier run failed, two later passed, likely container flake; cause not captured). gofmt/vet/golangci-lint clean, pkg coverage 100%, diff limited to the test file and task file, detected set has q.pocv.rpc and q.mock.billing. Shadowing (local const/var/param) and cross-file assignment, multi-assign, &x are handled and tested. Only the range-assign gap blocks."
   }
 }
