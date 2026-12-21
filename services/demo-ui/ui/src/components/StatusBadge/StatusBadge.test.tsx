@@ -72,6 +72,12 @@ describe('StatusBadge', () => {
         expect(toneFor('Draft')).toBe('neutral');
         expect(toneFor('inactive')).toBe('neutral');
     });
+
+    it('renders the outbox DEAD status as a danger badge', () => {
+        render(<StatusBadge status="DEAD" />);
+        expect(screen.getByText('DEAD')).toHaveClass('badge-danger');
+        expect(toneFor('DEAD')).toBe('danger');
+    });
 });
 
 describe('normaliseStatus', () => {

@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from ui-component-status-badge-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-component-status-badge-followups-followups (PR #341, https://github.com/rohekood/tmf-ai-demo/pull/341).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-status-badge-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the StatusBadge tone for the outbox status DEAD (services' OutboxEventStatus; currently falls back to neutral, probably danger) and add it to STATUS_TONES with a test; record in decisions",
+      "done": true
+    },
+    {
+      "step": "Tidy the STATUS_TONES doc comment in StatusBadge/tones.ts (awkward line wrap after 'never need their own toLowerCase()')",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:45:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Map outbox status DEAD to danger in STATUS_TONES.",
+      "rationale": "DEAD is the outbox's terminal state after the retry cap (needs manual replay), i.e. a failure like failed/paymentfailed. Rejected warning: it is not retried, so it is not transient. No smoke run: no existing page renders a DEAD badge differently in a way beyond the unit-tested class; covered by unit test."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge-followups-followups-followups",
+    "pr_number": 345,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/345",
+    "pushed_at": "2026-12-21T13:45:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:49:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/345",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff verified: dead->danger in STATUS_TONES with test, comment rewrap. UI coverage gate 100%, lint, lint:classes, build pass; merge state CLEAN. No visible surface beyond unit-tested class; smoke skipped. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:52:04Z",
+    "verdict": "merge",
+    "notes": "Read full diff (dead->danger in tones.ts, test, comment rewrap). Trial-merged with origin/main: coverage-gate ui 100%, yarn lint and build pass. No go.work.sum, root yarn.lock or humanMergePaths in diff. Board validator passes."
+  }
+}
