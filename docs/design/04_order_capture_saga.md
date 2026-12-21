@@ -22,8 +22,8 @@ sequenceDiagram
         
         alt Payment Success
             Bill-->>POCV: evt.payment.transaction.authorized
-            POCV->>POM: cmd.order.management.create (Final)
-            POM-->>POCV: evt.order.management.created
+            POCV->>POM: cmd.order.management.create (cart + sagaId)
+            POM-->>POCV: evt.order.management.created {sagaId, orderId}
             Note over POCV: Saga Complete
         else Payment Failed
             Bill-->>POCV: evt.payment.transaction.declined
