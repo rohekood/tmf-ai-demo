@@ -1,7 +1,7 @@
 {
   "title": "Raise pkg test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. pkg measured 0.0% (tests need testcontainers RabbitMQ) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:58:56Z",
@@ -52,5 +51,12 @@
     "pr_number": 247,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/247",
     "pushed_at": "2026-12-20T23:59:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:03:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/247",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg tests run with -race -count=3 against real RabbitMQ testcontainers: all pass, 100.0% of statements, no flakiness. Build, vet, golangci-lint (0 issues) clean across all 9 modules; gofmt clean. Exported API of pkg/rabbitmq unchanged (go doc -all identical vs 4b01cf4); export_test.go is _test-only. Production changes verified: dial field defaults to amqp.Dial, NewPublisher delegates, Consumer.Close joins channel and conn errors and only closes a conn when ownsConn (no double close). No coverage-ignore comments or build tags. main has no pkg/ changes since base. Non-blocking findings filed in coverage-100-pkg-followups."
   }
 }
