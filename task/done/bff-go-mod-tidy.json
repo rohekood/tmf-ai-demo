@@ -1,0 +1,66 @@
+{
+  "title": "Make services/demo-ui/bff build standalone again (go mod tidy) and guard every module",
+  "description": "Regression on main from the 2026-12-21 Dependabot merges: bff includes pkg via `replace tmf/pkg => ../../../pkg`. The pkg bumps (testcontainers etc.) raised its requirements, e.g. golang.org/x/crypto 0.52 -> 0.58, but Dependabot only updates the directory it bumps, so bff's go.mod/go.sum were not updated. Workspace builds (go.work, used by harness:run-checks and the coverage gate) still pass via go.work.sum, but the Docker build (GOWORK off, `go mod download` + `go build`) fails with `go: updates to go.mod needed; go mod tidy`. So `docker compose up --build` fails for bff and demo-ui, and a bff image release would too. Verified on clean exports of origin/main: only bff fails; the other 8 modules build standalone and are tidy. Fix bff with `GOWORK=off go mod tidy`, and add a guard so a module that only builds in workspace mode is caught: a script that runs `GOWORK=off go mod tidy -diff` and `GOWORK=off go build ./...` for every module in go.work, wired into harness:run-checks. The CI workflow wiring is in .github/workflows (humanMergePaths), so it goes in a separate follow-up task for a human merge, not in this PR.",
+  "status": "closed",
+  "milestone": "M0",
+  "area": "services/demo-ui/bff/go.mod, scripts/",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reproduce first: on a clean checkout, `cd services/demo-ui/bff && GOWORK=off go build ./...` fails; output recorded",
+      "done": true
+    },
+    {
+      "step": "bff go.mod/go.sum tidied (GOWORK=off go mod tidy); bff builds standalone and its tests pass",
+      "done": true
+    },
+    {
+      "step": "scripts/check-modules-standalone.sh (or similar) runs tidy -diff and build with GOWORK=off for every go.work module, and fails on any drift; it fails on the pre-fix bff and passes after",
+      "done": true
+    },
+    {
+      "step": "Propose adding the script to the checks in .claude/harness.json (humanMergePaths, so recorded as a decisions entry/PR note for a human), and create a follow-up task for wiring it into CI (.github/workflows, human merge)",
+      "done": true
+    },
+    {
+      "step": "docker compose build bff demo-ui succeeds (under the shared compose lock)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:42:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Propose (for a human, .claude/ is a humanMergePaths path) adding a harness.json check {\"name\":\"modules-standalone\",\"run\":\"scripts/check-modules-standalone.sh\",\"blocking\":true}; CI wiring goes to follow-up task ci-modules-standalone-guard.",
+      "rationale": "Edits under .claude/ and .github/workflows/ need a human merge, so this PR only adds the script under scripts/ and fixes bff. Rejected: editing harness.json here, which would break the human-merge rule."
+    },
+    {
+      "timestamp": "2026-12-21T09:49:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Made check-modules-standalone.sh fail closed: set -euo pipefail, capture `go list -m` output into a variable first (so its failure aborts), mapfile from it, fail on empty list; per-module failures still collected, exit 1 at end. go.work.sum is snapshotted and restored via an EXIT trap.",
+      "rationale": "mapfile < <(...) hides the producer's exit status, so capture-then-split was chosen. Rejected GOFLAGS=-mod=mod: it would change build semantics versus the Docker builds, while a trap restore is simple and covers failing runs too."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-go-mod-tidy",
+    "pr_number": 263,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/263",
+    "pushed_at": "2026-12-21T09:43:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:52:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/263",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: script fails closed (GOFLAGS=-mod=bogus rc=1; main bff go.mod/go.sum rc=1 with both FAILs; fixed tree rc=0; git clean after each). EXIT trap restores go.work.sum and handles absence. bff go.mod/go.sum diff is a pure tidy (x/crypto bump plus sum churn). docker compose build bff demo-ui OK, run-checks and bff tests pass, validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:53:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran: GOWORK=off go build ./... in bff passes on PR head, fails on origin/main (go mod tidy needed); check-modules-standalone.sh rc=1 with GOFLAGS=-mod=bogus, rc=0 on PR head, tree clean after; diff has no go.work.sum, only bff go.mod/go.sum tidy, script, task files; follow-up ci-modules-standalone-guard exists; board validator clean; merge-tree against origin/main 8b4f9d5 conflict-free."
+  }
+}
