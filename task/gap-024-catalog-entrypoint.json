@@ -24,5 +24,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-024-catalog-entrypoint",
+    "pr_number": 310,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/310",
+    "pushed_at": "2026-12-21T12:31:17Z"
+  }
 }
