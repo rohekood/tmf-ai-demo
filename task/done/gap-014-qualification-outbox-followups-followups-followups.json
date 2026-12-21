@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests/coverage 100% (-race), fmt/vet/lint, standalone modules, pkg rabbitmq tests pass. Shutdown/timeout subtests pass -race -count=10; ctx.Err() is set before the child pubCtx is cancelled so a parent cancel is always seen as shutdown (benign shutdown-wins if both). Mutation (claim_token IS NOT NULL in the IN_FLIGHT branch) makes the NULL-token test fail; restored. Docs added in section 3 under the event and accurate (10s timeout, shutdown, no dedupe). No visible surface (backend worker only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:25:37Z",
+    "verdict": "merge",
+    "notes": "Read publish(): parent ctx.Err() checked after pubCtx.Done, so shutdown wins; claim released via WithoutCancel ctx in ProcessBatch for failing and remaining events. Trial-merged with origin/main: go test -race -cover in services/qualification all 100%, check-modules-standalone, pkg rabbitmq TestDefinitions/TestConsumerScanner pass. Diff has no go.work.sum or humanMergePaths; board validator clean. Reviewed diff incl. docs and 3 new tests."
   }
 }
