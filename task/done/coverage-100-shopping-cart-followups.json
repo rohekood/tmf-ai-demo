@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-shopping-cart review",
   "description": "Non-blocking findings from the review of coverage-100-shopping-cart (PR #279, https://github.com/rohekood/tmf-ai-demo/pull/279).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:37:46Z",
@@ -47,5 +46,12 @@
     "pr_number": 312,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/312",
     "pushed_at": "2026-12-21T12:38:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:42:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/312",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shopping-cart 100.0% on all packages (-race); TestRun_ConsumedUserReachesAuditRow passes and fails first (audit user 'system' instead of 'alice') with the WithUser fix reverted; gofmt/vet/golangci-lint clean; check-modules-standalone clean; pkg TestDefinitions/TestConsumerScanner pass; no go.work.sum in diff. Header rename: no service reads evt.cart.updated headers (grep of services/ and pkg/; hub.go reads ctx keys only), and headers are not persisted, so no consumer expects the old 'user' key. GetTx was package-internal (customer/party GetTx are their own packages); Save atomicity unchanged. Compose smoke accepted from worker. Outbox-header gap filed as new task shopping-cart-outbox-store-request-headers (kept separate from the pocv task: different service/schema, avoids two workers in one task; depends on gap-012, cross-references pocv). Other non-blocking item in coverage-100-shopping-cart-followups-followups."
   }
 }

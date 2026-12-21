@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from coverage-100-shopping-cart-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-shopping-cart-followups (PR #312, https://github.com/rohekood/tmf-ai-demo/pull/312).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "coverage-100-shopping-cart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Outbox headers (user/correlation) still never reach published events (OutboxEventModel.Headers is gorm:\"-\", no column; Save path carries none). Tracked as task shopping-cart-outbox-store-request-headers (depends on gap-012-outbox-token-storage, aligned with pocv-outbox-store-request-headers); nothing further to do here beyond that task.",
+      "done": false
+    },
+    {
+      "step": "services/shopping-cart/internal/adapter/repository/cart_repo.go (CartRepository, AddItem, extractHeaders) is not constructed in production (main.go uses NewCartRepository -> postgresCartRepo), so the header fix there is only exercised by tests; delete the legacy repository or wire it, and drop ExtractHeaders test export accordingly",
+      "done": false
+    }
+  ]
+}
