@@ -1,23 +1,24 @@
 {
   "title": "pocv: store request headers (user, Authorization) on saga outbox rows",
-  "description": "Found in the review of coverage-100-pocv-followups (PR #305). The outbox relay (services/pocv/internal/adapter/worker/outbox_worker.go) now re-attaches stored headers under the typed rabbitmq keys, but nothing stores any: the saga use case (internal/usecase/saga_lifecycle.go) builds domain.OutboxEvent values without headers, repository.toDAOOutbox (adapter/repository/dao.go) does not copy Headers, and adapter/publisher.OutboxPublisher (which does capture user and Authorization from ctx) is never constructed in internal/app/app.go. In the running service the user/Authorization context is therefore lost across the pocv saga.",
+  "description": "Found in the review of coverage-100-pocv-followups (PR #305). The outbox relay (services/pocv/internal/adapter/worker/outbox_worker.go) now re-attaches stored headers under the typed rabbitmq keys, but nothing stores any: the saga use case (internal/usecase/saga_lifecycle.go) builds domain.OutboxEvent values without headers, repository.toDAOOutbox (adapter/repository/dao.go) does not copy Headers, and adapter/publisher.OutboxPublisher (which does capture user and Authorization from ctx) is never constructed in internal/app/app.go. In the running service the user/Authorization context is therefore lost across the pocv saga. Overlaps gap-012-outbox-token-storage (security: stop persisting bearer tokens in outbox rows, for catalog/customer/party): this task must follow gap-012's decision on what downstream needs (user id/claims vs the raw token) and must not persist a raw Authorization value at rest if gap-012 decides against it, so it depends on gap-012.",
   "status": "open",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
-    "coverage-100-pocv-followups"
+    "coverage-100-pocv-followups",
+    "gap-012-outbox-token-storage"
   ],
   "checklist": [
     {
-      "step": "Decide how request headers reach outbox rows (capture ctx user/Authorization/correlation in the saga use case via the repository, or wire OutboxPublisher in app.go) and record the decision.",
+      "step": "Following gap-012-outbox-token-storage's decision (user id/claims vs raw token), decide how request headers reach outbox rows (capture ctx user/correlation, and Authorization only if gap-012 allows it, in the saga use case via the repository, or wire OutboxPublisher in app.go) and record the decision.",
       "done": false
     },
     {
-      "step": "Persist headers on outbox rows written by saga Create/Update (domain.OutboxEvent Headers carried through toDAOOutbox), with a failing-first test that a started saga's outbox row holds the user and Authorization from the request context.",
+      "step": "Persist headers on outbox rows written by saga Create/Update (domain.OutboxEvent Headers carried through toDAOOutbox), with a failing-first test that a started saga's outbox row holds the user (and Authorization or its gap-012 replacement) from the request context.",
       "done": false
     },
     {
-      "step": "Test end to end that a relayed message carries the user and Authorization headers (worker plus rabbitmq publisher), keeping services/pocv coverage at 100%.",
+      "step": "Test end to end that a relayed message carries the user (and Authorization or its gap-012 replacement) headers (worker plus rabbitmq publisher), keeping services/pocv coverage at 100%.",
       "done": false
     }
   ]

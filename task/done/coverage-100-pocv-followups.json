@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. pocv coverage 100% in every package (race, -p 2); gofmt/vet/golangci-lint, check-modules-standalone and pkg rabbitmq tests pass; TestRun_StartsAndShutdownsCleanly passes 5/5 with -race. Header fix verified against pkg/rabbitmq/context.go: Key(k) matches ContextKeyUser (user), Key(Authorization) and Key(X-Correlation-ID). Net PR diff has no go.work.sum. Non-blocking: the test hard-codes version >= 4 (tracked in coverage-100-pocv-followups-followups). Real gap found, out of scope, filed as pocv-outbox-store-request-headers: outbox rows are written without headers (usecase leaves OutboxEvent without headers, toDAOOutbox drops Headers, OutboxPublisher is not wired in app.go), so the relay fix only helps rows that carry headers. No smoke run: no new visible surface; the worker's compose smoke was accepted."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:33:02Z",
+    "verdict": "merge",
+    "notes": "Read production diff (outbox_worker.go rabbitmq.Key(k); app_test polling). Trial-merged with origin/main in a throwaway worktree: services/pocv go test -race -count=1 -p 2 -cover ./... 100% every package; pkg rabbitmq TestDefinitions|TestConsumerScanner pass; check-modules-standalone passes; no go.work.sum in diff; board validator clean. New task pocv-outbox-store-request-headers overlapped gap-012-outbox-token-storage (gap-012 removes stored bearer tokens; the new task would add them), so cross-referenced it and added depends_on gap-012 with the checklist worded to follow its decision. The hard-coded version >= 4 is tracked in coverage-100-pocv-followups-followups."
   }
 }
