@@ -1,7 +1,7 @@
 {
   "title": "Remove Vite scaffold leftovers and the orphaned LoginPage",
   "description": "features/auth/LoginPage.tsx (+ .css and two tests) is not referenced by the router or anything else (UI_ANALYSIS F13; grep `LoginPage` finds only its own files); src/assets/react.svg and public/vite.svg are scaffold leftovers, index.html has `<title>ui</title>` and the vite favicon (index.html:5,7), the README is the unmodified Vite template, and package-lock.json coexists with yarn.lock though packageManager is yarn@4.0.2 (F11).\n\nSource: docs/analysis/UI_ISSUES.md (UI-015). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/auth/, services/demo-ui/ui/src/assets/, services/demo-ui/ui/public/vite.svg, services/demo-ui/ui/index.html, services/demo-ui/ui/package-lock.json, services/demo-ui/ui/README.md",
   "skill": "ui-architecture-review",
@@ -59,11 +59,17 @@
       "rationale": "Only commands present in package.json are listed; runtime config documented from src/config/runtime.ts (__APP_CONFIG__ over VITE_* over empty) and the entrypoint script."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-015-remove-scaffold-leftovers",
     "pr_number": 290,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/290",
     "pushed_at": "2026-12-21T11:13:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:16:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/290",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, yarn lint, lint:classes, build pass; board validator clean. LoginPage has no code references; package-lock.json has no consumers (Dockerfile uses corepack/yarn --immutable, dependabot npm entry points at /services/demo-ui/ui). README commands and runtime config match package.json, runtime.ts and the entrypoint script. favicon.svg is valid original SVG, lands in dist/ and is served by nginx try_files from /usr/share/nginx/html. Non-blocking: stale doc references tracked in ui-015-followups."
   }
 }
