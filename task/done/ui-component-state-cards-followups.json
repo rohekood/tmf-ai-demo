@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-state-cards review",
   "description": "Non-blocking findings from the review of PR #248 (https://github.com/rohekood/tmf-ai-demo/pull/248), parent task ui-component-state-cards.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:53:21Z",
@@ -55,5 +54,12 @@
     "pr_number": 270,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/270",
     "pushed_at": "2026-12-21T09:53:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:57:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/270",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, yarn lint, yarn build, storybook build pass. Smoke (stub Auth0 + Playwright, /api stubbed): 404 renders p[role=status] 'Catalog not found' with working Back link outside it; 500 renders p[role=alert] 'Failed to load catalog: ...'; route-level PageLoader renders centred spinner card 'Loading...'. Non-blocking findings tracked in ui-component-state-cards-followups-followups."
   }
 }
