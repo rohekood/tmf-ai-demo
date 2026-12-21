@@ -237,12 +237,8 @@ func (h *PartyHandler) DeleteParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var errCheck map[string]any
-	if json.Unmarshal(responseBytes, &errCheck) == nil {
-		if errMsg, ok := errCheck["error"].(string); ok {
-			http.Error(w, errMsg, http.StatusConflict)
-			return
-		}
+	if writeServiceReply(w, responseBytes, http.StatusConflict) {
+		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
@@ -267,12 +263,8 @@ func (h *PartyHandler) PurgeParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var errCheck map[string]any
-	if json.Unmarshal(responseBytes, &errCheck) == nil {
-		if errMsg, ok := errCheck["error"].(string); ok {
-			http.Error(w, errMsg, http.StatusUnprocessableEntity)
-			return
-		}
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)

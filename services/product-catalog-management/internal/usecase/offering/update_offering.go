@@ -147,5 +147,19 @@ func validateLifecycleTransition(oldStatus, newStatus string) error {
 
 	// Default: Allow for now if not strictly forbidden above?
 	// Or stricter: return error. Let's return error to be safe.
-	return domain.NewValidationError(fmt.Sprintf("lifecycleStatus cannot change from %s to %s", oldStatus, newStatus))
+	return domain.NewValidationError(fmt.Sprintf("lifecycleStatus cannot change from %s to %s", quoteStatus(oldStatus), quoteStatus(newStatus)))
+}
+
+// maxStatusEcho bounds how much of a caller-supplied status string is echoed back
+// in a validation detail.
+const maxStatusEcho = 32
+
+// quoteStatus renders a caller-supplied status for an error message: truncated to
+// maxStatusEcho runes (with "..." when cut) and %q-quoted so control characters
+// are escaped.
+func quoteStatus(status string) string {
+	if r := []rune(status); len(r) > maxStatusEcho {
+		status = string(r[:maxStatusEcho]) + "..."
+	}
+	return fmt.Sprintf("%q", status)
 }
