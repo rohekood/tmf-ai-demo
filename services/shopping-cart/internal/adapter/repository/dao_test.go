@@ -2,6 +2,7 @@ package repository
 
 import (
 	"github.com/stretchr/testify/assert"
+	"reflect"
 	"testing"
 	"tmf/services/shopping-cart/internal/core/domain"
 )
@@ -24,4 +25,10 @@ func TestToDAOCart_NilItems(t *testing.T) {
 
 	dao := toDAOCart(cart)
 	assert.Equal(t, "cart-1", dao.ID)
+}
+
+func TestOutboxTable_StatusDefaultMatchesDomainPending(t *testing.T) {
+	f, ok := reflect.TypeOf(OutboxTable{}).FieldByName("Status")
+	assert.True(t, ok)
+	assert.Contains(t, f.Tag.Get("gorm"), "default:'"+domain.OutboxStatusPending+"'")
 }

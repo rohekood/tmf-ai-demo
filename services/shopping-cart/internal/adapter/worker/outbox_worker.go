@@ -8,6 +8,7 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
+	"tmf/services/shopping-cart/internal/core/domain"
 
 	"gorm.io/gorm"
 )
@@ -42,7 +43,7 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 
 	err := w.db.Transaction(func(tx *gorm.DB) error {
 		// Use DAO
-		if err := tx.Where("status = ?", "PENDING").Limit(10).Find(&events).Error; err != nil {
+		if err := tx.Where("status = ?", domain.OutboxStatusPending).Limit(10).Find(&events).Error; err != nil {
 			return err
 		}
 
@@ -58,7 +59,7 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 			}
 
 			// Update Status using ID
-			if err := tx.Model(&repository.OutboxTable{}).Where("id = ?", evt.ID).Update("status", "PUBLISHED").Error; err != nil {
+			if err := tx.Model(&repository.OutboxTable{}).Where("id = ?", evt.ID).Update("status", domain.OutboxStatusPublished).Error; err != nil {
 				return err
 			}
 		}
