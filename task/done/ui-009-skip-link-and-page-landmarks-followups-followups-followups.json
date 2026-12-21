@@ -49,5 +49,10 @@
       }
     ],
     "notes": "Coverage 100%, lint/classes/build pass, new tests fail 9/9 on old code, smoke at 769/1440 with axe clean. Non-blocking findings tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:49:04Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in throwaway worktree: coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Read the TSX/CSS diff: drawer, scrim, Escape, focus in/out only under matchMedia <=1024px. Feed items as tab stops judged non-blocking: feed capped at 100 messages (useDebugWebSocket slice(0,100)), previously items were unreachable by keyboard; roving tabindex/inert/desktop focus follow-ups filed. No go.work.sum, root yarn.lock or humanMergePaths in diff."
   }
 }
