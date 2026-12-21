@@ -22,7 +22,8 @@ var errInjected = errors.New("injected database failure")
 
 // fault describes the one statement that must fail: a gorm operation on a table
 // ("create", "update", "delete", "query") or, for op "raw", any raw statement
-// containing sql.
+// containing sql; a "query" fault with sql set matches on the statement instead of the table
+// (a raw query has none).
 type fault struct {
 	op    string
 	table string
@@ -63,6 +64,12 @@ func newFaultDB(t *testing.T) *faultDB {
 				}
 				return
 			}
+			if armed.sql != "" {
+				if strings.Contains(tx.Statement.SQL.String(), armed.sql) {
+					_ = tx.AddError(errInjected)
+				}
+				return
+			}
 			if tx.Statement.Table == armed.table {
 				_ = tx.AddError(errInjected)
 			}
@@ -72,6 +79,8 @@ func newFaultDB(t *testing.T) *faultDB {
 	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fault:update", hook("update")))
 	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("fault:delete", hook("delete")))
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fault:query", hook("query")))
+	// db.Raw(...).Scan runs the row callbacks, not the query ones.
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("fault:row", hook("query")))
 	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fault:raw", hook("raw")))
 	return f
 }
@@ -131,6 +140,7 @@ func subResourceFaults() map[string]fault {
 		"attachment content insert": {op: "create", table: "attachment_contents"},
 		"attachment content lookup": {op: "query", table: "attachment_contents"},
 		"attachment content delete": {op: "delete", table: "attachment_contents"},
+		"foreign id lookup":         {op: "query", sql: "UNION SELECT id FROM attachment_contents"},
 	}
 	for _, table := range []string{
 		"party_contact_mediums", "identifications", "related_parties", "party_characteristics",

@@ -327,8 +327,11 @@ func (r *PartyRepository) loadAttachmentContents(ctx context.Context, p *domain.
 
 func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
 	return r.withUser(ctx, func(tx *gorm.DB) error {
+		// Lock the party row first, as an update does (UPDATE parties is its first statement):
+		// both then take the locks in the same order. Without it a delete holding the
+		// individuals row while an update holds the parties row deadlocks.
 		var p partyModel
-		if err := tx.Table("parties").Where("id = ?", id).First(&p).Error; err != nil {
+		if err := tx.Table("parties").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&p).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return domain.ErrNotFound
 			}
@@ -532,9 +535,20 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 		ownedSet[id] = true
 	}
 
+	// A client-supplied attachment id that another party already uses (as an attachment or as
+	// content) is silently replaced by a fresh one instead of being rejected, so the service
+	// never says whether a foreign id exists and never echoes it.
+	taken, err := foreignAttachmentIDs(tx, partyID, p.Attachments)
+	if err != nil {
+		return err
+	}
+
 	keep := []string{}
 	for i := range p.Attachments {
 		att := &p.Attachments[i]
+		if taken[att.ID] {
+			att.ID = ""
+		}
 		att.ID = newIDIfEmpty(att.ID)
 		att.OwnerID = partyID
 
@@ -580,7 +594,9 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return fmt.Errorf("%w: attachment content %s belongs to another party", domain.ErrInvalidPayload, att.RefID)
+			// Unreachable for ids the party owns or that were freshly generated; a concurrent
+			// writer that took the id first lands here. The message carries no id.
+			return fmt.Errorf("%w: attachment content is not available", domain.ErrInvalidPayload)
 		}
 	}
 
@@ -592,6 +608,31 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 	}
 
 	return nil
+}
+
+// foreignAttachmentIDs returns the attachment ids in atts that belong to another party, as an
+// attachment row or as stored content. The party's own rows (already deleted for attachments)
+// do not count: they are replaced.
+func foreignAttachmentIDs(tx *gorm.DB, partyID string, atts []domain.Attachment) (map[string]bool, error) {
+	ids := make([]string, 0, len(atts))
+	for _, a := range atts {
+		if a.ID != "" {
+			ids = append(ids, a.ID)
+		}
+	}
+	taken := map[string]bool{}
+	if len(ids) == 0 {
+		return taken, nil
+	}
+	var found []string
+	if err := tx.Raw(`SELECT id FROM party_attachments WHERE id IN ?
+		UNION SELECT id FROM attachment_contents WHERE id IN ? AND party_id <> ?`, ids, ids, partyID).Scan(&found).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range found {
+		taken[id] = true
+	}
+	return taken, nil
 }
 
 // replaceRows deletes the rows of model owned by owner and inserts rows (when there are any).

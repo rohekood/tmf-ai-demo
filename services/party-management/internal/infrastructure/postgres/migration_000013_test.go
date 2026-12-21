@@ -1,0 +1,112 @@
+package postgres
+
+import (
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+var migrationDBSeq atomic.Int64
+
+// newMigrationDB creates an empty database in the shared container (so the migration can be
+// applied step by step without disturbing the other tests) and returns it with its migrator.
+func newMigrationDB(t *testing.T) (*gorm.DB, *migrate.Migrate) {
+	t.Helper()
+	admin, connStr := setupTestDB(t)
+	name := fmt.Sprintf("mig_%d_%d", migrationDBSeq.Add(1), len(uuid.NewString()))
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	connStr = strings.Replace(connStr, "/testdb?", "/"+name+"?", 1)
+	require.Contains(t, connStr, name)
+
+	_, filename, _, _ := runtime.Caller(0)
+	m, err := migrate.New("file://"+filepath.Join(filepath.Dir(filename), "migrations"), connStr)
+	require.NoError(t, err)
+	db, err := gorm.Open(gormPostgres.Open(connStr), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		srcErr, dbErr := m.Close()
+		assert.NoError(t, srcErr)
+		assert.NoError(t, dbErr)
+		_ = sqlDB.Close()
+		_ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error
+	})
+	return db, m
+}
+
+func contentOwners(t *testing.T, db *gorm.DB) map[string]string {
+	t.Helper()
+	type row struct{ ID, PartyID string }
+	var rows []row
+	require.NoError(t, db.Raw("SELECT id, party_id FROM attachment_contents").Scan(&rows).Error)
+	out := map[string]string{}
+	for _, r := range rows {
+		out[r.ID] = r.PartyID
+	}
+	return out
+}
+
+// Migration 000013 scopes attachment_contents to a party. It is applied on top of legacy data:
+// owned content survives, content linked only through another party's refId is not handed to
+// that party, and everything no attachment id owns is deleted.
+func TestMigration000013_BackfillAndDown(t *testing.T) {
+	db, m := newMigrationDB(t)
+	require.NoError(t, m.Migrate(12))
+
+	owned, exploited, refOnly, s3Typed, unowned := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, p := range []string{"mig-p1", "mig-p2", "mig-p3"} {
+		require.NoError(t, db.Exec("INSERT INTO parties (id, type, status) VALUES (?, 'Individual', 'Active')", p).Error)
+	}
+	for _, id := range []string{owned, exploited, refOnly, s3Typed, unowned} {
+		require.NoError(t, db.Exec("INSERT INTO attachment_contents (id, data) VALUES (?, ?)", id, []byte("bytes-"+id)).Error)
+	}
+	att := func(id, owner, refType, refID string) {
+		require.NoError(t, db.Exec(`INSERT INTO party_attachments (id, owner_id, name, mime_type, ref_type, ref_id)
+			VALUES (?, ?, 'n', 'text/plain', ?, ?)`, id, owner, refType, refID).Error)
+	}
+	att(owned, "mig-p1", "Internal", owned)                // owned: own id
+	att(exploited, "mig-p1", "Internal", exploited)        // owner of the content ...
+	att(uuid.NewString(), "mig-p2", "Internal", exploited) // ... and a foreign attachment pointing at it
+	att(uuid.NewString(), "mig-p3", "Internal", refOnly)   // refId only, id differs: the known loss
+	att(s3Typed, "mig-p3", "S3", "s3://b/k")               // id matches but not Internal
+	// unowned has no attachment at all
+
+	require.NoError(t, m.Migrate(13))
+
+	assert.Equal(t, map[string]string{owned: "mig-p1", exploited: "mig-p1"}, contentOwners(t, db),
+		"only content owned through attachment.id survives, and never goes to the party that merely references it")
+
+	var nullable string
+	require.NoError(t, db.Raw(`SELECT is_nullable FROM information_schema.columns
+		WHERE table_name = 'attachment_contents' AND column_name = 'party_id'`).Row().Scan(&nullable))
+	assert.Equal(t, "NO", nullable)
+	assert.Error(t, db.Exec("INSERT INTO attachment_contents (id, party_id, data) VALUES (?, 'no-such-party', ?)",
+		uuid.NewString(), []byte("x")).Error, "the foreign key rejects an unknown party")
+
+	require.NoError(t, db.Exec("DELETE FROM parties WHERE id = 'mig-p1'").Error)
+	assert.Empty(t, contentOwners(t, db), "content goes with its party")
+
+	// Down: the column, key and index go; deleted rows are not restored.
+	require.NoError(t, m.Migrate(12))
+	var cols int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'attachment_contents' AND column_name = 'party_id'`).Scan(&cols).Error)
+	assert.Zero(t, cols)
+	var idx int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_attachment_contents_party'").Scan(&idx).Error)
+	assert.Zero(t, idx)
+
+	// Up again on the table as it is now.
+	require.NoError(t, m.Migrate(13))
+}
