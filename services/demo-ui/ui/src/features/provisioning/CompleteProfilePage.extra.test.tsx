@@ -85,3 +85,12 @@ describe('CompleteProfilePage', () => {
         expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
     })
 })
+
+describe('CompleteProfilePage with non-string Auth0 claims', () => {
+    it('renders empty name and email fields instead of throwing', () => {
+        auth.user = { name: 12345, email: { a: 1 } } as unknown as { name?: string; email?: string }
+        renderPage()
+        expect((screen.getByLabelText(/First name/i) as HTMLInputElement).value).toBe('')
+        expect((screen.getByLabelText(/Email/i) as HTMLInputElement).value).toBe('')
+    })
+})
