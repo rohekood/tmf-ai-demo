@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:45:31Z",
@@ -41,5 +41,11 @@
       "decision": "Fresh hold for a later session: AuthTokenSync calls new resetAuthTimeout() in its effect when isAuthenticated changes, before holding.",
       "rationale": "Reset on authentication-state change rather than documenting the gap. Done in the effect, not in render: a setState in render doubled the render-phase hold calls and broke the existing single-hold test. Re-renders and getAccessTokenSilently identity changes with the same auth state do not reset, so the no-rehold-per-render guarantee is kept."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups-followups-followups",
+    "pr_number": 346,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/346",
+    "pushed_at": "2026-12-21T13:47:00Z"
+  }
 }
