@@ -15,11 +15,21 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
+// Constructors for the pieces InitTracer wires together; tests replace them to exercise the
+// failure paths that real exporters cannot be made to hit.
+var (
+	newResource     = resource.New
+	newSpanExporter = func(ctx context.Context) (sdktrace.SpanExporter, error) {
+		return otlptracegrpc.New(ctx, otlptracegrpc.WithInsecure())
+	}
+	newMetricReader = func() (sdkmetric.Reader, error) { return prometheus.New() }
+)
+
 // InitTracer initializes tracing and metrics, returning a shutdown function.
 func InitTracer(serviceName string) (func(context.Context) error, error) {
 	ctx := context.Background()
 
-	res, err := resource.New(ctx,
+	res, err := newResource(ctx,
 		resource.WithAttributes(
 			semconv.ServiceName(serviceName),
 		),
@@ -55,7 +65,7 @@ func InitTracer(serviceName string) (func(context.Context) error, error) {
 }
 
 func initTracer(ctx context.Context, res *resource.Resource) (func(context.Context) error, error) {
-	traceExporter, err := otlptracegrpc.New(ctx, otlptracegrpc.WithInsecure())
+	traceExporter, err := newSpanExporter(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create trace exporter: %w", err)
 	}
@@ -74,14 +84,14 @@ func initTracer(ctx context.Context, res *resource.Resource) (func(context.Conte
 }
 
 func initMetrics(ctx context.Context, res *resource.Resource) (func(context.Context) error, error) {
-	exporter, err := prometheus.New()
+	reader, err := newMetricReader()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create prometheus exporter: %w", err)
 	}
 
 	meterProvider := sdkmetric.NewMeterProvider(
 		sdkmetric.WithResource(res),
-		sdkmetric.WithReader(exporter),
+		sdkmetric.WithReader(reader),
 	)
 	otel.SetMeterProvider(meterProvider)
 

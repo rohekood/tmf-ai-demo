@@ -19,7 +19,7 @@ import (
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
 )
 
-type mockPublisher struct{}
+type mockPublisher struct{ closeErr error }
 
 func (m *mockPublisher) DeclareTopicExchange(name string, durable, autoDelete, internal, noWait bool) error {
 	return nil
@@ -34,17 +34,17 @@ func (m *mockPublisher) PublishToQueue(ctx context.Context, exchange, queue stri
 }
 
 func (m *mockPublisher) Close() error {
-	return nil
+	return m.closeErr
 }
 
-type mockConsumer struct{}
+type mockConsumer struct{ subscribeErr error }
 
 func (m *mockConsumer) Consume(handler func(msg amqp.Delivery)) error {
 	return nil
 }
 
 func (m *mockConsumer) Subscribe(routingKey string, handler rabbitmq.ConsumerHandler) error {
-	return nil
+	return m.subscribeErr
 }
 
 func (m *mockConsumer) Close() error {

@@ -116,6 +116,11 @@ func TestMain(m *testing.M) {
 		{EventExchange, "topic"},
 		{CommandExchange, "topic"},
 		{DeadLetterExchange, "fanout"},
+		// The outbox worker publishes domain events here. If it were missing the broker
+		// would close the publisher's channel on the first publish (404), breaking every
+		// later publish in the run.
+		{"customer.events", "topic"},
+		{"tmf.party", "topic"},
 	} {
 		if err := ch.ExchangeDeclare(exchange.name, exchange.kind, true, false, false, false, nil); err != nil {
 			log.Fatalf("failed to declare exchange %s: %v", exchange.name, err)

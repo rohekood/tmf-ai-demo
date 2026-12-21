@@ -56,9 +56,7 @@ func (r *CustomerRepository) UpdateCustomer(ctx context.Context, c *domain.Custo
 	if result.Error != nil {
 		return fmt.Errorf("failed to update customer: %w", result.Error)
 	}
-	if result.RowsAffected == 0 {
-		return domain.ErrNotFound
-	}
+	// Save upserts, so a missing row is inserted rather than reported as not found.
 	// Replace sub-resources
 	return r.updateSubResources(tx, c.ID, c)
 }

@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -42,11 +43,7 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 	if err != nil {
 		return fmt.Errorf("failed to open channel: %w", err)
 	}
-	defer func() {
-		if err := ch.Close(); err != nil {
-			slog.Error("failed to close channel", "error", err)
-		}
-	}()
+	defer func() { _ = ch.Close() }()
 
 	_, err = ch.QueueDeclarePassive(DeadLetterQueue, true, false, false, false, nil)
 	if err != nil {
@@ -139,17 +136,7 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 			JWTMiddleware())
 
 		for d := range eventMsgs {
-			err := wrappedHandler(ctx, d)
-			if err != nil {
-				slog.Error("error handling event", "routing_key", d.RoutingKey, "error", err)
-				if nackErr := d.Nack(false, false); nackErr != nil {
-					slog.Error("failed to nack message", "error", nackErr)
-				} // Don't requeue, send to DLX
-			} else {
-				if ackErr := d.Ack(false); ackErr != nil {
-					slog.Error("failed to ack message", "error", ackErr)
-				}
-			}
+			settle(d, wrappedHandler(ctx, d), "event")
 		}
 	}()
 
@@ -157,66 +144,77 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case d := <-msgs:
-			go func(d amqp.Delivery) {
-				var targetHandler func(context.Context, amqp.Delivery) error
-				targetHandler, valid := l.GetHandler(d.RoutingKey, h)
-				if !valid {
-					slog.Warn("unknown routing key", "routing_key", d.RoutingKey)
-					if nackErr := d.Nack(false, false); nackErr != nil {
-						slog.Error("failed to nack message", "error", nackErr)
-					}
-					return
-				}
-
-				// Wrap with middlewares
-				wrappedHandler := Chain(targetHandler,
-					// TracingMiddleware("customer-management"),
-					AuthMiddleware(),
-					JWTMiddleware())
-
-				err := wrappedHandler(ctx, d)
-				if err != nil {
-					slog.Error("error handling message", "routing_key", d.RoutingKey, "error", err)
-
-					// Attempt to reply with error
-					if d.ReplyTo != "" {
-						errResponse := map[string]string{"error": err.Error()}
-						errBody, _ := json.Marshal(errResponse)
-
-						ch, chErr := l.conn.Channel()
-						if chErr == nil {
-							defer func() {
-								if err := ch.Close(); err != nil {
-									slog.Error("failed to close error reply channel", "error", err)
-								}
-							}()
-							if pubErr := ch.PublishWithContext(ctx,
-								"",        // exchange
-								d.ReplyTo, // routing key
-								false,     // mandatory
-								false,     // immediate
-								amqp.Publishing{
-									ContentType:   "application/json",
-									CorrelationId: d.CorrelationId,
-									Body:          errBody,
-								}); pubErr != nil {
-								slog.Error("failed to publish error reply", "error", pubErr)
-							}
-						} else {
-							slog.Error("failed to open channel to send error reply", "error", chErr)
-						}
-					}
-
-					if nackErr := d.Nack(false, false); nackErr != nil {
-						slog.Error("failed to nack message", "error", nackErr)
-					} // Don't requeue, send to DLX
-				} else {
-					if ackErr := d.Ack(false); ackErr != nil {
-						slog.Error("failed to ack message", "error", ackErr)
-					}
-				}
-			}(d)
+		case d, ok := <-msgs:
+			if !ok {
+				// The broker closed the channel (connection lost): a closed channel would
+				// otherwise yield empty deliveries forever.
+				return errors.New("command delivery channel closed")
+			}
+			go l.dispatch(ctx, h, d)
 		}
+	}
+}
+
+// dispatch routes one command delivery to its handler, replies with the error if the
+// handler fails and the sender asked for a reply, then acks or nacks the message.
+func (l *Listener) dispatch(ctx context.Context, h *Handlers, d amqp.Delivery) {
+	targetHandler, valid := l.GetHandler(d.RoutingKey, h)
+	if !valid {
+		slog.Warn("unknown routing key", "routing_key", d.RoutingKey)
+		if nackErr := d.Nack(false, false); nackErr != nil {
+			slog.Error("failed to nack message", "error", nackErr)
+		}
+		return
+	}
+
+	// Wrap with middlewares
+	wrappedHandler := Chain(targetHandler,
+		// TracingMiddleware("customer-management"),
+		AuthMiddleware(),
+		JWTMiddleware())
+
+	err := wrappedHandler(ctx, d)
+	if err != nil && d.ReplyTo != "" {
+		l.replyError(ctx, d, err)
+	}
+	settle(d, err, "message")
+}
+
+// replyError publishes {"error": ...} to the delivery's reply queue.
+func (l *Listener) replyError(ctx context.Context, d amqp.Delivery, handlerErr error) {
+	errBody, _ := json.Marshal(map[string]string{"error": handlerErr.Error()})
+
+	ch, err := l.conn.Channel()
+	if err != nil {
+		slog.Error("failed to open channel to send error reply", "error", err)
+		return
+	}
+	defer func() { _ = ch.Close() }()
+	if err := ch.PublishWithContext(ctx,
+		"",        // exchange
+		d.ReplyTo, // routing key
+		false,     // mandatory
+		false,     // immediate
+		amqp.Publishing{
+			ContentType:   "application/json",
+			CorrelationId: d.CorrelationId,
+			Body:          errBody,
+		}); err != nil {
+		slog.Error("failed to publish error reply", "error", err)
+	}
+}
+
+// settle acks a handled delivery, or nacks it without requeue (sending it to the DLX)
+// when the handler failed.
+func settle(d amqp.Delivery, handlerErr error, kind string) {
+	if handlerErr != nil {
+		slog.Error("error handling "+kind, "routing_key", d.RoutingKey, "error", handlerErr)
+		if nackErr := d.Nack(false, false); nackErr != nil {
+			slog.Error("failed to nack message", "error", nackErr)
+		}
+		return
+	}
+	if ackErr := d.Ack(false); ackErr != nil {
+		slog.Error("failed to ack message", "error", ackErr)
 	}
 }
