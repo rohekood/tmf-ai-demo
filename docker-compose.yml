@@ -193,6 +193,25 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # One-shot demo catalog seed: creates the Internet category, a specification and one Active,
+  # sellable, priced offering through the catalog RPC API (scripts/seed/seed-catalog.sh).
+  # Without it the catalog is empty and every address qualifies as "Service Not Available".
+  # Idempotent (looks entities up by name); opt out with SEED_CATALOG=false.
+  catalog-seed:
+    build:
+      context: ./scripts/seed
+    image: tmf-catalog-seed:local
+    container_name: tmf-catalog-seed
+    restart: "no"
+    environment:
+      - SEED_CATALOG=${SEED_CATALOG:-true}
+      - MGMT_URL=http://rabbitmq:15672
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      product-catalog-management:
+        condition: service_started
+
   pocv:
     build:
       context: .

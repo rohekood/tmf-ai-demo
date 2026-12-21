@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Seeds the demo product catalog through the product-catalog-management RPC API, so the
+# domain rules run and the outbox events fire (the cart's price sync and qualification read
+# the offering like any other). Talks AMQP only through the RabbitMQ management HTTP API
+# (publish with reply_to, read the reply from a throwaway queue), the same technique as
+# scripts/smoke-mock-billing.sh.
+#
+# Seeds: category "Internet", specification "Fiber Internet 1000" and one Active, sellable,
+# priced offering "Fiber Internet 1000" in the categories Internet and Fiber (qualification
+# matches offerings by the literal category string; "Fiber" is its default).
+#
+# Idempotent: every entity is looked up by exact name first and created only when missing.
+# Opt out with SEED_CATALOG=false (the compose service then exits 0 at once).
+#
+# Environment: MGMT_URL (default http://rabbitmq:15672), MGMT_AUTH (guest:guest),
+# SEED_TIMEOUT seconds to wait for the catalog service (default 120).
+set -euo pipefail
+
+if [ "${SEED_CATALOG:-true}" = "false" ]; then
+  echo "seed-catalog: SEED_CATALOG=false, skipping"
+  exit 0
+fi
+
+mgmt="${MGMT_URL:-http://rabbitmq:15672}"
+auth="${MGMT_AUTH:-guest:guest}"
+timeout="${SEED_TIMEOUT:-120}"
+exchange="catalog_events"
+vhost="%2F"
+queue="seed.catalog.$$"
+seq_no=0
+
+api() { curl -fsS -u "$auth" -H 'content-type: application/json' "$@"; }
+log() { echo "seed-catalog: $*"; }
+
+cleanup() { api -X DELETE "$mgmt/api/queues/$vhost/$queue" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+# Wait for the management API (RabbitMQ healthy) and create the reply queue.
+deadline=$((SECONDS + timeout))
+until api -X PUT "$mgmt/api/queues/$vhost/$queue" -d '{"durable":false,"auto_delete":false}' >/dev/null 2>&1; do
+  [ "$SECONDS" -lt "$deadline" ] || { echo "seed-catalog: RabbitMQ management API not reachable at $mgmt" >&2; exit 1; }
+  sleep 2
+done
+
+# rpc <routing-key> <json-body> <wait-seconds>: publishes and prints the reply body.
+# Returns 1 when no reply arrives in time.
+rpc() {
+  local key="$1" body="$2" wait="$3" corr got end
+  seq_no=$((seq_no + 1))
+  corr="seed-$$-$seq_no"
+  jq -nc --arg k "$key" --arg p "$body" --arg q "$queue" --arg c "$corr" \
+    '{properties:{content_type:"application/json",reply_to:$q,correlation_id:$c},routing_key:$k,payload:$p,payload_encoding:"string"}' |
+    api -X POST "$mgmt/api/exchanges/$vhost/$exchange/publish" -d @- | jq -e '.routed == true' >/dev/null || return 1
+  end=$((SECONDS + wait))
+  while [ "$SECONDS" -lt "$end" ]; do
+    got="$(api -X POST "$mgmt/api/queues/$vhost/$queue/get" -d '{"count":10,"ackmode":"ack_requeue_false","encoding":"auto"}')"
+    if jq -e --arg c "$corr" 'any(.[]; .properties.correlation_id == $c)' <<<"$got" >/dev/null; then
+      jq -r --arg c "$corr" 'first(.[] | select(.properties.correlation_id == $c)) | .payload' <<<"$got"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# lookup <list-routing-key> <name>: prints the id of the entity with that exact name (empty
+# when absent). Retries until the catalog service answers, so it doubles as the readiness wait.
+lookup() {
+  local reply
+  until reply="$(rpc "$1" '{}' 5)"; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "seed-catalog: catalog service did not answer $1" >&2; return 1; }
+  done
+  jq -r --arg n "$2" 'if type == "array" then (map(select(.name == $n)) | first | .id // empty) else error("unexpected reply: \(.)") end' <<<"$reply"
+}
+
+# ensure <entity> <list-key> <create-key> <name> <create-json>: prints the entity id.
+ensure() {
+  local entity="$1" list_key="$2" create_key="$3" name="$4" body="$5" id reply
+  id="$(lookup "$list_key" "$name")"
+  if [ -n "$id" ]; then
+    log "$entity \"$name\" already exists ($id)" >&2
+    echo "$id"
+    return 0
+  fi
+  reply="$(rpc "$create_key" "$body" 30)" || { echo "seed-catalog: no reply creating $entity \"$name\"" >&2; return 1; }
+  id="$(jq -r '.id // empty' <<<"$reply")"
+  [ -n "$id" ] || { echo "seed-catalog: creating $entity \"$name\" failed: $reply" >&2; return 1; }
+  log "created $entity \"$name\" ($id)" >&2
+  echo "$id"
+}
+
+category_id="$(ensure category query.catalog.category.list cmd.catalog.category.create Internet \
+  '{"name":"Internet","description":"Internet access offerings","isRoot":true,"lifecycleStatus":"Active"}')"
+
+spec_id="$(ensure specification query.catalog.specification.list cmd.catalog.specification.create "Fiber Internet 1000" \
+  '{"name":"Fiber Internet 1000","productNumber":"FIBER-1000","description":"1 Gbit/s symmetric fiber access","lifecycleStatus":"Active"}')"
+
+offering_body="$(jq -nc --arg spec "$spec_id" --arg cat "$category_id" '{
+  name: "Fiber Internet 1000",
+  description: "1 Gbit/s symmetric fiber internet",
+  isBundle: false,
+  isSellable: true,
+  lifecycleStatus: "Active",
+  productSpecId: $spec,
+  categoryIds: [$cat, "Internet", "Fiber"],
+  productOfferingPrice: [{id: "fiber-1000-monthly", priceType: "recurring", unitOfMeasure: "month", price: {value: 49.9, unit: "EUR"}}]
+}')"
+offering_id="$(ensure offering query.catalog.offering.list cmd.catalog.offering.create "Fiber Internet 1000" "$offering_body")"
+
+log "done: category=$category_id specification=$spec_id offering=$offering_id"
