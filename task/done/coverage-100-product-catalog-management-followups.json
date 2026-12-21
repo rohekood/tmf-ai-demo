@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management (PR https://github.com/rohekood/tmf-ai-demo/pull/288).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:01:04Z",
@@ -35,5 +34,12 @@
     "pr_number": 325,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/325",
     "pushed_at": "2026-12-21T13:01:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:04:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/325",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% all packages (-race); gofmt/vet/golangci-lint clean; check-modules-standalone ok; pkg rabbitmq tests ok. No UX regression: domain errors were always returned as bare sentinels, so no field-level detail existed to lose. BFF only reads the error field via map[string]any, so the added code field is harmless. Non-blocking findings in coverage-100-product-catalog-management-followups-followups."
   }
 }
