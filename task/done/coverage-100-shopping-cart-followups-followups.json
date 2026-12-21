@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-shopping-cart-followups review",
   "description": "Non-blocking findings from the review of coverage-100-shopping-cart-followups (PR #312, https://github.com/rohekood/tmf-ai-demo/pull/312).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:50:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 320,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/320",
     "pushed_at": "2026-12-21T12:50:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:53:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/320",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Deleted symbols have no remaining users in services/shopping-cart, tests, pkg or scripts (matches in services/pocv are that module's own separate outbox_model.go, untouched). Status strings PENDING/PUBLISHED are still literal in usecase and worker code; dao.go OutboxTable maps to outbox_events, same as the deleted model, and there is no AutoMigrate (SQL migrations). No live-code coverage lost: deleted tests only exercised deleted code. go test -race: all packages 100% incl. cmd/server TestRun; gofmt, vet, golangci-lint, check-modules-standalone, pkg rabbitmq tests pass. No visible surface for smoke."
   }
 }
