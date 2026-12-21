@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All 19 gap-025-* service tasks got the smoke item (identical wording, matches smoke.when for HTTP/RabbitMQ contracts); ANALYSIS.md now says five areas, matching ANALYSIS_BROADBAND s.1.1 (5 rows); only the second decision's rationale changed in the done file, M4/M5/M6 counts 6/7/6 verified; validator clean. Docs/board only: coverage and smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:46:00Z",
+    "verdict": "merge",
+    "notes": "Docs/board only. Skimmed full diff; counted 19 gap-025-* tasks each gaining one identical smoke item; 'five areas' matches 5 Out of Scope rows in ANALYSIS_BROADBAND s.1.1; M4/M5/M6 counts 6/7/6 verified; board validator clean (117 files); merge-tree against origin/main clean. No code, so no coverage/smoke run."
   }
 }
