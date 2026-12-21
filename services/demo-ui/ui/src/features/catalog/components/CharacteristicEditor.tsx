@@ -37,7 +37,7 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
     return (
         <div className="card form-section">
             <div className="section-header">
-                <h3>Characteristics</h3>
+                <h2>Characteristics</h2>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Characteristic</span>
@@ -48,7 +48,7 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                 <p className="empty-text">No characteristics defined.</p>
             ) : (
                 <div className="repeatable-list">
-                    {Object.entries(characteristics).map(([name, char]) => (
+                    {Object.entries(characteristics).map(([name, char], index) => (
                         <div key={name} className="repeatable-item">
                             <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr 120px auto', gap: '1rem' }}>
                                 <div className="form-group">
@@ -61,8 +61,9 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                     />
                                 </div>
                                 <div className="form-group">
-                                    <label>Value Type</label>
+                                    <label htmlFor={`characteristic-type-${index}`}>Value Type</label>
                                     <select
+                                        id={`characteristic-type-${index}`}
                                         value={char.valueType}
                                         onChange={(e) => handleChange(name, { ...char, valueType: e.target.value as 'string' | 'number' | 'boolean' })}
                                     >

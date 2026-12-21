@@ -86,7 +86,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                     <button
                         type="submit"
                         form="offering-form"
-                        className="btn btn-primary"
+                        className="btn btn-primary form-submit"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
@@ -103,7 +103,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
 
             <form id="offering-form" className="form-container" onSubmit={handleSubmit}>
                 <div className="card form-section">
-                    <h3>Basic Information</h3>
+                    <h2>Basic Information</h2>
                     <div className="form-grid">
                         <div className="form-group">
                             <label htmlFor="name">Offering Name</label>
@@ -175,7 +175,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 </div>
 
                 <div className="card form-section">
-                    <h3>Categories</h3>
+                    <h2>Categories</h2>
                     <CategoryPicker selectedIds={categoryIds} onChange={setCategoryIds} />
                 </div>
 
@@ -184,7 +184,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 <AttachmentManager attachments={attachments} onChange={setAttachments} />
 
                 <div className="card form-section">
-                    <h3>Validity Period</h3>
+                    <h2>Validity Period</h2>
                     <div className="form-grid">
                         <div className="form-group">
                             <label htmlFor="startDate">Start Date</label>

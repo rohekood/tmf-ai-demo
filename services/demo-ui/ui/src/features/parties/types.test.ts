@@ -16,3 +16,18 @@ describe('party type helpers', () => {
         expect(isOrganization(person)).toBe(false)
     })
 })
+
+describe('getPartyDisplayName fallbacks', () => {
+    it.each([
+        ['empty individual names', { id: '7', '@type': 'Individual', givenName: '', familyName: '' }],
+        ['missing individual names', { id: '7', '@type': 'Individual' }],
+        ['empty trading name', { id: '7', '@type': 'Organization', tradingName: '' }],
+        ['missing trading name', { id: '7', '@type': 'Organization' }],
+    ])('falls back to the id for %s', (_l, p) => {
+        expect(getPartyDisplayName(p as unknown as PartyUnion)).toBe('party 7')
+    })
+    it('never prints undefined for a partial individual name', () => {
+        expect(getPartyDisplayName({ id: '7', '@type': 'Individual', givenName: 'Ann' } as unknown as PartyUnion)).toBe('Ann')
+        expect(getPartyDisplayName({ id: '7', '@type': 'Individual', familyName: ' Lee ' } as unknown as PartyUnion)).toBe('Lee')
+    })
+})

@@ -25,9 +25,9 @@ export const Default: Story = {
     args: {
         children: (
             <>
-                <IconButton icon={<Eye size={20} />} title="View" />
-                <IconButton icon={<Edit size={20} />} title="Edit" />
-                <IconButton variant="danger" icon={<Trash2 size={20} />} title="Delete" />
+                <IconButton icon={<Eye size={20} />} title="View" aria-label="View" />
+                <IconButton icon={<Edit size={20} />} title="Edit" aria-label="Edit" />
+                <IconButton variant="danger" icon={<Trash2 size={20} />} title="Delete" aria-label="Delete" />
             </>
         ),
     },
@@ -38,8 +38,8 @@ export const AlignStart: Story = {
         alignment: 'start',
         children: (
             <>
-                <IconButton variant="ghost" icon={<MoreHorizontal size={20} />} />
-                <IconButton icon={<Eye size={20} />} />
+                <IconButton variant="ghost" icon={<MoreHorizontal size={20} />} aria-label="More" />
+                <IconButton icon={<Eye size={20} />} aria-label="View" />
             </>
         ),
     },
@@ -49,11 +49,11 @@ export const WithManyButtons: Story = {
     args: {
         children: (
             <>
-                <IconButton icon={<Eye size={20} />} title="View" />
-                <IconButton icon={<Edit size={20} />} title="Edit" />
-                <IconButton variant="ghost" icon={<MoreHorizontal size={20} />} title="More" />
+                <IconButton icon={<Eye size={20} />} title="View" aria-label="View" />
+                <IconButton icon={<Edit size={20} />} title="Edit" aria-label="Edit" />
+                <IconButton variant="ghost" icon={<MoreHorizontal size={20} />} title="More" aria-label="More" />
                 <div style={{ width: '1px', height: '24px', background: '#e2e8f0', margin: '0 4px' }} />
-                <IconButton variant="danger" icon={<Trash2 size={20} />} title="Delete" />
+                <IconButton variant="danger" icon={<Trash2 size={20} />} title="Delete" aria-label="Delete" />
             </>
         ),
     },

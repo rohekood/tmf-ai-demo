@@ -31,7 +31,7 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
     return (
         <div className="card form-section">
             <div className="section-header">
-                <h3>Pricing</h3>
+                <h2>Pricing</h2>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Price</span>
@@ -46,8 +46,9 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                         <div key={index} className="repeatable-item">
                             <div className="form-grid" style={{ gridTemplateColumns: '150px 1fr 120px auto', gap: '1rem' }}>
                                 <div className="form-group">
-                                    <label>Type</label>
+                                    <label htmlFor={`price-type-${index}`}>Type</label>
                                     <select
+                                        id={`price-type-${index}`}
                                         value={p.priceType}
                                         onChange={(e) => handleChange(index, { ...p, priceType: e.target.value as 'recurring' | 'one_time' | 'usage' })}
                                     >
