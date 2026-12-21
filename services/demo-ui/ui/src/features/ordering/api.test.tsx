@@ -15,11 +15,6 @@ describe('ordering api functions', () => {
         await expect(api.checkQualification({ address: {} } as never)).resolves.toEqual({ available: true })
         expect(apiClient.post).toHaveBeenCalledWith('/api/qualification/check', { address: {} })
     })
-    it('getQualificationSession GETs by id', async () => {
-        vi.mocked(apiClient.get).mockResolvedValue({ data: { id: 's' } })
-        await expect(api.getQualificationSession('s1')).resolves.toEqual({ id: 's' })
-        expect(apiClient.get).toHaveBeenCalledWith('/api/qualification/session/s1')
-    })
     it('addCartItem POSTs the item', async () => {
         vi.mocked(apiClient.post).mockResolvedValue({ data: { cartId: 'c1' } })
         await expect(api.addCartItem({ offeringId: 'o' } as never)).resolves.toEqual({ cartId: 'c1' })
@@ -47,7 +42,6 @@ describe('ordering hooks', () => {
     it('queries are disabled without an id', () => {
         vi.mocked(apiClient.get).mockClear()
         const { wrapper } = createQueryWrapper()
-        renderHook(() => api.useQualificationSession(), { wrapper })
         renderHook(() => api.useCart(), { wrapper })
         renderHook(() => api.useSagaStatus(), { wrapper })
         expect(apiClient.get).not.toHaveBeenCalled()
@@ -56,9 +50,7 @@ describe('ordering hooks', () => {
     it('queries fetch with an id', async () => {
         vi.mocked(apiClient.get).mockImplementation(async (url: string) => ({ data: { url } }))
         const { wrapper } = createQueryWrapper()
-        const q = renderHook(() => api.useQualificationSession('s1'), { wrapper })
         const c = renderHook(() => api.useCart('c1'), { wrapper })
-        await waitFor(() => expect(q.result.current.data).toEqual({ url: '/api/qualification/session/s1' }))
         await waitFor(() => expect(c.result.current.data).toEqual({ url: '/api/cart/c1' }))
     })
 

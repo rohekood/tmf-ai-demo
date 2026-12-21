@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-003-form-save-errors-visible-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible-followups-followups-followups (PR #389, https://github.com/rohekood/tmf-ai-demo/pull/389).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "services/demo-ui/ui global CSS (the input[type=...] selector list near src styles line ~357) lacks input[type=\"tel\"], so the Phone field on /complete-profile (CompleteProfilePage.tsx:117) renders as an unstyled white box (confirmed in the screenshots). Add tel to the selector list and a test/screenshot check.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/shopping-cart/internal/adapter/rpc/qualification_client.go: ErrSessionUnavailable is returned but nothing checks it (usecase/manage_items.go:118 wraps it into a generic 'failed to get qualification session' error). Decide whether AddItem/the handler should errors.Is it and log/reply a distinct 'session expired' outcome, which would also give QualifyPage's SESSION_EXPIRED banner (which no Go code emits today) a source.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/demo-ui/ui/src/features/ordering/api.ts: getQualificationSession/useQualificationSession are not used by any page (only by api.test.tsx). Remove them or wire them in, so the GET /api/qualification/session 404 mapping has a documented consumer.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:09:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: added input[type=\"tel\"] to the global input selector list in index.css. Other types in use: email, number (already listed); date is intentionally excluded (DateInput.css styles it). url/search/password already listed.",
+      "rationale": "Checked every input type used under src; tel was the only gap. CSS cannot be unit-tested in jsdom, so verified by a headless screenshot of /complete-profile (computed style of the tel input matches the other inputs)."
+    },
+    {
+      "timestamp": "2026-12-21T23:09:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: did not wire a synchronous SESSION_EXPIRED outcome end to end. The shopping-cart HandleAddItem now errors.Is rpc.ErrSessionUnavailable and logs a distinct warning (error still returned unchanged); the QualifyPage SESSION_EXPIRED banner is kept and documented as a reserved contract.",
+      "rationale": "Cart add is fire-and-forget (BFF answers 202 before the cart consumer runs), so a reply to the UI would need a new reply/event path touching the BFF and pkg/rabbitmq (out of scope). Rejected removing the banner: it has three tests and costs nothing, and documents the expected BFF contract. Rejected checking the error in the usecase: it would import the rpc adapter and create a cycle (rpc imports usecase), so the handler does it."
+    },
+    {
+      "timestamp": "2026-12-21T23:09:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: removed getQualificationSession and useQualificationSession (and their tests) from features/ordering/api.ts.",
+      "rationale": "No page uses them; wiring them in would add a fetch with no UI need. The BFF GET /api/qualification/session endpoint and its Go tests are untouched. Dropped the now-unused QualificationSession type import in api.ts (the type remains in types.ts)."
     }
   ]
 }

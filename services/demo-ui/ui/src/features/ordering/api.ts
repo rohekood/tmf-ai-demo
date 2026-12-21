@@ -3,7 +3,6 @@ import { apiClient } from '../../api/client';
 import type {
     QualificationRequest,
     QualificationResult,
-    QualificationSession,
     CartItemRequest,
     AddCartItemResponse,
     Cart,
@@ -14,11 +13,6 @@ import type {
 // UC-01: Qualification API
 export const checkQualification = async (request: QualificationRequest): Promise<QualificationResult> => {
     const { data } = await apiClient.post<QualificationResult>('/api/qualification/check', request);
-    return data;
-};
-
-export const getQualificationSession = async (sessionId: string): Promise<QualificationSession> => {
-    const { data } = await apiClient.get<QualificationSession>(`/api/qualification/session/${sessionId}`);
     return data;
 };
 
@@ -53,15 +47,6 @@ export const getSagaStatus = async (sagaId: string): Promise<SagaStatusResponse>
 export const useCheckQualification = () => {
     return useMutation<QualificationResult, Error, QualificationRequest>({
         mutationFn: checkQualification,
-    });
-};
-
-export const useQualificationSession = (sessionId?: string) => {
-    return useQuery({
-        queryKey: ['qualification', sessionId],
-        queryFn: () => getQualificationSession(sessionId!),
-        enabled: !!sessionId,
-        retry: false, // Don't retry on 422 expired
     });
 };
 

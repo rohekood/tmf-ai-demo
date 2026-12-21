@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/handler"
+	"tmf/services/shopping-cart/internal/adapter/rpc"
 	"tmf/services/shopping-cart/internal/core/domain"
 	"tmf/services/shopping-cart/internal/core/ports"
 
@@ -164,6 +166,21 @@ func TestCartHandler_HandleAddItem(t *testing.T) {
 
 		// Assert
 		assert.NoError(t, err)
+		mockManageUC.AssertExpectations(t)
+	})
+
+	t.Run("Should return the error when the qualification session is unavailable", func(t *testing.T) {
+		mockManageUC := new(MockManageItemsUseCase)
+		h := handler.NewCartHandler(mockManageUC, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), new(MockPublisher))
+		payloadBytes, _ := json.Marshal(map[string]any{
+			"cartId": "cart-123", "offeringId": "offering-abc", "quantity": 1, "qualificationSessionId": "gone",
+		})
+		sessionErr := fmt.Errorf("failed to get qualification session: %w", rpc.ErrSessionUnavailable)
+		mockManageUC.On("AddItem", ctx, "cart-123", "offering-abc", "gone", 1).Return(sessionErr)
+
+		err := h.HandleAddItem(ctx, payloadBytes)
+
+		assert.ErrorIs(t, err, rpc.ErrSessionUnavailable)
 		mockManageUC.AssertExpectations(t)
 	})
 

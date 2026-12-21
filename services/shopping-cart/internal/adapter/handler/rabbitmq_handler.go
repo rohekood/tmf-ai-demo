@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/shopping-cart/internal/adapter/rpc"
 	"tmf/services/shopping-cart/internal/core/ports"
 )
 
@@ -52,7 +53,16 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 		"cartId", cmd.CartID,
 		"offeringId", cmd.OfferingID,
 		"qualificationSessionId", cmd.QualificationSessionID)
-	return h.manageUC.AddItem(ctx, cmd.CartID, cmd.OfferingID, cmd.QualificationSessionID, cmd.Quantity)
+	err := h.manageUC.AddItem(ctx, cmd.CartID, cmd.OfferingID, cmd.QualificationSessionID, cmd.Quantity)
+	if errors.Is(err, rpc.ErrSessionUnavailable) {
+		// cmd.cart.item.add is fire-and-forget (the BFF has already answered 202), so no
+		// reply can reach the UI; log the expired session as its own outcome.
+		slog.WarnContext(ctx, "Item not added: qualification session expired or unknown",
+			"cartId", cmd.CartID,
+			"offeringId", cmd.OfferingID,
+			"qualificationSessionId", cmd.QualificationSessionID)
+	}
+	return err
 }
 
 // HandleUpdatePrice (Deprecated/Internal)
