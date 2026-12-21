@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups-followups-followups (PR #329).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Remove the duplicate .sr-only rule in Sidebar.css now that index.css has a shared one (after PR #327 merges)",
-      "done": false
+      "done": true
     },
     {
       "step": "Make the QualifyPage redirect status `<p>` drop redundant aria-live=polite (implied by role=status) or document why it is kept for older AT; keep aria-atomic",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:31:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped aria-live=polite from the QualifyPage redirect status <p> and kept role=status plus aria-atomic; test now asserts aria-live is absent.",
+      "rationale": "role=status implies aria-live=polite per ARIA; keeping the explicit attribute only helps very old AT, which the demo UI does not target. Rejected keeping it with a comment: redundant markup for no supported benefit."
     }
   ]
 }
