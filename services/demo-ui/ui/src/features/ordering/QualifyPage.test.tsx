@@ -251,7 +251,8 @@ describe('QualifyPage', () => {
 
         const region = screen.getByRole('status');
         expect(region).toBeEmptyDOMElement();
-        expect(region).toHaveAttribute('aria-live', 'polite');
+        // role=status already implies aria-live=polite.
+        expect(region).not.toHaveAttribute('aria-live');
         expect(region).toHaveAttribute('aria-atomic', 'true');
         expect(region).toHaveClass('qualify-redirect-status');
     });
