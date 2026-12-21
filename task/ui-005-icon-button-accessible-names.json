@@ -64,5 +64,11 @@
       "rationale": "The grep of features/ found no other unnamed icon-only buttons: debug MessageDetail buttons have title attributes (named); the others are covered above. Generic names on the three forms could be numbered in a follow-up."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-005-icon-button-accessible-names",
+    "pr_number": 296,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/296",
+    "pushed_at": "2026-12-21T11:24:49Z"
+  }
 }
