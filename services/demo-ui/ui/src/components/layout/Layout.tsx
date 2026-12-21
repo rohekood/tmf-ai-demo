@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Menu } from 'lucide-react';
@@ -11,6 +11,7 @@ export function Layout() {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
     const toggleRef = useRef<HTMLButtonElement>(null);
+    const mainRef = useRef<HTMLElement>(null);
     const wasOpen = useRef(false);
 
     // Return focus to the toggle when the drawer closes (not on first render).
@@ -54,8 +55,18 @@ export function Layout() {
         setIsMobileMenuOpen(false);
     };
 
+    // The skip link is the first focusable element. A plain "#main-content" href would change the
+    // URL under the router, so move focus to <main> (tabIndex -1) ourselves.
+    const skipToMain = (e: MouseEvent<HTMLAnchorElement>) => {
+        e.preventDefault();
+        mainRef.current?.focus();
+    };
+
     return (
         <div className="layout">
+            <a href="#main-content" className="skip-link" onClick={skipToMain}>
+                Skip to main content
+            </a>
             <Sidebar
                 collapsed={isSidebarCollapsed}
                 mobileOpen={isMobileMenuOpen}
@@ -82,7 +93,7 @@ export function Layout() {
                         </button>
                     </div>
                 </header>
-                <main className="layout-content">
+                <main id="main-content" ref={mainRef} tabIndex={-1} className="layout-content">
                     <Outlet />
                 </main>
                 {isMobileMenuOpen && (

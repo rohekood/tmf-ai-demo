@@ -90,4 +90,27 @@ describe('Layout interactions', () => {
         expect(container.querySelector('aside')).not.toHaveClass('sidebar--open')
         expect(screen.getByRole('button', { name: 'Toggle menu' })).toHaveFocus()
     })
+
+    it('makes the skip link the first Tab stop and moves focus to <main>', async () => {
+        renderLayout()
+        await userEvent.tab()
+        const skip = screen.getByRole('link', { name: 'Skip to main content' })
+        expect(skip).toHaveFocus()
+        expect(skip).toHaveAttribute('href', '#main-content')
+        const main = screen.getByRole('main')
+        expect(main).toHaveAttribute('id', 'main-content')
+        expect(main).toHaveAttribute('tabindex', '-1')
+        await userEvent.keyboard('{Enter}')
+        expect(main).toHaveFocus()
+    })
+
+    it('keeps the skip link before the mobile menu toggle and still returns drawer focus', async () => {
+        renderLayout()
+        const skip = screen.getByRole('link', { name: 'Skip to main content' })
+        const toggle = screen.getByRole('button', { name: 'Toggle menu' })
+        expect(skip.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        await userEvent.click(toggle)
+        await userEvent.keyboard('{Escape}')
+        expect(toggle).toHaveFocus()
+    })
 })
