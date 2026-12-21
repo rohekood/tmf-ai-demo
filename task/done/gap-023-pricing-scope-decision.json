@@ -1,7 +1,7 @@
 {
   "title": "Decide pricing architecture: separate Pricing service or qualification-session pricing",
   "description": "Major, scope decision. docs/design/03 s.1-5 (cart does not price; Pricing reacts to evt.cart.session.updated and answers cmd.cart.price.update with versions, tax, campaigns), plan 3.2 (services/pricing) and docs/design/01 s.2.2 describe a Pricing service; none exists. The cart takes the price from the qualification session (manage_items.go:95-130), cmd.cart.price.update and evt.cart.session.priced have no real consumer/producer (CS s.4.2, s.5.5), TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67) and customer-tier discounts live in qualification (pricing.go:27-83). This task records the answer to Q2 and corrects the docs accordingly (design 03, plan, GAP-027 follow-on); the build is gap-023-pricing-service. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (decision). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docs/design/03_cart_pricing_flow.md, docs/plans",
   "skill": "harness:add-task",
@@ -52,11 +52,17 @@
       "rationale": "Rejected editing the shared architecture docs here (owned by other tasks). Rejected folding tier-discount removal into gap-023-pricing-service only: it is a separate qualification change that must land after Pricing can answer, so a separate task keeps PRs reviewable. docs/plans/07_anonymous_access.md describes current state and was left as is."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-023-pricing-scope-decision",
     "pr_number": 255,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/255",
     "pushed_at": "2026-12-21T09:26:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:26:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/255",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board-only change: coverage, checks and smoke run not applicable. Q2 answer A reflected in design 03, design 01 s.2.2 and plan 3.2 as decided, not yet built; ARCHITECTURE.md/ANALYSIS.md untouched; task retargeting and new tier-discounts task are well-formed. Two non-blocking nits tracked in gap-023-pricing-scope-decision-followups."
   }
 }
