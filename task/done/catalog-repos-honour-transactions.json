@@ -1,7 +1,7 @@
 {
   "title": "Product catalog repositories must honour use-case transactions",
   "description": "Found in the review of coverage-100-product-catalog-management (PR #288). Every repository in services/product-catalog-management/internal/adapter/repository (catalog, category, specification, offering) uses r.db.WithContext(ctx) for Create/Update/Delete/reads, ignoring the transaction that GormTransactionManager.Run stores in ctx. Only OutboxPublisher uses repository.GetTx. Result: in use cases such as create_catalog (tm.Run: repo.Create then PublishCatalogCreated), the entity write commits immediately outside the transaction while the outbox row is in the transaction, so a failure of the outbox insert (or any later step) does not roll back the entity, and the entity/event atomicity the transactional outbox is meant to give does not hold. Fix: repositories obtain their handle through GetTx(ctx, r.db), and tests prove rollback.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:22:31Z",
@@ -39,5 +38,12 @@
     "pr_number": 294,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/294",
     "pushed_at": "2026-12-21T11:22:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:25:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/294",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing-first confirmed (all new tests fail against origin/main repo files, pass with the fix). All repo methods in the module use GetTx; only the outbox worker uses w.db directly, and it runs outside tm.Run. All use cases wrap only repo write + outbox publish in tm.Run (no RPC, no direct broker publish; RabbitMQ publisher only fed by outbox worker). Coverage 100% across the module, gofmt/vet/golangci-lint clean, standalone module check and pkg TestDefinitions pass, no go.work.sum in diff. Re-smoke skipped (worker smoked create; no new surface). Non-blocking findings in catalog-repos-honour-transactions-followups."
   }
 }
