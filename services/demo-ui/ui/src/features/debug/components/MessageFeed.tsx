@@ -24,7 +24,15 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
                 <div
                     key={msg.id}
                     className={`feed-item ${msg.type} ${selectedId === msg.id ? 'selected' : ''}`}
+                    data-message-id={msg.id}
+                    tabIndex={0}
                     onClick={() => onSelect(msg)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelect(msg);
+                        }
+                    }}
                     role="listitem"
                 >
                     <div className="feed-item-icon">

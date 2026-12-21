@@ -33,7 +33,7 @@ export function MessageDetail({ message, onClose }: MessageDetailProps) {
                     <button className="btn-icon" onClick={handleCopy} title="Copy Payload">
                         <Copy size={16} />
                     </button>
-                    <button className="btn-icon" onClick={onClose} title="Close">
+                    <button className="btn-icon" onClick={onClose} title="Close" aria-label="Close">
                         <X size={16} />
                     </button>
                 </div>

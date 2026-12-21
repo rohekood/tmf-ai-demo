@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups review",
   "description": "Non-blocking findings from the review of PR #335 (task ui-009-skip-link-and-page-landmarks-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Debug console at <=1024px: the message detail pane is translated off-screen (position: fixed, translateX(100%)) with no way to open it, so selecting a message shows nothing on tablets and phones (reviewer saw this at 769 and 900px; stacking breakpoint now 1024px makes the range wider). Add a toggle or open-on-select behaviour for the detail pane, or stack it below the feed; remove the stale \"could add class via JS\" comment in DebugConsolePage.css",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:40:11Z",
+      "recorded_by": "task-worker",
+      "decision": "At <=1024px the detail pane is an overlay drawer opened by selecting a message (is-open class), closed by Close, Escape or a scrim click; focus moves to the pane on open and back to the feed item on close. Feed items became keyboard-focusable (tabIndex 0, Enter/Space) so there is something to return focus to. The closed drawer is visibility:hidden so its buttons leave the tab order.",
+      "rationale": "Rejected stacking the pane below the feed (the feed already stacks under the filters and would need much scrolling) and a separate toggle button (selection is the natural trigger). Escape, focus handling and Close-clears-selection apply only when matchMedia reports <=1024px so wider layouts are unchanged."
     }
   ]
 }
