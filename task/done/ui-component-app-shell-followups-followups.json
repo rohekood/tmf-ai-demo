@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell-followups review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/291).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:31:59Z",
@@ -57,5 +56,12 @@
     "pr_number": 339,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/339",
     "pushed_at": "2026-12-21T13:32:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:37:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/339",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, yarn lint/lint:classes/build pass. React 19 renders inert=\"\" (verified in Chromium); inert is supported in Chrome 102+/Safari 15.5+/Firefox 112+ (no browserslist; Vite default targets are newer). Global matchMedia stub is guarded by !window.matchMedia and the only other mock (Layout test) overrides and restores it. 769px matches Sidebar.css max-width 768px. Smoke at 390px: Tab cycles only within the drawer (and the document), Escape closes and returns focus to the toggle, resize to 1280 while open clears inert/overlay/aria-expanded; axe color-contrast clean on 404 and authenticated empty-state pages (/catalog/categories, /parties, /customers). 404 has no role=alert element, so the non-reproduction is credible; LocalAuthProvider p[role=alert] is #b00020 on #fff (about 7:1), not a contrast issue."
   }
 }
