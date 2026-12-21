@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from analysis-gap-followups review",
+  "description": "Non-blocking finding from the review of task analysis-gap-followups (PR #265, https://github.com/rohekood/tmf-ai-demo/pull/265).",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/GAP_ANALYSIS.md",
+  "depends_on": [
+    "analysis-gap-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/analysis/GAP_ANALYSIS.md section 7 (Q1-Q4) and the 'All are unanswered' line near the gitops tasks table are stale: the owners answered Q1 (gap-025-order-to-cash-scope), Q2 (gap-023-pricing-scope-decision) and Q3 (gap-010 question). Mark the answered questions and the line, referencing the task ids.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-gap-followups-followups",
+    "pr_number": 268,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/268",
+    "pushed_at": "2026-12-21T09:53:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:53:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/268",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Q1-Q3, Q5, Q6 summaries match the recorded answers/decisions. Q4 matches PR #253 (gitops tasks moved to the tmf-gitops board). Q5/Q6 fit section 7 coherently; 'All are unanswered' line removed. Board validator passes (120 files). One non-blocking finding tracked in analysis-gap-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:54:27Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Skimmed full diff of PR #268. Spot-checked Q1 vs gap-025-order-to-cash-scope (answer D, Order Management real TMF622) and Q3 vs gap-010-jwt-roles-scopes-authorization (five roles, Auth0 custom claim); both match. Board validator passes (121 files). git merge-tree against current origin/main is clean. Known Q4 stale reference tracked in analysis-gap-followups-followups-followups (non-blocking)."
+  }
+}

@@ -441,10 +441,12 @@ Suggested order (analyst's recommendation, derived from the Depends columns):
 
 ## 7. Open questions for the owners (not assumed)
 
-- **Q1:** Is the order-to-cash landscape in `docs/ANALYSIS.md` and `docs/ANALYSIS_BROADBAND.md` (which lists Order Decomposition, Billing, Quote and others as *in scope*) a target for this repository, or a long-term vision with `FINAL_IMPLEMENTATION_PLAN.md` as the real scope? This decides GAP-002 and GAP-025.
-- **Q2:** Should pricing move to a separate Pricing service (design 03, plan 3.2) or is "price from the qualification session" the accepted design? This decides GAP-023 and which doc to correct (GAP-027).
-- **Q3:** What roles/scopes exist and who may call which BFF route, delete parties or read `/ws/debug`? No doc defines it (GAP-010).
-- **Q4:** Are the tmf-gitops topology changes (GAP-006, GAP-009) tasked in the tmf-gitops board or in this one? That repository was read-only for this analysis.
+- **Q1 (answered 2026-12-21: D, the landscape is a real target; Phase 5 is the first slice; Order Management becomes a real TMF622 service; see `gap-025-order-to-cash-scope`):** Is the order-to-cash landscape in `docs/ANALYSIS.md` and `docs/ANALYSIS_BROADBAND.md` (which lists Order Decomposition, Billing, Quote and others as *in scope*) a target for this repository, or a long-term vision with `FINAL_IMPLEMENTATION_PLAN.md` as the real scope? This decides GAP-002 and GAP-025.
+- **Q2 (answered 2026-12-21: A, a separate pricing service; see `gap-023-pricing-scope-decision`):** Should pricing move to a separate Pricing service (design 03, plan 3.2) or is "price from the qualification session" the accepted design? This decides GAP-023 and which doc to correct (GAP-027).
+- **Q3 (answered 2026-12-21: A, five roles (anonymous, customer, catalog_manager, customer_agent, admin) with fine-grained scopes from an Auth0 custom claim; see `gap-010-jwt-roles-scopes-authorization`):** What roles/scopes exist and who may call which BFF route, delete parties or read `/ws/debug`? No doc defines it (GAP-010).
+- **Q4 (answered 2026-12-21: the gitops changes are tracked on the tmf-gitops board, not this one; see the decisions on GAP-006/009/028 tasks and PR #253):** Are the tmf-gitops topology changes (GAP-006, GAP-009) tasked in the tmf-gitops board or in this one? That repository was read-only for this analysis.
+- **Q5 (answered 2026-12-21: B, a local token issuer for dev and tests, real Auth0 users optional; see `dev-local-token-issuer`):** How do agents and tests get logged-in tokens without Auth0 credentials?
+- **Q6 (answered 2026-12-21: tests clean up their own containers, and Ryuk is tried too; see `gap-045-testcontainers-cleanup`):** How are leaked test containers avoided on the shared host?
 
 ## 8. Unverified items
 
@@ -529,4 +531,4 @@ name the gap, that is stated here.
 
 Owner questions on the board: Q1 on `gap-025-order-to-cash-scope` (`gap-002-order-management-step` takes its answer); Q2 on
 `gap-023-pricing-scope-decision`; Q3 on `gap-010-jwt-roles-scopes-authorization` and `gap-029-anonymous-session-ownership`; Q4 on
-`gap-006-dlq-queue-topology-gitops`, `gap-009-customer-get-binding-gitops` and `gap-028-mock-provider-gitops`. All are unanswered.
+`gap-006-dlq-queue-topology-gitops`, `gap-009-customer-get-binding-gitops` and `gap-028-mock-provider-gitops`. All were answered on 2026-12-21 (Q1-Q3 on those tasks; Q4 moved to the tmf-gitops board, see PR #253).
