@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "UI coverage gate 100%; yarn lint and yarn build pass; no test exceeds 5 s (slowest 2.35 s) so the 30 s timeout does not mask slow tests; UI_ANALYSIS.md already has the 1904/1537/769/1749 totals and F1 cites .env.example files. Smoke n/a (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:47:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/coverage-gate.sh ui (100%); skimmed diff (vitest.config.ts timeouts 30s only, thresholds unchanged); confirmed UI_ANALYSIS.md totals and VITE_API_URL citations already on main; board validator clean; branch up to date with origin/main and merges cleanly."
   }
 }
