@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran: pkg TestDefinitions/TestConsumerScanner pass; pocv and qualification race tests 100% every package; gofmt, vet, golangci-lint (pkg, pocv, qualification, tests/e2e) clean; check-modules-standalone ok; e2e Test3 run locally PASS (release command, released event, FAILED asserted). mock-inventory is not scanned by the definitions guard (raw amqp) and POCV q.pocv.saga has a '#' binding on ex.domain.order, so the reply is received. Non-blocking findings tracked in gap-004-saga-compensation-completes-followups. Merge state UNSTABLE/MERGEABLE (checks pending); qualification-not-available-offers also touches services/qualification, expect a rebase conflict risk in mock-inventory only if it edits it. No UI surface, native smoke by worker is adequate."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:55:15Z",
+    "verdict": "merge",
+    "notes": "Trial-merged a2d447f with current origin/main (incl. #314 rpc.go): pocv and qualification go test -race -cover every package 100%; pkg rabbitmq tests incl. definitions guard pass; check-modules-standalone ok; board validator clean. Read POCV HandleInventoryReleased (only COMPENSATING -> FAILED, idempotent) and mock-inventory dispatch: only reserve and release keys are bound to q.mock.inventory.order, so the non-release-means-reserve default is a mock-only concern, correctly tracked as follow-up. No go.work.sum, no humanMergePaths touched (docker-compose.yml comment only). All 4 non-blocking findings have follow-up entries."
   }
 }
