@@ -3,16 +3,24 @@ package events
 import (
 	"context"
 	"log"
+	"slices"
 	"sync"
+	"time"
 	"tmf/pkg/rabbitmq"
 
 	"github.com/gorilla/websocket"
 )
 
+// writeTimeout bounds one event write to a client.
+const writeTimeout = 10 * time.Second
+
+// Hub routes events to the WebSocket connections of their user. A user (the
+// token's sub) may have several connections (one per browser tab); every one of
+// them receives the user's events.
 type Hub struct {
-	// Map[CorrelationID] -> Connection
-	// For simple checkout, we map order Correlation ID to the WS Conn
-	clients map[string]*websocket.Conn
+	// clients maps a routing id (the sub claim) to its connections; the value
+	// is the connection's write lock (gorilla allows one concurrent writer).
+	clients map[string]map[*websocket.Conn]*sync.Mutex
 	mu      sync.RWMutex
 }
 
@@ -20,24 +28,38 @@ var fatalf = log.Fatalf
 
 func NewHub() *Hub {
 	return &Hub{
-		clients: make(map[string]*websocket.Conn),
+		clients: make(map[string]map[*websocket.Conn]*sync.Mutex),
 	}
 }
 
-func (h *Hub) Register(correlationID string, conn *websocket.Conn) {
+// Register adds a connection under the routing id. Existing connections of the
+// same id stay registered (multiple tabs).
+func (h *Hub) Register(id string, conn *websocket.Conn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.clients[correlationID] = conn
-	log.Printf("WS Client registered: %s", correlationID)
+	if h.clients[id] == nil {
+		h.clients[id] = make(map[*websocket.Conn]*sync.Mutex)
+	}
+	h.clients[id][conn] = &sync.Mutex{}
+	log.Printf("WS Client registered: %s", id)
 }
 
-func (h *Hub) Unregister(correlationID string) {
+// Unregister removes one connection of the routing id.
+func (h *Hub) Unregister(id string, conn *websocket.Conn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, ok := h.clients[correlationID]; ok {
-		delete(h.clients, correlationID)
-		log.Printf("WS Client unregistered: %s", correlationID)
+	conns, ok := h.clients[id]
+	if !ok {
+		return
 	}
+	if _, ok := conns[conn]; !ok {
+		return
+	}
+	delete(conns, conn)
+	if len(conns) == 0 {
+		delete(h.clients, id)
+	}
+	log.Printf("WS Client unregistered: %s", id)
 }
 
 func (h *Hub) StartConsumer(rmq rabbitmq.Consumer) {
@@ -49,37 +71,56 @@ func (h *Hub) StartConsumer(rmq rabbitmq.Consumer) {
 	}
 }
 
-func (h *Hub) HandleEvent(ctx context.Context, payload []byte) error {
-	// 1. Extract CorrelationID from Context
-	var correlationID string
-	if val, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
-		correlationID = val
-	} else if val, ok := ctx.Value(rabbitmq.Key(rabbitmq.HeaderCorrelationID)).(string); ok {
-		correlationID = val
-	} else {
-		// Fallback: Try to parse payload if ID is inside body (not ideal but fallback)
-		// Or if headers missing.
-		// For now, if no correlation ID, we can't route to specific user. Broadcast? No.
-		// Check "user" header?
-		if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok {
-			correlationID = user // Strategy: Route by UserID if CorrelationID missing
-		} else {
-			return nil // Drop unroutable message
+// routingIDs returns the ids an event is addressed to: the user (X-User-ID, as
+// the consumer's typed ContextKeyUserID, or the raw header / "user" keys) and
+// the correlation id (X-Correlation-ID), without duplicates. Connections are
+// registered under the sub, so user routing is the real path; correlation
+// routing is kept for events whose correlation id is the user's sub.
+func routingIDs(ctx context.Context) []string {
+	var ids []string
+	add := func(v any) {
+		if id, ok := v.(string); ok && id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
+	for _, k := range []any{
+		rabbitmq.ContextKeyUserID, rabbitmq.Key(rabbitmq.HeaderUserID),
+		rabbitmq.ContextKeyUser, rabbitmq.Key(rabbitmq.HeaderUser),
+		rabbitmq.ContextKeyCorrelationID, rabbitmq.Key(rabbitmq.HeaderCorrelationID),
+	} {
+		add(ctx.Value(k))
+	}
+	return ids
+}
 
-	// 2. Find WebSocket Connection
+// HandleEvent forwards the event to every connection of the user it is
+// addressed to. A connection that fails to write is dropped and does not fail
+// the message: the others already received it and a redelivery would duplicate.
+func (h *Hub) HandleEvent(ctx context.Context, payload []byte) error {
+	type target struct {
+		id   string
+		conn *websocket.Conn
+		mu   *sync.Mutex
+	}
+	var targets []target
 	h.mu.RLock()
-	conn, ok := h.clients[correlationID]
+	for _, id := range routingIDs(ctx) {
+		for conn, mu := range h.clients[id] {
+			targets = append(targets, target{id, conn, mu})
+		}
+	}
 	h.mu.RUnlock()
 
-	if !ok {
-		// User disconnected or not on this instance
-		return nil
+	for _, t := range targets {
+		t.mu.Lock()
+		_ = t.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+		err := t.conn.WriteMessage(websocket.TextMessage, payload)
+		t.mu.Unlock()
+		if err != nil {
+			log.Printf("WS write to %s failed, dropping connection: %v", t.id, err)
+			h.Unregister(t.id, t.conn)
+			_ = t.conn.Close()
+		}
 	}
-
-	// 3. Forward Message
-	// We might want to wrap it: { "type": "evt.order.created", "payload": ... }
-	// But raw forwarding is fine for now
-	return conn.WriteMessage(websocket.TextMessage, payload)
+	return nil
 }

@@ -52,7 +52,7 @@ describe('useDebugWebSocket', () => {
     it('connects with the JWT as a subprotocol and goes live on open', async () => {
         const { result } = renderHook(() => useDebugWebSocket())
         await flush()
-        expect(last().protocols).toEqual(['access_token.jwt'])
+        expect(last().protocols).toEqual(['tmf.v1', 'access_token.jwt'])
         expect(last().url).toMatch(/\/ws\/debug$/)
         act(() => last().onopen!())
         expect(result.current.status).toBe('live')
