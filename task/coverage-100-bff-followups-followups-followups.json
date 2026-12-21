@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:41:05Z",
@@ -51,5 +51,11 @@
       "decision": "Runbook written as a new services/demo-ui/docs/BFF_RUNBOOK.md, linked from ARCHITECTURE.md (whose /health reference was corrected).",
       "rationale": "No BFF runbook existed; a dedicated page keeps ARCHITECTURE.md focused."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-bff-followups-followups-followups",
+    "pr_number": 402,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/402",
+    "pushed_at": "2026-12-21T23:41:19Z"
+  }
 }
