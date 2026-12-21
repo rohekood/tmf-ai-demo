@@ -2,6 +2,7 @@ package worker_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -133,5 +134,51 @@ func TestOutboxWorker(t *testing.T) {
 		go wBad.Start(ctx)
 		time.Sleep(600 * time.Millisecond)
 		cancel()
+	})
+}
+
+func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
+	errInjected := errors.New("injected db failure")
+	failOn := func(t *testing.T, db *gorm.DB, kind string) {
+		t.Helper()
+		fn := func(tx *gorm.DB) { _ = tx.AddError(errInjected) }
+		var err error
+		if kind == "query" {
+			err = db.Callback().Query().Before("gorm:query").Register("fail:query", fn)
+		} else {
+			err = db.Callback().Update().Before("gorm:update").Register("fail:update", fn)
+		}
+		require.NoError(t, err)
+	}
+
+	t.Run("a failing select publishes nothing", func(t *testing.T) {
+		db := setupDB(t)
+		failOn(t, db, "query")
+		pub := new(MockPublisher)
+
+		worker.NewOutboxWorker(db, pub, "ex.test").ProcessEvents(context.Background())
+
+		pub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("a failing status update rolls the transaction back and leaves the event pending", func(t *testing.T) {
+		db := setupDB(t)
+		evtID := uuid.New().String()
+		require.NoError(t, db.Create(&repository.OutboxTable{
+			ID: evtID, Topic: "t", Payload: []byte(`{"a":1}`), Status: "PENDING", CreatedAt: time.Now().UTC(),
+		}).Error)
+		t.Cleanup(func() { db.Delete(&repository.OutboxTable{}, "id = ?", evtID) })
+		failOn(t, db, "update")
+		pub := new(MockPublisher)
+		// Other tests may leave pending rows behind, so accept any topic.
+		pub.On("Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything).Return(nil)
+
+		worker.NewOutboxWorker(db, pub, "ex.test").ProcessEvents(context.Background())
+
+		// The first pending row aborts the pass, which may be a leftover from another test.
+		pub.AssertCalled(t, "Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything)
+		var status string
+		require.NoError(t, setupDB(t).Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
+		assert.Equal(t, "PENDING", status)
 	})
 }

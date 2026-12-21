@@ -23,13 +23,22 @@ import (
 	"gorm.io/gorm"
 )
 
+// Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
+// (constructor and Subscribe failures) can be exercised without breaking a live broker.
+var (
+	exit            = os.Exit
+	newPublisher    = rabbitmq.NewPublisher
+	newRPCClient    = rabbitmq.NewRPCClient
+	newConsumerFunc = rabbitmq.NewConsumer
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("Fatal error", "error", err)
-		os.Exit(1)
+		exit(1)
 	}
 }
 
@@ -67,7 +76,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	slog.Info("database migrations applied successfully")
 
 	// 4. Infrastructure (RabbitMQ)
-	pub, err := rabbitmq.NewPublisher(rabbitURL)
+	pub, err := newPublisher(rabbitURL)
 	if err != nil {
 		return fmt.Errorf("failed to create publisher: %w", err)
 	}
@@ -77,7 +86,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	repo := repository.NewCartRepository(db)
 
 	// 5.1 Create RPC client for qualification service
-	rpcClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	rpcClient, err := newRPCClient(rabbitURL, rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -97,7 +106,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	outboxWorker := worker.NewOutboxWorker(db, pub, "ex.domain.commerce")
 
 	// 7. Listener (Commands)
-	consumer, err := rabbitmq.NewConsumer(rabbitURL, "ex.domain.commerce", "q.cart.commands", rabbitmq.WithMessageTimeout(30*time.Second))
+	consumer, err := newConsumerFunc(rabbitURL, "ex.domain.commerce", "q.cart.commands", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create consumer: %w", err)
 	}
@@ -112,7 +121,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 
 	// 8. Listener (Catalog Replication)
-	catalogConsumer, err := rabbitmq.NewConsumer(rabbitURL, "catalog_events", "q.cart.catalog.sync", rabbitmq.WithMessageTimeout(30*time.Second))
+	catalogConsumer, err := newConsumerFunc(rabbitURL, "catalog_events", "q.cart.catalog.sync", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create catalog consumer: %w", err)
 	}
@@ -123,7 +132,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 
 	// 9. Listener (RPC Queries)
-	rpcConsumer, err := rabbitmq.NewConsumer(rabbitURL, "ex.domain.commerce", "q.cart.rpc.v2", rabbitmq.WithMessageTimeout(30*time.Second))
+	rpcConsumer, err := newConsumerFunc(rabbitURL, "ex.domain.commerce", "q.cart.rpc.v2", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create rpc consumer: %w", err)
 	}

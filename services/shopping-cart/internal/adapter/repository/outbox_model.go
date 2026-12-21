@@ -34,10 +34,8 @@ func NewOutboxEvent(routingKey string, payload any, headers map[string]string) (
 		return nil, err
 	}
 
-	headerBytes, err := json.Marshal(headers)
-	if err != nil {
-		return nil, err
-	}
+	// Marshalling a map[string]string cannot fail, so its error is not handled.
+	headerBytes, _ := json.Marshal(headers)
 
 	return &OutboxEventModel{
 		ID:        uuid.New(),
