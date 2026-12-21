@@ -71,8 +71,40 @@ Go tests can start `devissuer.New(...)` on an `httptest.Server` and `Mint` token
 `NewLocalValidator`, and rejected for a bad signature, wrong audience, expiry, or by the Auth0
 validator).
 
-## UI login
+## UI login (dev-only role picker)
 
-The SPA still logs in through Auth0. Until the follow-up task `dev-local-token-issuer-ui-login`
-lands, use the token-injection path: mint a token as above and call the BFF directly, or seed the
-Auth0 localStorage cache for UI-only pages (note that cache stub does not work for BFF calls).
+With the `dev-auth` profile, compose also starts `demo-ui-dev`: the SPA built with a dev-only
+local login, on http://localhost:8088. Anonymous visitors who hit a protected route (or
+"Log in") get a role picker (customer, catalog_manager, customer_agent, admin; "anonymous" is
+simply not logged in). Picking a role does `POST /token` on the issuer for `dev|<role>` /
+`<role>@dev.local`, keeps the token in `sessionStorage` (`dev-auth.session`) and uses it as the
+Bearer for every API call and as the `access_token.<jwt>` websocket subprotocol. It is another
+`AuthClient` (`ui/src/auth/LocalAuthProvider.tsx`), so the token gate and the 401 refresh/login
+handling work unchanged; a forced refresh simply mints a new token for the same role. The
+scopes sent per role are placeholders in `ui/src/auth/devAuth.ts` until gap-010 fixes the names.
+
+```bash
+export AUTH0_AUDIENCE=http://localhost/api
+AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ \
+  docker compose --profile dev-auth up -d --build
+# open http://localhost:8088
+```
+
+`DEV_UI_PORT`, `DEV_UI_ORIGIN` (the origin the browser uses, allowed by the issuer's CORS via
+`ISSUER_CORS_ORIGINS`) and `DEV_AUTH_ISSUER_URL` (the issuer URL as the browser sees it,
+default `http://localhost:9000`) adjust ports and hosts. `yarn dev` works too:
+`VITE_DEV_LOCAL_AUTH=true yarn dev` (add `http://localhost:5173` to `ISSUER_CORS_ORIGINS`).
+
+### Why it cannot reach production
+
+- The switch is the **build-time** `VITE_DEV_LOCAL_AUTH=true` (`import.meta.env`, inlined in
+  `auth/client.tsx`), not the runtime config: `config.js` / `window.__APP_CONFIG__` is editable
+  in the browser and is never read for this.
+- It is ignored in `MODE=production` (what `yarn build` and the default Dockerfile build use),
+  so even a stray flag in a production build does nothing. The dev image uses
+  `vite build --mode devauth` (Dockerfile build arg `DEV_LOCAL_AUTH`, set only by
+  `demo-ui-dev`).
+- With the flag off the login code is dead code and is removed from the bundle. Proof to repeat:
+  `yarn build && grep -rE "Dev login|dev-auth|localhost:9000|Log in as" dist` finds nothing.
+- The issuer only accepts browser calls from the origins in `ISSUER_CORS_ORIGINS` (exact
+  match, never `*`), is published on 127.0.0.1 and is never in the Helm charts.

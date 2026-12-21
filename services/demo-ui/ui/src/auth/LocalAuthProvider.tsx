@@ -1,0 +1,109 @@
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AuthContext, type AuthClient } from './context';
+import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAuth';
+
+// DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
+// The issuer's /token endpoint is unauthenticated by design: it is only ever called from here.
+
+const SESSION_KEY = 'dev-auth.session';
+const REFRESH_MARGIN_MS = 30_000;
+
+type Session = { role: DevRole; token: string; expiresAt: number };
+
+const readSession = (): Session | null => {
+  try {
+    const s = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? 'null') as Session | null;
+    return s && DEV_ROLES.includes(s.role) ? s : null;
+  } catch {
+    return null;
+  }
+};
+
+const mintToken = async (role: DevRole): Promise<Session> => {
+  const res = await fetch(`${devIssuerUrl()}/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sub: `dev|${role}`,
+      email: `${role}@dev.local`,
+      roles: [role],
+      scopes: DEV_ROLE_SCOPES[role],
+    }),
+  });
+  if (!res.ok) throw new Error(`Local token issuer answered ${res.status}`);
+  const body = (await res.json()) as { access_token: string; expires_in: number };
+  const session: Session = { role, token: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
+  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  return session;
+};
+
+export function LocalAuthProvider({ children }: { children: ReactNode }) {
+  const [role, setRole] = useState<DevRole | null>(() => readSession()?.role ?? null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const returnTo = useRef('/');
+
+  const getAccessTokenSilently = useCallback(async (options?: { cacheMode?: 'on' | 'off' | 'cache-only' }) => {
+    const session = readSession();
+    if (!session) throw new Error('Not logged in (dev local login)');
+    if (options?.cacheMode !== 'off' && session.expiresAt - Date.now() > REFRESH_MARGIN_MS) return session.token;
+    return (await mintToken(session.role)).token;
+  }, []);
+
+  const loginWithRedirect = useCallback<AuthClient['loginWithRedirect']>(async (options) => {
+    returnTo.current = options?.appState?.returnTo ?? '/';
+    setPickerOpen(true);
+  }, []);
+
+  const logout = useCallback<AuthClient['logout']>((options) => {
+    window.sessionStorage.removeItem(SESSION_KEY);
+    window.location.assign(options?.logoutParams?.returnTo ?? window.location.origin);
+  }, []);
+
+  const authClient = useMemo<AuthClient>(() => ({
+    enabled: true,
+    disabledReason: null,
+    isAuthenticated: role !== null,
+    isLoading: false,
+    user: role ? { name: role, email: `${role}@dev.local` } : undefined,
+    loginWithRedirect,
+    logout,
+    getAccessTokenSilently,
+  }), [role, loginWithRedirect, logout, getAccessTokenSilently]);
+
+  const pick = async (picked: DevRole) => {
+    setError(null);
+    try {
+      await mintToken(picked);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    // Like the Auth0 redirect flow: a full navigation to where the user was headed.
+    setRole(picked);
+    setPickerOpen(false);
+    window.location.assign(returnTo.current);
+  };
+
+  return (
+    <AuthContext.Provider value={authClient}>
+      {children}
+      {pickerOpen && (
+        <div role="dialog" aria-label="Dev login" style={{ position: 'fixed', inset: 0, zIndex: 10000, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.6)' }}>
+          <div style={{ background: '#fff', color: '#111', padding: 24, borderRadius: 8, minWidth: 320 }}>
+            <h2 style={{ marginTop: 0 }}>Dev login</h2>
+            <p>DEV ONLY: pick a role. A token is minted by the local token issuer.</p>
+            {error && <p role="alert" style={{ color: '#b00020' }}>{error}</p>}
+            <div style={{ display: 'grid', gap: 8 }}>
+              {DEV_ROLES.map((r) => (
+                <button key={r} type="button" className="btn btn-primary" onClick={() => void pick(r)}>
+                  Log in as {r}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </AuthContext.Provider>
+  );
+}

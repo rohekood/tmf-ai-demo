@@ -190,3 +190,34 @@ func TestTokenEndpoint_SignFailure(t *testing.T) {
 		t.Errorf("sign failure = %d, want 500", rr.Code)
 	}
 }
+
+func TestCORS(t *testing.T) {
+	iss, err := New(Config{Issuer: "http://x/", Audience: "a", AllowedOrigins: []string{"http://localhost:5173"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := iss.Handler()
+	req := func(method, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/healthz", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		return rr
+	}
+	pre := req(http.MethodOptions, "http://localhost:5173")
+	if pre.Code != http.StatusNoContent || pre.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" ||
+		!strings.Contains(pre.Header().Get("Access-Control-Allow-Headers"), "Content-Type") {
+		t.Errorf("preflight = %d %v", pre.Code, pre.Header())
+	}
+	get := req(http.MethodGet, "http://localhost:5173")
+	if get.Code != http.StatusOK || get.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" {
+		t.Errorf("allowed origin = %d %v", get.Code, get.Header())
+	}
+	for _, origin := range []string{"", "http://evil.example"} {
+		if rr := req(http.MethodOptions, origin); rr.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("origin %q must get no CORS header: %v", origin, rr.Header())
+		}
+	}
+}
