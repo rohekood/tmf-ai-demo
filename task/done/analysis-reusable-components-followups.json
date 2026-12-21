@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from analysis-reusable-components review",
+  "description": "Non-blocking findings from the review of PR #212 (https://github.com/rohekood/tmf-ai-demo/pull/212, task analysis-reusable-components).",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
+  "depends_on": [
+    "analysis-reusable-components"
+  ],
+  "checklist": [
+    {
+      "step": "Correct lazy() count: router.tsx has 26 `= lazy(` imports, not 30 (docs/analysis/REUSABLE_COMPONENTS.md D9 and task/ui-component-lazy-route.json description); also write `src/router.tsx` instead of `router.tsx`",
+      "done": true
+    },
+    {
+      "step": "State the counting method for status-badge precisely: 30 lines in 18 files holds for all non-test non-story files in src including 5 CSS files (16 lines); the .tsx-only count is 14 lines in 13 files (doc header says .tsx only). Same for loading-state/error-state: .tsx files with non-test code are 11/10, not 13/11",
+      "done": true
+    },
+    {
+      "step": "task/ui-component-storybook-repair.json: add a checklist step for Dependabot (e.g. a `groups` entry for storybook and @storybook/* in the npm block of .github/dependabot.yml, or an ignore rule) so storybook is not bumped alone again, and record it in decisions",
+      "done": true
+    },
+    {
+      "step": "task/ui-component-storybook-repair.json: make the alignment step verifiable (e.g. `yarn why` / grep shows storybook, @storybook/*, eslint-plugin-storybook and @chromatic-com/storybook on one major) and note the 10.x-vs-11 choice is open to owners (UI_ANALYSIS open question 2) while the decision must record a rationale",
+      "done": true
+    },
+    {
+      "step": "Consider whether ui-component-lazy-route needs to be chained: it only edits src/router.tsx and could run independently if LazyRoute lives outside the src/components/ sharedArea (e.g. src/router helpers); otherwise keep the chain. ui-component-deletion-polling must stay after ui-component-confirm-dialog (same PartyListPage/PartyDetailPage lines)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:49:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep ui-component-lazy-route chained after ui-component-detail-section; ui-component-deletion-polling stays after ui-component-confirm-dialog (PartyListPage/PartyDetailPage lines). Items 1-4 of the checklist were already satisfied on main (REUSABLE_COMPONENTS.md D2/D9 counts and src/router.tsx, storybook-repair closed with Dependabot/alignment steps), verified by reading the doc.",
+      "rationale": "Un-chaining would require placing LazyRoute outside the src/components sharedArea (e.g. src/router/), diverging from the doc's C11 component convention and the stories/test layout of the other ui-component tasks, to save little: it is the lowest-priority task, scheduled last (doc item 12), so it is rarely blocked. Rejected: moving it under src/router for independence; the parallelism gain does not justify a one-off layout. deletion-polling chain is real (same lines as confirm-dialog)."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-reusable-components-followups",
+    "pr_number": 266,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/266",
+    "pushed_at": "2026-12-21T09:49:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:50:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/266",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Verified items 1-2 (26 lazy imports; loading-state/error-state counts 11/10 tsx files, 13/11 with css, reproduced at baseline commit 9d0dba4 since main's extraction of LoadingState/ErrorState removed the class names), items 3-4 against task/done/ui-component-storybook-repair.json (Dependabot groups step, verifiable alignment step, 10.x-vs-11 decision all present). Item 5 decision sound (lazy-route stays chained after detail-section because src/components is a sharedArea; deletion-polling after confirm-dialog share lines). validate_tasks.py clean. No code, coverage and smoke n/a. One non-blocking finding filed in analysis-reusable-components-followups-2."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:51:21Z",
+    "verdict": "merge",
+    "notes": "Board-only PR; skimmed diff (3 task files). Re-ran validate_tasks.py: 119 files, no violations. Spot-check: loading-state grep returns 0 on current main, matching the reviewer's note that counts only reproduce at baseline 9d0dba4 and the filed follow-up -2; storybook-repair task file present. merge-tree against origin/main is conflict-free. Decision to keep dependency chain is recorded."
+  }
+}
