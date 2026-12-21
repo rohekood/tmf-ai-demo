@@ -1,6 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import OrderStepTracker from './OrderStepTracker';
+import type { SagaStatusResponse } from './types';
+
+type Status = SagaStatusResponse['status'];
+type Step = SagaStatusResponse['currentStep'];
+
+function marks(status: Status, currentStep: Step) {
+    render(<OrderStepTracker sagaStatus={status} currentStep={currentStep} />);
+    return ['inventory', 'payment', 'order'].map((id) => screen.getByTestId(`step-${id}`).getAttribute('data-status'));
+}
 
 describe('OrderStepTracker', () => {
     it('renders all three steps', () => {
@@ -11,59 +20,43 @@ describe('OrderStepTracker', () => {
     });
 
     it('shows all steps as pending when no status provided', () => {
-        render(<OrderStepTracker />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'pending');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'pending');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'pending');
+        expect(marks(undefined as unknown as Status, undefined as unknown as Step)).toEqual(['pending', 'pending', 'pending']);
     });
 
-    it('highlights inventory as current when STARTED', () => {
-        render(<OrderStepTracker sagaStatus="STARTED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'current');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'pending');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'pending');
+    it('shows all steps as pending while the saga is PENDING at INIT', () => {
+        expect(marks('PENDING', 'INIT')).toEqual(['pending', 'pending', 'pending']);
+    });
+
+    it('highlights the step the saga is waiting on while IN_PROGRESS', () => {
+        expect(marks('IN_PROGRESS', 'INVENTORY')).toEqual(['current', 'pending', 'pending']);
+    });
+
+    it('marks earlier steps completed once the saga moves on (PAYMENT)', () => {
+        expect(marks('IN_PROGRESS', 'PAYMENT')).toEqual(['completed', 'current', 'pending']);
         expect(screen.getByText('In progress...')).toBeInTheDocument();
     });
 
-    it('marks inventory completed and highlights payment as current when INVENTORY_RESERVED', () => {
-        render(<OrderStepTracker sagaStatus="INVENTORY_RESERVED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'completed');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'current');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'pending');
-    });
-
-    it('marks inventory and payment completed and highlights order as current when PAYMENT_AUTHORIZED', () => {
-        render(<OrderStepTracker sagaStatus="PAYMENT_AUTHORIZED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'completed');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'completed');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'current');
+    it('marks inventory and payment completed at ORDER_CREATION', () => {
+        expect(marks('IN_PROGRESS', 'ORDER_CREATION')).toEqual(['completed', 'completed', 'current']);
     });
 
     it('marks all steps completed when COMPLETED', () => {
-        render(<OrderStepTracker sagaStatus="COMPLETED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'completed');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'completed');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'completed');
+        expect(marks('COMPLETED', 'ORDER_CREATION')).toEqual(['completed', 'completed', 'completed']);
     });
 
-    it('marks inventory as failed when INVENTORY_FAILED', () => {
-        render(<OrderStepTracker sagaStatus="INVENTORY_FAILED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'failed');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'pending');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'pending');
+    it('marks inventory as failed when the saga FAILED at INVENTORY', () => {
+        expect(marks('FAILED', 'INVENTORY')).toEqual(['failed', 'pending', 'pending']);
     });
 
-    it('marks payment as failed when PAYMENT_FAILED', () => {
-        render(<OrderStepTracker sagaStatus="PAYMENT_FAILED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'completed');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'failed');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'pending');
+    it('marks payment as failed when the saga FAILED at PAYMENT (declined, compensated)', () => {
+        expect(marks('FAILED', 'PAYMENT')).toEqual(['completed', 'failed', 'pending']);
     });
 
-    it('marks order step as failed when FAILED', () => {
-        render(<OrderStepTracker sagaStatus="FAILED" />);
-        expect(screen.getByTestId('step-inventory')).toHaveAttribute('data-status', 'pending');
-        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'pending');
-        expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'failed');
+    it('marks the order step as failed when the saga FAILED at ORDER_CREATION', () => {
+        expect(marks('FAILED', 'ORDER_CREATION')).toEqual(['completed', 'completed', 'failed']);
+    });
+
+    it('shows the failing step as failed while COMPENSATING', () => {
+        expect(marks('COMPENSATING', 'PAYMENT')).toEqual(['completed', 'failed', 'pending']);
     });
 });

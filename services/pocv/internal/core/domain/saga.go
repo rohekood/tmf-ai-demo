@@ -2,8 +2,13 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
+
+// ErrActiveSagaExists is returned by a repository when creating a saga would
+// give a cart a second non-terminal saga (the single active slot is taken).
+var ErrActiveSagaExists = errors.New("cart already has an active saga")
 
 type SagaStatus string
 

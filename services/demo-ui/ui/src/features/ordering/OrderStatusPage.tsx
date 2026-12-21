@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useSagaStatus } from './api';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
@@ -9,7 +10,7 @@ export default function OrderStatusPage() {
     const { sagaId } = useParams<{ sagaId: string }>();
     const navigate = useNavigate();
 
-    const { data: statusData, isLoading, error } = useSagaStatus(sagaId);
+    const { data: statusData, isLoading, error, failureReason } = useSagaStatus(sagaId);
 
     useEffect(() => {
         if (statusData?.status === 'COMPLETED' && statusData.orderId) {
@@ -21,7 +22,19 @@ export default function OrderStatusPage() {
         }
     }, [statusData, navigate]);
 
-    if (isLoading && !statusData) return <PageLoader />;
+    // The BFF accepts the checkout before POCV has created the saga, so the first polls
+    // 404 and are retried (api.ts); say so instead of showing a blank loader.
+    const notRegisteredYet =
+        (failureReason as { response?: { status?: number } } | null | undefined)?.response?.status === 404;
+    if (isLoading && !statusData) {
+        return notRegisteredYet ? (
+            <div className="page page--narrow">
+                <div className="alert alert-info" role="status">Waiting for order to be registered</div>
+            </div>
+        ) : (
+            <PageLoader />
+        );
+    }
 
     if (error) return <div className="page"><div className="alert alert-danger">Error fetching status.</div></div>;
 
@@ -30,15 +43,21 @@ export default function OrderStatusPage() {
             <div style={{ textAlign: 'center' }}>
                 <h1 className="page-title">Processing Order</h1>
                 <p className="page-subtitle mono">Saga ID: {sagaId}</p>
+                {statusData?.status && <StatusBadge status={statusData.status} />}
             </div>
 
             <div className="card">
-                <OrderStepTracker sagaStatus={statusData?.status} />
+                <OrderStepTracker sagaStatus={statusData?.status} currentStep={statusData?.currentStep} />
+
+                {statusData?.status === 'COMPENSATING' && (
+                    <div className="alert alert-warning" role="status" style={{ marginTop: '1.5rem', display: 'block' }}>
+                        Order processing failed; rolling back the reservation.
+                    </div>
+                )}
 
                 {statusData?.status === 'FAILED' && (
                     <div className="alert alert-danger" style={{ marginTop: '1.5rem', display: 'block' }}>
                         <p style={{ fontWeight: 700 }}>Order processing failed</p>
-                        <p style={{ fontSize: '0.875rem', marginTop: '0.25rem' }}>{statusData.errorReason}</p>
                         <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
                             Modify Cart
                         </Link>

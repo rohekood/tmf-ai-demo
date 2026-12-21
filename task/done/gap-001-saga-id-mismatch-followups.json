@@ -1,0 +1,110 @@
+{
+  "title": "Follow-ups from gap-001-saga-id-mismatch review",
+  "description": "Non-blocking findings from the review of task gap-001-saga-id-mismatch (PR #245, https://github.com/rohekood/tmf-ai-demo/pull/245).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, services/pocv",
+  "depends_on": [
+    "gap-001-saga-id-mismatch"
+  ],
+  "checklist": [
+    {
+      "step": "POCV StartSaga does not validate sagaId: a non-UUID value only fails at the Postgres insert (saga_instances.id is UUID), the handler returns an error and pkg/rabbitmq/consumer.go Nacks without requeue, so the saga is silently dropped. Validate with uuid.Parse in HandleSubmitOrder/StartSaga (reject or log and drop explicitly) and add a test for a malformed id.",
+      "done": true
+    },
+    {
+      "step": "UI SagaStatusResponse.status (services/demo-ui/ui/src/features/ordering/types.ts:91: STARTED, INVENTORY_RESERVED, ...) does not match POCV's saga statuses (PENDING, IN_PROGRESS, COMPLETED, FAILED, COMPENSATING) plus currentStep; OrderStepTracker/OrderStatusPage cannot show progress. No existing gap-* task covers it (gap-026 is billing/event contract drift). Align the BFF response or UI mapping and add a contract test.",
+      "done": true
+    },
+    {
+      "step": "query.pocv.saga.get for an unknown id replies 200 {\"error\":\"saga not found\"}; the BFF passes it through as 200, so the UI sees a status-less body instead of a 404 and polls forever. Map not-found to 404 in the BFF GetSagaStatus.",
+      "done": true
+    },
+    {
+      "step": "POCV StartSaga (services/pocv/internal/usecase/saga_lifecycle.go): the Create-failure fallback aliases on ANY Create error when an active saga exists; detect the unique violation explicitly (pgconn.PgError code 23505 on uq_saga_instances_active_cart) so an unrelated failure is returned/retried instead of aliased.",
+      "done": true
+    },
+    {
+      "step": "POCV StartSaga redelivery check only calls repo.Get(sagaID), not aliases: a redelivered command whose sagaId is an alias, arriving after the running saga became terminal, finds no active saga and starts a NEW saga with the alias id (which then also exists in saga_aliases). Resolve aliases in the redelivery check (use GetSaga) and add a test.",
+      "done": true
+    },
+    {
+      "step": "gap-015-pocv-golang-migrate: when AutoMigrate is replaced by golang-migrate, repository.Migrate (legacy constraint drops, partial index via GORM tag) must be retired in favour of SQL migration 000003 plus a baseline for databases already built by AutoMigrate (constraint uni_saga_instances_cart_id, not saga_instances_cart_id_key). Add this to gap-015's checklist.",
+      "done": true
+    },
+    {
+      "step": "UI useSagaStatus: a truly unknown saga id now shows the error state only after ~10s of 404 retries; consider showing a 'Waiting for order to be registered' state during the retry window instead of a blank/loading page.",
+      "done": true
+    },
+    {
+      "step": "The ticked 'touched files at 100%' checklist step relies on app.go Run (87.5%, only RabbitMQ-construction error branches uncovered) and order_handlers.go (pre-existing gaps) staying under coverage-100-pocv / coverage-100-bff; confirm those tasks list them.",
+      "done": true
+    },
+    {
+      "step": "A UI test failed once in the worker's run and passed on rerun; the reviewer could not reproduce in 3 consecutive scripts/coverage-gate.sh ui runs. If it recurs, identify it (likely timing-sensitive retry/refetch tests in features/ordering/api.test.tsx) and fix.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "UI saga type aligned to POCV (status PENDING/IN_PROGRESS/COMPLETED/FAILED/COMPENSATING plus currentStep) rather than adding a BFF translation: the BFF passes POCV's JSON through, so the UI adapts. OrderStepTracker derives progress from (status, currentStep); FAILED/COMPENSATING mark currentStep failed. The status page shows a StatusBadge (existing STATUS_TONES already cover these statuses). Rejected: mapping in the BFF (duplicates the contract, extra code in a path owned by another task). errorReason was dropped (POCV never sends it). orderId kept optional: POCV does not return it today, so the confirmation redirect never fires; recorded as a known gap, not fixed here.",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    },
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Unique-violation detection lives in the repository (pgconn 23505 AND constraint uq_saga_instances_active_cart) and is surfaced as domain.ErrActiveSagaExists; the use case only errors.Is on that sentinel. Rejected: importing pgconn in the use case (breaks clean-architecture layering) and matching 23505 alone (a duplicate primary key is also 23505 and must not be aliased).",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    },
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Redelivery check now uses GetSaga (id, then alias). Test against real postgres: TestStartSaga_RedeliveredAliasAfterTerminal.",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    },
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-015 item: nothing to do. golang-migrate is already on main (services/pocv/internal/infrastructure/postgres, migrations 000001-000005) and repository.Migrate no longer exists; the legacy constraint drops live in migration 000003.",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    },
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "404 retry window: the page shows 'Waiting for order to be registered' when the query is loading with no data and failureReason is a 404; the plain loader is kept for the very first fetch and for non-404 retries.",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    },
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage: verified services/pocv (including app.go Run) and the BFF (including order_handlers.go) are both at 100.0% on main plus this change, so nothing is left for coverage-100-pocv/bff to carry; no new tasks needed.",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    },
+    {
+      "timestamp": "2026-12-21T14:38:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Flaky UI test: not identified. 9 consecutive runs of src/features/ordering plus the full coverage gate passed. Left unchanged; the most likely candidates remain timing-sensitive hook tests in api.test.tsx.",
+      "rationale": "See decision text; verified by tests and checks recorded in the PR."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch-followups",
+    "pr_number": 379,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/379",
+    "pushed_at": "2026-12-21T14:38:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:07:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/379",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the only change since round 1 is a gofmt reflow of one func literal in saga_lifecycle_test.go (semantically identical). gofmt -l empty for services/pocv and services/demo-ui/bff; pocv go test -race -cover 100% in every package; go vet and golangci-lint clean. Round-1 evidence (UI/BFF tests, e2e, red-first proof, 5-state smoke) stands since no UI/BFF files changed. Non-blocking findings filed in gap-001-saga-id-mismatch-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:11:50Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main (clean): pocv and BFF go test -race -cover 100% in every package, gofmt empty, check-modules-standalone ok, UI coverage gate 100%, yarn build ok, board validator clean. No go.work.sum or humanMergePaths in the diff. Viewed waiting and compensating screenshots."
+  }
+}
