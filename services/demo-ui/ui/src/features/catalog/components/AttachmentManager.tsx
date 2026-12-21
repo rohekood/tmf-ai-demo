@@ -30,7 +30,7 @@ export default function AttachmentManager({ attachments, onChange }: AttachmentM
     return (
         <div className="card form-section">
             <div className="section-header">
-                <h3>Attachments</h3>
+                <h2>Attachments</h2>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Attachment</span>
@@ -48,7 +48,7 @@ export default function AttachmentManager({ attachments, onChange }: AttachmentM
                                     <Paperclip size={16} className="muted" />
                                     <div className="stack-sm" style={{ gap: '0.15rem', minWidth: 0 }}>
                                         <span style={{ fontWeight: 600 }}>{a.name}</span>
-                                        <a href={a.url} target="_blank" rel="noopener noreferrer" className="row" style={{ gap: '0.35rem', fontSize: '0.8125rem' }}>
+                                        <a href={a.url} target="_blank" rel="noopener noreferrer" className="row attachment-link" style={{ gap: '0.35rem', fontSize: '0.8125rem' }}>
                                             <LinkIcon size={12} />
                                             {a.url}
                                         </a>

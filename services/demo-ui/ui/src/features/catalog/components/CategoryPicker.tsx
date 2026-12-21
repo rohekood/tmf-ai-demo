@@ -51,7 +51,7 @@ export default function CategoryPicker({
         return (
             <div className="category-picker-list">
                 <div className="section-header">
-                    <h4 className="m-0">Categories</h4>
+                    <h3 className="m-0">Categories</h3>
                     {!isSelecting ? (
                         <button
                             type="button"
@@ -161,7 +161,7 @@ export default function CategoryPicker({
             {isSelecting && (
                 <div className="picker-dropdown">
                     <div className="picker-header">
-                        <h4>Select Category</h4>
+                        <h3>Select Category</h3>
                         <button type="button" className="btn-icon btn-sm" onClick={() => setIsSelecting(false)} aria-label="Close category picker">
                             <X size={16} aria-hidden="true" />
                         </button>

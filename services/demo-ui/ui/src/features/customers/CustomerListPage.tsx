@@ -19,6 +19,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { SearchBar } from '../../components/list/SearchBar';
 import { DataTable } from '../../components/list/DataTable';
 import { useListSearch } from '../../hooks/useListSearch';
+import { rowName } from '../rowName';
 
 const columnHelper = createColumnHelper<Customer>();
 
@@ -79,19 +80,19 @@ export default function CustomerListPage() {
                             to={`/customers/${info.row.original.id}`}
                             icon={<Eye size={16} />}
                             title="View"
-                            aria-label={`View ${info.row.original.name}`}
+                            aria-label={`View ${rowName(info.row.original.name, 'customer', info.row.original.id)}`}
                         />
                         <IconButton
                             to={`/customers/${info.row.original.id}/edit`}
                             icon={<Edit size={16} />}
                             title="Edit"
-                            aria-label={`Edit ${info.row.original.name}`}
+                            aria-label={`Edit ${rowName(info.row.original.name, 'customer', info.row.original.id)}`}
                         />
                         <IconButton
                             variant="danger"
                             title="Delete"
-                            aria-label={`Delete ${info.row.original.name}`}
-                            onClick={() => handleDelete(info.row.original.id, info.row.original.name)}
+                            aria-label={`Delete ${rowName(info.row.original.name, 'customer', info.row.original.id)}`}
+                            onClick={() => handleDelete(info.row.original.id, rowName(info.row.original.name, 'customer', info.row.original.id))}
                             disabled={deleteMutation.isPending}
                             icon={<Trash2 size={16} />}
                         />

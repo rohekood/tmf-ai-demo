@@ -10,6 +10,7 @@
     gap: 1.5rem;
 }
 
+.form-section h2,
 .form-section h3 {
     margin: 0 0 1rem 0;
     font-size: 1rem;
@@ -27,6 +28,7 @@
     border-bottom: 1px solid var(--color-border);
 }
 
+.section-header h2,
 .section-header h3 {
     margin: 0;
     padding: 0;
@@ -76,7 +78,25 @@
 
 .type-desc {
     font-size: 0.8125rem;
-    color: #64748b;
+    /* #64748b on the dark option backgrounds is 3.1:1; #94a3b8 clears 4.5:1 */
+    color: #94a3b8;
+}
+
+/*
+ * Page-local contrast fixes (shared colour tokens stay as they are): white on
+ * the --primary token (#6366f1) is 4.46:1, just under WCAG AA 4.5:1, and the
+ * same colour as link text on the dark card is 3.9:1.
+ */
+.btn-primary.form-submit {
+    background: #4f46e5;
+}
+
+.btn-primary.form-submit:hover:not(:disabled) {
+    background: #4338ca;
+}
+
+.attachment-link {
+    color: #818cf8;
 }
 
 /* Form Grid */

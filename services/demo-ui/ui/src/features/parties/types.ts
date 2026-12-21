@@ -1,3 +1,5 @@
+import { rowName } from '../rowName';
+
 // Party Types based on TMF632
 
 export type PartyType = 'Individual' | 'Organization';
@@ -181,10 +183,10 @@ export interface SearchPartyParams {
 
 // Helper to get display name
 export function getPartyDisplayName(party: PartyUnion): string {
-    if (party['@type'] === 'Individual') {
-        return `${party.givenName} ${party.familyName}`;
-    }
-    return party.tradingName;
+    const name = party['@type'] === 'Individual'
+        ? [party.givenName, party.familyName].map((n) => n?.trim()).filter(Boolean).join(' ')
+        : party.tradingName;
+    return rowName(name, 'party', party.id);
 }
 
 // Type guard
