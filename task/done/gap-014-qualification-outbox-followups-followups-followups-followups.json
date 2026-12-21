@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-014-qualification-outbox-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups-followups-followups (PR #331, https://github.com/rohekood/tmf-ai-demo/pull/331).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:31:14Z",
@@ -35,5 +34,12 @@
     "pr_number": 374,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/374",
     "pushed_at": "2026-12-21T14:31:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:35:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/374",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Routing key matches code and bindings (BFF evt.#); qualification tests 100% with -race; gofmt/vet/lint/standalone-modules pass; no smoke (no visible surface). Other docs with the old name filed as follow-up."
   }
 }
