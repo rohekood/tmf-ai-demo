@@ -29,7 +29,7 @@ func seedPendingEvent(t *testing.T, key string) *domain.OutboxEvent {
 
 func statusOf(t *testing.T, id string) string {
 	t.Helper()
-	var e domain.OutboxEvent
+	var e outboxEventModel
 	require.NoError(t, sharedDB.First(&e, "id = ?", id).Error)
 	return e.Status
 }
@@ -39,7 +39,7 @@ func TestOutboxWorker_SkipsUnparsablePayload(t *testing.T) {
 	event := seedPendingEvent(t, "test.bad.payload")
 	db := failingDB(t, "query", "never-matches")
 	require.NoError(t, db.Callback().Query().After("gorm:query").Register("corrupt:payload", func(tx *gorm.DB) {
-		if events, ok := tx.Statement.Dest.(*[]domain.OutboxEvent); ok {
+		if events, ok := tx.Statement.Dest.(*[]outboxEventModel); ok {
 			for i := range *events {
 				(*events)[i].Payload = []byte(`{not json`)
 			}

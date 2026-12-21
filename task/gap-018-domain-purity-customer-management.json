@@ -1,7 +1,7 @@
 {
   "title": "Remove gorm tags and infrastructure imports from the customer-management domain",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/customer-management/internal/domain/{customer,outbox}.go carry gorm tags. customer.go also imports gorm.io/gorm and tmf/pkg/rabbitmq (:9,11); the pkg/rabbitmq import is item 1 of go-format-lint-baseline-followups and is not repeated here, so this task starts after it. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/customer-management",
   "skill": "service-architecture-review",
@@ -12,23 +12,23 @@
   "checklist": [
     {
       "step": "Failing/characterisation tests first pin current repository behaviour (read/write round trip) before the refactor",
-      "done": false
+      "done": true
     },
     {
       "step": "gorm tags and imports removed from the domain package; DAO structs and mappers in the adapter/infrastructure layer",
-      "done": false
+      "done": true
     },
     {
       "step": "go list -deps of the domain package contains no gorm/amqp/gin (checked by a test or script)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -37,6 +37,37 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: refactors run after the service's coverage-100 task so 100% tests guard the change; go-format-lint-baseline-followups item 1 touches the same domain file.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-21T12:57:34Z",
+      "recorded_by": "task-worker",
+      "decision": "DAO structs (customerModel and one per child table, outboxEventModel) live in internal/infrastructure/postgres/models.go; mappers in mappers.go. Child models map by Go struct conversion (same fields, different tags), so drift on either side fails compilation.",
+      "rationale": "Mirrors the qualification/catalog split. Rejected hand-written field-by-field mappers for the children: more code, same safety. The Customer root is mapped explicitly because its slices change element type."
+    },
+    {
+      "timestamp": "2026-12-21T12:57:34Z",
+      "recorded_by": "task-worker",
+      "decision": "The gorm BeforeCreate id-generation hooks moved into the mappers (newIDIfEmpty) and Create/AddInteraction copy the persisted model back into the caller's domain value.",
+      "rationale": "Handlers reply with the created customer and rely on generated ids and gorm-set timestamps being present on it; the characterisation test pins this. Rejected leaving ids empty (would change the RPC replies)."
+    },
+    {
+      "timestamp": "2026-12-21T12:57:34Z",
+      "recorded_by": "task-worker",
+      "decision": "PatchCustomer keeps its map[string]any contract with domain slices as values; the eight association replacements are driven by one generic replaceAssociation helper and an ordered table, with the original error messages. A wrong value type now returns an error instead of failing inside gorm.",
+      "rationale": "Avoids changing the domain Repository interface and handlers; the generic helper removes eight copies of the same delete/replace code. Rejected redesigning PatchCustomer into typed commands as out of scope."
+    },
+    {
+      "timestamp": "2026-12-21T12:57:34Z",
+      "recorded_by": "task-worker",
+      "decision": "No migration: schema unchanged. Proven by TestCharacterization_SchemaUnchanged, which pins the gorm-derived table and column set of every model (captured from the domain structs before the refactor and asserted against the DAOs after) and checks each column exists in the migrated database.",
+      "rationale": "Comparing information_schema before/after is vacuous because gorm never migrates here (SQL migrations own the schema); pinning gorm's resolved columns against the golden list and information_schema is the meaningful check."
+    },
+    {
+      "timestamp": "2026-12-21T12:57:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Domain purity is enforced by domain/purity_test.go (go list -deps must not contain gorm, amqp091, gin, tmf/pkg/rabbitmq or database/sql). The obsolete domain hooks/TableName test was deleted with the code it tested; equivalent behaviour is covered by repository and mapper tests.",
+      "rationale": "Keeps 100% coverage without testing removed code."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

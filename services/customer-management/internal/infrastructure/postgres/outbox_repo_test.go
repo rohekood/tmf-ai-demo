@@ -50,7 +50,7 @@ func TestOutboxRepository_FetchAndMark(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify status updated
-	var updated domain.OutboxEvent
+	var updated outboxEventModel
 	err = sharedDB.First(&updated, "id = ?", event1.ID).Error
 	require.NoError(t, err)
 	assert.Equal(t, "PUBLISHED", updated.Status)

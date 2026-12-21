@@ -28,7 +28,7 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify DB
-	var events []domain.OutboxEvent
+	var events []outboxEventModel
 	err = sharedDB.Find(&events).Error
 	require.NoError(t, err)
 	require.Len(t, events, 1)
@@ -48,7 +48,7 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 	require.NoError(t, err)
 
 	// Check latest event headers (re-fetch)
-	var latest domain.OutboxEvent
+	var latest outboxEventModel
 	err = sharedDB.Order("created_at desc").First(&latest).Error
 	require.NoError(t, err)
 

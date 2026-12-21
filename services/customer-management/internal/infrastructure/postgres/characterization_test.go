@@ -296,7 +296,7 @@ func assertSchemaUnchanged(t *testing.T, models []any) {
 
 // persistenceModels lists every gorm model the repositories use.
 func persistenceModels() []any {
-	return []any{&domain.Customer{}, &domain.CustomerAccount{}, &domain.CreditProfile{}, &domain.ContactMedium{}, &domain.CustomerCharacteristic{}, &domain.PrivacyConsent{}, &domain.RelatedParty{}, &domain.PaymentMethod{}, &domain.MarketSegment{}, &domain.CustomerInteraction{}, &domain.OutboxEvent{}}
+	return []any{&customerModel{}, &customerAccountModel{}, &creditProfileModel{}, &contactMediumModel{}, &customerCharacteristicModel{}, &privacyConsentModel{}, &relatedPartyModel{}, &paymentMethodModel{}, &marketSegmentModel{}, &customerInteractionModel{}, &outboxEventModel{}}
 }
 
 func TestCharacterization_SchemaUnchanged(t *testing.T) {

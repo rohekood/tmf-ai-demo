@@ -184,7 +184,7 @@ func TestAddInteraction(t *testing.T) {
 
 	// Verify it's saved
 	var count int64
-	err = db.Model(&domain.CustomerInteraction{}).Where("id = ?", "int-1").Count(&count).Error
+	err = db.Model(&customerInteractionModel{}).Where("id = ?", "int-1").Count(&count).Error
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
