@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint exit 0, lint:classes, build, yarn install --immutable all pass. Guard proven on eslint 10 with a temp file (unnamed IconButton and empty <a> flagged, aria-label IconButton passes). axe 0 violations on party-new, party-edit (2 tax exemptions) and offering-edit (main had 6-8 per page). router.headings passes. Non-blocking findings tracked in ui-005-icon-button-accessible-names-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:36:45Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head e458a68 with current origin/main: clean merge incl. yarn.lock; yarn install --immutable ok; coverage-gate ui 100%; yarn lint, lint:classes, build pass. Skimmed eslint config (two rules scoped to buttons/links, IconButton mapped), package.json (devDependency only), rowName.ts. No go.work.sum change, no humanMergePaths touched. Board validator clean. Follow-ups filed in the -followups task."
   }
 }
