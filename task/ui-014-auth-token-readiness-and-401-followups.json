@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:52:30Z",
@@ -57,5 +57,18 @@
     "pr_number": 321,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
     "pushed_at": "2026-12-21T12:52:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:56:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "safeReturnTo accepts '/\\t/evil.com' (also \\n, \\r): browsers strip them so it resolves to http://evil.com. LocalAuthProvider's location.assign navigates off-origin (verified in Chromium); Auth0 replaceState throws SecurityError. Resolve with new URL(returnTo, location.origin) and compare origin; add tests for the tab/newline/CR cases.",
+        "file": "services/demo-ui/ui/src/auth/returnTo.ts",
+        "line": 7
+      }
+    ],
+    "notes": "Coverage 100%, lint, lint:classes, build pass, dist grep empty; disabling the render-phase hold fails its test. Render hold idempotent under StrictMode; no loop; late token after timeout is applied. Other bypass probes safe."
   }
 }
