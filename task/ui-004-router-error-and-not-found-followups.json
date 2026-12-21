@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:25:33Z",
@@ -51,5 +51,11 @@
       "decision": "The \"TMF Demo Dashboard\" header is left unchanged in this task; making it route-aware or dropping it is filed as follow-up task ui-004-layout-header-route-aware.",
       "rationale": "It is the app brand rendered by Layout (already a non-heading div since ui-004); changing it needs a components/layout edit, which is out of bounds while PR #291 is in review and components/ is a sharedArea. On a 404 the page h1 \"Page not found\" is the page heading, the brand is not a heading."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups",
+    "pr_number": 297,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/297",
+    "pushed_at": "2026-12-21T11:46:41Z"
+  }
 }
