@@ -1,7 +1,7 @@
 {
   "title": "Extract a shared PageHeader",
   "description": "Every list page re-types page-header / page-header-content / h1.page-title with a primary action (CatalogListPage.tsx:105-114, OfferingListPage.tsx:112-121, SpecificationListPage.tsx:119-128, CustomerListPage.tsx:124-133, PartyListPage.tsx:247-256) and detail pages repeat title-with-badge blocks (CatalogDetailPage.tsx:54, SpecificationDetailPage.tsx:57, OfferingDetailPage.tsx:75, CategoryDetailPage.tsx:59); REUSABLE_COMPONENTS.md D3, D8. Recommendation: `<PageHeader title subtitle? actions? badges? backTo? />`.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D3, D8. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/PageHeader, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -42,7 +42,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T00:29:40Z",
@@ -62,5 +61,12 @@
     "pr_number": 250,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/250",
     "pushed_at": "2026-12-21T00:29:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:33:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/250",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, lint:classes, tsc -b, build, build-storybook pass; coverage gate ui 100%; no merge conflicts with origin/main. Smoke (stub Auth0, before/after vs main): one h1 per migrated page, no skipped levels, no console errors. Unification is justified: old page-header CSS was defined in index.css, PartyListPage.css, PartyDetailPage.css, CategoryEditPage.css (load-order dependent). Gradient/card removal makes party/customer detail match catalog pages; customer status now renders as a real badge (previously unstyled text). Follow-ups tracked in ui-component-page-header-followups."
   }
 }
