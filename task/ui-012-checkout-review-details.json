@@ -1,0 +1,46 @@
+{
+  "title": "Checkout: group payment options, show what is being ordered and where",
+  "description": "Checkout offers two radios in no fieldset/legend (CheckoutPage.tsx:56-75), a fixed token `tok_visa_demo` (:32) and no review of the qualified address, service or terms (UX_ANALYSIS H2, L3). Payment entry is probably intentionally stubbed in the demo; the task must not invent a payment form but must make the stub explicit and add the review data that is available. The native alert() calls are replaced by ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-012). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-001-checkout-uses-stored-cart",
+    "ui-component-confirm-dialog"
+  ],
+  "checklist": [
+    {
+      "step": "Payment method radios wrapped in fieldset/legend; test with getByRole('group', {name})",
+      "done": false
+    },
+    {
+      "step": "Decide and record what the review block shows (qualified address and service from the cart/qualification session if available) and whether a `demo payment` notice is shown",
+      "done": false
+    },
+    {
+      "step": "Order summary rows use the shared price formatter once ui-017 lands (otherwise leave the current format)",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

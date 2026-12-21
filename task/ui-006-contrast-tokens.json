@@ -1,0 +1,50 @@
+{
+  "title": "Fix WCAG AA colour contrast: hard-coded #64748b and the primary/success buttons",
+  "description": "axe flags colour-contrast (serious) on almost every page (UX_ANALYSIS M7): muted labels #64748b on #161f33 = 3.45:1 (needs 4.5:1; 12 nodes on customer detail, 10 on party detail), white on --primary #6366f1 = 4.46:1 for 15px text (.btn-primary, index.css:255-259) and the green `Add to Cart` label (.btn-success, index.css:286-289). Source of #64748b (traced here): it is hard-coded, not a token: --text-muted is #94a3b8 (index.css:28), --text-faint #74829a (:29). There are 38 occurrences in 17 per-feature/component CSS files, for example features/parties/PartyDetailPage.css:94-95 (`.detail-item dt`).\n\nSource: docs/analysis/UI_ISSUES.md (UI-006). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/index.css, plus the 17 CSS files that contain #64748b (features/{parties,customers,catalog,debug}/*.css, components/{layout,list,state}/*.css, design-system/components/common/IconButton.css)",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-list-scaffold",
+    "ui-component-app-shell-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Every `#64748b` replaced by `var(--text-muted)` (or `--text-faint` where measured >= 4.5:1 on its surface); grep for `#64748b` in src finds nothing",
+      "done": false
+    },
+    {
+      "step": "`.btn-primary` and `.btn-success` text/background pairs reach 4.5:1 (change the token or the text colour; record the chosen values and the measured ratios in decisions)",
+      "done": false
+    },
+    {
+      "step": "Before/after axe colour-contrast run on /order/qualify, customer detail and party detail with the numbers recorded; zero serious contrast nodes on those pages",
+      "done": false
+    },
+    {
+      "step": "Add a small test or script that computes the ratio of the design tokens used for text so a regression fails (decide and record)",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

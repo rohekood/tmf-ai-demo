@@ -1,0 +1,38 @@
+{
+  "title": "Remove Vite scaffold leftovers and the orphaned LoginPage",
+  "description": "features/auth/LoginPage.tsx (+ .css and two tests) is not referenced by the router or anything else (UI_ANALYSIS F13; grep `LoginPage` finds only its own files); src/assets/react.svg and public/vite.svg are scaffold leftovers, index.html has `<title>ui</title>` and the vite favicon (index.html:5,7), the README is the unmodified Vite template, and package-lock.json coexists with yarn.lock though packageManager is yarn@4.0.2 (F11).\n\nSource: docs/analysis/UI_ISSUES.md (UI-015). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/auth/, services/demo-ui/ui/src/assets/, services/demo-ui/ui/public/vite.svg, services/demo-ui/ui/index.html, services/demo-ui/ui/package-lock.json, services/demo-ui/ui/README.md",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Decide (record) that LoginPage is dead and delete it with its css and tests; coverage stays 100%",
+      "done": false
+    },
+    {
+      "step": "Remove react.svg and vite.svg, set a real <title> and favicon; delete package-lock.json (and add it to .gitignore if useful)",
+      "done": false
+    },
+    {
+      "step": "README.md describes dev/build/test/lint/storybook commands and the runtime config for this project",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

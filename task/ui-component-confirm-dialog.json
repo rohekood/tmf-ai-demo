@@ -48,6 +48,18 @@
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
       "done": false
+    },
+    {
+      "step": "LogInteractionModal (UI_ISSUES UI-021): on submit failure show an error inside the modal (today only console.error, LogInteractionModal.tsx:33-35) and give its close button an accessible name (:43)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Added LogInteractionModal submit-error display and close-button name to this task (UI-021).",
+      "rationale": "The modal is rebuilt here, so fixing it in a parallel task (ui-003, ui-005) would conflict. The five other silent-save forms are in ui-003-form-save-errors-visible."
     }
   ]
 }

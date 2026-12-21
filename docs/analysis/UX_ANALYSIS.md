@@ -104,7 +104,7 @@ muted labels `#64748b` on `#161f33` = 3.45:1 (customer/party/offering detail `dt
 12 nodes on customer detail, 10 on party detail); white on primary `#6366f1` = 4.46:1 for 15px text on
 `.btn-primary` (Check Availability, Save Changes, Proceed to Checkout, 1 node per page; just below 4.5:1).
 The anonymous qualify page also flagged the primary submit button and the green "Add to Cart" label
-(4 nodes in the mocked-offers state). Muted text token: `--text-muted` (`index.css:28`); which token yields `#64748b` was not traced.
+(4 nodes in the mocked-offers state). Source of `#64748b` (traced afterwards): it is hard-coded, not a token. `--text-muted` is `#94a3b8` (`index.css:28`). The literal appears 38 times in 17 per-feature and component CSS files, e.g. `features/parties/PartyDetailPage.css:94-95` (`.detail-item dt`); see [UI_ISSUES.md](UI_ISSUES.md) UI-006.
 
 **M8. Status page lacks live-region semantics and a clear end state.** "Processing Order" has no
 `aria-live` region (heading at `OrderStatusPage.tsx:31`), axe reports `page-has-heading-one` on this page
