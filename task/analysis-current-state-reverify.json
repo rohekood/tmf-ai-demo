@@ -1,0 +1,28 @@
+{
+  "title": "Re-verify CURRENT_STATE.md sections 4 to 9 against main",
+  "description": "CURRENT_STATE.md sections 4-9 still describe baseline 45a2b9e; only the findings stale after #213, #245, #247, #249, #251 were folded in (task analysis-current-state-followups-followups). Do a real pass over the remaining file:line citations, coverage table (9.2), per-service facts and the tmf-gitops topology (4.4, 7.4) against current main so the baseline stops drifting.",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "depends_on": [
+    "analysis-current-state-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Re-check every path:line citation in sections 4 to 8 against main and fix or drop the ones that moved.",
+      "done": false
+    },
+    {
+      "step": "Re-run the Go coverage gate and update the table in 9.2 and the e2e status in 9.4.",
+      "done": false
+    },
+    {
+      "step": "Re-read tmf-gitops at its current commit and update 4.4, 7.4 and the F5/F7 gitops statements.",
+      "done": false
+    },
+    {
+      "step": "Rewrite the baseline header and the 'Changes since the baseline' block to the new commit.",
+      "done": false
+    }
+  ]
+}
