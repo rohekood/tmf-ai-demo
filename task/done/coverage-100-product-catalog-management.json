@@ -1,7 +1,7 @@
 {
   "title": "Raise services/product-catalog-management test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/product-catalog-management measured 76.3% (1 failing test needs Postgres container) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:17:00Z",
@@ -76,5 +75,12 @@
     "pr_number": 288,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/288",
     "pushed_at": "2026-12-21T10:56:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:08:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/288",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests pass, coverage 100.0% in all packages, gofmt/vet/golangci-lint clean, check-modules-standalone ok, pkg TestDefinitions passes (newConsumerFunc detected), no go.work.sum in diff. TranslateError only changes error text (no code matches raw pg errors; service is RabbitMQ-only, no HTTP/409 mapping; ErrAlreadyExists unreachable via API since IDs are server UUIDs and there are no unique constraints beyond PK). No visible surface, no smoke run. Repos ignore use-case transactions (GetTx unused): filed as catalog-repos-honour-transactions. Other findings in coverage-100-product-catalog-management-followups."
   }
 }

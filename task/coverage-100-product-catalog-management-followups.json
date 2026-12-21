@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from coverage-100-product-catalog-management review",
+  "description": "Non-blocking findings from the review of coverage-100-product-catalog-management (PR https://github.com/rohekood/tmf-ai-demo/pull/288).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "coverage-100-product-catalog-management"
+  ],
+  "checklist": [
+    {
+      "step": "Handler error replies are free text (map{error: err.Error()}); with TranslateError on, duplicates now say 'record already exists' but there is no machine-readable code (ErrAlreadyExists/ErrNotFound/ErrInvalidInput are indistinguishable to callers). Decide whether to add an error code to replies. Note: IDs are server-generated UUIDs and no unique constraints exist besides the PK, so ErrAlreadyExists is practically unreachable today.",
+      "done": false
+    },
+    {
+      "step": "internal/adapter/worker/main_test.go opens gorm without TranslateError while production and repository tests do; align for consistency",
+      "done": false
+    },
+    {
+      "step": "create_*.go use cases carry a duplicated '// 3. Persist' comment line",
+      "done": false
+    }
+  ]
+}
