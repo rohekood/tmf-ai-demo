@@ -98,11 +98,26 @@ func (u *sagaUseCase) aliasToExisting(ctx context.Context, existing *domain.Saga
 	return u.repo.CreateAlias(ctx, sagaID, existing.ID)
 }
 
+// inLockedTx runs a saga step handler under a row lock. Replies are delivered at
+// least once and consumed concurrently, so the saga is read with SELECT ... FOR
+// UPDATE inside the transaction that also writes the new state and its outbox
+// events: a second delivery waits, then sees the already transitioned saga and
+// takes the handler's idempotent branch. An unknown saga is ignored.
+func (u *sagaUseCase) inLockedTx(ctx context.Context, sagaID string, step func(context.Context, *domain.SagaInstance) error) error {
+	return u.repo.InTx(ctx, func(ctx context.Context) error {
+		saga, err := u.repo.GetForUpdate(ctx, sagaID)
+		if err != nil || saga == nil {
+			return err
+		}
+		return step(ctx, saga)
+	})
+}
+
 func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string) error {
-	saga, err := u.repo.Get(ctx, sagaID)
-	if err != nil || saga == nil {
-		return err
-	}
+	return u.inLockedTx(ctx, sagaID, u.handleInventoryReserved)
+}
+
+func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.SagaInstance) error {
 
 	if saga.CurrentStep != domain.StepInventory {
 		return nil // Idempotency
@@ -118,7 +133,7 @@ func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string
 	_ = json.Unmarshal(saga.Payload, &cart)
 
 	cmdPayload := map[string]any{
-		"sagaId": sagaID,
+		"sagaId": saga.ID,
 		"amount": cart["totalPriceAmount"],
 		"token":  "tok_visa_mock", // Mock token
 	}
@@ -136,10 +151,10 @@ func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) HandleInventoryFailed(ctx context.Context, sagaID string) error {
-	saga, err := u.repo.Get(ctx, sagaID)
-	if err != nil || saga == nil {
-		return err
-	}
+	return u.inLockedTx(ctx, sagaID, u.handleInventoryFailed)
+}
+
+func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.SagaInstance) error {
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
@@ -149,10 +164,10 @@ func (u *sagaUseCase) HandleInventoryFailed(ctx context.Context, sagaID string) 
 }
 
 func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string) error {
-	saga, err := u.repo.Get(ctx, sagaID)
-	if err != nil || saga == nil {
-		return err
-	}
+	return u.inLockedTx(ctx, sagaID, u.handlePaymentAuthorized)
+}
+
+func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.SagaInstance) error {
 
 	if saga.CurrentStep != domain.StepPayment {
 		return nil
@@ -176,17 +191,17 @@ func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) error {
-	saga, err := u.repo.Get(ctx, sagaID)
-	if err != nil || saga == nil {
-		return err
-	}
+	return u.inLockedTx(ctx, sagaID, u.handlePaymentDeclined)
+}
+
+func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.SagaInstance) error {
 
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
 
 	// Compensation: Release Inventory
 	cmdPayload := map[string]any{
-		"sagaId": sagaID,
+		"sagaId": saga.ID,
 		"reason": "PaymentDeclined",
 	}
 	cmdJSON, _ := json.Marshal(cmdPayload)
@@ -206,10 +221,10 @@ func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) 
 // reserved resource was released, so the COMPENSATING saga ends FAILED. A saga
 // in any other state (a redelivered reply, an unknown id) is left untouched.
 func (u *sagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID string) error {
-	saga, err := u.repo.Get(ctx, sagaID)
-	if err != nil || saga == nil {
-		return err
-	}
+	return u.inLockedTx(ctx, sagaID, u.handleInventoryReleased)
+}
+
+func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.SagaInstance) error {
 
 	if saga.Status != domain.SagaStatusCompensating {
 		return nil // Idempotency
@@ -221,10 +236,10 @@ func (u *sagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID string) error {
-	saga, err := u.repo.Get(ctx, sagaID)
-	if err != nil || saga == nil {
-		return err
-	}
+	return u.inLockedTx(ctx, sagaID, u.handleOrderCreated)
+}
+
+func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaInstance) error {
 
 	saga.Status = domain.SagaStatusCompleted
 	saga.UpdatedAt = time.Now().UTC()

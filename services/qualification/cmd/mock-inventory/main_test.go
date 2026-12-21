@@ -579,3 +579,32 @@ func TestRun_EndToEnd(t *testing.T) {
 		t.Fatalf("expected nil, got %v", err)
 	}
 }
+
+// A routing key that is neither reserve nor release (a future extra binding) is
+// acked and logged, never answered with a bogus reservation.
+func TestServeReservations_UnknownCommandIsAckedAndIgnored(t *testing.T) {
+	for _, ackErr := range []error{nil, errBoom} {
+		ch := newFakeChannel("")
+		ack := &errAck{err: ackErr}
+		msgs := make(chan amqp.Delivery, 1)
+		msgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: "cmd.inventory.resource.audit", Body: []byte(`{"sagaId":"s"}`)}
+		close(msgs)
+		logger, buf := testLogger()
+
+		serveReservations(ch, "ex.domain.order", msgs, logger)
+
+		if len(ch.pubs) != 0 {
+			t.Fatalf("published %d events for an unknown command", len(ch.pubs))
+		}
+		if ack.acks != 1 {
+			t.Fatalf("acks = %d, want 1", ack.acks)
+		}
+		logs := buf.String()
+		if !strings.Contains(logs, "Ignoring unknown inventory command") || !strings.Contains(logs, "cmd.inventory.resource.audit") {
+			t.Fatalf("missing ignore log: %s", logs)
+		}
+		if ackErr != nil && !strings.Contains(logs, "Failed to Ack order command") {
+			t.Fatalf("missing ack failure log: %s", logs)
+		}
+	}
+}

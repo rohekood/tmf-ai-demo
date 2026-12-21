@@ -153,12 +153,25 @@ func serveReservations(ch amqpconn.Channel, exchangeOrder string, msgsOrder <-ch
 		}
 		_ = json.Unmarshal(d.Body, &req)
 
-		topic, body, what := rabbitmq.EvtInventoryResourceReserved, map[string]string{"orderId": req.SagaID}, "reservation"
-		if d.RoutingKey == rabbitmq.CmdInventoryResourceRelease {
+		var (
+			topic string
+			body  map[string]string
+			what  string
+		)
+		switch d.RoutingKey {
+		case rabbitmq.CmdInventoryResourceReserve:
+			topic, body, what = rabbitmq.EvtInventoryResourceReserved, map[string]string{"orderId": req.SagaID}, "reservation"
+			logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
+		case rabbitmq.CmdInventoryResourceRelease:
 			topic, body, what = rabbitmq.EvtInventoryResourceReleased, map[string]string{"sagaId": req.SagaID}, "release"
 			logger.Info("Received Inventory Release Command", "routing_key", d.RoutingKey, "sagaId", req.SagaID)
-		} else {
-			logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
+		default:
+			// An extra binding must never trigger a bogus reservation: ack and move on.
+			logger.Warn("Ignoring unknown inventory command", "routing_key", d.RoutingKey)
+			if err := d.Ack(false); err != nil {
+				logger.Error("Failed to Ack order command", "error", err)
+			}
+			continue
 		}
 		payload, _ := json.Marshal(body)
 
