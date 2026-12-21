@@ -1,0 +1,13 @@
+{
+  "title": "Follow-ups from coverage-100-customer-management-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #357 (https://github.com/rohekood/tmf-ai-demo/pull/357), parent task coverage-100-customer-management-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/customer-management",
+  "depends_on": ["coverage-100-customer-management-followups-followups-followups"],
+  "checklist": [
+    {"step": "pkg/rabbitmq rabbitPublisher.Close() no longer closes the channel before the connection (CloseDeadline sends connection.close only) and is now bounded at 2s; add a pkg/rabbitmq test (or comment) asserting that a normal Close with no stalled publish completes gracefully, and reconcile with the concurrent coverage-100-pkg-followups-followups edits to Close (closeErr logging, ErrClosed handling) when both land.", "done": false},
+    {"step": "services/party-management cmd/server coverage came out at 99.0% in one full run and 100.0% on rerun (same code, not touched by PR #357): a nondeterministic gap. Find the racy/unstable path and make its test deterministic.", "done": false},
+    {"step": "customer-management TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex takes ~13s (16MB stalled publish through a TCP proxy); consider a smaller payload or tighter socket buffers if it proves slow/flaky in CI.", "done": false}
+  ]
+}

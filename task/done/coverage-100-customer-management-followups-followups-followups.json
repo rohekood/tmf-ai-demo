@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups-followups review",
   "description": "Non-blocking findings from the review of PR #340 (https://github.com/rohekood/tmf-ai-demo/pull/340), parent task coverage-100-customer-management-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:10:34Z",
@@ -37,5 +36,12 @@
     "pr_number": 357,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/357",
     "pushed_at": "2026-12-21T14:10:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:30:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/357",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CloseDeadline exists in amqp091-go v1.17.0 and sends connection.close gracefully (Close() is the same call with a default deadline); only the explicit channel.close is skipped and the stall is bounded at 2s. pkg/rabbitmq 100%; all 7 services importing it pass with race and 100% (party-management cmd/server flaked 99.0% once, 100% on rerun, untouched code). Stalled-publish test ~13s. Origin has no branch for coverage-100-pkg-followups-followups yet, so no overlap. Non-blocking findings tracked in coverage-100-customer-management-followups-followups-followups-followups."
   }
 }
