@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% all packages (-race); gofmt/vet/golangci-lint clean; check-modules-standalone ok; pkg rabbitmq tests ok. No UX regression: domain errors were always returned as bare sentinels, so no field-level detail existed to lose. BFF only reads the error field via map[string]any, so the added code field is harmless. Non-blocking findings in coverage-100-product-catalog-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:08:48Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: go test -race -cover 100% in all product-catalog-management packages; pkg rabbitmq TestDefinitions/TestConsumerScanner ok; check-modules-standalone ok; tests/e2e go vet clean; board validator clean. No go.work.sum or humanMergePaths in diff. Grepped fmt.Errorf/errors.New: use cases/domain return only bare sentinels, so no user-facing detail collapses to internal error; remaining Errorf are handler infra (unmarshal/subscribe), not replied. Skimmed diff."
   }
 }
