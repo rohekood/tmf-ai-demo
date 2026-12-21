@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:58:39Z",
@@ -25,5 +25,11 @@
       "decision": "Item 1: extracted the test's signaller loop into signalWhenReady(ctx, done, ready, send) and tested its three exits. Item 2: moved the order-domain topology and both Consume calls before starting either serve goroutine.",
       "rationale": "Starting both goroutines only after all setup steps succeed means no failure point follows a started consumer (also covers the second Consume failing), which is stronger than only reordering the topology. Rejected: stopping the goroutine on return via a stop channel, as more machinery for the same effect."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-qualification-followups-followups",
+    "pr_number": 391,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/391",
+    "pushed_at": "2026-12-21T22:58:46Z"
+  }
 }
