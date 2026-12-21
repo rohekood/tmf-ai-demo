@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:08:23Z",
@@ -45,5 +45,11 @@
       "decision": "Reservation keying is documented as a convention (provider keys the reservation by sagaId), not a contract change; inventory.json and design doc 04 updated, docs/ARCHITECTURE.md left alone.",
       "rationale": "Reserve and release already share sagaId, so no field is needed for the current mock or a sagaId-keyed provider; the doc states that a provider needing its own id must extend reserved/release. ARCHITECTURE.md is being edited by another worker."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-004-saga-compensation-completes-followups",
+    "pr_number": 356,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/356",
+    "pushed_at": "2026-12-21T14:08:34Z"
+  }
 }
