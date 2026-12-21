@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "NotificationProvider wraps RouterProvider in main.tsx (AuthProvider > NotificationProvider > QueryClientProvider > RouterProvider), so RequireAuth/LoginButton (incl. error/not-found routes) always have it; useNotification throws without one, but showToast is useCallback-stable so the effect does not re-fire. Coverage gate 100%, lint, lint:classes, build pass. PR mergeable CLEAN; PR #327 touches Sidebar.tsx/tests, expect a possible rebase."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:20:42Z",
+    "verdict": "merge",
+    "notes": "Trial-merged origin/main cleanly in a throwaway worktree; coverage-gate ui 100%, yarn lint, lint:classes, build pass; board validator clean. Read main.tsx: AuthProvider > NotificationProvider > QueryClientProvider > RouterProvider; showToast is useCallback-stable so RequireAuth effect does not loop. Diff skimmed: no go.work.sum, root yarn.lock or humanMergePaths."
   }
 }
