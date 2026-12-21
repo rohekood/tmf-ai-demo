@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:30:36Z",
@@ -51,5 +51,11 @@
       "decision": "Item 4 (document whether a worker may amend another open task's checklist) is deferred to the owner; CLAUDE.md and .claude/ are humanMergePaths so this task does not edit them. A new task harness-rules-cross-task-checklist-edits carries the open question; suggested wording is in the PR body.",
       "rationale": "Changing the rules that govern the pipeline needs a human. Blocking this UI task on it would hold up three finished fixes, so the question lives on its own tiny task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups",
+    "pr_number": 309,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/309",
+    "pushed_at": "2026-12-21T12:30:57Z"
+  }
 }
