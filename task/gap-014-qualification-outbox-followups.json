@@ -23,6 +23,18 @@
     {
       "step": "Qualified results publish eligibleCategories: null in the smoke output; confirm consumers tolerate it or populate it",
       "done": false
+    },
+    {
+      "step": "SaveResult idempotency (PR #257) silently drops a redelivery whose session id exists with a DIFFERENT payload (customer, address); smoke showed the second command for the same sessionId with another address returned success with no session update and no event. Compare the existing row (customer_id, address) and return an error (DLQ) on mismatch; add the test (the current redelivery test passes a different newSession() and asserts success)",
+      "done": false
+    },
+    {
+      "step": "Idempotent save only covers commands carrying a sessionId; with an empty sessionId the use case generates a new uuid per delivery (check_eligibility.go:190), so a redelivery after a lost ack creates a second session and event. Derive a deterministic id (e.g. from correlationId) or require sessionId on the command",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq/definitions_guard_test.go: dynamicConsumerQueues is a hardcoded list (q.pocv.saga, q.bff.events) that can go stale, and the scan only matches NewConsumer/NewConsumerWithConnection/newConsumerFunc calls with a string-literal 3rd arg under services/. Resolve config-driven names (e.g. fail if a call has a non-literal queue arg not in an allowlist) so a new dynamic or wrapped consumer cannot be skipped silently",
+      "done": false
     }
   ]
 }
