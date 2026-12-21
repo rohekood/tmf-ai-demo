@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-004-saga-compensation-completes review",
   "description": "Non-blocking findings from the review of gap-004-saga-compensation-completes (PR #342, https://github.com/rohekood/tmf-ai-demo/pull/342).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/pocv/cmd/mock-inventory",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:08:23Z",
@@ -51,5 +50,12 @@
     "pr_number": 356,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/356",
     "pushed_at": "2026-12-21T14:08:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:17:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/356",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Locking verified: single-row FOR UPDATE, outbox+status write in the same tx via savepoint (no second connection), no lock-order risk, missing row is a no-op. Concurrency test fails without the lock. pocv/qualification 100% with DB tests running, checks clean, e2e Test1+Test3 pass."
   }
 }
