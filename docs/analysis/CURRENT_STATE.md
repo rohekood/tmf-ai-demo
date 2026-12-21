@@ -5,7 +5,9 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 - **Baseline:** `origin/main` at `45a2b9e` (PR #209, UI coverage at 100% enforced in `vitest.config.ts`),
   which includes `8350cc0` (PR #206, gofmt/vet/golangci-lint green on all 9 Go modules). This document
   describes `main` at that commit. The branch is rebased on `9e20aba` (PR #210), which only adds
-  `docs/analysis/UI_ANALYSIS.md` and task files, so no code described here changed. Later merges are not reflected.
+  `docs/analysis/UI_ANALYSIS.md` and task files, so no code described here changed. The body below
+  still describes that baseline; merges since then are listed in "Changes since the baseline" below and
+  are not folded into the sections.
 - **Sibling repo:** `/workspaces/tmf-solution/tmf-gitops` (Flux manifests) was read only, at commit
   `061bcf9` on branch `chore/harness-setup`.
 - **Evidence convention:** `path:line` is relative to the tmf-ai-demo repo root unless it starts with
@@ -14,6 +16,17 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
   verified is tagged **[unverified]**.
 - **Not covered:** `docs/ARCHITECTURE.md` and `docs/ANALYSIS.md` are shared areas and were only
   cited, not edited. Run-time behaviour on a live compose stack or cluster was not exercised.
+
+> **Changes since the baseline (`45a2b9e` to `0e0fd26`): read before trusting sections 5, 6, 8, 9.**
+> Refreshed after `go-format-lint-baseline-followups` merged (#213). Only merge titles and file lists were
+> read; the sections were not re-verified against the new code.
+>
+> - #213: compose smoke environment fixed (db-init and RabbitMQ topology baked into images, `scripts/rabbitmq/definitions.json`), customer-management `AuthContextKey` moved out of the domain package, stale `go.mod`/`go.sum` tidied so images build, e2e Test3 fixed (offering price seeded on `catalog_events`). The Test3 failure in 6.4 and 9.2/9.4 no longer holds on main.
+> - #215: Storybook build repaired (5.8, `UI_ANALYSIS.md` F2).
+> - #245: BFF/POCV saga id mismatch fixed, so checkout status resolves (6.4 F1 no longer holds).
+> - #247: `pkg` coverage raised to 100% (the `pkg` row of 9.2 is outdated). #249: DLX/DLQ and bounded retry for `pkg/rabbitmq` consumers. #251: qualification events published through a transactional outbox.
+> - #244, #246, #248, #250, #252: shared demo-ui components extracted (app shell, `StatusBadge`, `LoadingState`/`ErrorState`, `PageHeader`, `SearchBar`/`DataTable`); UI paths and counts in 5.8 may differ.
+> - #212, #214, #216, #253, #255, #256: analysis, gap and decision docs and board tasks (no code).
 
 ## Contents
 
@@ -349,7 +362,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 
 ### 5.8 demo-ui SPA (`services/demo-ui/ui`)
 
-- **Stack:** React 19, Vite 8, TypeScript 6, react-router 7, TanStack Query/Table/Virtual, Auth0 React, Radix UI, axios, Storybook 11, Vitest 4
+- **Stack:** React 19, Vite 8, TypeScript 6, react-router 7, TanStack Query/Table/Virtual, Auth0 React, Radix UI, axios, Storybook 11 (the build was broken at the baseline by mixed 10.x/11.x packages from Dependabot PR #114, `UI_ANALYSIS.md` F2; repaired by #215), Vitest 4
   (`services/demo-ui/ui/package.json`). Yarn 4.0.2 (`packageManager`); both `yarn.lock` and `package-lock.json` are checked in (`ls`).
 - **Routes** (`src/router.tsx`): public `/order/qualify` only; `RequireAuth` then `ProvisioningGate` for `/parties*`, `/customers*`, `/catalog/{catalogs,categories,specifications,offerings}*`, `/order/{cart,checkout,status/:sagaId,confirmation/:orderId}`, `/debug`;
   `/complete-profile` is authenticated but outside the provisioning gate. All pages are lazy loaded.
