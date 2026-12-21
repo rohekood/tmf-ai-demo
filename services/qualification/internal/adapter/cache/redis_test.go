@@ -17,7 +17,7 @@ func TestNewRedisClient(t *testing.T) {
 			"redis:7",
 		)
 		if err != nil {
-			t.Skipf("Skipping integration test (testcontainers error): %v", err)
+			t.Fatalf("cannot start container (no container runtime?): %v", err)
 		}
 		defer func() { _ = redisContainer.Terminate(ctx) }()
 

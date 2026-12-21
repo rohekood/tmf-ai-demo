@@ -23,13 +23,35 @@ import (
 	_ "github.com/lib/pq"
 )
 
+// rpcClient is what run needs from an RPC client: requests and Close.
+type rpcClient interface {
+	rpc.Requester
+	rpc.RPCCaller
+	Close() error
+}
+
+// Seams for tests: the process exit and the infrastructure constructors.
+var (
+	osExit          = os.Exit
+	sqlOpen         = sql.Open
+	newPublisher    = rabbitmq.NewPublisher
+	newConsumerFunc = rabbitmq.NewConsumer
+	newRPCClient    = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
+		c, err := rabbitmq.NewRPCClient(url, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("Fatal error", "error", err)
-		os.Exit(1)
+		osExit(1)
 	}
 }
 
@@ -48,7 +70,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		dbURL = "postgres://postgres:password@localhost:5432/tmf_qualification_db?sslmode=disable"
 	}
 
-	rmqPub, err := rabbitmq.NewPublisher(rabbitURL)
+	rmqPub, err := newPublisher(rabbitURL)
 	if err != nil {
 		return fmt.Errorf("failed to create Publisher: %w", err)
 	}
@@ -58,7 +80,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
-	db, err := sql.Open("postgres", dbURL)
+	db, err := sqlOpen("postgres", dbURL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -100,20 +122,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		logger.Info("Connected to Redis", "addr", redisAddr)
 	}
 
-	rpcClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithExchange("ex.domain.market"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	gisRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("ex.domain.market"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
-	defer func() { _ = rpcClient.Close() }()
+	defer func() { _ = gisRPCClient.Close() }()
 
-	gisClient := rpc.NewGISClient(rpcClient)
+	gisClient := rpc.NewGISClient(gisRPCClient)
 	if redisClient != nil {
 		gisClient = rpc.NewCachedGISClient(gisClient, redisClient.Client, logger, "qualification:")
 	}
 
-	invClient := rpc.NewInventoryClient(rpcClient)
+	invClient := rpc.NewInventoryClient(gisRPCClient)
 
-	catalogPricingRPCClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithExchange("catalog_events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	catalogPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("catalog_events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create catalog pricing RPC client: %w", err)
 	}
@@ -121,7 +143,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	catClient := rpc.NewCatalogRPCClient(catalogPricingRPCClient)
 
-	customerPricingRPCClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create customer pricing RPC client: %w", err)
 	}
@@ -143,7 +165,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	h := handler.NewRabbitMQHandler(checkUC, logger)
 	rpcHandler := handler.NewRPCHandler(sessionRepo, rmqPub, logger)
 
-	commandConsumer, err := rabbitmq.NewConsumer(rabbitURL, "ex.domain.market", "q.qual.command", rabbitmq.WithMessageTimeout(30*time.Second))
+	commandConsumer, err := newConsumerFunc(rabbitURL, "ex.domain.market", "q.qual.command", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create command Consumer: %w", err)
 	}
@@ -154,7 +176,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to subscribe command: %w", err)
 	}
 
-	rpcConsumer, err := rabbitmq.NewConsumer(rabbitURL, "ex.domain.market", "q.qual.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
+	rpcConsumer, err := newConsumerFunc(rabbitURL, "ex.domain.market", "q.qual.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC Consumer: %w", err)
 	}

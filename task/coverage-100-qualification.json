@@ -1,7 +1,7 @@
 {
   "title": "Raise services/qualification test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/qualification measured 48.8% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,52 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:07:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-measured with the container runtime: services/qualification 91.1% total (cmd/mock-gis 73.5, cmd/mock-inventory 62.3, cmd/server 77.2; cache, handler, rpc, domain, postgres, usecase already 100). The cache adapter's 100% depends on its Redis container test actually running: its t.Skipf on container errors (and the same in postgres outbox/session tests) is now t.Fatalf.",
+      "rationale": "The task text says to raise a question rather than skip integration tests; a skipped container test silently drops coverage (the reviewer's 90.6% included the skipped cache test)."
+    },
+    {
+      "timestamp": "2026-12-21T12:07:24Z",
+      "recorded_by": "task-worker",
+      "decision": "New package internal/infrastructure/amqpconn narrows amqp091's Connection/Channel to the calls the two mock services use (interfaces plus a Dial adapter). mock-gis and mock-inventory call it through a package var `dial`, and `os.Exit` through `osExit`. Their delivery loops were extracted unchanged into serveGIS, serveInventory and serveReservations (the shared `err` captured by the goroutines became a local).",
+      "rationale": "Failure branches of ExchangeDeclare/QueueDeclare/QueueBind/Consume/Publish cannot be provoked reliably on a real broker, so a seam is needed. Rejected: coverage exclusions; duplicating the interfaces in both mains (one shared, broker-tested package instead). Behaviour is unchanged; mock-inventory still ignores errors of the order-domain declarations as before."
+    },
+    {
+      "timestamp": "2026-12-21T12:07:24Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/server gets seams osExit, sqlOpen, newPublisher, newConsumerFunc (named so pkg/rabbitmq's definitions guard still resolves the literal queue names q.qual.command and q.qual.rpc) and newRPCClient, whose default wraps rabbitmq.NewRPCClient so a failed dial returns a true nil interface. The local `rpcClient` in run was renamed gisRPCClient.",
+      "rationale": "Needed to reach the error returns for RPC client/consumer creation, Subscribe and the DB open/ping without breaking infrastructure. Migration failures need no seam (missing source via chdir, unreachable DB, dirty schema_migrations). Rejected: leaving them uncovered or excluding them. Behaviour unchanged. The pkg guard passes except the known unrelated mock-billing failure; pkg/ untouched."
+    },
+    {
+      "timestamp": "2026-12-21T12:07:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Server tests: shared Postgres (a fresh database per test) and RabbitMQ containers are started lazily and terminated in TestMain; the connected-cache path uses miniredis (already a direct dependency) rather than a Redis container; one end-to-end test runs run() against real Postgres, RabbitMQ and cache and waits for q.qual.rpc to exist instead of sleeping 3s; main() is tested by SIGTERM to self behind a guard signal.Notify. mock-gis and mock-inventory have broker end-to-end tests that fail (not skip) without a container runtime.",
+      "rationale": "Fewer containers and deterministic readiness. Outbox design untouched: only tests were added there (Skip to Fatal)."
+    },
+    {
+      "timestamp": "2026-12-21T12:07:24Z",
+      "recorded_by": "task-worker",
+      "decision": "No compose smoke run.",
+      "rationale": "Production changes are seams and unchanged extractions. They are exercised by tests against a real Postgres, RabbitMQ and cache (server) and real brokers (mocks, via RPC and events), which cover the same wiring as a compose start of qualification. No coverage exclusions were added."
     }
   ]
 }

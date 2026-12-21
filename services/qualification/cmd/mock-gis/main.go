@@ -10,6 +10,13 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/qualification/internal/infrastructure/amqpconn"
+)
+
+// Seams for tests: the process exit and the broker dialer.
+var (
+	osExit = os.Exit
+	dial   = amqpconn.Dial
 )
 
 func main() {
@@ -18,7 +25,7 @@ func main() {
 
 	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("Fatal error", "error", err)
-		os.Exit(1)
+		osExit(1)
 	}
 }
 
@@ -29,7 +36,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		url = "amqp://guest:guest@localhost:5672/"
 	}
 
-	conn, err := amqp.Dial(url)
+	conn, err := dial(url)
 	if err != nil {
 		return err
 	}
@@ -74,47 +81,50 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	logger.Info("Mock GIS Started. Waiting for RPC queries...")
 
-	go func() {
-		for d := range msgs {
-			inFootprint := true
-			var req struct {
-				Address struct {
-					City string `json:"city"`
-				} `json:"address"`
-			}
-			_ = json.Unmarshal(d.Body, &req)
-
-			if req.Address.City == "Nowhere" {
-				inFootprint = false
-			}
-
-			response := map[string]any{
-				"inFootprint": inFootprint,
-				"zoneId":      "ZONE_A",
-				"technology":  "GPON",
-			}
-			body, _ := json.Marshal(response)
-
-			err = ch.PublishWithContext(context.Background(),
-				"",        // default exchange
-				d.ReplyTo, // routing key = reply queue
-				false,
-				false,
-				amqp.Publishing{
-					ContentType:   "application/json",
-					CorrelationId: d.CorrelationId,
-					Body:          body,
-				})
-
-			if err != nil {
-				logger.Error("Failed to reply", "error", err)
-				_ = d.Nack(false, false)
-			} else {
-				_ = d.Ack(false)
-			}
-		}
-	}()
+	go serveGIS(ch, msgs, logger)
 
 	<-ctx.Done()
 	return nil
+}
+
+// serveGIS answers geography RPC queries until msgs is closed.
+func serveGIS(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog.Logger) {
+	for d := range msgs {
+		inFootprint := true
+		var req struct {
+			Address struct {
+				City string `json:"city"`
+			} `json:"address"`
+		}
+		_ = json.Unmarshal(d.Body, &req)
+
+		if req.Address.City == "Nowhere" {
+			inFootprint = false
+		}
+
+		response := map[string]any{
+			"inFootprint": inFootprint,
+			"zoneId":      "ZONE_A",
+			"technology":  "GPON",
+		}
+		body, _ := json.Marshal(response)
+
+		err := ch.PublishWithContext(context.Background(),
+			"",        // default exchange
+			d.ReplyTo, // routing key = reply queue
+			false,
+			false,
+			amqp.Publishing{
+				ContentType:   "application/json",
+				CorrelationId: d.CorrelationId,
+				Body:          body,
+			})
+
+		if err != nil {
+			logger.Error("Failed to reply", "error", err)
+			_ = d.Nack(false, false)
+		} else {
+			_ = d.Ack(false)
+		}
+	}
 }

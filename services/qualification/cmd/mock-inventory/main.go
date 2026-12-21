@@ -10,6 +10,13 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/qualification/internal/infrastructure/amqpconn"
+)
+
+// Seams for tests: the process exit and the broker dialer.
+var (
+	osExit = os.Exit
+	dial   = amqpconn.Dial
 )
 
 func main() {
@@ -18,7 +25,7 @@ func main() {
 
 	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("Fatal error", "error", err)
-		os.Exit(1)
+		osExit(1)
 	}
 }
 
@@ -29,7 +36,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		url = "amqp://guest:guest@localhost:5672/"
 	}
 
-	conn, err := amqp.Dial(url)
+	conn, err := dial(url)
 	if err != nil {
 		return err
 	}
@@ -74,32 +81,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	logger.Info("Mock Inventory Started. Waiting for RPC queries...")
 
-	go func() {
-		for d := range msgs {
-			response := map[string]any{
-				"free": 100, // Return 100 ports available
-			}
-			body, _ := json.Marshal(response)
-
-			err = ch.PublishWithContext(context.Background(),
-				"",        // default exchange
-				d.ReplyTo, // routing key = reply queue
-				false,
-				false,
-				amqp.Publishing{
-					ContentType:   "application/json",
-					CorrelationId: d.CorrelationId,
-					Body:          body,
-				})
-
-			if err != nil {
-				logger.Error("Failed to reply", "error", err)
-				_ = d.Nack(false, false)
-			} else {
-				_ = d.Ack(false)
-			}
-		}
-	}()
+	go serveInventory(ch, msgs, logger)
 
 	// Handle Inventory Reservation (Order Domain)
 	exchangeOrder := "ex.domain.order"
@@ -110,40 +92,71 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	msgsOrder, _ := ch.Consume(qOrder.Name, "", false, false, false, false, nil)
 
-	go func() {
-		for d := range msgsOrder {
-			logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
-
-			var req struct {
-				SagaID string `json:"sagaId"`
-			}
-			_ = json.Unmarshal(d.Body, &req)
-
-			// Always succeed
-			resp := map[string]string{
-				"orderId": req.SagaID,
-			}
-			body, _ := json.Marshal(resp)
-
-			err := ch.PublishWithContext(context.Background(),
-				exchangeOrder,
-				rabbitmq.EvtInventoryResourceReserved,
-				false,
-				false,
-				amqp.Publishing{
-					ContentType: "application/json",
-					Body:        body,
-				})
-
-			if err != nil {
-				logger.Error("Failed to publish reservation event", "error", err)
-			}
-			if err := d.Ack(false); err != nil {
-				logger.Error("Failed to Ack order command", "error", err)
-			}
-		}
-	}()
+	go serveReservations(ch, exchangeOrder, msgsOrder, logger)
 
 	<-ctx.Done()
 	return nil
+}
+
+// serveInventory answers resource-capacity RPC queries until msgs is closed.
+func serveInventory(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog.Logger) {
+	for d := range msgs {
+		response := map[string]any{
+			"free": 100, // Return 100 ports available
+		}
+		body, _ := json.Marshal(response)
+
+		err := ch.PublishWithContext(context.Background(),
+			"",        // default exchange
+			d.ReplyTo, // routing key = reply queue
+			false,
+			false,
+			amqp.Publishing{
+				ContentType:   "application/json",
+				CorrelationId: d.CorrelationId,
+				Body:          body,
+			})
+
+		if err != nil {
+			logger.Error("Failed to reply", "error", err)
+			_ = d.Nack(false, false)
+		} else {
+			_ = d.Ack(false)
+		}
+	}
+}
+
+// serveReservations answers reserve commands with a reserved event until msgs is closed.
+func serveReservations(ch amqpconn.Channel, exchangeOrder string, msgsOrder <-chan amqp.Delivery, logger *slog.Logger) {
+	for d := range msgsOrder {
+		logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
+
+		var req struct {
+			SagaID string `json:"sagaId"`
+		}
+		_ = json.Unmarshal(d.Body, &req)
+
+		// Always succeed
+		resp := map[string]string{
+			"orderId": req.SagaID,
+		}
+		body, _ := json.Marshal(resp)
+
+		err := ch.PublishWithContext(context.Background(),
+			exchangeOrder,
+			rabbitmq.EvtInventoryResourceReserved,
+			false,
+			false,
+			amqp.Publishing{
+				ContentType: "application/json",
+				Body:        body,
+			})
+
+		if err != nil {
+			logger.Error("Failed to publish reservation event", "error", err)
+		}
+		if err := d.Ack(false); err != nil {
+			logger.Error("Failed to Ack order command", "error", err)
+		}
+	}
 }
