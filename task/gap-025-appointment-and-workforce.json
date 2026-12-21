@@ -1,0 +1,35 @@
+{
+  "title": "Appointment Management and Work Force Management (TMF646, TMF697)",
+  "description": "New, grouped (technician scheduling and work orders, docs/ANALYSIS.md s.2.1 TMF646 and s.2.5 TMF697). First slice: offer and book an installation slot during ordering and create the field work order from it. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "TMF646 slot search and booking without double booking",
+      "done": false
+    },
+    {
+      "step": "Booked appointment creates a work order (TMF697) and a completion event",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

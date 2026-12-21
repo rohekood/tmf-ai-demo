@@ -1,0 +1,35 @@
+{
+  "title": "Assurance: Trouble Ticket, SLA and fallout handling (TMF621, TMF623)",
+  "description": "New, grouped (docs/ANALYSIS.md s.6 fallout, s.2.2; BROADBAND Assurance: SLA logic, Trouble Ticket creation on failure). First slice: open a TMF621 TroubleTicket when an order/service order fails or is held and resume on resolution; SLA clocks (TMF623) for B2B orders as the second part of this task or a later split. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Failed/held order creates a TroubleTicket with order context and resolution resumes the process",
+      "done": false
+    },
+    {
+      "step": "SLA clock on a ticket/order with breach event",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

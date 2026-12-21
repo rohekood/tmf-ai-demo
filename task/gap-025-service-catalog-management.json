@@ -1,0 +1,34 @@
+{
+  "title": "Service Catalog Management (TMF633): CFS/RFS specifications",
+  "description": "New. docs/ANALYSIS.md s.2.4 (TMF633) and docs/ANALYSIS_BROADBAND.md s.3.2 (CFS_HSI, RFS_GPON). First slice: read/write TMF633 ServiceSpecification with CFS/RFS relationships, seeded with the broadband specs, so order decomposition can map offerings to services. Resource catalog (TMF634) is part of gap-025-resource-allocation. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/service-catalog",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "TMF633 ServiceSpecification CRUD with CFS to RFS relationships persisted in PostgreSQL",
+      "done": false
+    },
+    {
+      "step": "Seed CFS_HSI and RFS_GPON from docs/ANALYSIS_BROADBAND.md s.3.2",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

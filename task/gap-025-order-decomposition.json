@@ -1,0 +1,36 @@
+{
+  "title": "Order Decomposition: product order items to service order items",
+  "description": "New. docs/ANALYSIS.md s.5 and docs/ANALYSIS_BROADBAND.md s.5.2 (TMF622 to TMF641). First slice: consume the order-created event from Order Management (gap-002), map each product order item to CFS/RFS via the service catalog and emit the decomposed service order commands; the mapping rules start with the Fiber 1G bundle. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/order-decomposition",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-002-order-management-step",
+    "gap-025-service-catalog-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the decomposition input/output events and record a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Fiber 1G bundle decomposes into CFS_HSI and RFS_GPON with a test",
+      "done": false
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": false
+    }
+  ],
+  "decisions": []
+}

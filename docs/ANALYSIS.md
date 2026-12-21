@@ -1,6 +1,8 @@
 # Analysis: New Product Order Flow
 
 ## 1. Goal & Scope
+> **Scope (decided 2026-12-21, owner answer D to Q1, task `gap-025-order-to-cash-scope`).** The ODA landscape in this document is a real **target** for this repository, not only a vision. `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` (up to Phase 5 checkout) is the **first slice** of it, and the tasks on the board (`task/`) are the **roadmap** for the rest. The component to status/task table in section 2.6 shows where each component stands. Order Management is a real TMF622 service (`gap-002-order-management-step`); the checkout saga keeps its three steps (inventory, payment, order).
+
 To define the end-to-end architecture for the "New Product Order" flow, strictly adhering to **TM Forum Open Digital Architecture (ODA)** standards. This analysis defines the required microservices, their interaction patterns, and the detailed sequence of events from Catalog Browsing to Resource Activation.
 
 ## 2. ODA Component Landscape
@@ -56,6 +58,42 @@ These components manage physical/logical resources.
 *   **Resource Inventory Management** `[TMF639]`: Tracks installed assets (Sim Card, Router).
 *   **Resource Pool Management** `[TMF691]`: Manages IP pools, VLANs, etc.
 *   **Work Force Management** `[TMF697]`: Manages field work orders (installation).
+
+### 2.6 Implementation status per component
+First slice = existing services and mocks; roadmap = board tasks (ids below are `task/<id>.json`). Grouped components share one first-slice task and may be split later.
+
+| Component | Status / board task |
+| :--- | :--- |
+| Product Order Capture & Validation (TMF622 capture, C002) | Exists: `services/pocv` (checkout saga) |
+| Shopping Cart Management (TMF663) | Exists: `services/shopping-cart` |
+| Product Offering Qualification (TMF679) | Exists: `services/qualification` |
+| Product Catalog Management (TMF620) | Exists: `services/product-catalog-management` |
+| Customer Management (TMF629), Party Management (TMF632) | Exists: `services/customer-management`, `services/party-management` |
+| Product Ordering Management (TMF622) | Board: `gap-002-order-management-step` (real service, saga keeps three steps) |
+| Pricing, Promotion Management (TMF677, campaigns), tax | Board: `gap-023-pricing-service`, `gap-023-tier-discounts-to-pricing`, `gap-023-tax-calculation` |
+| Mock billing (payment step of the saga) | Exists as mock (`mock-billing`); deployable via `gap-003-mock-billing-deployable`; real service in `gap-025-account-and-payment-management` |
+| Geographic Address Management (TMF673), Service Qualification (TMF645) | Mock `mock-gis` exists; new: `gap-025-geo-address-and-service-qualification` |
+| Resource Inventory (TMF639) | Mock `mock-inventory` exists; real service is a later split of `gap-025-resource-allocation` |
+| Product Configurator (C027), Policy Management (TMF644) | New: `gap-025-configurator-and-policy` |
+| Quote Management (TMF648), Quote (Sales) | New: `gap-025-quote-management` |
+| Credit Check (Sales) | New: `gap-025-credit-check` |
+| Recommendation Management (TMF680) | New: `gap-025-recommendation-management` |
+| Appointment Management (TMF646), Work Force Management (TMF697) | New: `gap-025-appointment-and-workforce` |
+| Agreement Management (TMF651) | New: `gap-025-agreement-management` |
+| Account Management (TMF666), Payment Management (TMF676), Payment Capture | New: `gap-025-account-and-payment-management` |
+| Rating (Billing) | New: `gap-025-rating` |
+| Customer Bill Management (TMF678), Invoicing | New: `gap-025-invoicing` |
+| Communication Management (TMF681), Loyalty Management (TMF658) | New: `gap-025-customer-engagement` |
+| Trouble Ticket Management (TMF621), SLA Management (TMF623), fallout | New: `gap-025-assurance-sla-and-fallout` |
+| Product Inventory Management (TMF637) | New: `gap-025-product-inventory-management` |
+| Service Catalog Management (TMF633) | New: `gap-025-service-catalog-management` |
+| Order Decomposition (ANALYSIS s.5) | New: `gap-025-order-decomposition` |
+| Service Ordering Management (TMF641), Service Order | New: `gap-025-service-ordering-management` |
+| Service Inventory Management (TMF638) | New: `gap-025-service-inventory-management` |
+| Service Activation (TMF640), Service Test (TMF653) | New: `gap-025-service-activation-and-test` |
+| Resource Allocation: Resource Ordering (TMF652), Resource Pool (TMF691), Resource Catalog (TMF634) | New: `gap-025-resource-allocation` |
+
+The four areas explicitly out of scope are listed in `docs/ANALYSIS_BROADBAND.md` s.1.1.
 
 ---
 

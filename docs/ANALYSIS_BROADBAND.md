@@ -19,6 +19,22 @@ This document serves as the canonical technical specification for the Fiber Inte
 | **Assurance** | SLA logic, Trouble Ticket creation on failure. | Network Fault Monitoring (NOC screens). |
 | **Billing** | Rating, Invoicing, Payment Capture. | Dunning/Collections process. |
 
+**Scope status (decided 2026-12-21, owner answer D to Q1, task `gap-025-order-to-cash-scope`).** Every "In Scope" item above is a real target for this repository. The vertical slice that exists today (catalog, party, customer, qualification, cart, POCV and the GIS/inventory/billing mocks, per `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` up to Phase 5 checkout) is the first slice; the board tasks are the roadmap. Component to status/task mapping: `docs/ANALYSIS.md` s.2.6.
+
+| In-scope item | Status / board task |
+| :--- | :--- |
+| Catalog, Qualification, Shopping Cart, Checkout/POCV | Exists (first slice) |
+| Recommender rules | `gap-025-recommendation-management` |
+| Credit Check | `gap-025-credit-check` |
+| Quote | `gap-025-quote-management` |
+| Order Decomposition | `gap-025-order-decomposition` |
+| Service Order | `gap-025-service-ordering-management` |
+| Resource Allocation | `gap-025-resource-allocation` |
+| SLA logic, Trouble Ticket creation on failure | `gap-025-assurance-sla-and-fallout` |
+| Rating | `gap-025-rating` |
+| Invoicing | `gap-025-invoicing` |
+| Payment Capture | `gap-025-account-and-payment-management` |
+
 ---
 
 # 2. Business Process Architecture (BPMN)

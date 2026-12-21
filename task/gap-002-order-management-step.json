@@ -65,6 +65,12 @@
       "recorded_by": "owner (rainoko), recorded by Claude",
       "decision": "Order step is a real TMF622 Order Management service, not a mock and not folded into POCV (owner answer D to Q1 on gap-025).",
       "rationale": "Owner chose the full order-to-cash landscape as target; a real order record is needed after checkout."
+    },
+    {
+      "timestamp": "2026-12-21T09:30:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Consistency check against gap-025 (answer D): already consistent; gap-002 is the Product Ordering row of docs/ANALYSIS.md s.2.6 and is the dependency of gap-025-order-decomposition, gap-025-product-inventory-management, gap-025-rating and gap-025-customer-engagement.",
+      "rationale": "No change to scope or checklist needed. Its description's checklist item 'service or mock' is superseded by the recorded decision (real service, no mock)."
     }
   ]
 }
