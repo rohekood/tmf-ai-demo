@@ -66,5 +66,5 @@
     ],
     "notes": "Coverage: shopping-cart 90.4% (main 89.6%), product-catalog-management 90.5% (main 90.5%), tests/e2e no statements; touched handler file 100%. vet/golangci-lint/gofmt clean on the three modules. Smoke on rebased head: catalog offering.create -> outbox PUBLISHED -> cart product_prices 49.90 EUR (recurring chosen over one_time 99 and usage 1); one_time fallback 10.00; usage-only offering dead-lettered (q.cart.catalog.sync.dlq=1); deleted event ignored; no panics. Board validated. pr-decision override: accept withdrawn solely for the go.work.sum churn (non-blocking finding 2 is blocking). Code, tests, coverage, board validation and mergeability otherwise re-confirmed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
