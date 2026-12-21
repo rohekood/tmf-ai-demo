@@ -1,0 +1,35 @@
+{
+  "title": "Fix main: guard scanner resolves const/var queue names",
+  "description": "Main is red: TestDefinitionsMatchConsumerTopology fails with 'consumer call pocv/cmd/mock-billing/main.go|billingQueue has a non-literal queue argument'. #277's scanner (pkg/rabbitmq/definitions_guard_test.go) was trial-merged before #289 landed services/pocv/cmd/mock-billing/main.go, which passes the package-level const billingQueue (\"q.mock.billing\") to newConsumerFunc. Teach the scanner to resolve an identifier bound to a package-level string constant (or a never-reassigned string-literal var) of the same package, so such queues are checked against definitions.json like literals, instead of growing the allowlist.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Scanner resolves package-level string const and never-reassigned string-literal var identifiers; local/shadowed/reassigned/computed identifiers are still flagged as dynamic",
+      "done": true
+    },
+    {
+      "step": "Self-tests in TestConsumerScannerDetectsSeams cover const, var, reassigned var, address-taken var, computed const, unknown and function-local identifiers",
+      "done": true
+    },
+    {
+      "step": "Detected queue set equals the pre-#277 set plus q.pocv.rpc and q.mock.billing",
+      "done": true
+    },
+    {
+      "step": "go test -race ./rabbitmq/, pkg coverage 100%, gofmt, vet, golangci-lint and scripts/check-modules-standalone.sh pass",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:50:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Resolve const and string-literal vars in the scanner rather than allowlisting billingQueue.",
+      "rationale": "Allowlisting duplicates the queue name and goes stale; resolution keeps q.mock.billing checked automatically. Shadowing is handled via ast Obj resolution (local declarations are not resolved); vars that are assigned or address-taken anywhere in the package are rejected. Cross-package or computed constants (prefix + x) are rejected and stay in the allowlist path."
+    }
+  ]
+}
