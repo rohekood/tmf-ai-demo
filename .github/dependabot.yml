@@ -70,11 +70,19 @@ updates:
     directory: /services/customer-management
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang
 
   - package-ecosystem: docker
     directory: /services/demo-ui/bff
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang
 
   - package-ecosystem: docker
     directory: /services/demo-ui/ui
@@ -85,23 +93,43 @@ updates:
     directory: /services/party-management
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang
 
   - package-ecosystem: docker
     directory: /services/pocv
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang
 
   - package-ecosystem: docker
     directory: /services/product-catalog-management
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang
 
   - package-ecosystem: docker
     directory: /services/qualification
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang
 
   - package-ecosystem: docker
     directory: /services/shopping-cart
     schedule:
       interval: weekly
+    ignore:
+      # The Go toolchain tag is GO_VERSION in the Dockerfiles and must track go.work
+      # (scripts/check-dockerfile-go-version.sh); bump go.work and the ARG together.
+      - dependency-name: golang

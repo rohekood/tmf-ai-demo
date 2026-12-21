@@ -1,5 +1,7 @@
 # Build Stage
-FROM golang:1.27.4 AS builder
+# Keep GO_VERSION equal to the go line in go.work (scripts/check-dockerfile-go-version.sh).
+ARG GO_VERSION=1.26.2
+FROM golang:${GO_VERSION} AS builder
 WORKDIR /workspace
 COPY pkg ./pkg
 COPY services/product-catalog-management ./services/product-catalog-management
