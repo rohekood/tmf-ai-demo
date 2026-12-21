@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:17:03Z",
@@ -45,5 +45,11 @@
       "decision": "Fixed small inaccuracies in place instead of filing follow-ups (F1/F3/F4 rows stale, 4.2/4.3 line numbers, compose lines, gitops PASSIVE_DECLARE count 7 not 8, golang:1.27.4, POCV one-active-saga-per-cart, UI 114/667).",
       "rationale": "All were small and the doc is the deliverable; tmf-gitops origin/main d28d0ff is identical in content to 061bcf9 so only the baseline commit changed there."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/analysis-current-state-reverify",
+    "pr_number": 280,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/280",
+    "pushed_at": "2026-12-21T10:17:21Z"
+  }
 }
