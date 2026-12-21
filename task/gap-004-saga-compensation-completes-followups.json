@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-004-saga-compensation-completes review",
+  "description": "Non-blocking findings from the review of gap-004-saga-compensation-completes (PR #342, https://github.com/rohekood/tmf-ai-demo/pull/342).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, services/pocv/cmd/mock-inventory",
+  "depends_on": [
+    "gap-004-saga-compensation-completes"
+  ],
+  "checklist": [
+    {
+      "step": "mock-inventory serveReservations treats every routing key other than release as a reserve command and publishes a reserved event; make the dispatch an explicit switch with an acked-and-logged default so a future extra binding cannot trigger a bogus reservation",
+      "done": false
+    },
+    {
+      "step": "Contract: cmd.inventory.resource.release (docs/interfaces/inventory.json) carries only sagaId and reason, no reserved resource id or resources list (reserve/reserved do not return one either); document that the provider keys the reservation by sagaId, or add the resource reference to the reserved event and release command before a real inventory is integrated",
+      "done": false
+    },
+    {
+      "step": "HandleInventoryReleased changes saga status with no outbox event or audit record (consistent with HandleInventoryFailed); decide whether FAILED transitions should emit a saga-failed event for the BFF/UI",
+      "done": false
+    },
+    {
+      "step": "HandleInventoryReleased does read-then-update without a lock or version check, like the other handlers; add optimistic locking or SELECT FOR UPDATE across saga handlers so concurrent redelivery cannot race",
+      "done": false
+    }
+  ]
+}

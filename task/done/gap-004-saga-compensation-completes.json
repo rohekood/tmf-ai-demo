@@ -1,0 +1,82 @@
+{
+  "title": "Complete saga compensation (inventory release consumed, saga ends FAILED)",
+  "description": "Major. HandlePaymentDeclined sets COMPENSATING and queues cmd.inventory.resource.release (services/pocv/internal/usecase/saga_lifecycle.go:152-177) but mock-inventory binds only reserve (CS s.4.2) and nothing sets FAILED afterwards, so a declined checkout stays COMPENSATING forever and the reserved port is never released (docs/design/04 s.2/4.3, services/pocv/docs/ARCHITECTURE.md:56-58). Plausible root cause of the e2e Test3 timeout 'Timeout waiting for compensation' (tests/e2e/e2e_test.go:409), not yet investigated; Test3 investigation is item 5 of go-format-lint-baseline-followups, so coordinate rather than duplicate. Source: docs/analysis/GAP_ANALYSIS.md GAP-004. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, services/pocv/cmd/mock-inventory",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-001-saga-id-mismatch",
+    "gap-003-mock-billing-deployable"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test first: payment-declined saga ends FAILED after the release is processed and the port is released",
+      "done": true
+    },
+    {
+      "step": "mock-inventory consumes cmd.inventory.resource.release and replies; POCV handles the reply and sets FAILED",
+      "done": true
+    },
+    {
+      "step": "Re-run tests/e2e Test3_UnhappyPath_PaymentDeclined: pass, or record its remaining root cause in go-format-lint-baseline-followups notes/decisions if different",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (declined payment path)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:39:16Z",
+      "recorded_by": "task-worker",
+      "decision": "New reply event evt.inventory.resource.released ({\"sagaId\"}) added to pkg/rabbitmq/topics.go (one constant, rpc.go untouched); POCV sets a COMPENSATING saga FAILED on it and ignores it in any other state.",
+      "rationale": "The release command needs a confirmation to end the saga (docs/design/04 s.4.3 now documents it). Rejected: setting FAILED when the release command is queued (the old ARCHITECTURE.md diagram) because that never proves the port was released; a local constant in each service (drifts from the shared topics)."
+    },
+    {
+      "timestamp": "2026-12-21T13:39:16Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-inventory binds cmd.inventory.resource.release to its existing q.mock.inventory.order queue and serveReservations dispatches by routing key; no new queue and no change to the definitions guard (mock-inventory uses raw amqp channels, and POCV already receives the reply through its q.pocv.saga '#' binding).",
+      "rationale": "Smallest change: one extra QueueBind instead of a second consume loop. The mock is stateless, so 'port released' is the released event plus the log line."
+    },
+    {
+      "timestamp": "2026-12-21T13:39:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Test3 passes unchanged; it was extended to also assert the released event and the saga row FAILED. Its seeding already uses the real ProductOffering shape, so no seeding fix; recorded on go-format-lint-baseline-followups-followups.",
+      "rationale": "Fixing/testing the cart handler contract is that task's remaining scope."
+    },
+    {
+      "timestamp": "2026-12-21T13:39:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke was native (pocv + mock-inventory + mock-billing binaries against docker-run postgres/rabbitmq): saga seeded at INVENTORY with total 5000, reserved event published, observed IN_PROGRESS -> COMPENSATING -> FAILED in 2 s, release command logged by mock-inventory, no errors in pocv log. No UI/compose run: no user-visible UI change.",
+      "rationale": "Requested in the task brief; the compose recipe needs a shared lock and a UI adds nothing for a backend-only saga path."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-004-saga-compensation-completes",
+    "pr_number": 342,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/342",
+    "pushed_at": "2026-12-21T13:39:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:48:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/342",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: pkg TestDefinitions/TestConsumerScanner pass; pocv and qualification race tests 100% every package; gofmt, vet, golangci-lint (pkg, pocv, qualification, tests/e2e) clean; check-modules-standalone ok; e2e Test3 run locally PASS (release command, released event, FAILED asserted). mock-inventory is not scanned by the definitions guard (raw amqp) and POCV q.pocv.saga has a '#' binding on ex.domain.order, so the reply is received. Non-blocking findings tracked in gap-004-saga-compensation-completes-followups. Merge state UNSTABLE/MERGEABLE (checks pending); qualification-not-available-offers also touches services/qualification, expect a rebase conflict risk in mock-inventory only if it edits it. No UI surface, native smoke by worker is adequate."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:55:15Z",
+    "verdict": "merge",
+    "notes": "Trial-merged a2d447f with current origin/main (incl. #314 rpc.go): pocv and qualification go test -race -cover every package 100%; pkg rabbitmq tests incl. definitions guard pass; check-modules-standalone ok; board validator clean. Read POCV HandleInventoryReleased (only COMPENSATING -> FAILED, idempotent) and mock-inventory dispatch: only reserve and release keys are bound to q.mock.inventory.order, so the non-release-means-reserve default is a mock-only concern, correctly tracked as follow-up. No go.work.sum, no humanMergePaths touched (docker-compose.yml comment only). All 4 non-blocking findings have follow-up entries."
+  }
+}

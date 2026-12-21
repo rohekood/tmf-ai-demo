@@ -31,5 +31,11 @@
       "sagaId": "uuid",
       "reason": "string"
     }
+  },
+  "evt.inventory.resource.released": {
+    "description": "Reply to cmd.inventory.resource.release: the resource is free again. POCV ends the COMPENSATING saga FAILED.",
+    "payload": {
+      "sagaId": "uuid"
+    }
   }
 }

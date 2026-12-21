@@ -202,6 +202,24 @@ func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) 
 	return u.repo.Update(ctx, saga, events)
 }
 
+// HandleInventoryReleased completes the compensation: the provider confirmed the
+// reserved resource was released, so the COMPENSATING saga ends FAILED. A saga
+// in any other state (a redelivered reply, an unknown id) is left untouched.
+func (u *sagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID string) error {
+	saga, err := u.repo.Get(ctx, sagaID)
+	if err != nil || saga == nil {
+		return err
+	}
+
+	if saga.Status != domain.SagaStatusCompensating {
+		return nil // Idempotency
+	}
+
+	saga.Status = domain.SagaStatusFailed
+	saga.UpdatedAt = time.Now().UTC()
+	return u.repo.Update(ctx, saga, nil)
+}
+
 func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID string) error {
 	saga, err := u.repo.Get(ctx, sagaID)
 	if err != nil || saga == nil {

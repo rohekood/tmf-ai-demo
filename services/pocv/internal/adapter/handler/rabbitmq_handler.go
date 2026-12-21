@@ -37,6 +37,8 @@ func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) e
 		return h.HandlePaymentAuthorized(ctx, payload)
 	case rabbitmq.EvtPaymentTransactionDeclined:
 		return h.HandlePaymentDeclined(ctx, payload)
+	case rabbitmq.EvtInventoryResourceReleased:
+		return h.HandleInventoryReleased(ctx, payload)
 	case rabbitmq.EvtOrderManagementCreated:
 		return h.HandleOrderCreated(ctx, payload)
 	}
@@ -130,6 +132,18 @@ func (h *RabbitMQHandler) HandlePaymentDeclined(ctx context.Context, payload []b
 		return err
 	}
 	return nil
+}
+
+func (h *RabbitMQHandler) HandleInventoryReleased(ctx context.Context, payload []byte) error {
+	type InventoryReleasedEvent struct {
+		SagaID string `json:"sagaId"`
+	}
+	var evt InventoryReleasedEvent
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return nil
+	}
+
+	return h.useCase.HandleInventoryReleased(ctx, evt.SagaID)
 }
 
 func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte) error {

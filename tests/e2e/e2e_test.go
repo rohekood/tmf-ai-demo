@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -398,6 +399,9 @@ func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 	qComp, _ := ch.QueueDeclare("", false, true, true, false, nil)
 	_ = ch.QueueBind(qComp.Name, "cmd.inventory.resource.release", "ex.domain.order", false, nil)
 	msgsComp, _ := ch.Consume(qComp.Name, "", true, false, false, false, nil)
+	qReleased, _ := ch.QueueDeclare("", false, true, true, false, nil)
+	_ = ch.QueueBind(qReleased.Name, "evt.inventory.resource.released", "ex.domain.order", false, nil)
+	msgsReleased, _ := ch.Consume(qReleased.Name, "", true, false, false, false, nil)
 
 	// 3. Checkout
 	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
@@ -409,6 +413,31 @@ func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 	case <-time.After(60 * time.Second):
 		s.Fail("Timeout waiting for compensation")
 	}
+
+	// 4. Inventory confirms the release and the saga ends FAILED (not stuck COMPENSATING)
+	select {
+	case <-msgsReleased:
+	case <-time.After(60 * time.Second):
+		s.Fail("Timeout waiting for inventory release confirmation")
+	}
+	s.Eventually(func() bool {
+		return s.sagaStatusForCart(cartID) == "FAILED"
+	}, 30*time.Second, 500*time.Millisecond, "saga must end FAILED after the release is confirmed")
+}
+
+// sagaStatusForCart returns the status of the newest saga of a cart in the pocv database ("" if none).
+func (s *E2ESuite) sagaStatusForCart(cartID string) string {
+	u, err := url.Parse(s.dbURL)
+	s.Require().NoError(err)
+	u.Path = "/pocv"
+	conn, err := pgx.Connect(s.ctx, u.String())
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close(s.ctx) }()
+	var status string
+	if err := conn.QueryRow(s.ctx, "SELECT status FROM saga_instances WHERE cart_id = $1 ORDER BY created_at DESC LIMIT 1", cartID).Scan(&status); err != nil {
+		return ""
+	}
+	return status
 }
 
 func (s *E2ESuite) Test4_QualificationSession_VIPDiscount() {
