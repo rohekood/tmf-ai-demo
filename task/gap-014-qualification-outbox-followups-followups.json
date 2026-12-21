@@ -19,6 +19,14 @@
     {
       "step": "pkg/rabbitmq/definitions_guard_test.go only catches consumer calls whose callee is named NewConsumer, NewConsumerWithConnection or newConsumerFunc; a new wrapper name is skipped silently. Either detect any call to a function taking a rabbitmq consumer config/queue (type-based) or add a test that fails when a service imports pkg/rabbitmq consumer constructors under another name",
       "done": false
+    },
+    {
+      "step": "outbox_worker.go publish(): after a publish times out, ProcessBatch keeps looping and launches a goroutine per remaining claimed event (each queued behind the stalled call on the publisher mutex), and each goroutine sets stalled=false on return, so the flag can clear while others are still stuck. The leak is bounded by the batch size (10), not one goroutine as the comments claim. Stop the batch on the first abandoned publish (release the remaining claimed rows) and track in-flight calls with a counter instead of a bool; fix the comments",
+      "done": false
+    },
+    {
+      "step": "outbox_worker.go markPublished/release are conditional only on id (and status for release), not on still holding the lease: a worker whose lease expired and was reclaimed can release the new holder's claim (causing a duplicate delivery). Harmless today (at-least-once, idempotent consumers) but add AND lease_until = <claimed value> (or a claim token) to both statements and a test",
+      "done": false
     }
   ]
 }
