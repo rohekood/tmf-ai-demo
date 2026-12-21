@@ -1,7 +1,7 @@
 {
   "title": "Publish qualification events through a transactional outbox",
   "description": "Major (documented MUST). docs/ARCHITECTURE.md s.3.1 and docs/architecture/POSTGRES_STANDARDS.md s.3 require every state change to be accompanied by an outbox event in the same transaction. Qualification saves the session (services/qualification/internal/usecase/check_eligibility.go:200) and then publishes evt.qual.checked directly (:215-224); there is no outbox_events table in its migrations and failure-path session-save errors are discarded (:122, _, _ =). A crash between save and publish loses the event. Source: docs/analysis/GAP_ANALYSIS.md GAP-014. Severity/size/dependencies as in the gap index there.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -73,8 +73,16 @@
   "review": {
     "reviewed_at": "2026-12-21T00:41:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/251",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Qualification 90.5% (main 86.7%), all touched files 100% except cmd/server/main.go (pre-existing, coverage-100-qualification). Checks pass. Mutation (SaveResult as two separate statements) makes TestSaveResultAtomic fail. Clean merge-tree against origin/main. Non-blocking findings tracked in gap-014-qualification-outbox-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "scripts/rabbitmq/definitions.json",
+        "line": 311,
+        "severity": "blocking",
+        "summary": "q.qual.command and q.qual.rpc have no x-dead-letter-exchange argument, but since #249 (cd739c2) pkg/rabbitmq NewConsumer declares queues non-passively with x-dead-letter-exchange=<queue>.dlx, and docker-compose.yml does not set RABBITMQ_PASSIVE_DECLARE. services/qualification/cmd/server/main.go:146,157 use that consumer, so in compose the service fails at startup with PRECONDITION_FAILED (inequivalent arg x-dead-letter-exchange). Reproduced against a broker built from scripts/rabbitmq/Dockerfile on origin/main merged with this branch. Fix: add the DLX/DLQ exchanges, queues and bindings plus the dead-letter argument for q.qual.command and q.qual.rpc to definitions.json, as #249 did for the other 10 queues, and verify the qualification service starts in compose."
+      }
+    ],
+    "notes": "Qualification 90.5% (main 86.7%), all touched files 100% except cmd/server/main.go (pre-existing, coverage-100-qualification). Checks pass. Mutation (SaveResult as two separate statements) makes TestSaveResultAtomic fail. Clean merge-tree against origin/main. Non-blocking findings tracked in gap-014-qualification-outbox-followups. pr-decision override: the compose startup break is not caused by this diff (origin/main already has it after #249) but this PR is the second to land and the qualification consumer is unusable in compose until definitions.json is updated, so it must be fixed here. Verified otherwise: coverage 90.5%, gofmt/vet/golangci-lint clean, validate_tasks clean. Redelivery after committed-but-unacked save only produces DLQ noise (PK violation rolls back the transaction, no second session or event for the same SessionID); stays a follow-up."
+  },
+  "stage": "needs_work"
 }
