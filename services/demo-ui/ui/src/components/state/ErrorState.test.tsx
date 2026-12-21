@@ -8,16 +8,27 @@ describe('ErrorState', () => {
         render(<ErrorState subject="catalog" error={new Error('boom')} />);
         const el = screen.getByRole('alert');
         expect(el).toHaveTextContent('Failed to load catalog: boom');
-        expect(el).toHaveClass('card', 'state', 'state-error', 'state-page');
+        expect(el.parentElement).toHaveClass('card', 'state', 'state-error', 'state-page');
     });
 
-    it('reads "<Subject> not found" when there is no error', () => {
+    it('reads "<Subject> not found" as a status, not an alert, when there is no error', () => {
         render(<ErrorState subject="customer" />);
-        expect(screen.getByRole('alert')).toHaveTextContent('Customer not found');
+        expect(screen.getByRole('status')).toHaveTextContent('Customer not found');
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('lets an explicit message override the generated one', () => {
-        render(<ErrorState subject="catalog" message="Could not save" variant="card" />);
+    it('maps an HTTP 404 error to the not-found message', () => {
+        render(<ErrorState subject="catalog" error={{ message: 'Request failed with status code 404', response: { status: 404 } }} />);
+        expect(screen.getByRole('status')).toHaveTextContent('Catalog not found');
+    });
+
+    it('keeps other HTTP errors as load failures', () => {
+        render(<ErrorState subject="catalog" error={{ message: 'bad gateway', response: { status: 502 } }} />);
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load catalog: bad gateway');
+    });
+
+    it('needs no subject when an explicit message is given', () => {
+        render(<ErrorState message="Could not save" variant="card" />);
         expect(screen.getByRole('alert')).toHaveTextContent('Could not save');
     });
 
@@ -27,12 +38,14 @@ describe('ErrorState', () => {
         page.unmount();
         const card = render(<ErrorState subject="x" variant="card" />);
         expect(card.container.querySelector('svg')).toBeNull();
-        expect(screen.getByRole('alert')).toHaveClass('state-card');
+        expect(screen.getByRole('status').parentElement).toHaveClass('state-card');
     });
 
-    it('renders a recovery action', () => {
-        render(<ErrorState subject="x"><a href="/back">Back</a></ErrorState>);
-        expect(screen.getByRole('link', { name: 'Back' })).toBeInTheDocument();
+    it('renders a recovery action outside the live region', () => {
+        render(<ErrorState subject="x" error={new Error('boom')}><a href="/back">Back</a></ErrorState>);
+        const link = screen.getByRole('link', { name: 'Back' });
+        expect(link).toBeInTheDocument();
+        expect(screen.getByRole('alert')).not.toContainElement(link);
     });
 
     it('errorMessage treats a null error as not found', () => {

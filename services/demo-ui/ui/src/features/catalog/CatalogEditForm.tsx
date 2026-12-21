@@ -86,7 +86,7 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
 
             {formError && (
                 <div style={{ marginBottom: '1rem' }}>
-                    <ErrorState subject="catalog" message={formError} variant="card" />
+                    <ErrorState message={formError} variant="card" />
                 </div>
             )}
 

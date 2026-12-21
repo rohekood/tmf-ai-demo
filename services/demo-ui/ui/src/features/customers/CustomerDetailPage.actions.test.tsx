@@ -39,7 +39,7 @@ describe('CustomerDetailPage actions and empty states', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to load customer: boom')
         unmount()
         renderWith(undefined, null)
-        expect(screen.getByRole('alert')).toHaveTextContent('Customer not found')
+        expect(screen.getByRole('status')).toHaveTextContent('Customer not found')
     })
 
     it('uses a short party id when there is no party name, and shows empty sections', () => {

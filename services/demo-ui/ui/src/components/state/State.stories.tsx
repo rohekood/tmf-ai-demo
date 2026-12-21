@@ -35,7 +35,7 @@ export const ErrorCard: Story = {
     render: () => <ErrorState subject="customers" error={new Error('Network Error')} variant="card" />,
 };
 export const CustomMessageCard: Story = {
-    render: () => <ErrorState subject="catalog" message="Name is required" variant="card" />,
+    render: () => <ErrorState message="Name is required" variant="card" />,
 };
 
 export const EmptyCard: Story = {
@@ -54,5 +54,13 @@ export const EmptyBare: Story = {
         <div className="card">
             <EmptyState bare icon={<Package size={48} />} title="No categories found." />
         </div>
+    ),
+};
+
+export const Api404Page: Story = {
+    render: () => (
+        <ErrorState subject="catalog" error={{ message: 'Request failed with status code 404', response: { status: 404 } }}>
+            <Link to="/catalog/catalogs" className="btn btn-primary">Back to Catalogs</Link>
+        </ErrorState>
     ),
 };

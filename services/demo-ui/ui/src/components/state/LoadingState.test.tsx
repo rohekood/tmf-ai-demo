@@ -20,4 +20,9 @@ describe('LoadingState', () => {
         const { container } = render(<LoadingState subject="party" />);
         expect(container.querySelector('svg')).toHaveAttribute('width', '32');
     });
+
+    it('reads "Loading..." without a subject', () => {
+        render(<LoadingState />);
+        expect(screen.getByRole('status')).toHaveTextContent(/^Loading\.\.\.$/);
+    });
 });
