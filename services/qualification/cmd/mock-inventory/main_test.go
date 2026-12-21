@@ -224,6 +224,32 @@ func TestRun_ErrorsAtEachSetupStep(t *testing.T) {
 	}
 }
 
+// An early return from setup must leave no consumer running: a delivery put on
+// either consumer channel afterwards is never picked up or answered.
+func TestRun_EarlyReturnLeavesNoConsumerRunning(t *testing.T) {
+	for _, op := range []string{"exchange#2", "queue#2", "bind#2", "bind#3", "consume#2"} {
+		t.Run(op, func(t *testing.T) {
+			ch := newFakeChannel(op)
+			swapDial(t, &fakeConn{ch: ch}, nil)
+			if err := run(context.Background(), env(nil)); !errors.Is(err, errBoom) {
+				t.Fatalf("expected boom, got %v", err)
+			}
+			ack := &fakeAck{}
+			ch.msgs <- amqp.Delivery{Acknowledger: ack, ReplyTo: "reply"}
+			ch.orderMsgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: rabbitmq.CmdInventoryResourceReserve}
+			time.Sleep(100 * time.Millisecond)
+			if len(ch.msgs) != 1 || len(ch.orderMsgs) != 1 {
+				t.Fatalf("a consumer is still running: %d/%d deliveries left", len(ch.msgs), len(ch.orderMsgs))
+			}
+			ch.mu.Lock()
+			defer ch.mu.Unlock()
+			if len(ch.pubs) != 0 {
+				t.Fatalf("unexpected publishes: %v", ch.pubs)
+			}
+		})
+	}
+}
+
 func TestRun_DialAndChannelErrors(t *testing.T) {
 	swapDial(t, nil, errBoom)
 	if err := run(context.Background(), env(nil)); !errors.Is(err, errBoom) {
