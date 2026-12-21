@@ -243,12 +243,8 @@ func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 
-	var errCheck map[string]any
-	if json.Unmarshal(responseBytes, &errCheck) == nil {
-		if errMsg, ok := errCheck["error"].(string); ok {
-			http.Error(w, errMsg, http.StatusUnprocessableEntity)
-			return
-		}
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -288,12 +284,8 @@ func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var errCheck map[string]any
-	if json.Unmarshal(responseBytes, &errCheck) == nil {
-		if errMsg, ok := errCheck["error"].(string); ok {
-			http.Error(w, errMsg, http.StatusUnprocessableEntity)
-			return
-		}
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

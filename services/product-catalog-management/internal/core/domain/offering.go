@@ -53,7 +53,7 @@ type PriceAlteration struct {
 
 func (o *ProductOffering) Validate() error {
 	if o.Name == "" {
-		return ErrInvalidInput
+		return NewValidationError("name is required")
 	}
 
 	// Lifecycle Validation
@@ -61,16 +61,16 @@ func (o *ProductOffering) Validate() error {
 	case LifecycleStatusDraft, LifecycleStatusActive, LifecycleStatusRetired, LifecycleStatusSuspended, "Created": // Allow "Created" for initial state if used
 		// valid
 	default:
-		return ErrInvalidInput // Invalid status
+		return NewValidationError("lifecycleStatus is invalid")
 	}
 
 	// Price Validation
 	for _, p := range o.ProductOfferingPrice {
 		if p.Price.Value < 0 {
-			return ErrInvalidInput // Negative price
+			return NewValidationError("price must not be negative")
 		}
 		if p.Price.Unit == "" {
-			return ErrInvalidInput // Missing currency
+			return NewValidationError("price currency is required")
 		}
 	}
 

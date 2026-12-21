@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"tmf/pkg/rabbitmq"
 
 	"tmf/services/pocv/internal/core/domain"
 )
@@ -16,6 +17,28 @@ type mockSagaRepository struct {
 	create      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	get         func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	update      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
+	inTx        func(ctx context.Context, fn func(ctx context.Context) error) error
+	locked      int // GetForUpdate calls
+	inTxDepth   int
+	lockedOutTx int // GetForUpdate calls made outside InTx
+}
+
+// GetForUpdate reads through get, like Get, and records whether a transaction was open.
+func (m *mockSagaRepository) GetForUpdate(ctx context.Context, id string) (*domain.SagaInstance, error) {
+	m.locked++
+	if m.inTxDepth == 0 {
+		m.lockedOutTx++
+	}
+	return m.Get(ctx, id)
+}
+
+func (m *mockSagaRepository) InTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	m.inTxDepth++
+	defer func() { m.inTxDepth-- }()
+	if m.inTx != nil {
+		return m.inTx(ctx, fn)
+	}
+	return fn(ctx)
 }
 
 func (m *mockSagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {
@@ -358,6 +381,54 @@ func TestHandlePaymentDeclined(t *testing.T) {
 	}
 }
 
+func TestHandleInventoryReleased(t *testing.T) {
+	ctx := context.Background()
+	sagaID := "saga-123"
+
+	tests := []struct {
+		name        string
+		saga        *domain.SagaInstance
+		getErr      error
+		updateErr   error
+		wantUpdate  bool
+		wantStatus  domain.SagaStatus
+		expectError bool
+	}{
+		{name: "Compensating saga ends FAILED", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusCompensating},
+			wantUpdate: true, wantStatus: domain.SagaStatusFailed},
+		{name: "Already FAILED is a no-op (redelivery)", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusFailed}},
+		{name: "In-progress saga is left alone", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusInProgress}},
+		{name: "Unknown saga is ignored"},
+		{name: "Get Error", getErr: errors.New("db error"), expectError: true},
+		{name: "Update Error", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusCompensating},
+			updateErr: errors.New("db error"), wantUpdate: true, wantStatus: domain.SagaStatusFailed, expectError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var updated *domain.SagaInstance
+			var events []domain.OutboxEvent
+			repo := &mockSagaRepository{
+				get: func(ctx context.Context, id string) (*domain.SagaInstance, error) { return tt.saga, tt.getErr },
+				update: func(ctx context.Context, saga *domain.SagaInstance, ev []domain.OutboxEvent) error {
+					updated, events = saga, ev
+					return tt.updateErr
+				},
+			}
+			err := NewSagaUseCase(repo, nil).HandleInventoryReleased(ctx, sagaID)
+			if (err != nil) != tt.expectError {
+				t.Errorf("HandleInventoryReleased() error = %v, expectError %v", err, tt.expectError)
+			}
+			if (updated != nil) != tt.wantUpdate {
+				t.Fatalf("update called = %v, want %v", updated != nil, tt.wantUpdate)
+			}
+			if tt.wantUpdate && (updated.Status != tt.wantStatus || len(events) != 0) {
+				t.Errorf("status = %s events = %d, want %s and no events", updated.Status, len(events), tt.wantStatus)
+			}
+		})
+	}
+}
+
 func TestHandleOrderCreated(t *testing.T) {
 	ctx := context.Background()
 	sagaID := "saga-123"
@@ -632,4 +703,73 @@ func TestGetSaga_ResolvesAlias(t *testing.T) {
 	if got, err := uc.GetSaga(ctx, "none"); err != nil || got != nil {
 		t.Errorf("GetSaga(none) = %v, %v", got, err)
 	}
+}
+
+// TestDeclinedPaymentSagaEndsFailedAfterRelease walks the whole compensation:
+// a declined payment parks the saga in COMPENSATING and queues the release
+// command; only the provider's release confirmation moves it to FAILED.
+func TestDeclinedPaymentSagaEndsFailedAfterRelease(t *testing.T) {
+	ctx := context.Background()
+	stored := &domain.SagaInstance{ID: "saga-1", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment}
+	var queued []domain.OutboxEvent
+	repo := &mockSagaRepository{
+		get: func(ctx context.Context, id string) (*domain.SagaInstance, error) { return stored, nil },
+		update: func(ctx context.Context, saga *domain.SagaInstance, ev []domain.OutboxEvent) error {
+			stored = saga
+			queued = append(queued, ev...)
+			return nil
+		},
+	}
+	uc := NewSagaUseCase(repo, nil)
+
+	if err := uc.HandlePaymentDeclined(ctx, "saga-1"); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != domain.SagaStatusCompensating {
+		t.Fatalf("after decline status = %s, want COMPENSATING", stored.Status)
+	}
+	if len(queued) != 1 || queued[0].Topic != rabbitmq.CmdInventoryResourceRelease {
+		t.Fatalf("queued = %+v, want one release command", queued)
+	}
+
+	if err := uc.HandleInventoryReleased(ctx, "saga-1"); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != domain.SagaStatusFailed {
+		t.Fatalf("after release status = %s, want FAILED", stored.Status)
+	}
+}
+
+// Every saga step handler reads the saga with a row lock inside a transaction, so
+// a concurrent redelivery cannot race it.
+func TestSagaHandlers_LockSagaInsideTransaction(t *testing.T) {
+	ctx := context.Background()
+	handlers := map[string]func(*sagaUseCase) error{
+		"InventoryReserved": func(u *sagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") },
+		"InventoryFailed":   func(u *sagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") },
+		"PaymentAuthorized": func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") },
+		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") },
+		"InventoryReleased": func(u *sagaUseCase) error { return u.HandleInventoryReleased(ctx, "s") },
+		"OrderCreated":      func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s") },
+	}
+	for name, call := range handlers {
+		t.Run(name, func(t *testing.T) {
+			repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) {
+				return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress}, nil
+			}}
+			if err := call(NewSagaUseCase(repo, nil).(*sagaUseCase)); err != nil {
+				t.Fatal(err)
+			}
+			if repo.locked != 1 || repo.lockedOutTx != 0 {
+				t.Errorf("GetForUpdate calls = %d (outside a transaction: %d), want 1 inside InTx", repo.locked, repo.lockedOutTx)
+			}
+		})
+	}
+
+	t.Run("transaction error is returned", func(t *testing.T) {
+		repo := &mockSagaRepository{inTx: func(context.Context, func(context.Context) error) error { return errors.New("begin failed") }}
+		if err := NewSagaUseCase(repo, nil).HandleOrderCreated(ctx, "s"); err == nil {
+			t.Error("expected the transaction error")
+		}
+	})
 }

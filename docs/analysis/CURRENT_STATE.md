@@ -31,7 +31,7 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 > - #251: qualification events published through a transactional outbox with `FOR UPDATE SKIP LOCKED` (F8, 5.4, 8).
 > - #258: the cart's catalog price sync now reads the catalog's `{"productOffering": ...}` payload (F4 and 5.5 no longer hold); contract fixture `testdata/contracts/catalog/offering.created.json`.
 > - #263: every Go module builds standalone again (`scripts/check-modules-standalone.sh`, bff `go mod tidy`).
-> - Dependabot bumps (#217 to #243): Dockerfile builders are `golang:1.27.4` now, plus library bumps.
+> - Dependabot bumps (#217 to #243): Dockerfile builders were `golang:1.27.4` then (now `golang:1.26.7`, see GAP-032), plus library bumps.
 > - #244, #246, #248, #250, #252: shared demo-ui components extracted (app shell moved from `src/design-system/components/layout` to `src/components/layout`, `StatusBadge`, `LoadingState`/`ErrorState`, `PageHeader`, `SearchBar`/`DataTable`); 5.8 and 9.3 are re-measured.
 > - #212, #214, #216, #253 to #256, #259 to #262, #264 to #266, #268, #269, #271: analysis, gap and decision docs, harness settings and board tasks (no application code).
 > - Not changed by this pass: the per-service `docs/*.md` and `docs/design/*.md` claims (section 11, item 8).
@@ -110,8 +110,8 @@ Notes:
 - No Inventory, GIS, Billing, Order-Management or Pricing service exists; they are mocked or absent
   (see 6.4 and `docs/design/01_architecture_eda.md`, `docs/interfaces/{gis,inventory,billing}.json`).
 - All Go modules declare `go 1.26.2` (`go.work:1`, each `go.mod`). Dockerfiles build with
-  `golang:1.27.4` (e.g. `services/customer-management/Dockerfile:2`, bumped from 1.27.0 by Dependabot); the devcontainer has go1.26.3
-  (`go version`). Whether the `golang:1.27.4` tag exists is **[unverified]** (not pulled).
+  `golang:1.26.7` (`ARG GO_VERSION` in e.g. `services/customer-management/Dockerfile:3`, same major.minor as go.work, patch >= it); the devcontainer has go1.26.3
+  (`go version`). `golang:1.26.7` exists (`docker manifest inspect`).
 - Approximate Go size including tests (`find <dir> -name '*.go' | xargs cat | wc -l`): pkg 3.5k; services 3.4k (cart) to 10.0k (party) each.
 
 ### 2.1 Service transport model
@@ -329,7 +329,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
   (`product-catalog-management/internal/core/domain/events.go:58-60`, `offering.go:24,41-47`, serialised at `publisher/outbox_publisher.go:21`)
   and a shared contract fixture (`testdata/contracts/catalog/offering.created.json`) is tested from both services. Baseline text: the
   handler expected top-level `id` and `price.amount` and would have called `SyncOffering("", 0, "")`.
-- **Dead code:** `AddItemUseCase` (`usecase/add_item.go`) and `CartRepository.AddItem` which emits `evt.cart.updated` (`adapter/repository/cart_repo.go:19-48`) have no caller outside tests;
+- **Dead code (shopping-cart part since removed by `coverage-100-shopping-cart`; the references below describe the state when this analysis was written):** `AddItemUseCase` (`usecase/add_item.go`) and `CartRepository.AddItem` which emits `evt.cart.updated` (`adapter/repository/cart_repo.go:19-48`) have no caller outside tests;
   `HandleUpdatePrice` is marked "(Deprecated/Internal)" and not subscribed (`rabbitmq_handler.go:58`; `cmd.cart.price.update` has no consumer);
   `qualification_client.go:112` carries a `// Deprecated:` helper. The plan's separate Pricing service (`docs/plans/FINAL_IMPLEMENTATION_PLAN.md` Phase 3.2) was not built; pricing comes from the qualification session.
 - **Auth:** none. **Tests:** handler, use-case, repository, RPC client tests; coverage 90.4% at `e10b43c` (89.6% in the first baseline run).
@@ -449,7 +449,7 @@ Known environment issues on the remote Podman host (BuildKit, init-script bind m
 ### 7.2 Dockerfiles
 
 Multi-stage Go builds into `gcr.io/distroless/static-debian12`, non-root (`services/*/Dockerfile`); UI is node:26-slim -> nginx:stable (`services/demo-ui/ui/Dockerfile:2,19`).
-Go builder tag `golang:1.27.4` is newer than the workspace `go 1.26.2`.
+Go builder tag `golang:1.26.7` has the same major.minor as the workspace `go 1.26.2` (patch >= it, enforced by `scripts/check-dockerfile-go-version.sh`).
 
 ### 7.3 Helm (`releases/charts/`)
 
@@ -547,7 +547,7 @@ Every module except `pkg` is below the 100% bar, so the Go gate still fails on m
 Dead or unreachable code found by reading (no tool-based dead-code scan was run **[unverified: no `deadcode`/`staticcheck -U1000` run]**):
 
 - customer-management: `cmd.customer.patch` binding without handler (5.1); tracing middleware disabled.
-- shopping-cart: `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
+- shopping-cart (`AddItemUseCase`, `CartRepository.AddItem` and `evt.cart.updated` since deleted; `HandleUpdatePrice`/`UpdatePriceUseCase` remain): `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
 - pocv: unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain events; SQL migrations never run; `HandleOrderCreated` unreachable in production.
 - `tests/e2e/test_output.log` and `antigravity_context.md` (an AI-tool context dump at the repo root) are committed artefacts.
 - `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
@@ -576,7 +576,7 @@ Not verified (static reading only, or not done):
 
 1. Compose stack behaviour, RabbitMQ topology at startup (F3), any browser flow; compose was not run in the `e10b43c` re-verification.
 2. F2 and F5 (and the F7 gitops side) are conclusions from code and manifests; none was reproduced on a running stack.
-3. `golang:1.27.4` image availability; Flux rendering of tmf-gitops (`flux build` not run, no cluster credentials); the state of the live dev cluster.
+3. `golang:1.26.7` image build; Flux rendering of tmf-gitops (`flux build` not run, no cluster credentials); the state of the live dev cluster.
 4. Whether duplicate replies occur on `query.catalog.offering.get` (5.3).
 5. (Resolved) The e2e Test3 failure no longer occurs (9.4). Open instead: why `TestUseCase_PartyEvent_DeletionInitiated_NoCustomer` fails in the full customer-management package run (9.2); not investigated, it is test-order dependent.
 6. (Resolved) The sidebar `/debug` link is conditional only on `isAuthenticated`, not on a role (`Sidebar.tsx:123-131`); no role exists in the BFF, so the API side is open to any authenticated user.

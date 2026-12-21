@@ -29,6 +29,13 @@ type SagaRepository interface {
 	GetActiveByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error)
 	Create(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	Get(ctx context.Context, id string) (*domain.SagaInstance, error)
+	// GetForUpdate is Get that locks the saga row (SELECT ... FOR UPDATE) until the
+	// surrounding transaction from InTx ends, so concurrent handlers of the same
+	// saga run one after the other.
+	GetForUpdate(ctx context.Context, id string) (*domain.SagaInstance, error)
+	// InTx runs fn in one database transaction; the context passed to fn carries it,
+	// so every repository call made with that context joins it.
+	InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	Update(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	// CreateAlias records aliasID as another id under which sagaID can be queried.
 	// It is idempotent.
@@ -47,6 +54,7 @@ type SagaUseCase interface {
 	HandleInventoryFailed(ctx context.Context, sagaID string) error
 	HandlePaymentAuthorized(ctx context.Context, sagaID string) error
 	HandlePaymentDeclined(ctx context.Context, sagaID string) error
+	HandleInventoryReleased(ctx context.Context, sagaID string) error
 	HandleOrderCreated(ctx context.Context, sagaID string) error
 	GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error)
 }

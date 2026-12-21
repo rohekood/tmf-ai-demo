@@ -17,6 +17,7 @@ import { useNotification } from '../../design-system/components/common/Toast';
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { useQueryClient } from '@tanstack/react-query';
+import { saveErrorMessage } from '../../lib/saveError';
 import './PartyListPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { SearchBar } from '../../components/list/SearchBar';
@@ -101,9 +102,9 @@ export default function PartyListPage() {
                     checkDeletionStatus(id);
                 },
                 onError: (err: unknown) => {
-                    const axiosErr = err as { response?: { status?: number; data?: string } };
+                    const axiosErr = err as { response?: { status?: number } };
                     if (axiosErr.response?.status === 409) {
-                        showToast(axiosErr.response.data || 'Cannot delete: party has linked customers.', 'error');
+                        showToast(saveErrorMessage(err, 'Cannot delete: party has linked customers.'), 'error');
                     } else {
                         showToast(`Failed to initiate deletion: ${(err as Error).message}`, 'error');
                     }

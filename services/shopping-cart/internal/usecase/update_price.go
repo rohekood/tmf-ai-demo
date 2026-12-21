@@ -64,7 +64,7 @@ func (u *updatePriceUseCase) UpdatePrice(ctx context.Context, cmd ports.UpdateCa
 			ID:        uuid.New().String(),
 			Topic:     rabbitmq.EvtCartSessionPriced,
 			Payload:   eventPayload,
-			Status:    "PENDING",
+			Status:    domain.OutboxStatusPending,
 			CreatedAt: time.Now().UTC(),
 		},
 	}

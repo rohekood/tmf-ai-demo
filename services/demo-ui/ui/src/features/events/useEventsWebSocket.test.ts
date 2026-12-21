@@ -51,7 +51,7 @@ describe('useEventsWebSocket', () => {
     it('sends the JWT as a subprotocol, never in the URL, and no client id', async () => {
         const { result } = renderHook(() => useEventsWebSocket())
         await flush()
-        expect(last().protocols).toEqual(['access_token.jwt'])
+        expect(last().protocols).toEqual(['tmf.v1', 'access_token.jwt'])
         expect(last().url).toMatch(/\/ws\/events$/)
         expect(last().url).not.toContain('jwt')
         act(() => last().onopen!())

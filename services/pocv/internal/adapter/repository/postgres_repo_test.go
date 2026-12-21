@@ -363,3 +363,35 @@ func TestSagaRepository_Update_SaveError(t *testing.T) {
 		t.Error("expected save error when table is missing")
 	}
 }
+
+func TestSagaRepository_GetForUpdate_And_InTx(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	db.Create(&SagaTable{ID: "lock-1", CartID: "cart-lock", CurrentStep: "INVENTORY", Status: "IN_PROGRESS", CreatedAt: time.Now(), UpdatedAt: time.Now()})
+
+	err := repo.InTx(ctx, func(ctx context.Context) error {
+		if _, ok := DBFromContext(ctx); !ok {
+			t.Error("InTx must hand fn a context carrying the transaction")
+		}
+		got, err := repo.GetForUpdate(ctx, "lock-1")
+		if err != nil || got == nil || got.ID != "lock-1" {
+			t.Errorf("GetForUpdate = %v, %v", got, err)
+		}
+		missing, err := repo.GetForUpdate(ctx, "missing")
+		if err != nil || missing != nil {
+			t.Errorf("GetForUpdate(missing) = %v, %v", missing, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSagaRepository_GetForUpdate_DBError(t *testing.T) {
+	repo := NewSagaRepository(setupPrivateTestDB(t)) // no tables at all
+	if _, err := repo.GetForUpdate(context.Background(), "x"); err == nil {
+		t.Error("expected a database error")
+	}
+}

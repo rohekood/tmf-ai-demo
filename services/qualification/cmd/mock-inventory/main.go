@@ -98,6 +98,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("bind order queue: %w", err)
 	}
 
+	// Compensation: the release command shares the order queue, serveReservations
+	// tells the two commands apart by routing key.
+	if err := ch.QueueBind(qOrder.Name, rabbitmq.CmdInventoryResourceRelease, exchangeOrder, false, nil); err != nil {
+		return fmt.Errorf("bind release command: %w", err)
+	}
+
 	msgsOrder, err := ch.Consume(qOrder.Name, "", false, false, false, false, nil)
 	if err != nil {
 		return fmt.Errorf("consume order queue: %w", err)
@@ -137,34 +143,50 @@ func serveInventory(ch amqpconn.Channel, msgs <-chan amqp.Delivery, logger *slog
 	}
 }
 
-// serveReservations answers reserve commands with a reserved event until msgs is closed.
+// serveReservations answers the order-domain commands until msgsOrder is
+// closed: a reserve command with a reserved event, a release command (the saga's
+// compensation) with a released event. The mock holds no state, so both always succeed.
 func serveReservations(ch amqpconn.Channel, exchangeOrder string, msgsOrder <-chan amqp.Delivery, logger *slog.Logger) {
 	for d := range msgsOrder {
-		logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
-
 		var req struct {
 			SagaID string `json:"sagaId"`
 		}
 		_ = json.Unmarshal(d.Body, &req)
 
-		// Always succeed
-		resp := map[string]string{
-			"orderId": req.SagaID,
+		var (
+			topic string
+			body  map[string]string
+			what  string
+		)
+		switch d.RoutingKey {
+		case rabbitmq.CmdInventoryResourceReserve:
+			topic, body, what = rabbitmq.EvtInventoryResourceReserved, map[string]string{"orderId": req.SagaID}, "reservation"
+			logger.Info("Received Inventory Reserve Command", "routing_key", d.RoutingKey)
+		case rabbitmq.CmdInventoryResourceRelease:
+			topic, body, what = rabbitmq.EvtInventoryResourceReleased, map[string]string{"sagaId": req.SagaID}, "release"
+			logger.Info("Received Inventory Release Command", "routing_key", d.RoutingKey, "sagaId", req.SagaID)
+		default:
+			// An extra binding must never trigger a bogus reservation: ack and move on.
+			logger.Warn("Ignoring unknown inventory command", "routing_key", d.RoutingKey)
+			if err := d.Ack(false); err != nil {
+				logger.Error("Failed to Ack order command", "error", err)
+			}
+			continue
 		}
-		body, _ := json.Marshal(resp)
+		payload, _ := json.Marshal(body)
 
 		err := ch.PublishWithContext(context.Background(),
 			exchangeOrder,
-			rabbitmq.EvtInventoryResourceReserved,
+			topic,
 			false,
 			false,
 			amqp.Publishing{
 				ContentType: "application/json",
-				Body:        body,
+				Body:        payload,
 			})
 
 		if err != nil {
-			logger.Error("Failed to publish reservation event", "error", err)
+			logger.Error("Failed to publish "+what+" event", "error", err)
 		}
 		if err := d.Ack(false); err != nil {
 			logger.Error("Failed to Ack order command", "error", err)

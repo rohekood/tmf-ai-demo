@@ -1,4 +1,6 @@
-FROM golang:1.27.4 AS builder
+# GO_VERSION: same major.minor as go.work, patch >= go.work (scripts/check-dockerfile-go-version.sh).
+ARG GO_VERSION=1.26.7
+FROM golang:${GO_VERSION} AS builder
 
 WORKDIR /workspace
 

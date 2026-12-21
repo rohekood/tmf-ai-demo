@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from coverage-100-product-catalog-management-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/325).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "coverage-100-product-catalog-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "BFF catalog handlers (services/demo-ui/bff/internal/transport/http/catalog_handlers.go ~L253 and ~L299) map every reply with an error field to 422, including code INTERNAL. Decide whether the BFF should read the new code field (INTERNAL -> 500, NOT_FOUND -> 404, CONFLICT -> 409) instead of always 422.",
+      "done": true
+    },
+    {
+      "step": "Domain validation returns bare sentinels (ErrInvalidInput from domain/*.go and usecases, no field-level detail), so the catalog edit form can only show 'invalid input'. This predates PR 325 (nothing wrapped them), but consider domain-authored detail (e.g. a ValidationError carrying 'name is required') that classifyError may pass through safely.",
+      "done": true
+    },
+    {
+      "step": "ALREADY_EXISTS is unreachable today (server-generated UUIDs, no unique constraint besides the PK); if a unique business key (e.g. catalog/spec name) is added, add a live test of the code.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF maps RPC reply code to HTTP: INVALID_INPUT 422, NOT_FOUND 404, ALREADY_EXISTS and CONFLICT 409, INTERNAL 502, missing/unknown code 422.",
+      "rationale": "INTERNAL is an upstream failure behind a gateway, so 502 rather than 500 (500 would imply a BFF bug); CONFLICT (spec in use) added to 409 since the service emits it; unknown code keeps the historic 422 for backward compatibility. Rejected: keeping a blanket 422."
+    },
+    {
+      "timestamp": "2026-12-21T13:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Added domain.ValidationError (via NewValidationError) with Is(ErrInvalidInput); classifyError passes through its detail only, e.g. 'invalid input: name is required'.",
+      "rationale": "A dedicated type keeps the pass-through safe: wrapped infrastructure text under a plain %w ErrInvalidInput is still stripped to the sentinel. Rejected: fmt.Errorf(\"%w: ...\") with classifyError printing err.Error(), which could leak wrapped DB text. The detail reaches the BFF unchanged because it forwards the reply error text."
+    },
+    {
+      "timestamp": "2026-12-21T13:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "ALREADY_EXISTS only documented as unreachable (service docs/ARCHITECTURE.md), no live test.",
+      "rationale": "No unique business key exists (server-generated UUIDs, only the PK), so no cheap way to trigger it through the use cases; the doc notes to add a live test when a unique key is introduced."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-product-catalog-management-followups-followups",
+    "pr_number": 351,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/351",
+    "pushed_at": "2026-12-21T13:59:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:03:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/351",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both modules 100% with -race and DB tests running; fmt/vet/golangci-lint/standalone-modules clean. classifyError: errors.As on *ValidationError (Error() is sentinel + domain-authored detail only; wrapped infra text never reachable); other paths unchanged. UI saveErrorMessage reads the body regardless of status, so 422/404/409/502 all show the service message ('internal error' for INTERNAL). Non-blocking findings tracked in the -followups-followups-followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:06:08Z",
+    "verdict": "merge",
+    "notes": "Read classifyError and all NewValidationError calls: details are fixed domain strings; only validateLifecycleTransition echoes status values (old from DB, new from caller), shown by the UI as React text, served text/plain via http.Error, so no markup risk; length bounding is tracked in the followups task. Trial-merged with origin/main: both modules 100% with -race and DB tests, standalone-modules clean, no go.work.sum or humanMergePaths in diff, board validator clean."
+  }
+}

@@ -343,13 +343,13 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-031 Dead code and committed artefacts
 - **Expected:** none stated; hygiene. 100% coverage rule makes dead code expensive.
-- **Actual:** cart `AddItemUseCase` and `CartRepository.AddItem` (`adapter/repository/cart_repo.go:19-48`), `HandleUpdatePrice` (`rabbitmq_handler.go:55`), POCV `ports.OrderRepository/EventPublisher/OrderUseCase`, `cmd.customer.patch` bound without handler (`customer-management/.../listener.go:69` and the `GetHandler` switch), `tests/e2e/test_output.log` (2026-02-07) and `antigravity_context.md` at the repo root (all carried from CS s.10; no dead-code tool was run).
+- **Actual:** cart `AddItemUseCase` and `CartRepository.AddItem` (`adapter/repository/cart_repo.go:19-48`; both since deleted, the shopping-cart part of `gap-031-dead-code-cleanup-general` is done, only `HandleUpdatePrice` remains), `HandleUpdatePrice` (`rabbitmq_handler.go:55`), POCV `ports.OrderRepository/EventPublisher/OrderUseCase`, `cmd.customer.patch` bound without handler (`customer-management/.../listener.go:69` and the `GetHandler` switch), `tests/e2e/test_output.log` (2026-02-07) and `antigravity_context.md` at the repo root (all carried from CS s.10; no dead-code tool was run).
 - **Impact:** noise; dead paths count in coverage gaps.
 - **Severity:** minor. **Size:** S. **Depends:** GAP-023. **Status:** carried, partly verified (`cmd.customer.patch` binding at `listener.go:69` read today).
 
 #### GAP-032 Dockerfile Go tag newer than `go.mod`
 - **Expected:** `.claude/harness.json` setup states Go 1.26.3 workspace.
-- **Actual:** `go 1.26.2` in `go.work`/`go.mod`; Dockerfiles use `golang:1.27.0` (e.g. `services/pocv/Dockerfile:2`). `docker manifest inspect golang:1.27.0` succeeded today, so the tag exists.
+- **Actual:** `go 1.26.2` in `go.work`/`go.mod`; Dockerfiles used `golang:1.27.0` when this was found (since fixed: they now build with `golang:1.26.7`, see `scripts/check-dockerfile-go-version.sh`).
 - **Impact:** images are built with a newer toolchain than development and CI-less local checks.
 - **Severity:** minor. **Size:** S. **Depends:** none. **Status:** verified (tag exists); no failure observed.
 
@@ -467,7 +467,7 @@ cd pkg && TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -coverpr
 grep -rn "AutoMigrate|SetMaxOpenConns|SetMaxIdleConns|app.current_user|x-dead-letter|AUTO_DECLARE" services pkg
 grep -rln 'gorm:"' services/*/internal/**/domain ; grep -rn "log\.Print|log\.Fatal" services
 grep -rn "order.management|TIMED_OUT|checkout.failed|pocv_checkout" --include=*.go .
-docker manifest inspect golang:1.27.0
+docker manifest inspect golang:1.26.7
 tmf-gitops: grep -n routingKey bindings.yaml ; grep x-dead-letter */queues.yaml   # read-only
 ```
 

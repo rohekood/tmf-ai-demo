@@ -20,5 +20,6 @@ const (
 	EvtPaymentTransactionDeclined   = "evt.payment.transaction.declined"
 	EvtInventoryResourceReserved    = "evt.inventory.resource.reserved"
 	EvtInventoryResourceFailed      = "evt.inventory.resource.failed"
+	EvtInventoryResourceReleased    = "evt.inventory.resource.released"
 	EvtOrderManagementCreated       = "evt.order.management.created"
 )

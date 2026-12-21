@@ -27,13 +27,12 @@ describe('getWebSocketUrl', () => {
     });
 
     it('derives ws host from the configured API origin', () => {
-        vi.stubEnv('VITE_API_BASE_URL', 'http://api.example.com:8080');
+        vi.stubEnv('VITE_API_URL', 'http://api.example.com:8080');
         expect(getWebSocketUrl()).toBe('ws://api.example.com:8080/ws/debug');
     });
 
     it('falls back to the page origin when no API config is set', () => {
         // jsdom default origin is http://localhost:3000
-        vi.stubEnv('VITE_API_BASE_URL', '');
         vi.stubEnv('VITE_API_URL', '');
         const url = getWebSocketUrl();
         expect(url).toMatch(/^ws:\/\/localhost(:\d+)?\/ws\/debug$/);

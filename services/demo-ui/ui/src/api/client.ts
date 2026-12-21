@@ -1,7 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { getRuntimeConfig } from '../config/runtime';
 
-// The BFF URL.
+// The API origin (API_URL); empty = same origin, proxied to the BFF by nginx.
 const baseURL = getRuntimeConfig().apiUrl || '';
 
 let authToken: string | null = null;
@@ -62,8 +62,26 @@ export const onLateAuthReady = (listener: (() => void) | null) => {
     lateAuthReadyListener = listener;
 };
 
-/** Forget a previous timeout so the next hold is a full, fresh one. */
+// The settled authentication state last passed to noteAuthState.
+let lastAuthState: boolean | null = null;
+
+/**
+ * Forget a previous timeout so the next hold is a full, fresh one. Also forgets
+ * the state noteAuthState last saw, so the next call counts as a transition.
+ */
 export const resetAuthTimeout = () => {
+    timedOut = false;
+    lastAuthState = null;
+};
+
+/**
+ * Report the settled authentication state. A change of it starts a new session,
+ * which forgets a previous session's timeout. Idempotent per state, so it is safe
+ * to call on every render (repeated or discarded renders change nothing).
+ */
+export const noteAuthState = (authenticated: boolean) => {
+    if (lastAuthState === authenticated) return;
+    lastAuthState = authenticated;
     timedOut = false;
 };
 
@@ -141,9 +159,6 @@ export const apiClient = axios.create({
 
 apiClient.interceptors.request.use(
     async (config) => {
-        if (typeof config.url === 'string' && config.url.startsWith('/api/api/')) {
-            config.url = config.url.replace('/api/api/', '/api/');
-        }
         await gate?.promise;
         if (authToken) {
             config.headers.Authorization = `Bearer ${authToken}`;

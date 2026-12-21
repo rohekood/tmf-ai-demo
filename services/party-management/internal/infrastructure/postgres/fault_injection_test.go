@@ -423,9 +423,9 @@ func TestOutboxWorker_ProcessEvent_MarkProcessedFailure(t *testing.T) {
 	NewOutboxWorker(NewOutboxRepository(f.DB), pub).processEvent(ctx, event)
 
 	assert.Equal(t, 1, published)
-	var stored domain.OutboxEvent
+	var stored outboxEventModel
 	require.NoError(t, db.First(&stored, "id = ?", event.ID).Error)
-	assert.Equal(t, domain.StatusPending, stored.Status)
+	assert.Equal(t, string(domain.StatusPending), stored.Status)
 }
 
 func TestSearchParties_ByStatus(t *testing.T) {
@@ -465,4 +465,13 @@ func TestSearchParties_IsLegalEntityWithoutOtherOrganizationCriteria(t *testing.
 	got, err = repo.SearchParties(ctx, map[string]any{"is_legal_entity": false, "status": org.Status})
 	require.NoError(t, err)
 	assert.Empty(t, got)
+}
+
+func TestOutboxRepository_SaveFailure(t *testing.T) {
+	f := newFaultDB(t)
+	f.arm(fault{op: "create", table: "outbox_events"})
+
+	ev := &domain.OutboxEvent{ID: uuid.NewString(), RoutingKey: "evt.fail", Payload: []byte(`{}`), Status: domain.StatusPending}
+	require.ErrorIs(t, NewOutboxRepository(f.DB).Save(context.Background(), ev), errInjected)
+	assert.True(t, ev.CreatedAt.IsZero(), "a failed save leaves the event untouched")
 }

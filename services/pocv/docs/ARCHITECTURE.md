@@ -30,6 +30,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.inventory.resource.failed` | `InventoryFailedEvt` | Inventory | Stock unavailable. |
 | `evt.payment.transaction.authorized` | `PaymentAuthorizedEvt` | Billing | Payment captured. |
 | `evt.payment.transaction.declined` | `PaymentDeclinedEvt` | Billing | Payment rejected. |
+| `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
 | `evt.order.management.created` | `OrderCreatedEvt` | ProductOrdering | Final order persisted. |
 
 #### Egress (Commands to Domains)
@@ -56,7 +57,7 @@ stateDiagram-v2
     AUTHORIZING_PAYMENT --> CREATING_ORDER: evt.payment.transaction.authorized
     AUTHORIZING_PAYMENT --> COMPENSATING_STOCK: evt.payment.transaction.declined
     
-    COMPENSATING_STOCK --> FAILED: cmd.inventory.resource.release sent
+    COMPENSATING_STOCK --> FAILED: evt.inventory.resource.released (reply to cmd.inventory.resource.release)
     
     CREATING_ORDER --> COMPLETED: evt.order.management.created
     CREATING_ORDER --> COMPENSATING_PAYMENT: evt.order.management.failed

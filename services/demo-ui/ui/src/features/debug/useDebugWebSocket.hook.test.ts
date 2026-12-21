@@ -52,7 +52,7 @@ describe('useDebugWebSocket', () => {
     it('connects with the JWT as a subprotocol and goes live on open', async () => {
         const { result } = renderHook(() => useDebugWebSocket())
         await flush()
-        expect(last().protocols).toEqual(['access_token.jwt'])
+        expect(last().protocols).toEqual(['tmf.v1', 'access_token.jwt'])
         expect(last().url).toMatch(/\/ws\/debug$/)
         act(() => last().onopen!())
         expect(result.current.status).toBe('live')
@@ -170,13 +170,11 @@ describe('useDebugWebSocket', () => {
 describe('getWebSocketUrl schemes and fallbacks', () => {
     it('uses wss when the page is https', () => {
         vi.stubGlobal('location', { protocol: 'https:', origin: 'https://app.example.com' })
-        vi.stubEnv('VITE_API_BASE_URL', '')
         vi.stubEnv('VITE_API_URL', '')
         expect(getWebSocketUrl()).toBe('wss://app.example.com/ws/debug')
     })
 
-    it('falls back to the API url when no base url is configured', () => {
-        vi.stubEnv('VITE_API_BASE_URL', '')
+    it('uses the configured API origin', () => {
         vi.stubEnv('VITE_API_URL', 'http://bff.example.com:9000')
         expect(getWebSocketUrl()).toBe('ws://bff.example.com:9000/ws/debug')
     })

@@ -35,7 +35,6 @@ describe('getRuntimeConfig', () => {
       AUTH0_CLIENT_ID: '',
       AUTH0_AUDIENCE: '',
       API_URL: '',
-      API_BASE_URL: '',
     };
 
     const cfg = getRuntimeConfig();
@@ -55,6 +54,35 @@ describe('getRuntimeConfig', () => {
     expect(cfg.auth0Domain).toBe('runtime.eu.auth0.com');
     expect(cfg.auth0ClientId).toBe('runtime-client');
     expect(cfg.auth0Audience).toBe('https://prod/api');
+  });
+});
+
+describe('getRuntimeConfig apiUrl is an origin, never a path', () => {
+  const w = window as MutableWindow;
+
+  afterEach(() => {
+    delete w.__APP_CONFIG__;
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['', ''],
+    ['/api', ''],
+    ['/api/', ''],
+    ['http://bff.example.com:8080', 'http://bff.example.com:8080'],
+    ['http://bff.example.com:8080/', 'http://bff.example.com:8080'],
+    ['http://bff.example.com/api', 'http://bff.example.com'],
+    ['https://bff.example.com/api/', 'https://bff.example.com'],
+  ])('normalises API_URL %j to %j so the /api paths cannot double-prefix', (raw, expected) => {
+    w.__APP_CONFIG__ = { API_URL: raw };
+    vi.stubEnv('VITE_API_URL', '');
+    expect(getRuntimeConfig().apiUrl).toBe(expected);
+  });
+
+  it('has no separate API_BASE_URL setting', () => {
+    w.__APP_CONFIG__ = { API_URL: 'http://a', API_BASE_URL: 'http://b' };
+    expect(getRuntimeConfig()).not.toHaveProperty('apiBaseUrl');
+    expect(getRuntimeConfig().apiUrl).toBe('http://a');
   });
 });
 

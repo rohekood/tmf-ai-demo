@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Menu } from 'lucide-react';
 import { useAuth } from '../../auth/context';
 import { DESKTOP_QUERY } from './breakpoint';
+import { AppChromeInertContext } from './appChromeInert';
 import './Layout.css';
 
 
@@ -15,6 +16,16 @@ export function Layout() {
     const toggleRef = useRef<HTMLButtonElement>(null);
     const mainRef = useRef<HTMLElement>(null);
     const wasOpen = useRef(false);
+
+    // Pages can ask for the app chrome (skip link, sidebar, header) to be inert while they show their own
+    // modal surface inside <main> (see appChromeInert.tsx). Counted, so requests may overlap.
+    const [chromeRequests, setChromeRequests] = useState(0);
+    const request = useCallback(() => {
+        setChromeRequests((n) => n + 1);
+        return () => setChromeRequests((n) => n - 1);
+    }, []);
+    const chromeContext = useMemo(() => ({ request }), [request]);
+    const chromeInert = isMobileMenuOpen || chromeRequests > 0;
 
     // Return focus to the toggle when the drawer closes (not on first render).
     useEffect(() => {
@@ -78,12 +89,13 @@ export function Layout() {
 
     return (
         <div className="layout">
-            <a href="#main-content" className="skip-link" onClick={skipToMain} inert={isMobileMenuOpen}>
+            <a href="#main-content" className="skip-link" onClick={skipToMain} inert={chromeInert}>
                 Skip to main content
             </a>
             <Sidebar
                 collapsed={isSidebarCollapsed}
                 mobileOpen={isMobileMenuOpen}
+                inert={chromeRequests > 0}
                 onToggleCollapse={toggleSidebarCollapse}
                 onClose={closeMobileMenu}
             />
@@ -93,7 +105,7 @@ export function Layout() {
                 className={`layout-main ${isSidebarCollapsed ? 'layout-main--collapsed' : ''}`}
                 inert={isMobileMenuOpen}
             >
-                <header className="layout-header">
+                <header className="layout-header" inert={chromeRequests > 0}>
                     <div className="layout-header-content">
                         <div className="layout-header-title">
                             {/* App branding, not the page heading — each page provides its own <h1>. */}
@@ -113,7 +125,9 @@ export function Layout() {
                     </div>
                 </header>
                 <main id="main-content" ref={mainRef} tabIndex={-1} className="layout-content">
-                    <Outlet />
+                    <AppChromeInertContext.Provider value={chromeContext}>
+                        <Outlet />
+                    </AppChromeInertContext.Provider>
                 </main>
                 {isMobileMenuOpen && (
                     <div

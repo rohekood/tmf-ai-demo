@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from coverage-100-shopping-cart-followups-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-shopping-cart-followups-followups (PR #320, https://github.com/rohekood/tmf-ai-demo/pull/320).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "coverage-100-shopping-cart-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Stale references to deleted code: docs/analysis/CURRENT_STATE.md (lines ~332, ~550), docs/analysis/GAP_ANALYSIS.md (~346) and docs/plans/03_cart_pricing_impl.md (~10) still cite shopping-cart cart_repo.go, add_item.go, AddItemUseCase and outbox_model.go; update them (gap-031-dead-code-cleanup-general should note the shopping-cart part is done).",
+      "done": true
+    },
+    {
+      "step": "Status literals PENDING/PUBLISHED are repeated as bare strings in shopping-cart usecase and worker code now that the Status* consts are gone; consider one shared const set in domain.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:12:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Added domain.OutboxStatusPending/OutboxStatusPublished in shopping-cart core/domain/outbox.go and used them in usecases and the outbox worker. The DAO gorm default tag stays a literal 'PENDING' (tags cannot hold consts) with a comment and a reflection test that fails if it drifts from the const.",
+      "rationale": "No shared outbox model exists in pkg/ (each service has its own), so a per-service domain const set is the narrowest fix. Rejected: a pkg/ shared const (shared area, other services' outbox models differ) and dropping the DB default (changes schema behaviour). Docs: annotated stale references as since-deleted rather than rewriting history."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-shopping-cart-followups-followups-followups",
+    "pr_number": 358,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/358",
+    "pushed_at": "2026-12-21T14:12:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:14:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/358",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs annotations verified against code (AddItemUseCase, CartRepository.AddItem, cart_repo.go, outbox_model.go gone; HandleUpdatePrice/UpdatePriceUseCase/EvtCartSessionPriced remain). No bare PENDING/PUBLISHED literals left in shopping-cart non-test code except the gorm tag, guarded by the reflection test. Shopping-cart tests -race 100% with DB tests run; gofmt/vet/golangci-lint/standalone-modules pass; no go.work.sum in diff. Non-blocking: test files still use bare literals (intentional pins)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:16:57Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main: shopping-cart go test -race -cover all packages 100% (DB tests ran), check-modules-standalone passes; no go.work.sum or humanMergePaths in diff; board validator run; docs annotations and reflection test on gorm default tag checked."
+  }
+}

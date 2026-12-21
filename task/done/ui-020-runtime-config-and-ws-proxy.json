@@ -1,0 +1,75 @@
+{
+  "title": "One runtime API base URL, and proxy /ws in the UI container",
+  "description": "services/demo-ui/ui/nginx.conf proxies only `/api/` (lines 4-10) and serves everything else as the SPA (:12-16): there is no `/ws/` location or Upgrade headers, so /ws/debug only works in docker compose if VITE_API_URL points at the BFF origin (UI_ANALYSIS F1, low; Kubernetes bypasses it through the ingress). The client rewrites `/api/api/` (api/client.ts:23-25) to paper over a base-URL double prefix, and two near-duplicate settings API_URL and API_BASE_URL (config/runtime.ts:27-28, chart deployment.yaml:35-37; docker-compose.yml:60,65) feed the axios base and the WebSocket (useDebugWebSocket.ts:23-28) (F12).\n\nSource: docs/analysis/UI_ISSUES.md (UI-020). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/nginx.conf, services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/config/runtime.ts, services/demo-ui/ui/src/features/debug/useDebugWebSocket.ts, releases/charts/demo-ui/templates/deployment.yaml",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401"
+  ],
+  "checklist": [
+    {
+      "step": "nginx.conf gets a `/ws/` location with proxy_http_version 1.1 and Upgrade/Connection headers (verify with the docker compose stack: Debug console connects)",
+      "done": true
+    },
+    {
+      "step": "Decide and record whether API_URL and API_BASE_URL are merged into one setting; if so update runtime.ts, the chart and docker-compose together",
+      "done": true
+    },
+    {
+      "step": "The `/api/api/` rewrite and its test are removed once the base URL cannot double-prefix (or its need is documented)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T14:18:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Merged API_BASE_URL into API_URL; API_URL is now an origin only (empty = the page's own origin). getRuntimeConfig strips a trailing slash and a trailing /api; apiBaseUrl removed from runtime.ts, config.js, the entrypoint script, the demo-ui chart (deployment.yaml, values.yaml: apiUrl default '' instead of '/api', apiBaseUrl dropped), README and docker-compose (demo-ui API_URL \"\", VITE_API_URL build arg dropped).",
+      "rationale": "The two settings fed the same origin (WebSocket used apiBaseUrl || apiUrl, axios used apiUrl), and the chart default apiUrl '/api' plus request paths that already start with /api was the real source of /api/api/. Normalising to an origin makes the double prefix impossible, so the interceptor rewrite and its test are removed (replaced by a test that the url is untouched, and table tests for the normalisation). Rejected: keeping API_BASE_URL as a path prefix (every call site already hardcodes /api). tmf-gitops still sets env.apiBaseUrl: '' in clusters/dev/release/apps/tmf-platform.yaml; it is now an unused value and harmless, to be dropped in a gitops follow-up."
+    },
+    {
+      "timestamp": "2026-12-21T14:18:46Z",
+      "recorded_by": "task-worker",
+      "decision": "nginx /ws/ location passes Host as $http_host (not $host), Origin, Sec-WebSocket-Protocol, Upgrade/Connection, HTTP/1.1, and a 1h read/send timeout. WS_ALLOWED_ORIGINS defaults left as they are; comments added in compose and the bff chart values.",
+      "rationale": "$host drops the port, so behind DEMO_UI_PORT/8088 the browser Origin (host:port) would not equal the Host the BFF sees and the same-origin check would fail; $http_host keeps them equal, so the nginx-served origin is the BFF's same origin on any port (verified: compose run on :8088, an origin absent from the default allowlist, got 101 tmf.v1). ARCHITECTURE s.3.2 says $host; the substance (pass Host through) holds, so the doc is unchanged. Rejected: widening the allowlist per port (brittle) or a wildcard (defeats the origin check)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-020-runtime-config-and-ws-proxy",
+    "pr_number": 371,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/371",
+    "pushed_at": "2026-12-21T14:19:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:22:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/371",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, yarn lint/lint:classes/build pass, dist grep empty, helm lint/template ok. tmf-gitops sets apiUrl \"\" and apiBaseUrl \"\" (unused now, harmless); ingress routes /ws to the BFF. $http_host only sets a header to a fixed upstream. Non-blocking findings tracked in ui-020-runtime-config-and-ws-proxy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:24:32Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass; dist grep empty; helm lint and template ok (API_URL \"\", no API_BASE_URL). Read runtime.ts, client.ts, nginx.conf, entrypoint, chart diff: apiUrl is normalised to an origin (trailing / and /api stripped), no remaining apiBaseUrl consumers, getWebSocketUrl gives ws/wss by page scheme and falls back to window.location.origin when empty. No go.work.sum, root yarn.lock or humanMergePaths in the diff. Board validator clean."
+  }
+}

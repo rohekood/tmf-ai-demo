@@ -79,7 +79,7 @@ func (u *manageItemsUseCase) RemoveItem(ctx context.Context, cartID, itemID stri
 			ID:        uuid.New().String(),
 			Topic:     rabbitmq.EvtCartSessionUpdated,
 			Payload:   eventPayload,
-			Status:    "PENDING",
+			Status:    domain.OutboxStatusPending,
 			CreatedAt: time.Now().UTC(),
 		},
 	}
@@ -171,7 +171,7 @@ func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qu
 			ID:        uuid.New().String(),
 			Topic:     rabbitmq.EvtCartSessionUpdated, // Subscribers (if any) get the full priced cart
 			Payload:   eventPayload,
-			Status:    "PENDING",
+			Status:    domain.OutboxStatusPending,
 			CreatedAt: time.Now().UTC(),
 		},
 	}

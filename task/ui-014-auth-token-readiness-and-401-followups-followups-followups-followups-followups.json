@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/350).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "noteAuthState writes module state during render, so a discarded render (e.g. a suspended transition) that saw a different settled state can set lastAuthState without committing; a later committed render with that state then skips the timeout reset. Very narrow (auth state is not normally rendered in transitions); consider moving to useSyncExternalStore-style state or accept and document.",
+      "done": false
+    },
+    {
+      "step": "A discarded render that clears timedOut and arms a gate has no committed effect to release it, so the gate can only end by its 15s timeout. Same narrow caveat as above; consider covering with a note or test.",
+      "done": false
+    },
+    {
+      "step": "Add an explicit test that logout after a gate timeout clears timedOut but does not arm a new hold (the #346 behaviour) at the client level, asserting no gate timer after the logout render.",
+      "done": false
+    }
+  ]
+}

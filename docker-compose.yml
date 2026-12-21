@@ -57,12 +57,12 @@ services:
         VITE_AUTH0_DOMAIN: ${VITE_AUTH0_DOMAIN}
         VITE_AUTH0_CLIENT_ID: ${VITE_AUTH0_CLIENT_ID}
         VITE_AUTH0_AUDIENCE: ${VITE_AUTH0_AUDIENCE}
-        VITE_API_URL: ${VITE_API_URL}
     environment:
       AUTH0_DOMAIN: ${VITE_AUTH0_DOMAIN}
       AUTH0_CLIENT_ID: ${VITE_AUTH0_CLIENT_ID}
       AUTH0_AUDIENCE: ${VITE_AUTH0_AUDIENCE}
-      API_URL: ${VITE_API_URL}
+      # Empty = same origin: the browser reaches the BFF through nginx (/api/ and /ws/).
+      API_URL: ""
       # Upstream host for the nginx /api proxy (see nginx.conf ${BFF_HOST}).
       BFF_HOST: bff
     container_name: tmf-demo-ui
@@ -92,7 +92,9 @@ services:
       - AUTH_ISSUER_MODE=${AUTH_ISSUER_MODE:-}
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-}
       # Exact browser origins allowed to open /ws/events and /ws/debug (the UI is served
-      # from another origin than the BFF). Add yours when DEMO_UI_PORT / DEV_UI_ORIGIN differ.
+      # from another origin than the BFF). nginx passes Host ($http_host, with the port), Origin
+      # and Sec-WebSocket-Protocol through, so the nginx-served origin is already the BFF's
+      # same origin; the list covers direct and dev-server origins (add yours if they differ).
       - WS_ALLOWED_ORIGINS=${WS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173,http://localhost:8088}
     depends_on:
       rabbitmq:
@@ -243,7 +245,7 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # Stand-in Inventory provider: qualification capacity query + POCV saga reservation.
+  # Stand-in Inventory provider: qualification capacity query + POCV saga reservation and release (compensation).
   mock-inventory:
     build:
       context: .

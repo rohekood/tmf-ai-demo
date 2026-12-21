@@ -1,5 +1,7 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { DebugMessage } from '../types';
 import { ArrowRight, Activity, Database, Terminal } from 'lucide-react';
+import { findMessageElement } from '../focusMessage';
 import './MessageFeed.css';
 
 interface MessageFeedProps {
@@ -8,7 +10,42 @@ interface MessageFeedProps {
     onSelect: (message: DebugMessage) => void;
 }
 
+/**
+ * A listbox with a roving tabindex: exactly one option is a tab stop (the active one), the arrow keys,
+ * Home and End move it, Enter/Space select. The listbox itself is not focusable; the tabbable option
+ * inside the scroll container also satisfies axe's scrollable-region-focusable.
+ */
 export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps) {
+    const [activeId, setActiveId] = useState<string | null>(null);
+    const feedRef = useRef<HTMLDivElement>(null);
+    // The option that has focus, and the ids as of the last commit, so that when it is evicted or
+    // filtered out we know where it was and can hand focus to its nearest surviving neighbour.
+    const focusedId = useRef<string | null>(null);
+    const prevIds = useRef<string[]>([]);
+
+    useLayoutEffect(() => {
+        const ids = messages.map((m) => m.id);
+        const lost = focusedId.current;
+        if (lost !== null && !ids.includes(lost) && !feedRef.current?.contains(document.activeElement)) {
+            const at = prevIds.current.indexOf(lost);
+            const alive = new Set(ids);
+            let next: string | undefined;
+            for (let d = 1; next === undefined && d < prevIds.current.length; d++) {
+                next = [prevIds.current[at - d], prevIds.current[at + d]].find((id) => id !== undefined && alive.has(id));
+            }
+            // Nothing from before survived (a burst replaced the whole list): keep the same position.
+            next ??= ids[Math.min(at, ids.length - 1)];
+            if (next === undefined) {
+                focusedId.current = null;
+            } else {
+                focusedId.current = next;
+                setActiveId(next);
+                findMessageElement(feedRef.current as HTMLElement, next)?.focus();
+            }
+        }
+        prevIds.current = ids;
+    }, [messages]);
+
     if (messages.length === 0) {
         return (
             <div className="message-feed empty">
@@ -18,22 +55,60 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
         );
     }
 
+    // The tab stop: the last item the user moved to, else the selection, else the first message.
+    const tabStopId = [activeId, selectedId].find((id) => messages.some((m) => m.id === id)) ?? messages[0].id;
+
+    const moveTo = (index: number, list: HTMLElement) => {
+        const target = messages[index];
+        setActiveId(target.id);
+        findMessageElement(list, target.id)?.focus();
+    };
+
+    const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, msg: DebugMessage, index: number) => {
+        const list = e.currentTarget.parentElement as HTMLElement;
+        const last = messages.length - 1;
+        switch (e.key) {
+            case 'Enter':
+            case ' ':
+                e.preventDefault();
+                onSelect(msg);
+                break;
+            case 'ArrowDown':
+                e.preventDefault();
+                moveTo(Math.min(index + 1, last), list);
+                break;
+            case 'ArrowUp':
+                e.preventDefault();
+                moveTo(Math.max(index - 1, 0), list);
+                break;
+            case 'Home':
+                e.preventDefault();
+                moveTo(0, list);
+                break;
+            case 'End':
+                e.preventDefault();
+                moveTo(last, list);
+                break;
+        }
+    };
+
     return (
-        <div className="message-feed" role="list" aria-label="Captured messages" tabIndex={0}>
-            {messages.map((msg) => (
+        <div className="message-feed" role="listbox" aria-label="Captured messages" ref={feedRef}>
+            {messages.map((msg, index) => (
                 <div
                     key={msg.id}
                     className={`feed-item ${msg.type} ${selectedId === msg.id ? 'selected' : ''}`}
                     data-message-id={msg.id}
-                    tabIndex={0}
-                    onClick={() => onSelect(msg)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onSelect(msg);
-                        }
+                    tabIndex={msg.id === tabStopId ? 0 : -1}
+                    onClick={() => {
+                        setActiveId(msg.id);
+                        onSelect(msg);
                     }}
-                    role="listitem"
+                    onFocus={() => { focusedId.current = msg.id; }}
+                    onBlur={(e) => { if (e.target.isConnected) focusedId.current = null; }}
+                    onKeyDown={(e) => onKeyDown(e, msg, index)}
+                    role="option"
+                    aria-selected={selectedId === msg.id}
                 >
                     <div className="feed-item-icon">
                         {msg.type === 'command' && <Terminal size={16} />}

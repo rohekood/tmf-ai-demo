@@ -17,6 +17,8 @@ type Client struct {
 	hub  *Hub
 	conn *websocket.Conn
 	send chan []byte
+	// stopExpiry cancels the close-at-token-expiry timer (nil in tests)
+	stopExpiry func() bool
 }
 
 // Hub maintains the set of active clients and broadcasts messages
@@ -129,7 +131,8 @@ func (h *Hub) Broadcast(msg any) {
 }
 
 // ServeWs handles websocket requests from peers
-// Validates JWT from Sec-WebSocket-Protocol header before upgrading
+// Validates JWT from Sec-WebSocket-Protocol header before upgrading (fails
+// closed when no validator is configured) and closes the socket at token expiry.
 func (h *Hub) ServeWs(w http.ResponseWriter, r *http.Request) {
 	if !h.upgrader.CheckOrigin(r) {
 		log.Printf("WebSocket /ws/debug rejected: origin %q not allowed", r.Header.Get("Origin"))
@@ -137,31 +140,21 @@ func (h *Hub) ServeWs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate JWT if validator is configured (the BFF always configures one)
-	var selectedProtocol string
-	if h.tokenValidator != nil {
-		var err error
-		if _, selectedProtocol, err = authenticateWS(r, h.tokenValidator); err != nil {
-			log.Printf("WebSocket connection rejected: %v", err)
-			http.Error(w, "Unauthorized: "+err.Error(), http.StatusUnauthorized)
-			return
-		}
+	// Fail closed: without a validator authenticateWS rejects every request.
+	claims, err := authenticateWS(r, h.tokenValidator)
+	if err != nil {
+		log.Printf("WebSocket connection rejected: %v", err)
+		http.Error(w, "Unauthorized: "+err.Error(), http.StatusUnauthorized)
+		return
 	}
 
-	// Create custom response header to confirm the selected protocol
-	var responseHeader http.Header
-	if selectedProtocol != "" {
-		responseHeader = http.Header{}
-		responseHeader.Set("Sec-WebSocket-Protocol", selectedProtocol)
-	}
-
-	conn, err := h.upgrader.Upgrade(w, r, responseHeader)
+	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Println(err)
 		return
 	}
 
-	client := &Client{hub: h, conn: conn, send: make(chan []byte, 256)}
+	client := &Client{hub: h, conn: conn, send: make(chan []byte, 256), stopExpiry: closeAtExpiry(conn, claims)}
 	client.hub.register <- client
 
 	// Allow collection of memory referenced by the caller by doing all work in
@@ -174,6 +167,9 @@ func (h *Hub) ServeWs(w http.ResponseWriter, r *http.Request) {
 // For the debug view, clients mostly just listen, but we keep this for pong handling.
 func (c *Client) readPump() {
 	defer func() {
+		if c.stopExpiry != nil {
+			c.stopExpiry()
+		}
 		c.hub.unregister <- c
 		_ = c.conn.Close()
 	}()

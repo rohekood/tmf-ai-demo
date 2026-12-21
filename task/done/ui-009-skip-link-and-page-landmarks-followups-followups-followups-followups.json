@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #343 (task ui-009-skip-link-and-page-landmarks-followups-followups-followups).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+  "depends_on": [
+    "ui-009-skip-link-and-page-landmarks-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Debug feed: every message is tabIndex=0 (up to 100 tab stops) and the MessageFeed list container is also tabIndex=0 (from #335), a double focus stop. Use a roving tabindex or a listbox/option pattern with one tab stop and arrow-key navigation; drop the container tabIndex",
+      "done": true
+    },
+    {
+      "step": "Debug console drawer (<=1024px): no aria-modal, inert on the rest or focus trap; Tab past Close leaves to the page chrome and Shift+Tab reaches the feed behind the scrim. Make the rest inert (or trap focus) while the drawer is open, as the app-shell drawer does",
+      "done": true
+    },
+    {
+      "step": "Debug console above 1024px: Close clears the selection and focus drops to BODY; return focus to the previously selected feed item (or the feed) on desktop too",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:57:21Z",
+      "recorded_by": "task-worker",
+      "decision": "MessageFeed is a role=listbox of role=option items with a roving tabindex (tab stop = last moved-to item, else the selection, else the first); no tabindex on the container.",
+      "rationale": "One tab stop, and the tabbable option inside the scroller satisfies axe scrollable-region-focusable. Rejected aria-activedescendant: it needs a focusable container, which is the double stop being removed. Arrows clamp at the ends (no wrap), plus Home/End."
+    },
+    {
+      "timestamp": "2026-12-21T13:57:21Z",
+      "recorded_by": "task-worker",
+      "decision": "While the drawer is open at <=1024px, inert the page header, filters and feed (not the drawer), driven by a matchMedia useSyncExternalStore so it follows viewport changes.",
+      "rationale": "Mirrors Layout's inert on .layout-main. Header included so Shift+Tab from the drawer cannot reach its Retry button. Rejected a focus trap: inert is simpler and also blocks clicks and AT."
+    },
+    {
+      "timestamp": "2026-12-21T13:57:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Close now returns focus to the selected feed item at every width; opening still only moves focus into the pane at <=1024px.",
+      "rationale": "The wide detail column is non-modal so selection must not steal focus, but Close removes the focused button and focus fell to BODY."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups",
+    "pr_number": 349,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/349",
+    "pushed_at": "2026-12-21T13:57:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:02:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/349",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Debug feed: when the focused option is evicted by the 100-message cap (or filtered out), focus drops to BODY (verified in a browser: focus on the 21st item, 110 new messages arrive). Move focus to the nearest remaining option, or keep the focus target stable"
+      },
+      {
+        "summary": "Debug console drawer (<=1024px): only the debug page's header, filters and feed are inert; Tab from the drawer Close still reaches the app-shell Skip link and nav links behind the scrim. Decide whether the drawer should also inert the app chrome (as Layout's own drawer does) or trap focus, and add a test"
+      },
+      {
+        "summary": "DebugConsolePage restores focus with an unescaped querySelector(`[data-message-id=\"${id}\"]`) while MessageFeed uses CSS.escape: use CSS.escape (or share one helper) in both"
+      }
+    ],
+    "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. 27 debug tests fail against merge-base code. Browser smoke at 769 and 1440: single tab stop, arrows/Home/End, Enter opens, Close restores focus, axe 0 violations; focus and roving stop survive new messages prepended."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:04:53Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with current origin/main (clean) in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass. Read MessageFeed.tsx and DebugConsolePage.tsx diffs: roving tabindex, inert on header/sidebar/feed only while narrow and drawer open, focus restored on Close. Follow-up 2 (app Skip link/nav reachable behind the scrim) is pre-existing: main had no inert at all, so this PR is a partial improvement, not a regression; follow-ups filed as board task. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator: no violations."
+  }
+}

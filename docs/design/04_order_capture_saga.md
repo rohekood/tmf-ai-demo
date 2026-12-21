@@ -29,6 +29,8 @@ sequenceDiagram
             Bill-->>POCV: evt.payment.transaction.declined
             Note over POCV: Compensating Transaction
             POCV->>Inv: cmd.inventory.resource.release (Undo Reserve)
+            Inv-->>POCV: evt.inventory.resource.released
+            Note over POCV: Saga FAILED
         end
         
     else Reservation Failed
@@ -90,11 +92,17 @@ If Payment fails, we must undo the Inventory reservation.
   "reason": "PaymentDeclined"
 }
 ```
+The saga stays `COMPENSATING` until Inventory confirms with **`evt.inventory.resource.released`** (`{"sagaId": "SAGA_1"}`); POCV then sets it `FAILED`. A confirmation for a saga that is not `COMPENSATING` (redelivery, unknown id) is ignored.
+
+**Reservation key**: the release command names no resource. The Inventory provider keys every reservation by `sagaId` (the reserve command carries the same `sagaId`), so `sagaId` alone identifies what to release, and releasing twice is harmless. A provider that needs its own reservation id must add it to `evt.inventory.resource.reserved` and `cmd.inventory.resource.release` (a contract change) before it is integrated.
+
+**Failure visibility**: a saga that ends `FAILED` (inventory failed, or compensation confirmed) emits no further event, just as `COMPLETED` does not. The BFF and UI learn the outcome by polling the saga status (`GET` saga by id), which reads the persisted `status`.
 
 ## 5. Idempotency
 Because RabbitMQ guarantees "At Least Once" delivery, the Orchestrator might receive `evt.inventory.resource.reserved` twice.
 *   **Requirement**: All Saga event handlers must be idempotent.
 *   **Implementation**: "If Saga is already in step `PAYMENT`, ignore the duplicate `evt.inventory.resource.reserved`."
+*   **Concurrency**: replies are consumed concurrently, so every handler runs in one transaction that reads the saga with `SELECT ... FOR UPDATE`, writes the new state and its outbox events, then commits. A concurrent duplicate waits for the lock and then takes the idempotent branch above.
 
 ## 6. Timeouts
 If a Saga stays in `PENDING` for > 5 minutes (e.g., Inventory never replies), a **Saga Monitor** background job will:

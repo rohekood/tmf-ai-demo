@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-party-management review",
+  "description": "Non-blocking findings from the review of PR #348 (https://github.com/rohekood/tmf-ai-demo/pull/348), task gap-018-domain-purity-party-management.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/party-management",
+  "depends_on": [
+    "gap-018-domain-purity-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Fix the pre-existing duplicate-key error (attachment_contents_pkey) when UpdateIndividual/UpdateOrganization resends an attachment's ContentData that is already stored (reproduced on origin/main: create with bytes, then update the same party unchanged). Delete or upsert the attachment_contents rows in updateSubResources, add a regression test, and then drop dropReseededContent from fault_injection_test.go so the update party_attachments insert fault is tested with bytes present",
+      "done": true
+    },
+    {
+      "step": "Child rows other than attachments get their generated id only on the persistence model (newIDIfEmpty in the *ToModel mappers), so the domain value keeps an empty ID after a write; attachments get it written back. Make this consistent (write generated ids back or document it) with a test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:16:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the attachment_contents duplicate key with an upsert (INSERT ... ON CONFLICT (id) DO UPDATE SET data) in updateSubResources.",
+      "rationale": "Rejected delete-then-insert of the contents rows: the stored ids are not known without a prior select, and an Internal attachment re-sent without bytes would lose its stored data. The upsert is one statement, keeps the party_attachments insert as the next statement so the existing fault test reaches its fault naturally, and dropReseededContent was removed."
+    },
+    {
+      "timestamp": "2026-12-21T14:16:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Write generated ids of all child rows back to the domain value in updateSubResources (newIDIfEmpty beside the PartyID link), and make the *ToModel mappers pure struct conversions.",
+      "rationale": "Rejected documenting the asymmetry: writing back matches attachments and the PartyID link already written back, and gives callers the stored ids. Mappers no longer generate ids so there is one place that does; the mapper generation test was replaced by TestCreate_WritesGeneratedChildIDsBack (create and update)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups",
+    "pr_number": 370,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/370",
+    "pushed_at": "2026-12-21T14:16:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:21:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/370",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: attachment_contents has no owner column and rows are never deleted, so contents orphan when an attachment is dropped or a party is deleted; an orphaned id can then be overwritten (and read) by any party that supplies it. The upsert cannot overwrite a live attachment of another party (party_attachments PK rolls back the transaction, probed), but the orphan hole exists.",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 533
+      },
+      {
+        "summary": "Non-blocking: GetOrganization does not call loadAttachmentContents while GetIndividual does, so organization attachment bytes are never returned (confirmed by probe).",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 177
+      }
+    ],
+    "notes": "Full party-management run with -race: all packages 100%, postgres tests ran (409 passes). gofmt, vet, golangci-lint, check-modules-standalone clean; no go.work.sum in diff (restored locally). Probes (temporary test, removed): a cross-party update reusing another party's attachment id fails with party_attachments_pkey and leaves the victim's bytes intact; an attachment re-sent without bytes keeps its stored data. Write-back aliasing: all callers pass the value they own and then publish it, so the events now carry the stored child ids; no surprises."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:25:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged origin/main in a throwaway worktree: party-management go test -race -cover all packages 100%, check-modules-standalone clean, board validator clean; no go.work.sum or humanMergePaths in diff. Read the diff. Orphan attachment_contents analysis: reading an orphan or any live content by an Internal refType + refId link without bytes was already possible on main (handlers.go DTO passes refType/refId through; loadAttachmentContents reads by RefID unscoped); the upsert only newly allows overwriting an unowned orphan row (a live attachment id is protected by party_attachments_pkey rollback), so no new tenant-data exposure; follow-up already filed in gap-018-domain-purity-party-management-followups-followups."
+  }
+}

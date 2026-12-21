@@ -132,6 +132,8 @@ describe('PartyListPage delete initiation errors', () => {
         const { onError } = del.mock.calls[0][1]
         onError({ response: { status: 409, data: 'Has customers' } })
         expect(showToast).toHaveBeenLastCalledWith('Has customers', 'error')
+        onError({ response: { status: 409, data: { error: 'Has customers (json)', correlationId: 'c1' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Has customers (json)', 'error')
         onError({ response: { status: 409 } })
         expect(showToast).toHaveBeenLastCalledWith('Cannot delete: party has linked customers.', 'error')
     })

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -116,8 +117,8 @@ func newFakeChannel(failOn string) *fakeChannel {
 	return &fakeChannel{failOn: failOn, msgs: make(chan amqp.Delivery, 4), orderMsgs: make(chan amqp.Delivery, 4), consumed: make(chan struct{}, 1)}
 }
 
-// fail reports errBoom when failOn is op (the first call) or "op#2" (the
-// second call, the order-domain declaration).
+// fail reports errBoom when failOn is op (the first call) or "op#N" (the Nth
+// call: #2 is the order-domain declaration, bind#3 the release binding).
 func (f *fakeChannel) fail(op string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -125,7 +126,7 @@ func (f *fakeChannel) fail(op string) error {
 		f.calls = map[string]int{}
 	}
 	f.calls[op]++
-	if f.failOn == op && f.calls[op] == 1 || f.failOn == op+"#2" && f.calls[op] == 2 {
+	if f.failOn == op && f.calls[op] == 1 || f.failOn == fmt.Sprintf("%s#%d", op, f.calls[op]) {
 		return errBoom
 	}
 	return nil
@@ -208,7 +209,7 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestRun_ErrorsAtEachSetupStep(t *testing.T) {
-	ops := []string{"exchange", "queue", "bind", "consume", "exchange#2", "queue#2", "bind#2", "consume#2"}
+	ops := []string{"exchange", "queue", "bind", "consume", "exchange#2", "queue#2", "bind#2", "bind#3", "consume#2"}
 	for _, op := range ops {
 		t.Run(op, func(t *testing.T) {
 			conn := &fakeConn{ch: newFakeChannel(op)}
@@ -254,8 +255,9 @@ func TestRun_DefaultsURLAndBindsQuery(t *testing.T) {
 	want := [][3]string{
 		{"q.mock.inventory.rpc", rabbitmq.QueryInventoryResourceCapacity, "ex.domain.market"},
 		{"q.mock.inventory.order", rabbitmq.CmdInventoryResourceReserve, "ex.domain.order"},
+		{"q.mock.inventory.order", rabbitmq.CmdInventoryResourceRelease, "ex.domain.order"},
 	}
-	if len(conn.ch.bound) != 2 || conn.ch.bound[0] != want[0] || conn.ch.bound[1] != want[1] {
+	if len(conn.ch.bound) != 3 || conn.ch.bound[0] != want[0] || conn.ch.bound[1] != want[1] || conn.ch.bound[2] != want[2] {
 		t.Fatalf("bindings = %v, want %v", conn.ch.bound, want)
 	}
 }
@@ -361,6 +363,60 @@ func TestServeReservations(t *testing.T) {
 			}
 			logs := buf.String()
 			if !strings.Contains(logs, "Received Inventory Reserve Command") {
+				t.Fatalf("missing receive log: %s", logs)
+			}
+			for _, want := range c.wantLogs {
+				if !strings.Contains(logs, want) {
+					t.Fatalf("missing %q in log: %s", want, logs)
+				}
+			}
+		})
+	}
+}
+
+func TestServeReservations_ReleaseReplies(t *testing.T) {
+	cases := []struct {
+		name, body, wantSaga string
+		publishErr, ackErr   error
+		wantLogs             []string
+	}{
+		{name: "confirms the release for the saga", body: `{"sagaId":"saga-9","reason":"PaymentDeclined"}`, wantSaga: "saga-9"},
+		{name: "malformed body yields an empty id", body: `not json`, wantSaga: ""},
+		{name: "publish failure is logged and the command still acked", body: `{"sagaId":"s"}`, wantSaga: "s",
+			publishErr: errBoom, wantLogs: []string{"Failed to publish release event"}},
+		{name: "ack failure is logged", body: `{"sagaId":"s"}`, wantSaga: "s",
+			ackErr: errBoom, wantLogs: []string{"Failed to Ack order command"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ch := newFakeChannel("")
+			if c.publishErr != nil {
+				ch.publishFn = func() error { return c.publishErr }
+			}
+			ack := &errAck{err: c.ackErr}
+			msgs := make(chan amqp.Delivery, 1)
+			msgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: rabbitmq.CmdInventoryResourceRelease, Body: []byte(c.body)}
+			close(msgs)
+			logger, buf := testLogger()
+
+			serveReservations(ch, "ex.domain.order", msgs, logger)
+
+			if len(ch.pubs) != 1 {
+				t.Fatalf("expected one event, got %d", len(ch.pubs))
+			}
+			p := ch.pubs[0]
+			if p.exchange != "ex.domain.order" || p.key != rabbitmq.EvtInventoryResourceReleased {
+				t.Fatalf("unexpected routing: %+v", p)
+			}
+			var resp map[string]string
+			if err := json.Unmarshal(p.msg.Body, &resp); err != nil || resp["sagaId"] != c.wantSaga {
+				t.Fatalf("response %s, err %v", p.msg.Body, err)
+			}
+			if ack.acks != 1 {
+				t.Fatalf("acks = %d", ack.acks)
+			}
+			logs := buf.String()
+			if !strings.Contains(logs, "Received Inventory Release Command") {
 				t.Fatalf("missing receive log: %s", logs)
 			}
 			for _, want := range c.wantLogs {
@@ -493,8 +549,62 @@ func TestRun_EndToEnd(t *testing.T) {
 		t.Fatal("no reserved event")
 	}
 
+	// Release command: the released event echoes the saga id.
+	qr, err := ch.QueueDeclare("", false, true, true, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.QueueBind(qr.Name, rabbitmq.EvtInventoryResourceReleased, "ex.domain.order", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	released, err := ch.Consume(qr.Name, "", true, false, false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.PublishWithContext(ctx, "ex.domain.order", rabbitmq.CmdInventoryResourceRelease, false, false,
+		amqp.Publishing{Body: []byte(`{"sagaId":"saga-e2e","reason":"PaymentDeclined"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case d := <-released:
+		if !strings.Contains(string(d.Body), "saga-e2e") {
+			t.Fatalf("unexpected event %s", d.Body)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no released event")
+	}
+
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("expected nil, got %v", err)
+	}
+}
+
+// A routing key that is neither reserve nor release (a future extra binding) is
+// acked and logged, never answered with a bogus reservation.
+func TestServeReservations_UnknownCommandIsAckedAndIgnored(t *testing.T) {
+	for _, ackErr := range []error{nil, errBoom} {
+		ch := newFakeChannel("")
+		ack := &errAck{err: ackErr}
+		msgs := make(chan amqp.Delivery, 1)
+		msgs <- amqp.Delivery{Acknowledger: ack, RoutingKey: "cmd.inventory.resource.audit", Body: []byte(`{"sagaId":"s"}`)}
+		close(msgs)
+		logger, buf := testLogger()
+
+		serveReservations(ch, "ex.domain.order", msgs, logger)
+
+		if len(ch.pubs) != 0 {
+			t.Fatalf("published %d events for an unknown command", len(ch.pubs))
+		}
+		if ack.acks != 1 {
+			t.Fatalf("acks = %d, want 1", ack.acks)
+		}
+		logs := buf.String()
+		if !strings.Contains(logs, "Ignoring unknown inventory command") || !strings.Contains(logs, "cmd.inventory.resource.audit") {
+			t.Fatalf("missing ignore log: %s", logs)
+		}
+		if ackErr != nil && !strings.Contains(logs, "Failed to Ack order command") {
+			t.Fatalf("missing ack failure log: %s", logs)
+		}
 	}
 }

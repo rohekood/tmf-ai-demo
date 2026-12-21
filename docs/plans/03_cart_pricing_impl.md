@@ -7,7 +7,7 @@
 
 - [ ] **Directory Structure**:
     - `internal/core/domain`: `Cart`, `CartItem`, `events.go`.
-    - `internal/adapter/repository`: `GormCartRepo`, `outbox_model.go`.
+    - `internal/adapter/repository`: `GormCartRepo`, `outbox_model.go` (as built: `postgres_repo.go` and `dao.go` with `OutboxTable`; `cart_repo.go`/`outbox_model.go` and `AddItemUseCase` no longer exist).
     - `internal/adapter/worker`: `outbox_worker.go` (Copy logic from product-catalog).
 - [ ] **Implement `AddCartItemUseCase`**:
     - Start Transaction.
