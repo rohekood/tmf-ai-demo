@@ -47,7 +47,7 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
         <form id="category-form" className="form-container" onSubmit={handleSubmit}>
             <fieldset disabled={isPending} style={{ border: 'none', padding: 0, margin: 0, display: 'contents' }}>
                 <div className="card form-section">
-                    <h3>Basic Information</h3>
+                    <h2>Basic Information</h2>
                     <div className="form-grid">
                         <div className="form-group">
                             <label htmlFor="name">Category Name</label>
@@ -87,7 +87,7 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                 </div>
 
                 <div className="card form-section">
-                    <h3>Hierarchy</h3>
+                    <h2>Hierarchy</h2>
                     <div className="form-group mb-3">
                         <label className="checkbox-label">
                             <input
@@ -124,7 +124,7 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                 </div>
 
                 <div className="card form-section">
-                    <h3>Validity Period</h3>
+                    <h2>Validity Period</h2>
                     <div className="form-grid">
                         <div className="form-group">
                             <label htmlFor="startDate">Start Date</label>

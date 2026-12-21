@@ -47,4 +47,20 @@ describe('PartyFormPage axe fixes', () => {
         renderForm();
         expect(screen.getByRole('button', { name: 'Create Party' })).toHaveClass('form-submit');
     });
+
+    it('names every text input through a label, not the placeholder alone', () => {
+        renderForm();
+        const adds = screen.getAllByRole('button', { name: /^add /i });
+        expect(adds.length).toBeGreaterThanOrEqual(6);
+        for (const add of adds) fireEvent.click(add);
+        const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="text"]'));
+        expect(inputs.length).toBeGreaterThan(10);
+        for (const input of inputs) {
+            expect(input.labels?.length, input.placeholder).toBeGreaterThan(0);
+        }
+        expect(new Set(inputs.map((i) => i.id)).size).toBe(inputs.length);
+        expect(screen.getByLabelText('Given Name *')).toBeInTheDocument();
+        expect(screen.getByLabelText('Role')).toHaveAttribute('placeholder', 'e.g. Employee, Next of Kin');
+        expect(screen.getByRole('group', { name: 'Party' })).toBeInTheDocument();
+    });
 });
