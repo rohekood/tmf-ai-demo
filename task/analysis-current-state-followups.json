@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:42:27Z",
@@ -41,5 +41,11 @@
       "decision": "Storybook cross-reference states the build was broken by #114 and repaired by #215 rather than only pointing at F2.",
       "rationale": "#215 is on main, so saying 'broken' alone would again contradict reality."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/analysis-current-state-followups",
+    "pr_number": 262,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/262",
+    "pushed_at": "2026-12-21T09:42:40Z"
+  }
 }
