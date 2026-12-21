@@ -1,0 +1,67 @@
+{
+  "title": "Raise pkg test coverage to 100%",
+  "description": "New requirement (user, 2026-12-20): 100% coverage of all code. pkg measured 0.0% (tests need testcontainers RabbitMQ) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg",
+  "skill": "go-test-coverage-validation",
+  "depends_on": [
+    "go-format-lint-baseline"
+  ],
+  "checklist": [
+    {
+      "step": "Re-measure with a container runtime available",
+      "done": true
+    },
+    {
+      "step": "Add tests until go tool cover reports 100.0% total",
+      "done": true
+    },
+    {
+      "step": "No coverage exclusions without a recorded decision",
+      "done": true
+    },
+    {
+      "step": "Lint/vet still clean",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Inject the dialer instead of using build tags or exclusions: RPCClient gets an unexported dial field (default amqp.Dial) and NewPublisher delegates to newPublisher(dial, url). Tests reach them through export_test.go (test-only, not in the public API).",
+      "rationale": "Error paths after a successful dial (channel pool exhausted, consumer channel failure, reconnect backoff, Close during reconnect) cannot be produced by a healthy broker through the public API. Real behaviour is still used: a DialConfig with ChannelMax makes the real broker connection refuse extra channels. Rejected: excluding those lines from coverage, or fakes of the whole amqp package."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "rabbitConsumer.Close now always closes a connection it dialed (errors.Join of channel and connection errors) instead of returning early when the channel close fails.",
+      "rationale": "The early return left the dialed connection open (leak) and left an error branch no real broker scenario can reach (amqp091 returns nil when closing an already-closed channel). Public API and success behaviour unchanged. Rejected: a fake channel interface only to cover the old branch."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "No coverage exclusions. Known gaps GAP-006 (no consumer reconnect, no DLQ) are not implemented; tests document current behaviour (nack with requeue=false drops the message, a consumer does not survive a lost connection) only where it is incidental.",
+      "rationale": "Task scope is coverage; reconnect and DLQ are separate tasks. Noted but not changed: RPCClient.reconnectLoop does not close the old connection when only the consumer channel was lost."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-pkg",
+    "pr_number": 247,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/247",
+    "pushed_at": "2026-12-20T23:59:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:03:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/247",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg tests run with -race -count=3 against real RabbitMQ testcontainers: all pass, 100.0% of statements, no flakiness. Build, vet, golangci-lint (0 issues) clean across all 9 modules; gofmt clean. Exported API of pkg/rabbitmq unchanged (go doc -all identical vs 4b01cf4); export_test.go is _test-only. Production changes verified: dial field defaults to amqp.Dial, NewPublisher delegates, Consumer.Close joins channel and conn errors and only closes a conn when ownsConn (no double close). No coverage-ignore comments or build tags. main has no pkg/ changes since base. Non-blocking findings filed in coverage-100-pkg-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:03:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran cd pkg && go test -race with coverage against real RabbitMQ testcontainers: pass, 100.0% of statements. Built and vetted all 9 go.work modules: clean. Read production diff (Consumer.Close joins channel and conn errors and closes only an owned conn; RPCClient.dial defaults to amqp.Dial; newPublisher delegates): correct. go doc -all ./rabbitmq identical to origin/main. Spot-checked consumer tests (timeout deadline, handler-error nack, close releases owned conn): meaningful assertions. validate_tasks.py clean. GitHub checks green, merge-tree with origin/main clean. Two sleep/leak follow-ups filed and non-blocking."
+  }
+}

@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -261,11 +262,10 @@ func topicPartsMatch(bindingParts, routingParts []string) bool {
 }
 
 func (c *rabbitConsumer) Close() error {
-	if err := c.channel.Close(); err != nil {
-		return err
-	}
+	err := c.channel.Close()
 	if c.ownsConn {
-		return c.conn.Close()
+		// Always release a connection we dialed, even if the channel could not be closed cleanly.
+		err = errors.Join(err, c.conn.Close())
 	}
-	return nil
+	return err
 }

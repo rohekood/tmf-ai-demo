@@ -17,6 +17,9 @@ func TestTopicMatches(t *testing.T) {
 		{name: "single wildcard mismatch", bindingKey: "cmd.cart.*.add", routingKey: "cmd.cart.item.fast.add", want: false},
 		{name: "hash wildcard", bindingKey: "evt.catalog.#", routingKey: "evt.catalog.offering.updated", want: true},
 		{name: "hash wildcard empty tail", bindingKey: "evt.catalog.#", routingKey: "evt.catalog", want: true},
+		{name: "single wildcard needs a word", bindingKey: "cmd.cart.*", routingKey: "cmd.cart", want: false},
+		{name: "literal needs a word", bindingKey: "cmd.cart.item", routingKey: "cmd.cart", want: false},
+		{name: "extra routing words", bindingKey: "cmd.cart", routingKey: "cmd.cart.item", want: false},
 		{name: "mismatch", bindingKey: "query.cart.get", routingKey: "query.cart.session.get", want: false},
 	}
 
@@ -80,5 +83,17 @@ func TestHandlerForRoutingKey_PrefersExactThenWildcard(t *testing.T) {
 	}
 	if !wildcardCalled {
 		t.Fatal("expected wildcard handler to be called")
+	}
+}
+
+func TestHandlerForRoutingKey_NoMatch(t *testing.T) {
+	consumer := &rabbitConsumer{handlers: []subscription{
+		{topic: "query.cart.get", handler: func(context.Context, []byte) error { return nil }},
+		{topic: "evt.cart.*", handler: func(context.Context, []byte) error { return nil }},
+	}}
+
+	h, ok := consumer.handlerForRoutingKey("cmd.order.create")
+	if ok || h != nil {
+		t.Fatalf("expected no handler, got ok=%v", ok)
 	}
 }
