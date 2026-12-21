@@ -68,6 +68,13 @@ describe('LocalAuthProvider', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
   });
 
+  it('ignores a returnTo that is not a same-origin path', async () => {
+    renderProvider();
+    await act(async () => { await seen.auth.loginWithRedirect({ appState: { returnTo: '//evil.com' } }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in as customer' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+  });
+
   it('shows an error and stays on the picker when the issuer fails', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503 } as Response);
     renderProvider();

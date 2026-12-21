@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
     configureAuthBridge,
     holdRequestsUntilAuthReady,
@@ -14,6 +14,14 @@ import { useAuth } from "../../auth/context";
  */
 export const AuthTokenSync = () => {
     const { getAccessTokenSilently, isAuthenticated, isLoading, loginWithRedirect } = useAuth();
+
+    // The authentication state the token was last synced for. When the session turns
+    // authenticated (in-page login) we hold requests during render, synchronously with
+    // the state change, instead of waiting for the effect below: passive effects can run
+    // after a request already left without the token. holdRequestsUntilAuthReady is
+    // idempotent, so repeated or discarded renders are harmless.
+    const [syncedFor, setSyncedFor] = useState<boolean | null>(null);
+    if (!isLoading && isAuthenticated && syncedFor !== true) holdRequestsUntilAuthReady();
 
     useEffect(() => {
         configureAuthBridge({
@@ -41,7 +49,10 @@ export const AuthTokenSync = () => {
             } else {
                 setAuthToken(null);
             }
-            if (!cancelled) markAuthReady();
+            if (!cancelled) {
+                setSyncedFor(isAuthenticated);
+                markAuthReady();
+            }
         };
         void getToken();
         return () => {

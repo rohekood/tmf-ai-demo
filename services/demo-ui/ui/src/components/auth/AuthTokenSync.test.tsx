@@ -11,6 +11,7 @@ vi.mock('../../auth/context', () => ({
     useAuth: () => mockUseAuth(),
 }));
 
+const holdSpy = vi.spyOn(clientApi, 'holdRequestsUntilAuthReady');
 const setAuthTokenSpy = vi.spyOn(clientApi, 'setAuthToken');
 const markReadySpy = vi.spyOn(clientApi, 'markAuthReady');
 const configureSpy = vi.spyOn(clientApi, 'configureAuthBridge');
@@ -73,6 +74,33 @@ describe('AuthTokenSync', () => {
         expect(markReadySpy).not.toHaveBeenCalled();
         await act(async () => resolve('t'));
         expect(markReadySpy).toHaveBeenCalled();
+    });
+
+    it('holds requests during the render that turns authenticated, before any effect runs', async () => {
+        mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
+        mockUseAuth.mockReturnValue(auth({ isAuthenticated: false }));
+        let heldAtSiblingRender = -1;
+        const Sibling = () => {
+            heldAtSiblingRender = holdSpy.mock.calls.length;
+            return null;
+        };
+        const { rerender } = render(<><AuthTokenSync /><Sibling /></>);
+        await act(async () => {});
+        holdSpy.mockClear();
+        mockUseAuth.mockReturnValue(auth({ isAuthenticated: true }));
+        rerender(<><AuthTokenSync /><Sibling /></>);
+        // The sibling renders after AuthTokenSync but before passive effects.
+        expect(heldAtSiblingRender).toBe(1);
+    });
+
+    it('does not re-hold once the token is synced for the authenticated session', async () => {
+        mockUseAuth.mockReturnValue(auth());
+        mockGetAccessTokenSilently.mockResolvedValue('tok');
+        const { rerender } = render(<AuthTokenSync />);
+        await waitFor(() => expect(markReadySpy).toHaveBeenCalled());
+        holdSpy.mockClear();
+        rerender(<AuthTokenSync />);
+        expect(holdSpy).not.toHaveBeenCalled();
     });
 
     it('ignores a token that resolves after unmount', async () => {

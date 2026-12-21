@@ -3,6 +3,7 @@ import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
 import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReason } from './context';
 import { getRuntimeConfig } from '../config/runtime';
 import { LocalAuthProvider } from './LocalAuthProvider';
+import { safeReturnTo } from './returnTo';
 
 const isSecureOrigin = () => {
   const host = window.location.hostname;
@@ -77,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // bouncing the user back to the login screen.
       cacheLocation="localstorage"
       useRefreshTokens={true}
+      // Same as the SDK default (replaceState, no reload) but the destination is validated.
+      onRedirectCallback={(appState) => window.history.replaceState({}, document.title, safeReturnTo(appState?.returnTo))}
     >
       <AuthBridge>{children}</AuthBridge>
     </Auth0Provider>
