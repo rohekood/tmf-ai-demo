@@ -1,7 +1,7 @@
 {
   "title": "Resolve category names to ids in qualification and drop the seed's literal-name workaround",
   "description": "Qualification passes the literal category string (default Fiber, UI filter names) to query.catalog.offering.by_category, so scripts/seed/seed-catalog.sh must put the names Internet and Fiber into the offering's categoryIds next to the category id. Decided in qualification-not-available-offers-followups-followups-followups: resolve names to ids inside services/qualification via the existing query.catalog.category.list RPC (short TTL cache), then query by id.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "Test first: qualification resolves a category name to its id through query.catalog.category.list and queries by_category with the id; unknown name yields Service Not Available; list failure is an error",
-      "done": false
+      "done": true
     },
     {
       "step": "Implement the resolver with a TTL cache in services/qualification (no product-catalog-management or pkg/rabbitmq change), keeping 100% coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "Drop the literal Internet/Fiber names from categoryIds in scripts/seed/seed-catalog.sh (and its test) and update docs",
-      "done": false
+      "done": true
     },
     {
       "step": "Compose smoke: an address qualifies against the seeded offering by category name",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:37:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Resolver is a decorator (rpc.CategoryResolvingCatalogClient) over the existing CatalogRPCClient, wired in cmd/server/main.go with a 30s TTL; the whole name->id list is cached, and an unknown name inside the TTL returns no offers without another RPC.",
+      "rationale": "Keeps the change inside services/qualification (no catalog or pkg/rabbitmq change). Rejected refresh-on-miss: every unknown filter name would hit the catalog on each request. Cost: a category created in the catalog shows up after at most 30s. Duplicate names: the first listed wins. Unknown name returns an empty offer list, so the existing use case yields Service Not Available; a list or decode failure is returned as an error (StatusError)."
+    },
+    {
+      "timestamp": "2026-12-21T23:37:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The seed now also creates a 'Fiber' category and the offering lists both category ids (and no names).",
+      "rationale": "Qualification defaults to category 'Fiber'; with only an 'Internet' category and names dropped, the default flow would resolve nothing and report Service Not Available. Rejected: changing the default to Internet (behaviour change outside the task)."
+    },
+    {
+      "timestamp": "2026-12-21T23:37:24Z",
+      "recorded_by": "task-worker",
+      "decision": "tests/e2e seedProductOffering now inserts Internet and Fiber category rows (fixed ids, ON CONFLICT DO NOTHING) and references their ids.",
+      "rationale": "It wrote literal names into category_ids, which the resolver no longer matches. Fixed ids keep the cached name->id map valid across the suite's repeated seeds."
+    },
+    {
+      "timestamp": "2026-12-21T23:37:24Z",
+      "recorded_by": "task-worker",
+      "decision": "UI filter: no change. services/demo-ui/ui only declares categoryFilter?: string[] in features/ordering/types.ts and never sets it, so no literal names are sent there; callers outside the UI (e2e, docs) pass names, which the resolver now handles.",
+      "rationale": "Nothing to change, so no follow-up needed."
     }
   ]
 }

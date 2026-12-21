@@ -293,12 +293,27 @@ func (s *E2ESuite) seedProductOffering(offeringID string, basePrice float64) {
 	// Create price JSONB
 	priceJSON := fmt.Sprintf(`[{"id": "%s", "name": "Monthly Fee", "description": "Standard monthly subscription", "priceType": "recurring", "price": {"value": %.2f, "unit": "EUR"}}]`, uuid.New().String(), basePrice)
 
+	// Qualification resolves a category name to its id, and offerings reference the id:
+	// seed an Internet and a Fiber category (the default) and list both ids on the offering.
+	// The ids are fixed and the insert idempotent: the resolver caches name to id, and tests
+	// seed repeatedly into one catalog.
+	internetID, fiberID := "e2e-category-internet", "e2e-category-fiber"
+	for id, name := range map[string]string{internetID: "Internet", fiberID: "Fiber"} {
+		_, err = conn.Exec(s.ctx, `
+			INSERT INTO categories (id, name, is_root, lifecycle_status, last_update)
+			VALUES ($1, $2, true, 'Active', now())
+			ON CONFLICT (id) DO NOTHING
+		`, id, name)
+		s.Require().NoError(err)
+	}
+	categoryIDs := fmt.Sprintf(`["%s", "%s"]`, internetID, fiberID)
+
 	// Insert product offering with price in JSONB column
 	_, err = conn.Exec(s.ctx, `
 		INSERT INTO product_offerings (id, name, description, lifecycle_status, is_bundle, is_sellable, product_offering_price, category_ids)
-		VALUES ($1, $2, $3, 'Active', false, true, $4::jsonb, '["Internet", "Fiber"]'::jsonb)
+		VALUES ($1, $2, $3, 'Active', false, true, $4::jsonb, $5::jsonb)
 		ON CONFLICT (id) DO NOTHING
-	`, offeringID, "Fiber Internet 1000", "High-speed fiber internet", priceJSON)
+	`, offeringID, "Fiber Internet 1000", "High-speed fiber internet", priceJSON, categoryIDs)
 	s.Require().NoError(err)
 
 	fmt.Printf("✅ Seeded product offering %s with base price %.2f EUR\n", offeringID, basePrice)

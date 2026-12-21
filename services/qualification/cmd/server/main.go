@@ -30,6 +30,9 @@ type rpcClient interface {
 	Close() error
 }
 
+// categoryCacheTTL bounds how long a category name to id mapping is reused.
+const categoryCacheTTL = 30 * time.Second
+
 // Seams for tests: the process exit and the infrastructure constructors.
 var (
 	osExit          = os.Exit
@@ -141,7 +144,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = catalogPricingRPCClient.Close() }()
 
-	catClient := rpc.NewCatalogRPCClient(catalogPricingRPCClient)
+	// Qualification passes category names (default "Fiber"); offerings reference category ids.
+	catClient := rpc.NewCategoryResolvingCatalogClient(rpc.NewCatalogRPCClient(catalogPricingRPCClient), catalogPricingRPCClient, categoryCacheTTL, time.Now)
 
 	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
