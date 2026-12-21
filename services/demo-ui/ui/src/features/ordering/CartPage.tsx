@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useRemoveCartItem } from './api';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
-import { EmptyState } from '../../design-system/components/common/EmptyState';
+import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { CART_ID_KEY } from './storage';
 import './ordering.css';

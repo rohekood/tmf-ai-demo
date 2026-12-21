@@ -1,17 +1,16 @@
 import { useState, useMemo, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
     getCoreRowModel,
     getFilteredRowModel,
     getSortedRowModel,
-    flexRender,
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
-import { Plus, Search, User, Building2, ChevronUp, ChevronDown, Eye, Edit, Trash2, Loader2 } from 'lucide-react';
-import { EmptyState } from '../../design-system/components/common/EmptyState';
+import { Plus, User, Building2, Eye, Edit, Trash2, Loader2 } from 'lucide-react';
+import { EmptyState } from '../../components/state/EmptyState';
 import { useParties, useDeleteParty, usePurgeParty } from './api';
 import { type PartyUnion, getPartyDisplayName, isIndividual } from './types';
 import { useNotification } from '../../design-system/components/common/Toast';
@@ -20,22 +19,20 @@ import { IconButtonArea } from '../../design-system/components/common/IconButton
 import { useQueryClient } from '@tanstack/react-query';
 import './PartyListPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
-import { LoadingState } from '../../components/state/LoadingState';
-import { ErrorState } from '../../components/state/ErrorState';
+import { SearchBar } from '../../components/list/SearchBar';
+import { DataTable } from '../../components/list/DataTable';
+import { useListSearch } from '../../hooks/useListSearch';
 
 const columnHelper = createColumnHelper<PartyUnion>();
 
 export default function PartyListPage() {
-    const [searchParams, setSearchParams] = useSearchParams();
-    const [searchTerm, setSearchTerm] = useState('');
+    const search = useListSearch({ urlParam: 'q' });
     const [sorting, setSorting] = useState<SortingState>([]);
     const [showDeleted, setShowDeleted] = useState(false);
     const queryClient = useQueryClient();
 
-    const searchQuery = searchParams.get('q') || '';
-
     const queryParams = {
-        ...(searchQuery ? { search: searchQuery } : {}),
+        ...(search.query ? { search: search.query } : {}),
         ...(!showDeleted ? { status: 'Active' } : {}),
     };
 
@@ -45,15 +42,6 @@ export default function PartyListPage() {
 
     const deleteMutation = useDeleteParty();
     const purgeMutation = usePurgeParty();
-
-    const handleSearch = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (searchTerm) {
-            setSearchParams({ q: searchTerm });
-        } else {
-            setSearchParams({});
-        }
-    };
 
     const { showToast } = useNotification();
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -252,21 +240,13 @@ export default function PartyListPage() {
                 }
             />
 
-            <div className="search-bar card" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <Search size={20} className="search-icon" />
-                <form style={{ display: 'contents' }} onSubmit={handleSearch}>
-                    <input
-                        type="text"
-                        placeholder="Search by name, ID, or identification..."
-                        className="search-input"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                    <button type="submit" className="btn btn-secondary">
-                        Search
-                    </button>
-                </form>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap', fontSize: '0.875rem', cursor: 'pointer' }}>
+            <SearchBar
+                value={search.term}
+                onChange={search.setTerm}
+                onSubmit={search.onSubmit}
+                placeholder="Search by name, ID, or identification..."
+            >
+                <label className="show-deleted">
                     <input
                         type="checkbox"
                         checked={showDeleted}
@@ -274,63 +254,26 @@ export default function PartyListPage() {
                     />
                     Show deleted
                 </label>
-            </div>
+            </SearchBar>
 
-            {error ? (
-                <ErrorState subject="parties" error={error} variant="card" />
-            ) : isLoading ? (
-                <LoadingState subject="parties" variant="card" />
-            ) : parties.length === 0 ? (
-                <EmptyState
-                    icon={<User size={48} />}
-                    title="No parties found."
-                    description="Create an individual or organization to get started."
-                    action={
-                        <Link to="/parties/new" className="btn btn-primary">
-                            Create your first party
-                        </Link>
-                    }
-                />
-            ) : (
-                <div className="card table-card">
-                    <table className="data-table">
-                        <thead>
-                            {table.getHeaderGroups().map((headerGroup) => (
-                                <tr key={headerGroup.id}>
-                                    {headerGroup.headers.map((header) => (
-                                        <th
-                                            key={header.id}
-                                            onClick={header.column.getToggleSortingHandler()}
-                                            className={header.column.getCanSort() ? 'sortable' : ''}
-                                            style={{ width: header.getSize() }}
-                                        >
-                                            <div className="th-content">
-                                                {flexRender(header.column.columnDef.header, header.getContext())}
-                                                {header.column.getIsSorted() === 'asc' && <ChevronUp size={14} />}
-                                                {header.column.getIsSorted() === 'desc' && <ChevronDown size={14} />}
-                                            </div>
-                                        </th>
-                                    ))}
-                                </tr>
-                            ))}
-                        </thead>
-                        <tbody>
-                            {table.getRowModel().rows.map((row) => (
-                                <tr key={row.id}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <td key={cell.id}>
-                                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    <div className="table-footer">
-                        <span className="table-count">{parties.length} parties</span>
-                    </div>
-                </div>
-            )}
+            <DataTable
+                table={table}
+                isLoading={isLoading}
+                error={error}
+                subject="parties"
+                empty={
+                    <EmptyState
+                        icon={<User size={48} />}
+                        title="No parties found."
+                        description="Create an individual or organization to get started."
+                        action={
+                            <Link to="/parties/new" className="btn btn-primary">
+                                Create your first party
+                            </Link>
+                        }
+                    />
+                }
+            />
         </div>
     );
 }

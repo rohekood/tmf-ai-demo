@@ -13,7 +13,9 @@ import { useParties } from './api';
 import { getPartyDisplayName, isIndividual } from './types';
 import type { PartyUnion } from './types';
 import './PartyFormPage.css'; // Reusing styles, might need specific selector styles?
-import './PartyListPage.css'; // Reusing list styles for table
+import './PartyListPage.css'; // Reusing list styles (.spin, .text-muted)
+import '../../components/list/DataTable.css'; // The selector renders its own clickable-row table
+import '../../components/list/SearchBar.css'; // .search-icon
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 interface PartySelectorProps {

@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Link } from 'react-router-dom';
 import { LoadingState } from './LoadingState';
 import { ErrorState } from './ErrorState';
+import { EmptyState } from './EmptyState';
+import { Package } from 'lucide-react';
 
 const meta = {
     title: 'Components/State',
@@ -34,4 +36,23 @@ export const ErrorCard: Story = {
 };
 export const CustomMessageCard: Story = {
     render: () => <ErrorState subject="catalog" message="Name is required" variant="card" />,
+};
+
+export const EmptyCard: Story = {
+    render: () => (
+        <EmptyState
+            icon={<Package size={48} />}
+            title="No product specifications found."
+            description="Create a specification to get started."
+            action={<Link to="/catalog/specifications/new" className="btn btn-primary">Create your first specification</Link>}
+        />
+    ),
+};
+
+export const EmptyBare: Story = {
+    render: () => (
+        <div className="card">
+            <EmptyState bare icon={<Package size={48} />} title="No categories found." />
+        </div>
+    ),
 };
