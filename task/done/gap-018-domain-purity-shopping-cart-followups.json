@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shopping-cart tests -race 100% all packages; gofmt, vet, golangci-lint, check-modules-standalone, board validator clean. Bite proven with temp subpackage importing gorm with a tagged struct: both tests fail; removed. Walk skips _test.go; testdata is not skipped (a gorm-tagged fixture there would false-fail, fails closed, hypothetical, no follow-up). Relative path is fine: go test runs in the package dir."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:25:20Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (already up to date) in throwaway worktree: shopping-cart go test -race -cover ./... 100% all packages, gofmt clean, check-modules-standalone ok, go.work.sum restored. Read diff: recursive go list ./... and parser-based gorm tag walk, comment fix. No go.work.sum or humanMergePaths in diff. Board validator clean."
   }
 }
