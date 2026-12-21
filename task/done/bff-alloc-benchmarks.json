@@ -1,0 +1,62 @@
+{
+  "title": "Measure allocations per request on the BFF RPC path (benchmarks + baseline)",
+  "description": "Source: GitHub issue #148 (aldas, 'm\u00f5ni t\u00e4helepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the []byte return itself costs nothing extra. It is the amqp091 delivery body (pkg/rabbitmq/rpc.go:266 passes d.Body through), so an io.Writer parameter would not remove that allocation, and 20 of the 34 CallRPC callers just w.Write it. The real per-request costs are elsewhere: json.Marshal of map[string]any payloads, uuid string + header maps per call (rpc.go:283-307), the debug broadcast round trips (bff-debug-broadcast-cost), and the customer enrichment that unmarshals into map[string]any and re-marshals (customer_handlers.go:139-160). Add Go benchmarks with b.ReportAllocs() so later changes are judged on numbers, not guesses. No optimisation in this task beyond trivial fixes the numbers make obvious.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff/internal/transport, pkg/rabbitmq (benchmarks only)",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Benchmarks with b.ReportAllocs() for Client.CallRPC (with and without a broadcaster), one pass-through handler (ListOfferings) and GetCustomer with enrichment, using an in-process fake RPC client (no broker)",
+      "done": true
+    },
+    {
+      "step": "Baseline allocs/op, B/op and ns/op recorded in services/demo-ui/docs (or the BFF README) with the command to reproduce",
+      "done": true
+    },
+    {
+      "step": "Decide which hot spots are worth a follow-up task (record as a decisions entry); create those tasks with harness:add-task",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:22:07Z",
+      "recorded_by": "task-worker",
+      "decision": "CallRPC benchmarks run against the existing testcontainers broker with an echo responder; the handler benchmarks use an in-process fake RPC client; the broadcast cost is also benchmarked in isolation (broadcastRequest/broadcastReply) with no broker.",
+      "rationale": "Client embeds the concrete *pkgrmq.RPCClient, so CallRPC cannot be faked in-process without a production change, which this task forbids. Rejected: a hand-written fake AMQP 0-9-1 server (large, its own allocations would distort the numbers) and refactoring Client onto an interface (production change, belongs to a follow-up if wanted). The isolated broadcast benchmarks give a broker-free, noise-free view of the broadcaster cost (28 + 34 allocs, equal to the 62-alloc delta between the two CallRPC rows)."
+    },
+    {
+      "timestamp": "2026-12-21T14:22:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-ups: (1) keep existing bff-debug-broadcast-cost (+62 allocs, +2.2 KB on every RPC, even with no debug client); depends_on already points at this task. (2) Create bff-customer-enrichment-allocs (GetCustomer enrichment: 102 vs 26 allocs, 4.5 vs 1.3 KB). Not worth a task: the []byte/io.Writer change (issue #148 suggestion; the body is the amqp091 delivery body, no allocation to save), the 9-alloc pass-through handlers, and the remaining ~185 allocs of a bare CallRPC (marshal, uuid, header maps, amqp091 framing), which are dwarfed by the 3-5 ms broker round trip and spread over no single hot spot.",
+      "rationale": "Prioritised by absolute allocation cost per request and by whether it is avoidable inside this repository. Rejected: an io.Writer RPC API (churn across 34 callers for no measured gain) and micro-optimising uuid/header maps (small, library-bound, would trade readability for nothing visible next to broker latency)."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-alloc-benchmarks",
+    "pr_number": 373,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/373",
+    "pushed_at": "2026-12-21T14:23:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:26:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/373",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Benchmarks measure what they claim: handler benches reuse request/writer, setup precedes b.ResetTimer (b.Loop). CallRPC allocs are process-wide and include the responder; documented in the doc caveats and file header. 62 = 28 + 34 holds: 249-187=62 and broadcast benches give 28/34; the broadcaster is set unconditionally in cmd/server/main.go. Reproduced allocs/op and B/op for all 7 benchmarks (count=3) matching the doc. Benchmarks never run under go test without -bench. BFF coverage 100% (-race), gofmt/vet/golangci-lint/check-modules-standalone clean, board validator clean. Smoke: no visible surface. Non-blocking findings tracked in bff-alloc-benchmarks-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:28:56Z",
+    "verdict": "merge",
+    "notes": "Diff is 2 benchmark _test.go files, BFF_ALLOC_BASELINE.md and task files only: no production code, no go.work.sum, no humanMergePaths. Benchmarks use b.Loop and only run with -bench. Trial-merged with current origin/main in a throwaway worktree: BFF go test -race -cover ./... 100% in every package, check-modules-standalone.sh clean (go.work.sum drift reverted), board validator clean (229 files). Doc arithmetic (62=28+34) and follow-up tasks checked; 3 doc follow-ups tracked in bff-alloc-benchmarks-followups."
+  }
+}
