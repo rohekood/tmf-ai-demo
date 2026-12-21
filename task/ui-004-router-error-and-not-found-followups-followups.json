@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "ui-004-layout-header-route-aware overlaps ui-017-copy-and-number-formatting, whose checklist already has 'Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none)'. Both edit the same Layout header line; reconcile (merge or cross-reference) before either is worked.",
-      "done": false
-    },
-    {
       "step": "On the 404 there is no vertical gap between the PageHeader subtitle and the EmptyState card (visible in the desktop and mobile screenshots); add spacing in NotFoundPage.css.",
       "done": false
     },

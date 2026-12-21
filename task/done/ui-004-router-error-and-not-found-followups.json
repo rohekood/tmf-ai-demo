@@ -21,7 +21,7 @@
       "done": true
     },
     {
-      "step": "The shell header still reads 'TMF Demo Dashboard' above the 404 and error pages (pre-existing Layout behaviour); make the header title route-aware or drop it for these pages [decided: leave the header, Layout change recorded as follow-up task ui-004-layout-header-route-aware]",
+      "step": "The shell header still reads 'TMF Demo Dashboard' above the 404 and error pages (pre-existing Layout behaviour); make the header title route-aware or drop it for these pages [decided: leave the header, Layout change recorded as follow-up task ui-017-copy-and-number-formatting]",
       "done": true
     }
   ],
@@ -47,7 +47,7 @@
     {
       "timestamp": "2026-12-21T11:25:33Z",
       "recorded_by": "task-worker",
-      "decision": "The \"TMF Demo Dashboard\" header is left unchanged in this task; making it route-aware or dropping it is filed as follow-up task ui-004-layout-header-route-aware.",
+      "decision": "The \"TMF Demo Dashboard\" header is left unchanged in this task; making it route-aware or dropping it is filed as follow-up task ui-017-copy-and-number-formatting.",
       "rationale": "It is the app brand rendered by Layout (already a non-heading div since ui-004); changing it needs a components/layout edit, which is out of bounds while PR #291 is in review and components/ is a sharedArea. On a 404 the page h1 \"Page not found\" is the page heading, the brand is not a heading."
     }
   ],
@@ -63,8 +63,8 @@
     "verdict": "accepted",
     "comments": [
       {
-        "summary": "ui-004-layout-header-route-aware overlaps ui-017-copy-and-number-formatting, whose checklist already has 'Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none)'. Both edit the same Layout header line; reconcile (merge or cross-reference) before either is worked.",
-        "file": "task/ui-004-layout-header-route-aware.json",
+        "summary": "ui-017-copy-and-number-formatting overlaps ui-017-copy-and-number-formatting, whose checklist already has 'Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none)'. Both edit the same Layout header line; reconcile (merge or cross-reference) before either is worked.",
+        "file": "task/ui-017-copy-and-number-formatting.json",
         "line": 1
       },
       {
@@ -89,5 +89,10 @@
       }
     ],
     "notes": "Failing-first confirmed (router.test Layout test fails on main's router.tsx). Coverage gate ui 100%, yarn lint, lint:classes, build pass. RootErrorPage: details DEV-only, no Layout/auth hooks, single h1 and main. 404: single h1, neutral status, links named. Stub-Auth0 smoke of 404 (auth desktop/mobile, anon) looked at; forced Layout error covered by unit test only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:53:14Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 9dae6f4 in a throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff (RootErrorPage dev-only details, no auth/Layout hooks; NotFoundPage EmptyState; tests cover both); no go.work.sum in diff. Board fix: ui-004-layout-header-route-aware overlapped ui-017-copy-and-number-formatting header item, so the new task file was deleted and its route-aware/404 requirement folded into the ui-017 checklist step; references in this file repointed to ui-017 and the overlap item dropped from the followups-followups task. Board validator passes."
   }
 }
