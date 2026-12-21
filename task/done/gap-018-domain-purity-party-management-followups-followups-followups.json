@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests -race 100% coverage, concurrency+migration tests x5 pass, gofmt/vet/golangci-lint/standalone modules clean. Non-blocking: cross-party opposite-order deadlock, residual oracle undocumented in notes, detection query untested (see followups task)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:44:30Z",
+    "verdict": "merge",
+    "notes": "Read the diff (repository DeleteParty FOR UPDATE lock, foreignAttachmentIDs silent regeneration, generic error, fault-injection hooks, release notes, new tests). Trial-merged with origin/main: party-management go test -race -cover ./... all 100% (one transient testcontainers connection refusal in transport/rabbitmq on first run, passed on rerun), gofmt clean, check-modules-standalone passes, e2e TestE2ESuite passes. No go.work.sum, .github or humanMergePaths in the diff. Board validator clean."
   }
 }
