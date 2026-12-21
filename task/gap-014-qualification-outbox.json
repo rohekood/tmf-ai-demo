@@ -62,13 +62,31 @@
       "recorded_by": "task-worker",
       "decision": "cmd/server/main.go is touched (worker wiring, covered by TestRun_Success) but not at 100% as a whole; its remaining uncovered blocks (main, env-default and client-construction error branches) pre-date this task and belong to coverage-100-qualification. To reach 100% in session_repository.go, unreachable RowsAffected/address-marshal error handling was replaced by documented blank assignments (lib/pq never errors; string-only struct cannot fail to marshal).",
       "rationale": "Ratchet: touched files to 100% and module total must not drop; module total rose from 86.7% to 90.5%. Rejected: rewriting main.go's startup for testability inside this task (scope creep, overlaps the open coverage task)."
+    },
+    {
+      "timestamp": "2026-12-21T09:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "PR #251 was merged by the repo owner by hand before the rework; the rework (DLX/DLQ definitions, guard test, idempotent save) lands as a new PR #257 from task/gap-014-dlx-definitions, and this task stays inprogress/in_review for it.",
+      "rationale": "A merged PR cannot take more commits. Rejected: reopening #251 or force-pushing its branch (history already squashed into main)."
+    },
+    {
+      "timestamp": "2026-12-21T09:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualification SaveResult is idempotent on session id: the session insert uses ON CONFLICT (id) DO NOTHING and a redelivery whose session already exists returns success without writing a second outbox event.",
+      "rationale": "If the session row exists, the earlier transaction committed it together with its outbox event, so only the ack was lost; retry-then-DLQ was noise. Small change, tested (postgres package 100%). Plain Create still rejects duplicates."
+    },
+    {
+      "timestamp": "2026-12-21T09:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added q.mock.billing (queue with x-dead-letter-exchange q.mock.billing.dlx, DLX, DLQ, bindings, and an ex.domain.order binding on cmd.payment.transaction.authorize) to scripts/rabbitmq/definitions.json.",
+      "rationale": "The mock-billing consumer declares the queue via NewConsumer but definitions.json had no entry, so #249 missed it; the new guard test requires every consumed queue to be defined with matching DLX args."
     }
   ],
   "git": {
-    "branch": "task/gap-014-qualification-outbox",
-    "pr_number": 251,
-    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/251",
-    "pushed_at": "2026-12-21T00:38:13Z"
+    "branch": "task/gap-014-dlx-definitions",
+    "pr_number": 257,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/257",
+    "pushed_at": "2026-12-21T09:32:00Z"
   },
   "review": {
     "reviewed_at": "2026-12-21T00:41:00Z",
@@ -84,5 +102,5 @@
     ],
     "notes": "Qualification 90.5% (main 86.7%), all touched files 100% except cmd/server/main.go (pre-existing, coverage-100-qualification). Checks pass. Mutation (SaveResult as two separate statements) makes TestSaveResultAtomic fail. Clean merge-tree against origin/main. Non-blocking findings tracked in gap-014-qualification-outbox-followups. pr-decision override: the compose startup break is not caused by this diff (origin/main already has it after #249) but this PR is the second to land and the qualification consumer is unusable in compose until definitions.json is updated, so it must be fixed here. Verified otherwise: coverage 90.5%, gofmt/vet/golangci-lint clean, validate_tasks clean. Redelivery after committed-but-unacked save only produces DLQ noise (PK violation rolls back the transaction, no second session or event for the same SessionID); stays a follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
