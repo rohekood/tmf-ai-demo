@@ -23,7 +23,9 @@ The migration backfills `party_id` from the attachment that owns the content, ma
 The migration cannot be amended (it has already run), and a new migration cannot restore deleted
 rows. What to do:
 
-- To find affected attachments: `SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id = ref_id);`
+- To find affected attachments: `SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id::text = ref_id);`
+  (it also lists Internal attachments that never had bytes: check them against the backup before
+  restoring)
 - Restore the bytes from a database backup taken before the upgrade, or ask the owners to
   re-upload the attachments.
 - The service tolerates such attachments: reading the party returns the attachment without
@@ -39,3 +41,12 @@ rows. What to do:
   id gets a generic `invalid payload` error without the id.
 - `DeleteParty` now locks the party row first. This fixes a deadlock (SQLSTATE 40P01, surfaced as
   a server error) when an update of a party raced its deletion.
+
+### Known residual: existence oracle on client-chosen attachment ids
+
+Replacing a taken attachment id silently (above) hides the id, but not that it was taken: a
+caller who sends a client-chosen attachment id and gets a different id back learns that the id
+is already in use by another party. Ids are random UUIDs, so this does not allow enumeration of
+other parties' data; it is accepted. Callers must treat the returned attachment id, not the one
+they sent, as authoritative. The same applies to the HTTP/message API: the attachment `id` in a
+create or update response may differ from the request.

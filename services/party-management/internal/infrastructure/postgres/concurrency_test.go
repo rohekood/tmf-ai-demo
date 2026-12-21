@@ -169,3 +169,66 @@ func TestConcurrency_TwoPartiesSameContentID(t *testing.T) {
 		}
 	}
 }
+
+// Updates of two different parties that send the same new client-chosen ids in opposite order
+// must not deadlock (SQLSTATE 40P01): rows are written in id order. Many ids per writer make
+// the interleaving, and so the old failure, near certain. The losing party either keeps the id
+// or gets a regenerated one (or a generic invalid payload); never a server error.
+func TestConcurrency_OppositeOrderSameIDs(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db)
+	ctx := context.Background()
+
+	const ids = 8
+	for round := range 15 {
+		first, second := newInd(fmt.Sprintf("cc-opp-a-%d", round)), newOrg(fmt.Sprintf("cc-opp-b-%d", round))
+		first.Attachments, second.Attachments = nil, nil
+		require.NoError(t, repo.CreateIndividual(ctx, first))
+		require.NoError(t, repo.CreateOrganization(ctx, second))
+
+		shared := make([]string, ids)
+		for i := range shared {
+			shared[i] = uuid.NewString()
+		}
+		first.ContactMediums, second.ContactMediums = nil, nil
+		for i := range ids {
+			first.Attachments = append(first.Attachments, withContent(shared[i], "first-"+shared[i])...)
+			second.Attachments = append(second.Attachments, withContent(shared[ids-1-i], "second-"+shared[ids-1-i])...)
+		}
+
+		errs := runParallel(
+			func() error { return repo.UpdateIndividual(ctx, first) },
+			func() error { return repo.UpdateOrganization(ctx, second) },
+		)
+		for _, err := range errs {
+			require.True(t, expected(err), "round %d: unexpected error: %v", round, err)
+		}
+
+		// Whoever committed has all of its attachments, with its own bytes.
+		for _, c := range []struct {
+			err   error
+			count int
+			read  func() ([]domain.Attachment, error)
+			tag   string
+		}{
+			{errs[0], ids, func() ([]domain.Attachment, error) {
+				g, err := repo.GetIndividual(ctx, first.ID)
+				return g.Attachments, err
+			}, "first-"},
+			{errs[1], ids, func() ([]domain.Attachment, error) {
+				g, err := repo.GetOrganization(ctx, second.ID)
+				return g.Attachments, err
+			}, "second-"},
+		} {
+			if c.err != nil {
+				continue
+			}
+			atts, err := c.read()
+			require.NoError(t, err)
+			require.Len(t, atts, c.count)
+			for _, a := range atts {
+				assert.Equal(t, c.tag+a.ID, string(a.ContentData), "bytes belong to the writer")
+			}
+		}
+	}
+}
