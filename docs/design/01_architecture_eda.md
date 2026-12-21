@@ -88,11 +88,14 @@ Middleware MUST inject these headers:
 
 ## 5. Error Handling in EDA
 ### 5.1 Dead Letter Queues (DLQ)
-*   Every consumer queue MUST have a corresponding DLQ (e.g., `q.cart.DLQ`).
+*   Every consumer queue MUST have a corresponding DLQ.
 *   Config: `x-dead-letter-exchange` on RabbitMQ.
+*   **Naming (`pkg/rabbitmq`)**: queue `q.cart.commands` dead-letters to the durable fanout exchange `q.cart.commands.dlx`, bound to the durable queue `q.cart.commands.dlq`. One DLX/DLQ pair per queue, so a poison message is never copied into another service's DLQ (a shared fanout exchange such as `tmf.dlx` would do that). `rabbitmq.WithDeadLetterExchange(name)` overrides the exchange name.
+*   `pkg/rabbitmq` declares the DLX, DLQ, binding and the queue with its `x-dead-letter-exchange` argument. With `RABBITMQ_PASSIVE_DECLARE=true` (production, topology owned by tmf-gitops) it only checks the queue exists and declares nothing, so the gitops `Queue` objects must carry the same arguments (see `pkg/rabbitmq/README.md`).
 
 ### 5.2 Retry Policy
 *   **Transient Errors** (DB timeout): Retry with Exponential Backoff (3 times).
 *   **Permanent Errors** (Invalid JSON): Reject immediately (Sent to DLQ).
+*   **Implementation (`pkg/rabbitmq` consumer)**: any handler error is transient unless it is wrapped with `rabbitmq.Permanent(err)` or is a `encoding/json` syntax/type error. A transient error is retried in-process after 500ms, 1s and 2s (4 attempts in total; `WithMaxRetries`, `WithRetryBackoff`); the delivery stays unacknowledged meanwhile, so a crash or shutdown redelivers it. When retries are exhausted, or immediately for a permanent error, the message is rejected without requeue and the broker routes it to the DLQ. Success acks.
 
 ---

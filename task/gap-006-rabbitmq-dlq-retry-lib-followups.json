@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib review",
+  "description": "Non-blocking findings from the review of PR #249 (https://github.com/rohekood/tmf-ai-demo/pull/249, task gap-006-rabbitmq-dlq-retry-lib).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib"
+  ],
+  "checklist": [
+    {
+      "step": "Services wrap non-retryable domain/validation errors with rabbitmq.Permanent so they are dead-lettered at once instead of burning 3.5s of retries (seen in the smoke run: shopping-cart catalog sync retried a Postgres 'invalid input syntax for type uuid' SQLSTATE 22P02 as transient). Cover cart, pocv, catalog, customer, bff handlers; not covered by any existing gap task.",
+      "done": false
+    },
+    {
+      "step": "Exercise retry/DLQ against the real POCV saga handlers (q.pocv.saga) in a compose or integration test: a failing saga step is retried, then lands in q.pocv.saga.dlq with the saga state unchanged. Only a cart handler was smoke-tested. Could be folded into gap-043-cross-service-contract-tests.",
+      "done": false
+    },
+    {
+      "step": "Head-of-line blocking: the consumer sets no QoS prefetch (unbounded) and handles deliveries sequentially, so each transient failure stalls the whole queue for up to 3.5s (plus 4x the 30s message timeout for a hung handler) and every other prefetched message waits unacked on that replica. Set a bounded prefetch (WithPrefetch) and/or per-queue worker concurrency, and review the saga and RPC queues, where a retry can exceed the RPC caller's timeout so the caller never gets a reply.",
+      "done": false
+    },
+    {
+      "step": "Consumer.Close() does not stop the delivery loop from draining already-buffered deliveries: a buffered message can still run its handler after Close, and its Ack then fails on the closed channel so the broker redelivers it (double processing, at-least-once). Stop dispatching once c.done is closed (check c.done at the top of the loop and leave the delivery unacked), with a test.",
+      "done": false
+    },
+    {
+      "step": "Operability of the new DLQs: nothing alerts on or replays dead-lettered messages (x-death header, shovel/replay procedure, queue-depth alert). Document or add a replay procedure and a metric/alert once gap-006-dlq-queue-topology-gitops lands.",
+      "done": false
+    },
+    {
+      "step": "Until gap-006-dlq-queue-topology-gitops lands production queues have no DLX, so Nack(false,false) still drops exhausted/permanent messages (documented in pkg/rabbitmq/README.md). Verify in the gitops task that every pkg-consumed queue (incl. q.mock.billing if deployed) gets x-dead-letter-exchange <queue>.dlx, exchange, DLQ and binding, and that the recreate of existing queues is sequenced with a service rollout.",
+      "done": false
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,6 +28,66 @@ func WithMessageTimeout(d time.Duration) ConsumerOption {
 	return func(c *rabbitConsumer) { c.msgTimeout = d }
 }
 
+// Retry and dead-letter defaults (docs/design/01_architecture_eda.md s.5.1-5.2).
+const (
+	// DefaultMaxRetries is the number of re-attempts after the first failed delivery
+	// of a transient error (so a message is tried at most DefaultMaxRetries+1 times).
+	DefaultMaxRetries = 3
+	// DefaultRetryBackoff is the delay before the first retry; each further retry
+	// doubles it (500ms, 1s, 2s).
+	DefaultRetryBackoff = 500 * time.Millisecond
+
+	// DeadLetterExchangeSuffix and DeadLetterQueueSuffix name the per-queue dead-letter
+	// topology: queue "q.x" dead-letters to fanout exchange "q.x.dlx", which is bound to
+	// queue "q.x.dlq".
+	DeadLetterExchangeSuffix = ".dlx"
+	DeadLetterQueueSuffix    = ".dlq"
+)
+
+// WithMaxRetries sets how many times a transient failure is retried before the
+// message is dead-lettered. Zero dead-letters on the first failure.
+func WithMaxRetries(n int) ConsumerOption {
+	return func(c *rabbitConsumer) { c.maxRetries = n }
+}
+
+// WithRetryBackoff sets the delay before the first retry; it doubles on each retry.
+func WithRetryBackoff(d time.Duration) ConsumerOption {
+	return func(c *rabbitConsumer) { c.retryBackoff = d }
+}
+
+// WithDeadLetterExchange overrides the per-queue dead-letter exchange name (default
+// "<queue>.dlx"), e.g. to share one exchange between queues. The exchange is declared
+// as a durable fanout exchange; the queue's DLQ "<queue>.dlq" is bound to it.
+func WithDeadLetterExchange(name string) ConsumerOption {
+	return func(c *rabbitConsumer) { c.dlxName = name }
+}
+
+// ErrPermanent marks an error that retrying cannot fix. Handlers wrap with Permanent.
+var ErrPermanent = errors.New("permanent error")
+
+type permanentError struct{ err error }
+
+func (e permanentError) Error() string        { return e.err.Error() }
+func (e permanentError) Unwrap() error        { return e.err }
+func (e permanentError) Is(target error) bool { return target == ErrPermanent }
+
+// Permanent marks err as non-retryable: the consumer dead-letters the message on the
+// first failure instead of retrying. Permanent(nil) is nil.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanentError{err: err}
+}
+
+// IsPermanent reports whether err must not be retried: it was marked with Permanent,
+// or is a JSON decoding error (a malformed payload never becomes valid on redelivery).
+func IsPermanent(err error) bool {
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	return errors.Is(err, ErrPermanent) || errors.As(err, &syntaxErr) || errors.As(err, &typeErr)
+}
+
 type Consumer interface {
 	Subscribe(topic string, handler ConsumerHandler) error
 	Close() error
@@ -39,7 +100,13 @@ type rabbitConsumer struct {
 	queueName string
 	ownsConn  bool
 
-	msgTimeout time.Duration
+	msgTimeout   time.Duration
+	maxRetries   int
+	retryBackoff time.Duration
+	dlxName      string
+
+	done      chan struct{}
+	closeOnce sync.Once
 
 	mu       sync.RWMutex
 	handlers []subscription
@@ -88,28 +155,53 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 		return nil, fmt.Errorf("failed to declare exchange: %w", err)
 	}
 
+	c := &rabbitConsumer{
+		conn:         conn,
+		channel:      ch,
+		exName:       exchangeName,
+		ownsConn:     ownsConn,
+		maxRetries:   DefaultMaxRetries,
+		retryBackoff: DefaultRetryBackoff,
+		dlxName:      queueName + DeadLetterExchangeSuffix,
+		done:         make(chan struct{}),
+	}
+	for _, opt := range opts {
+		opt(c)
+	}
+
 	var q amqp.Queue
 	if os.Getenv("RABBITMQ_PASSIVE_DECLARE") == "true" {
+		// Topology (including the DLX arguments) is provisioned externally.
 		q, err = ch.QueueDeclarePassive(queueName, true, false, false, false, nil)
 	} else {
-		q, err = ch.QueueDeclare(queueName, true, false, false, false, nil)
+		q, err = c.declareWithDeadLetter(queueName)
 	}
 	if err != nil {
 		_ = ch.Close()
 		return nil, fmt.Errorf("failed to declare queue: %w", err)
 	}
-
-	c := &rabbitConsumer{
-		conn:      conn,
-		channel:   ch,
-		exName:    exchangeName,
-		queueName: q.Name,
-		ownsConn:  ownsConn,
-	}
-	for _, opt := range opts {
-		opt(c)
-	}
+	c.queueName = q.Name
 	return c, nil
+}
+
+// declareWithDeadLetter declares the dead-letter exchange, the DLQ and its binding,
+// then the queue itself with x-dead-letter-exchange pointing at the DLX.
+func (c *rabbitConsumer) declareWithDeadLetter(queueName string) (amqp.Queue, error) {
+	dlq := queueName + DeadLetterQueueSuffix
+	steps := []func() error{
+		func() error { return c.channel.ExchangeDeclare(c.dlxName, "fanout", true, false, false, false, nil) },
+		func() error {
+			_, err := c.channel.QueueDeclare(dlq, true, false, false, false, nil)
+			return err
+		},
+		func() error { return c.channel.QueueBind(dlq, "", c.dlxName, false, nil) },
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return amqp.Queue{}, fmt.Errorf("dead-letter topology: %w", err)
+		}
+	}
+	return c.channel.QueueDeclare(queueName, true, false, false, false, amqp.Table{"x-dead-letter-exchange": c.dlxName})
 }
 
 func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error {
@@ -165,50 +257,76 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 				continue
 			}
 
-			func(d amqp.Delivery, handler ConsumerHandler) {
-				var cancel context.CancelFunc
-				ctx := context.Background()
-				if c.msgTimeout > 0 {
-					ctx, cancel = context.WithTimeout(ctx, c.msgTimeout)
-				} else {
-					ctx, cancel = context.WithCancel(ctx)
-				}
-				defer cancel()
-
-				if val, ok := d.Headers[HeaderCorrelationID].(string); ok {
-					ctx = context.WithValue(ctx, ContextKeyCorrelationID, val)
-				}
-				if val, ok := d.Headers[HeaderUserID].(string); ok {
-					ctx = context.WithValue(ctx, ContextKeyUserID, val)
-				}
-
-				if d.ReplyTo != "" {
-					slog.Debug("Consumer received ReplyTo", "replyTo", d.ReplyTo)
-					ctx = context.WithValue(ctx, ContextKeyReplyTo, d.ReplyTo)
-				}
-
-				ctx = context.WithValue(ctx, ContextKeyRoutingKey, d.RoutingKey)
-
-				if d.CorrelationId != "" {
-					if ctx.Value(ContextKeyCorrelationID) == nil {
-						ctx = context.WithValue(ctx, ContextKeyCorrelationID, d.CorrelationId)
-					}
-					ctx = context.WithValue(ctx, ContextKeyAMQPCorrelationID, d.CorrelationId)
-				}
-
-				if err := handler(ctx, d.Body); err != nil {
-					slog.Error("Failed to process message", "error", err, "topic", topic)
-					_ = d.Nack(false, false)
-				} else {
-					_ = d.Ack(false)
-				}
-			}(d, handler)
+			c.process(d, handler, topic)
 		}
 	}()
 
 	<-ready
 
 	return nil
+}
+
+// process runs the handler for one delivery. Success acks. A permanent error, or a
+// transient one that still fails after maxRetries retries (exponential backoff), is
+// rejected without requeue so the broker routes it to the queue's dead-letter exchange.
+// The message stays unacked while it is being retried, so a crash redelivers it.
+func (c *rabbitConsumer) process(d amqp.Delivery, handler ConsumerHandler, topic string) {
+	for attempt := 0; ; attempt++ {
+		err := c.invoke(d, handler)
+		if err == nil {
+			_ = d.Ack(false)
+			return
+		}
+		if IsPermanent(err) || attempt >= c.maxRetries {
+			slog.Error("Failed to process message, dead-lettering", "error", err, "topic", topic,
+				"queue", c.queueName, "attempts", attempt+1, "permanent", IsPermanent(err))
+			_ = d.Nack(false, false)
+			return
+		}
+		delay := c.retryBackoff << attempt
+		slog.Warn("Transient failure processing message, retrying", "error", err, "topic", topic,
+			"queue", c.queueName, "attempt", attempt+1, "retryIn", delay.String())
+		select {
+		case <-time.After(delay):
+		case <-c.done:
+			return // closing: leave unacked, the broker redelivers it
+		}
+	}
+}
+
+// invoke runs the handler once with a fresh per-attempt context.
+func (c *rabbitConsumer) invoke(d amqp.Delivery, handler ConsumerHandler) error {
+	var cancel context.CancelFunc
+	ctx := context.Background()
+	if c.msgTimeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, c.msgTimeout)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
+	defer cancel()
+
+	if val, ok := d.Headers[HeaderCorrelationID].(string); ok {
+		ctx = context.WithValue(ctx, ContextKeyCorrelationID, val)
+	}
+	if val, ok := d.Headers[HeaderUserID].(string); ok {
+		ctx = context.WithValue(ctx, ContextKeyUserID, val)
+	}
+
+	if d.ReplyTo != "" {
+		slog.Debug("Consumer received ReplyTo", "replyTo", d.ReplyTo)
+		ctx = context.WithValue(ctx, ContextKeyReplyTo, d.ReplyTo)
+	}
+
+	ctx = context.WithValue(ctx, ContextKeyRoutingKey, d.RoutingKey)
+
+	if d.CorrelationId != "" {
+		if ctx.Value(ContextKeyCorrelationID) == nil {
+			ctx = context.WithValue(ctx, ContextKeyCorrelationID, d.CorrelationId)
+		}
+		ctx = context.WithValue(ctx, ContextKeyAMQPCorrelationID, d.CorrelationId)
+	}
+
+	return handler(ctx, d.Body)
 }
 
 func (c *rabbitConsumer) handlerForRoutingKey(routingKey string) (ConsumerHandler, bool) {
@@ -262,6 +380,7 @@ func topicPartsMatch(bindingParts, routingParts []string) bool {
 }
 
 func (c *rabbitConsumer) Close() error {
+	c.closeOnce.Do(func() { close(c.done) })
 	err := c.channel.Close()
 	if c.ownsConn {
 		// Always release a connection we dialed, even if the channel could not be closed cleanly.

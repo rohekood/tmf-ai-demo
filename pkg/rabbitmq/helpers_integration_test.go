@@ -69,3 +69,13 @@ func limitedDialer(max uint16) func(string) (*amqp.Connection, error) {
 		})
 	}
 }
+
+// declareBoundQueueWithDLX is declareBoundQueue with the dead-letter arguments a
+// pkg/rabbitmq consumer declares, so the consumer's own declare matches (idempotent).
+func declareBoundQueueWithDLX(t *testing.T, ch *amqp.Channel, ex, q, key string) {
+	t.Helper()
+	require.NoError(t, ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil))
+	_, err := ch.QueueDeclare(q, true, false, false, false, amqp.Table{"x-dead-letter-exchange": q + ".dlx"})
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q, key, ex, false, nil))
+}

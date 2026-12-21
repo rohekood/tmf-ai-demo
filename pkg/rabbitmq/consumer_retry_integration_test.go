@@ -1,0 +1,284 @@
+package rabbitmq_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/rabbitmq"
+)
+
+const testBackoff = 40 * time.Millisecond
+
+// callLog records handler invocation times.
+type callLog struct {
+	mu    sync.Mutex
+	times []time.Time
+}
+
+func (l *callLog) add() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.times = append(l.times, time.Now())
+	return len(l.times)
+}
+
+func (l *callLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.times)
+}
+
+func (l *callLog) gaps() []time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var g []time.Duration
+	for i := 1; i < len(l.times); i++ {
+		g = append(g, l.times[i].Sub(l.times[i-1]))
+	}
+	return g
+}
+
+// awaitDLQ polls the queue's DLQ until a message arrives.
+func awaitDLQ(t *testing.T, ch *amqp.Channel, q string) amqp.Delivery {
+	t.Helper()
+	var d amqp.Delivery
+	require.Eventually(t, func() bool {
+		var ok bool
+		var err error
+		d, ok, err = ch.Get(q+rabbitmq.DeadLetterQueueSuffix, true)
+		return err == nil && ok
+	}, waitFor, 20*time.Millisecond, "message never reached the DLQ")
+	return d
+}
+
+func assertDLQEmpty(t *testing.T, ch *amqp.Channel, q string) {
+	t.Helper()
+	assert.Equal(t, 0, readyMessages(t, ch, q+rabbitmq.DeadLetterQueueSuffix))
+}
+
+func TestConsumer_SuccessAcksAndLeavesDLQEmpty(t *testing.T) {
+	got := make(chan delivered, 1)
+	c, ex, q := startConsumer(t, "evt.ok", collect(got), rabbitmq.WithRetryBackoff(testBackoff))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.ok", amqp.Publishing{Body: []byte(`1`)})
+	next(t, got)
+
+	require.NoError(t, c.Close()) // anything unacked would be requeued
+	assert.Equal(t, 0, readyMessages(t, ch, q))
+	assertDLQEmpty(t, ch, q)
+}
+
+func TestConsumer_TransientErrorIsRetriedThenSucceeds(t *testing.T) {
+	var calls callLog
+	c, ex, q := startConsumer(t, "evt.flaky", func(context.Context, []byte) error {
+		if calls.add() < 3 {
+			return assert.AnError
+		}
+		return nil
+	}, rabbitmq.WithRetryBackoff(testBackoff))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.flaky", amqp.Publishing{Body: []byte(`1`)})
+	require.Eventually(t, func() bool { return calls.count() == 3 }, waitFor, 10*time.Millisecond)
+
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, 3, calls.count(), "no further attempts after success")
+	require.NoError(t, c.Close())
+	assert.Equal(t, 0, readyMessages(t, ch, q))
+	assertDLQEmpty(t, ch, q)
+}
+
+func TestConsumer_TransientErrorIsDeadLetteredAfterThreeRetriesWithBackoff(t *testing.T) {
+	var calls callLog
+	_, ex, q := startConsumer(t, "evt.down", func(context.Context, []byte) error {
+		calls.add()
+		return assert.AnError
+	}, rabbitmq.WithRetryBackoff(testBackoff))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.down", amqp.Publishing{Body: []byte(`payload`), CorrelationId: "c-1"})
+
+	dead := awaitDLQ(t, ch, q)
+	assert.Equal(t, `payload`, string(dead.Body))
+	assert.Equal(t, "c-1", dead.CorrelationId)
+	assert.Equal(t, 4, calls.count(), "1 delivery + 3 retries")
+
+	gaps := calls.gaps()
+	require.Len(t, gaps, 3)
+	assert.GreaterOrEqual(t, gaps[0], testBackoff)
+	assert.GreaterOrEqual(t, gaps[1], 2*testBackoff)
+	assert.GreaterOrEqual(t, gaps[2], 4*testBackoff)
+
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, 4, calls.count(), "dead-lettered messages are not redelivered")
+	assert.Equal(t, 0, readyMessages(t, ch, q))
+}
+
+func TestConsumer_PermanentErrorGoesStraightToDLQ(t *testing.T) {
+	cases := map[string]error{
+		"marked permanent": rabbitmq.Permanent(assert.AnError),
+		"json syntax":      json.Unmarshal([]byte(`{`), &struct{}{}),
+		"json type":        json.Unmarshal([]byte(`{"a":"x"}`), &struct{ A int }{}),
+		"wrapped":          fmt.Errorf("decode: %w", rabbitmq.Permanent(assert.AnError)),
+	}
+	for name, failure := range cases {
+		t.Run(name, func(t *testing.T) {
+			var calls callLog
+			_, ex, q := startConsumer(t, "evt.bad", func(context.Context, []byte) error {
+				calls.add()
+				return failure
+			}, rabbitmq.WithRetryBackoff(testBackoff))
+			_, ch := rawChannel(t)
+
+			publishRaw(t, ch, ex, "evt.bad", amqp.Publishing{Body: []byte(`bad`)})
+
+			assert.Equal(t, `bad`, string(awaitDLQ(t, ch, q).Body))
+			time.Sleep(200 * time.Millisecond)
+			assert.Equal(t, 1, calls.count(), "a permanent error is never retried")
+		})
+	}
+}
+
+func TestConsumer_MaxRetriesZeroDeadLettersOnFirstFailure(t *testing.T) {
+	var calls callLog
+	_, ex, q := startConsumer(t, "evt.once", func(context.Context, []byte) error {
+		calls.add()
+		return assert.AnError
+	}, rabbitmq.WithMaxRetries(0))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.once", amqp.Publishing{Body: []byte(`1`)})
+	awaitDLQ(t, ch, q)
+	assert.Equal(t, 1, calls.count())
+}
+
+func TestConsumer_CloseDuringBackoffRequeuesInsteadOfDeadLettering(t *testing.T) {
+	var calls callLog
+	c, ex, q := startConsumer(t, "evt.slow", func(context.Context, []byte) error {
+		calls.add()
+		return assert.AnError
+	}, rabbitmq.WithRetryBackoff(time.Hour))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.slow", amqp.Publishing{Body: []byte(`1`)})
+	require.Eventually(t, func() bool { return calls.count() == 1 }, waitFor, 10*time.Millisecond)
+
+	require.NoError(t, c.Close())
+	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 1 }, waitFor, 20*time.Millisecond,
+		"an in-flight retry must be redelivered after shutdown, not lost")
+	assertDLQEmpty(t, ch, q)
+	assert.Equal(t, 1, calls.count())
+}
+
+func TestConsumer_EachAttemptGetsAFreshContext(t *testing.T) {
+	var seen atomic.Int32
+	var mu sync.Mutex
+	var ctxs []context.Context
+	_, ex, q := startConsumer(t, "evt.ctx", func(ctx context.Context, _ []byte) error {
+		mu.Lock()
+		ctxs = append(ctxs, ctx)
+		mu.Unlock()
+		if seen.Add(1) == 1 {
+			return assert.AnError
+		}
+		return nil
+	}, rabbitmq.WithRetryBackoff(testBackoff), rabbitmq.WithMessageTimeout(time.Minute))
+	_, ch := rawChannel(t)
+
+	publishRaw(t, ch, ex, "evt.ctx", amqp.Publishing{Body: []byte(`1`), CorrelationId: "corr-r"})
+	require.Eventually(t, func() bool { return seen.Load() == 2 }, waitFor, 10*time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, ctxs, 2)
+	assert.Error(t, ctxs[0].Err(), "the first attempt's context is released before the retry")
+	assert.Equal(t, "corr-r", ctxs[1].Value(rabbitmq.ContextKeyCorrelationID))
+	assertDLQEmpty(t, ch, q)
+}
+
+func TestConsumer_DeclaresQueueWithDeadLetterTopology(t *testing.T) {
+	_, _, q := startConsumer(t, "evt.topo", collect(make(chan delivered, 1)))
+	_, ch := rawChannel(t)
+
+	// Idempotent redeclare only succeeds with exactly the arguments the consumer used.
+	_, err := ch.QueueDeclare(q, true, false, false, false, amqp.Table{"x-dead-letter-exchange": q + ".dlx"})
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclarePassive(q+".dlx", "fanout", true, false, false, false, nil))
+	_, err = ch.QueueDeclarePassive(q+".dlq", true, false, false, false, nil)
+	require.NoError(t, err)
+}
+
+func TestConsumer_CustomDeadLetterExchangeIsShared(t *testing.T) {
+	dlx := uniq("tmf.shared.dlx")
+	_, ex, q := startConsumer(t, "evt.shared", func(context.Context, []byte) error {
+		return rabbitmq.Permanent(errors.New("nope"))
+	}, rabbitmq.WithDeadLetterExchange(dlx))
+	_, ch := rawChannel(t)
+
+	require.NoError(t, ch.ExchangeDeclarePassive(dlx, "fanout", true, false, false, false, nil))
+	publishRaw(t, ch, ex, "evt.shared", amqp.Publishing{Body: []byte(`1`)})
+	awaitDLQ(t, ch, q)
+}
+
+func TestNewConsumer_DeadLetterDeclareErrors(t *testing.T) {
+	t.Run("DLX exists with a different type", func(t *testing.T) {
+		_, ch := rawChannel(t)
+		q := uniq("q.dlxclash")
+		require.NoError(t, ch.ExchangeDeclare(q+".dlx", "direct", true, false, false, false, nil))
+
+		c, err := rabbitmq.NewConsumer(amqpURL, uniq("ex"), q)
+		require.Error(t, err)
+		assert.Nil(t, c)
+		assert.Contains(t, err.Error(), "dead-letter topology")
+	})
+
+	t.Run("queue already exists without the DLX arguments (PRECONDITION_FAILED)", func(t *testing.T) {
+		_, ch := rawChannel(t)
+		ex, q := uniq("ex.legacy"), uniq("q.legacy")
+		declareBoundQueue(t, ch, ex, q, "evt.legacy")
+
+		c, err := rabbitmq.NewConsumer(amqpURL, ex, q)
+		require.Error(t, err)
+		assert.Nil(t, c)
+		assert.Contains(t, err.Error(), "PRECONDITION_FAILED")
+	})
+
+	t.Run("passive declare accepts a queue without arguments and creates no DLQ", func(t *testing.T) {
+		t.Setenv("RABBITMQ_PASSIVE_DECLARE", "true")
+		_, ch := rawChannel(t)
+		ex, q := uniq("ex.legacy2"), uniq("q.legacy2")
+		declareBoundQueue(t, ch, ex, q, "evt.legacy")
+
+		c, err := rabbitmq.NewConsumer(amqpURL, ex, q)
+		require.NoError(t, err)
+		require.NoError(t, c.Close())
+
+		_, err = ch.QueueDeclarePassive(q+".dlq", true, false, false, false, nil)
+		assert.Error(t, err)
+	})
+}
+
+func TestPermanentErrors(t *testing.T) {
+	assert.NoError(t, rabbitmq.Permanent(nil))
+
+	err := rabbitmq.Permanent(assert.AnError)
+	assert.ErrorIs(t, err, rabbitmq.ErrPermanent)
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.Equal(t, assert.AnError.Error(), err.Error())
+
+	assert.True(t, rabbitmq.IsPermanent(err))
+	assert.True(t, rabbitmq.IsPermanent(json.Unmarshal([]byte(`{`), &struct{}{})))
+	assert.False(t, rabbitmq.IsPermanent(assert.AnError))
+	assert.False(t, rabbitmq.IsPermanent(nil))
+}
