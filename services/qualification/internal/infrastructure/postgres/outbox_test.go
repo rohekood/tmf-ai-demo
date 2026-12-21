@@ -43,7 +43,7 @@ func startPG(t *testing.T) (*sql.DB, string) {
 				WithStartupTimeout(60*time.Second)),
 	)
 	if err != nil {
-		t.Skipf("Skipping integration test (testcontainers error): %v", err)
+		t.Fatalf("cannot start container (no container runtime?): %v", err)
 	}
 	t.Cleanup(func() { _ = c.Terminate(ctx) })
 

@@ -58,7 +58,7 @@ func TestSessionRepository(t *testing.T) {
 				WithStartupTimeout(5*time.Second)),
 	)
 	if err != nil {
-		t.Skipf("Skipping integration test (testcontainers error): %v", err)
+		t.Fatalf("cannot start container (no container runtime?): %v", err)
 	}
 	defer func() {
 		if err := pgContainer.Terminate(ctx); err != nil {

@@ -2,96 +2,486 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"os"
+	"os/signal"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
+
+	"github.com/alicebob/miniredis/v2"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/modules/rabbitmq"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-func TestRun_Success(t *testing.T) {
-	_ = os.Chdir("../../")
+var (
+	pgOnce   sync.Once
+	pgAdmin  string
+	pgErr    error
+	pgC      *tcpostgres.PostgresContainer
+	rmqOnce  sync.Once
+	rmqURL   string
+	rmqErr   error
+	rmqC     *tcrabbit.RabbitMQContainer
+	dbSerial atomic.Int32
+)
+
+// TestMain runs the tests from the service root (migrations are loaded from a
+// relative path) and terminates the shared containers before exiting.
+func TestMain(m *testing.M) {
+	if err := os.Chdir("../.."); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	if pgC != nil {
+		_ = pgC.Terminate(context.Background())
+	}
+	if rmqC != nil {
+		_ = rmqC.Terminate(context.Background())
+	}
+	os.Exit(code)
+}
+
+// newDB creates an empty database on the shared Postgres and returns its URL.
+// Without a container runtime the tests fail (they are not skipped).
+func newDB(t *testing.T) string {
+	t.Helper()
+	pgOnce.Do(func() {
+		ctx := context.Background()
+		c, err := tcpostgres.Run(ctx, "postgres:15",
+			tcpostgres.WithDatabase("postgres"),
+			tcpostgres.WithUsername("postgres"),
+			tcpostgres.WithPassword("password"),
+			testcontainers.WithWaitStrategy(
+				wait.ForLog("database system is ready to accept connections").
+					WithOccurrence(2).
+					WithStartupTimeout(90*time.Second)),
+		)
+		if c != nil {
+			pgC = c
+		}
+		if err != nil {
+			pgErr = err
+			return
+		}
+		pgAdmin, pgErr = c.ConnectionString(ctx, "sslmode=disable")
+	})
+	if pgErr != nil {
+		t.Fatalf("cannot start postgres: %v", pgErr)
+	}
+	admin, err := sql.Open("postgres", pgAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admin.Close() }()
+	name := fmt.Sprintf("qual_%d", dbSerial.Add(1))
+	if _, err := admin.Exec("CREATE DATABASE " + name); err != nil {
+		t.Fatal(err)
+	}
+	u, err := pgC.ConnectionString(context.Background(), "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The connection string ends in /postgres?sslmode=disable.
+	return u[:len(u)-len("postgres?sslmode=disable")] + name + "?sslmode=disable"
+}
+
+func rabbitURL(t *testing.T) string {
+	t.Helper()
+	rmqOnce.Do(func() {
+		ctx := context.Background()
+		c, err := tcrabbit.Run(ctx, "rabbitmq:3.12-management",
+			tcrabbit.WithAdminUsername("guest"), tcrabbit.WithAdminPassword("guest"))
+		if c != nil {
+			rmqC = c
+		}
+		if err != nil {
+			rmqErr = err
+			return
+		}
+		rmqURL, rmqErr = c.AmqpURL(ctx)
+	})
+	if rmqErr != nil {
+		t.Fatalf("cannot start rabbitmq: %v", rmqErr)
+	}
+	return rmqURL
+}
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+type fakePublisher struct{ closed atomic.Int32 }
+
+func (*fakePublisher) Publish(context.Context, string, string, any) error        { return nil }
+func (*fakePublisher) PublishToQueue(context.Context, string, string, any) error { return nil }
+func (*fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) error { return nil }
+func (f *fakePublisher) Close() error                                            { f.closed.Add(1); return nil }
+
+type fakeRPC struct{ closed atomic.Int32 }
+
+func (*fakeRPC) Request(context.Context, string, any) ([]byte, error) { return nil, nil }
+func (f *fakeRPC) Close() error                                       { f.closed.Add(1); return nil }
+
+type fakeConsumer struct {
+	subscribeErr error
+	subscribed   atomic.Int32
+	closed       atomic.Int32
+}
+
+func (f *fakeConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
+	if f.subscribeErr != nil {
+		return f.subscribeErr
+	}
+	f.subscribed.Add(1)
+	return nil
+}
+func (f *fakeConsumer) Close() error { f.closed.Add(1); return nil }
+
+// fakes records the constructor calls made by run.
+type fakes struct {
+	mu        sync.Mutex
+	pub       *fakePublisher
+	rpcs      []*fakeRPC
+	consumers []*fakeConsumer
+
+	pubErr          error
+	rpcFailAt       int // 1-based call that fails, 0 = none
+	consumerFailAt  int
+	cmdSubscribeErr error
+	rpcSubscribeErr error
+	pubURL          string
+}
+
+var defaultNewRPCClient = newRPCClient
+
+var errBoom = errors.New("boom")
+
+// install swaps every infrastructure constructor for a fake.
+func (f *fakes) install(t *testing.T) {
+	t.Helper()
+	oldPub, oldRPC, oldCons := newPublisher, newRPCClient, newConsumerFunc
+	t.Cleanup(func() { newPublisher, newRPCClient, newConsumerFunc = oldPub, oldRPC, oldCons })
+	f.pub = &fakePublisher{}
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		f.pubURL = url
+		if f.pubErr != nil {
+			return nil, f.pubErr
+		}
+		return f.pub, nil
+	}
+	newRPCClient = func(string, ...rabbitmq.RPCClientOption) (rpcClient, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.rpcFailAt == len(f.rpcs)+1 {
+			f.rpcs = append(f.rpcs, nil)
+			return nil, errBoom
+		}
+		c := &fakeRPC{}
+		f.rpcs = append(f.rpcs, c)
+		return c, nil
+	}
+	newConsumerFunc = func(_, _, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.consumerFailAt == len(f.consumers)+1 {
+			f.consumers = append(f.consumers, nil)
+			return nil, errBoom
+		}
+		c := &fakeConsumer{}
+		switch queue {
+		case "q.qual.command":
+			c.subscribeErr = f.cmdSubscribeErr
+		case "q.qual.rpc":
+			c.subscribeErr = f.rpcSubscribeErr
+		}
+		f.consumers = append(f.consumers, c)
+		return c, nil
+	}
+}
+
+// ready reports whether run has subscribed both consumers.
+func (f *fakes) ready() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.consumers) == 2 && f.consumers[1].subscribed.Load() > 0
+}
+
+func cancelAfterReady(cancel context.CancelFunc, f *fakes) {
+	go func() {
+		for !f.ready() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+}
+
+func TestRun_WithRealInfrastructure(t *testing.T) {
+	mr := miniredis.RunT(t)
+	url := rabbitURL(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	pg, err := postgres.Run(ctx,
-		"postgres:15",
-		postgres.WithDatabase("testdb"),
-		postgres.WithUsername("postgres"),
-		postgres.WithPassword("password"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second)),
-	)
+	getEnv := env(map[string]string{
+		"POSTGRES_URL": newDB(t),
+		"RABBITMQ_URL": url,
+		"REDIS_ADDR":   mr.Addr(),
+	})
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, getEnv) }()
+
+	// The service is ready once its command queue exists on the broker.
+	conn, err := amqp.Dial(url)
 	if err != nil {
-		t.Skipf("Skipping integration test (testcontainers error): %v", err)
+		t.Fatal(err)
 	}
-	defer func() { _ = pg.Terminate(ctx) }()
-
-	connStr, err := pg.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("failed to get postgres connection string: %v", err)
+	defer func() { _ = conn.Close() }()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		ch, err := conn.Channel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ch.QueueDeclarePassive("q.qual.rpc", true, false, false, false, nil)
+		if err == nil {
+			_ = ch.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("q.qual.rpc never appeared: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-
-	rmq, err := rabbitmq.Run(ctx,
-		"rabbitmq:3.12-management",
-		rabbitmq.WithAdminPassword("guest"),
-		rabbitmq.WithAdminUsername("guest"),
-	)
-	if err != nil {
-		t.Skipf("Skipping integration test (testcontainers error): %v", err)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected nil, got %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not return after cancel")
 	}
-	defer func() { _ = rmq.Terminate(ctx) }()
+}
 
-	amqpURL, err := rmq.AmqpURL(ctx)
+func TestRun_ContinuesWithoutRedis(t *testing.T) {
+	f := &fakes{}
+	f.install(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelAfterReady(cancel, f)
+
+	err := run(ctx, env(map[string]string{
+		"POSTGRES_URL": newDB(t),
+		"REDIS_ADDR":   "127.0.0.1:1",
+	}))
 	if err != nil {
-		t.Fatalf("failed to get amqp url: %v", err)
+		t.Fatalf("expected nil, got %v", err)
 	}
+	if f.pub.closed.Load() != 1 {
+		t.Fatalf("publisher not closed")
+	}
+	for i, c := range f.consumers {
+		if c.closed.Load() != 1 {
+			t.Fatalf("consumer %d not closed", i)
+		}
+	}
+	for i, c := range f.rpcs {
+		if c.closed.Load() != 1 {
+			t.Fatalf("rpc client %d not closed", i)
+		}
+	}
+	if len(f.rpcs) != 3 || len(f.consumers) != 2 {
+		t.Fatalf("expected 3 rpc clients and 2 consumers, got %d and %d", len(f.rpcs), len(f.consumers))
+	}
+}
 
-	_ = os.Setenv("POSTGRES_URL", connStr)
-	_ = os.Setenv("RABBITMQ_URL", amqpURL)
+// TestRun_DefaultRedisAddr runs without REDIS_ADDR: the service falls back to
+// localhost:6379 and starts whether or not a cache answers there.
+func TestRun_DefaultRedisAddr(t *testing.T) {
+	f := &fakes{}
+	f.install(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelAfterReady(cancel, f)
 
-	go func() {
-		time.Sleep(3 * time.Second)
-		cancel()
-	}()
-
-	err = run(ctx, os.Getenv)
-	if err != nil {
+	if err := run(ctx, env(map[string]string{"POSTGRES_URL": newDB(t)})); err != nil {
 		t.Fatalf("expected nil, got %v", err)
 	}
 }
 
-func TestRun_BadDBURL(t *testing.T) {
-	err := run(context.Background(), func(k string) string {
-		if k == "POSTGRES_URL" {
-			return "postgres://invalid:invalid@localhost:5432/invalid?sslmode=disable"
-		}
-		if k == "RABBITMQ_URL" {
-			return "amqp://guest:guest@localhost:5672/"
-		}
-		return ""
-	})
-	if err == nil {
-		t.Fatalf("expected error, got nil")
+// TestDefaultRPCClientFailsWithoutBroker covers the production constructor
+// behind the newRPCClient seam: a failed dial yields a nil client and the error.
+func TestDefaultRPCClientFailsWithoutBroker(t *testing.T) {
+	c, err := defaultNewRPCClient("amqp://guest:guest@127.0.0.1:1/")
+	if err == nil || c != nil {
+		t.Fatalf("expected nil client and an error, got %v, %v", c, err)
 	}
 }
 
-func TestRun_BadRabbitURL(t *testing.T) {
-	err := run(context.Background(), func(k string) string {
-		if k == "POSTGRES_URL" {
-			return "postgres://backstage:backstage@localhost:5432/backstage?sslmode=disable"
-		}
-		if k == "RABBITMQ_URL" {
-			return "amqp://invalid:invalid@localhost:5672/"
-		}
-		return ""
-	})
+func TestRun_DefaultsWhenEnvUnset(t *testing.T) {
+	f := &fakes{pubErr: errBoom}
+	f.install(t)
+
+	err := run(context.Background(), env(nil))
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if f.pubURL != "amqp://guest:guest@localhost:5672/" {
+		t.Fatalf("default rabbit url = %q", f.pubURL)
+	}
+
+	// With a working publisher the default POSTGRES_URL is used; the
+	// migrations source is made unreachable so nothing connects to it.
+	f.pubErr = nil
+	t.Chdir(t.TempDir())
+	err = run(context.Background(), env(nil))
 	if err == nil {
-		t.Fatalf("expected error, got nil")
+		t.Fatal("expected a migration error")
+	}
+	if f.pub.closed.Load() != 1 {
+		t.Fatal("publisher not closed on error")
+	}
+}
+
+func TestRun_Errors(t *testing.T) {
+	type tc struct {
+		name  string
+		setup func(t *testing.T, f *fakes, vars map[string]string)
+		want  string
+	}
+	cases := []tc{
+		{"publisher", func(_ *testing.T, f *fakes, _ map[string]string) { f.pubErr = errBoom }, "failed to create Publisher"},
+		{"migrations database unreachable", func(_ *testing.T, _ *fakes, v map[string]string) {
+			v["POSTGRES_URL"] = "postgres://u:p@127.0.0.1:1/db?sslmode=disable"
+		}, "failed to create migration instance"},
+		{"migrations source missing", func(t *testing.T, _ *fakes, _ map[string]string) { t.Chdir(t.TempDir()) },
+			"failed to create migration instance"},
+		{"migrations dirty", func(t *testing.T, _ *fakes, v map[string]string) {
+			db, err := sql.Open("postgres", v["POSTGRES_URL"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			if _, err := db.Exec("CREATE TABLE schema_migrations (version bigint NOT NULL PRIMARY KEY, dirty boolean NOT NULL)"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO schema_migrations VALUES (1, true)"); err != nil {
+				t.Fatal(err)
+			}
+		}, "failed to run migrations"},
+		{"sql open", func(t *testing.T, _ *fakes, _ map[string]string) {
+			old := sqlOpen
+			sqlOpen = func(string, string) (*sql.DB, error) { return nil, errBoom }
+			t.Cleanup(func() { sqlOpen = old })
+		}, "failed to connect to database"},
+		{"ping", func(t *testing.T, _ *fakes, _ map[string]string) {
+			old := sqlOpen
+			sqlOpen = func(driver, _ string) (*sql.DB, error) {
+				return sql.Open(driver, "postgres://u:p@127.0.0.1:1/db?sslmode=disable")
+			}
+			t.Cleanup(func() { sqlOpen = old })
+		}, "failed to ping database"},
+		{"gis rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 1 }, "failed to create RPC client"},
+		{"catalog rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 2 }, "failed to create catalog pricing RPC client"},
+		{"customer rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 3 }, "failed to create customer pricing RPC client"},
+		{"command consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 1 }, "failed to create command Consumer"},
+		{"command subscribe", func(_ *testing.T, f *fakes, _ map[string]string) { f.cmdSubscribeErr = errBoom }, "failed to subscribe command"},
+		{"rpc consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 2 }, "failed to create RPC Consumer"},
+		{"rpc bind", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcSubscribeErr = errBoom }, "failed to bind RPC handlers"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &fakes{}
+			f.install(t)
+			vars := map[string]string{"POSTGRES_URL": newDB(t), "REDIS_ADDR": "127.0.0.1:1"}
+			c.setup(t, f, vars)
+
+			err := run(context.Background(), env(vars))
+			if err == nil || !contains(err.Error(), c.want) {
+				t.Fatalf("expected error containing %q, got %v", c.want, err)
+			}
+			// Everything opened before the failure is closed again.
+			for _, rc := range f.rpcs {
+				if rc != nil && rc.closed.Load() != 1 {
+					t.Fatal("rpc client leaked")
+				}
+			}
+			for _, cc := range f.consumers {
+				if cc != nil && cc.closed.Load() != 1 {
+					t.Fatal("consumer leaked")
+				}
+			}
+		})
+	}
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}
+
+func swapExit(t *testing.T) *[]int {
+	t.Helper()
+	var codes []int
+	old := osExit
+	osExit = func(c int) { codes = append(codes, c) }
+	t.Cleanup(func() { osExit = old })
+	return &codes
+}
+
+func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
+	codes := swapExit(t)
+	f := &fakes{pubErr: errBoom}
+	f.install(t)
+
+	main()
+
+	if len(*codes) != 1 || (*codes)[0] != 1 {
+		t.Fatalf("expected exit(1), got %v", *codes)
+	}
+}
+
+func TestMain_StopsOnSigterm(t *testing.T) {
+	codes := swapExit(t)
+	f := &fakes{}
+	f.install(t)
+	t.Setenv("POSTGRES_URL", newDB(t))
+	t.Setenv("REDIS_ADDR", "127.0.0.1:1")
+
+	// Keep the test process alive whatever the timing of the signal.
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGTERM)
+	defer signal.Stop(guard)
+
+	go func() {
+		for !f.ready() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	}()
+
+	done := make(chan struct{})
+	go func() { main(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("main did not return after SIGTERM")
+	}
+	if len(*codes) != 0 {
+		t.Fatalf("expected no exit, got %v", *codes)
 	}
 }
