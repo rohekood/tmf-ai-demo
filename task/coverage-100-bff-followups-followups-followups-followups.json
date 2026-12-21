@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:52:45Z",
@@ -29,5 +29,11 @@
       "decision": "Make bff probes opt-in (probes.enabled, default false), add startupProbe on /healthz (2s x 30), bump bff 0.2.1->0.3.0 and tmf-platform 0.3.3->0.3.4 with Chart.lock regenerated.",
       "rationale": "Chart versions are manual; image tags come from semantic-release and the tmf-gitops ImagePolicy (^demo-ui-v(.*)-bff$) moves them independently. The umbrella depends on bff >=0.0.0-0, so any bump would roll default-on probes onto the deployed demo-ui-v0.24.0-bff image, which lacks /healthz. Rejected: keeping default-on and coordinating by hand (fragile); waiting to bump (leaves the chart unchanged, so Flux never re-packages). Liveness initialDelaySeconds dropped because startupProbe covers startup."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-bff-followups-followups-followups-followups",
+    "pr_number": 404,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/404",
+    "pushed_at": "2026-12-21T23:52:58Z"
+  }
 }
