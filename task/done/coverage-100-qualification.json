@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100.0% (go test -race -count=1 -p 2, container runtime available); gofmt/vet/golangci-lint clean; check-modules-standalone passes; no go.work.sum in diff. Extracted loops diff identical to main (ack/nack, reply-to/correlation-id, exit on channel close); only the shared err became a local. No typed-nil bug existed before (the concrete *RPCClient was only used after an err check); the wrapper is needed solely because the seam returns an interface. amqpconn does not duplicate pkg/rabbitmq (no Connection/Channel interfaces there) and sits in internal/infrastructure like other services. pkg TestDefinitions fails only on the known pocv mock-billing case. Compose smoke: qualification+mocks+valkey+postgres+rabbitmq came up, 2 eligibility commands made qualification call GIS and inventory, q.mock.gis.rpc and q.mock.inventory.rpc each delivered and acked 2, reserve command handled by serveReservations; qualification then timed out on the catalog RPC because product-catalog was not in the stack (not a regression). 3 follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:31:00Z",
+    "verdict": "merge",
+    "notes": "Read production diff (amqpconn, mock loop extraction line-for-line, server seams). Trial-merged with origin/main 1d0b592: go test -race -count=1 -p 2 -cover ./... 100.0% in every package; pkg TestDefinitions and TestConsumerScanner pass; check-modules-standalone passes; no go.work.sum in diff; board validator clean."
   }
 }
