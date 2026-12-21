@@ -79,6 +79,10 @@ func (h *PartyHandler) SearchParties(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(responseBytes)
 }
@@ -99,6 +103,10 @@ func (h *PartyHandler) GetParty(w http.ResponseWriter, r *http.Request) {
 	responseBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, queryPartyGet, payload, getHeaders(r))
 	if err != nil {
 		writeRPCFailure(w, "get party", err)
+		return
+	}
+
+	if writeServiceReply(w, responseBytes, http.StatusNotFound) {
 		return
 	}
 
@@ -130,6 +138,10 @@ func (h *PartyHandler) CreateParty(w http.ResponseWriter, r *http.Request) {
 	responseBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, cmdPartyCreate, payload, getHeaders(r))
 	if err != nil {
 		writeRPCFailure(w, "create party", err)
+		return
+	}
+
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -174,6 +186,10 @@ func (h *PartyHandler) UpdateParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(responseBytes)
 }
@@ -211,6 +227,10 @@ func (h *PartyHandler) PatchParty(w http.ResponseWriter, r *http.Request) {
 	responseBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, cmdPartyPatch, payload, getHeaders(r))
 	if err != nil {
 		writeRPCFailure(w, "patch party", err)
+		return
+	}
+
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 

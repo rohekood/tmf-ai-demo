@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-003-form-save-errors-visible-followups review",
   "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible-followups (PR #318, https://github.com/rohekood/tmf-ai-demo/pull/318).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui",
   "depends_on": [
@@ -10,15 +10,48 @@
   "checklist": [
     {
       "step": "Services: stop putting raw err.Error() (gorm/pgx/AMQP text, e.g. 'failed to create individual: ERROR: duplicate key value violates unique constraint ...') in RPC {\"error\"} reply envelopes: party-management/internal/transport/rabbitmq/listener.go handleCommand, product-catalog-management catalog_rpc_handler.go replyError, qualification adapter/handler/rpc_handler.go replyError, customer-management handlers.go HandleOnboardCustomer; return safe domain messages (map domain errors, generic text otherwise, log the detail). The BFF 422 pass-through forwards these strings to browsers.",
-      "done": false
+      "done": true
     },
     {
       "step": "BFF: party create/update/patch handlers (CreateParty 201, UpdateParty, PatchParty) write the service reply bytes straight through even when it is an {\"error\"} envelope (CreateParty returns 201 with an error body); detect rpcReplyError and answer via writeRPCFailure/422 like me/provision and catalog handlers; DeleteParty (409) and PurgeParty (422) use http.Error(errMsg) plain text rather than the JSON {error, correlationId} envelope",
-      "done": false
+      "done": true
     },
     {
       "step": "BFF devissuer/issuer.go:152 returns err.Error() in a 500 JSON body; dev-only token issuer, but sanitise or confirm it is never exposed outside local dev",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T22:19:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Services reply with a classified envelope {error, code}: party-management, customer-management and qualification each got a small error_reply.go (same shape as product-catalog-management's, which #369 already made safe) mapping domain sentinels to INVALID_INPUT/NOT_FOUND, pg 23505 or gorm.ErrDuplicatedKey to ALREADY_EXISTS (fixed message, no constraint name), party-management pg 23503 to CONFLICT, malformed JSON to INVALID_INPUT 'invalid payload', everything else to INTERNAL 'internal error'. Raw error is logged with the correlation id.",
+      "rationale": "Rejected a shared pkg/ helper: services are standalone modules and pkg/ is a shared area needing a pgx dependency; per-service duplication matches the catalog precedent. Rejected sending err text for unmapped errors even when 'probably safe': wrapped gorm/pgx/AMQP text cannot be told apart reliably. Missing Authorization keeps its text and carries no code (BFF falls back to 422)."
+    },
+    {
+      "timestamp": "2026-12-21T22:19:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer-management party checks now return domain sentinels (ErrPartyNotFound/Deleted/DeletionPending) wrapped with the party id for logs; clients see the sentinel text without the id. All three map to INVALID_INPUT (422), preserving the previous BFF status. Qualification gained ErrSessionNotFound/ErrSessionExpired (repository wraps them) mapped to NOT_FOUND.",
+      "rationale": "Needed sentinels because the previous errors were ad-hoc fmt.Errorf strings that could not be classified. Rejected a 404/409 mapping for party checks: it would change BFF statuses for onboarding with no UI need."
+    },
+    {
+      "timestamp": "2026-12-21T22:19:18Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF: CreateParty/UpdateParty/PatchParty, plus GetParty and SearchParties which had the same pass-through, now call writeServiceReply (fallbacks 422, 422, 422, 404, 422). DeleteParty and PurgeParty were already moved to writeServiceReply by #369, so only a regression-free confirmation was needed.",
+      "rationale": "Get/Search had the identical flaw (200 with an error body); fixing them costs two lines and one table test row each."
+    },
+    {
+      "timestamp": "2026-12-21T22:19:18Z",
+      "recorded_by": "task-worker",
+      "decision": "devissuer /token 500 now returns 'failed to issue token' and logs the raw error.",
+      "rationale": "The issuer is dev-only and never deployed, but a fixed message costs nothing and removes the leak class; rejected only documenting it."
+    },
+    {
+      "timestamp": "2026-12-21T22:19:18Z",
+      "recorded_by": "task-worker",
+      "decision": "UI not changed: PartyFormPage already renders saveErrorMessage(err, ...) from the response body's `error`; verified with a Playwright smoke against a mocked BFF (409 {error: 'a party with these details already exists'}) showing the clean message in the form alert.",
+      "rationale": "Existing PartyFormPage tests already cover the {error} body path."
     }
   ]
 }

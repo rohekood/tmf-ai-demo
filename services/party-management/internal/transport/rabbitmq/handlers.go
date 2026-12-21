@@ -683,7 +683,7 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 		if err != nil {
 			slog.Warn("customer pre-check failed, proceeding with saga", "party_id", payload.ID, "error", err)
 		} else if hasCustomers {
-			return h.replyTo(ctx, d, map[string]string{"error": "party has linked customers and cannot be deleted"})
+			return h.replyTo(ctx, d, map[string]string{"error": "party has linked customers and cannot be deleted", "code": CodeConflict})
 		}
 	}
 
@@ -909,12 +909,12 @@ func (h *Handlers) HandleGetParty(ctx context.Context, d amqp.Delivery) error {
 	}
 
 	if payload.ID == "" {
-		return h.replyTo(ctx, d, map[string]string{"error": domain.ErrIDRequired.Error()})
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, domain.ErrIDRequired))
 	}
 
 	party, err := h.repo.GetParty(ctx, payload.ID)
 	if err != nil {
-		return h.replyTo(ctx, d, map[string]string{"error": err.Error()})
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 	}
 
 	if party.Type == domain.PartyTypeIndividual {
@@ -938,7 +938,7 @@ func (h *Handlers) HandlePurgeParty(ctx context.Context, d amqp.Delivery) error 
 
 	party, err := h.repo.GetParty(ctx, payload.ID)
 	if err != nil {
-		return h.replyTo(ctx, d, map[string]string{"error": err.Error()})
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 	}
 	if party.Status != string(domain.PartyStatusDeleted) {
 		return h.replyTo(ctx, d, map[string]string{"error": "party must be in Deleted status to be permanently removed"})
@@ -947,7 +947,7 @@ func (h *Handlers) HandlePurgeParty(ctx context.Context, d amqp.Delivery) error 
 	if err := h.tm.Run(ctx, func(txCtx context.Context) error {
 		return h.repo.DeleteParty(txCtx, payload.ID)
 	}); err != nil {
-		return h.replyTo(ctx, d, map[string]string{"error": err.Error()})
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 	}
 
 	slog.Info("party permanently deleted", "party_id", payload.ID)
@@ -992,7 +992,7 @@ func (h *Handlers) HandleSearchParty(ctx context.Context, d amqp.Delivery) error
 
 	parties, err := h.repo.SearchParties(ctx, criteria)
 	if err != nil {
-		return h.replyTo(ctx, d, map[string]string{"error": err.Error()})
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 	}
 
 	// Fetch full details for each party (Individual or Organization)

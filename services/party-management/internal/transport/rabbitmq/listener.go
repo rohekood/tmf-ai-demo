@@ -250,7 +250,7 @@ func (l *Listener) handleCommand(ctx context.Context, ch replyPublisher, h *Hand
 		return
 	}
 
-	slog.Error("error handling message", "routing_key", d.RoutingKey, "error", err)
+	slog.ErrorContext(ctx, "error handling message", "routing_key", d.RoutingKey, "correlation_id", d.CorrelationId, "error", err)
 
 	// If it's an RPC call (ReplyTo set), send error response
 	if d.ReplyTo == "" {
@@ -260,7 +260,9 @@ func (l *Listener) handleCommand(ctx context.Context, ch replyPublisher, h *Hand
 		return
 	}
 
-	errResponse, _ := json.Marshal(map[string]string{"error": err.Error()})
+	// Callers get a safe, classified message: the raw error (SQL, constraint names,
+	// broker text) stays in the server log above.
+	errResponse, _ := json.Marshal(errorReply(err))
 	pubErr := ch.PublishWithContext(ctx,
 		"",        // default exchange
 		d.ReplyTo, // routing key = reply queue

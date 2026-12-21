@@ -304,7 +304,7 @@ func TestListener_Start_AutoDeclareCreatesTopologyAndRoutesMessages(t *testing.T
 		})
 		d := nextMessage(t, reply.Name)
 		assert.Equal(t, "corr-1", d.CorrelationId)
-		assert.Contains(t, string(d.Body), "failed to unmarshal type info")
+		assert.JSONEq(t, `{"error":"invalid payload","code":"INVALID_INPUT"}`, string(d.Body))
 	})
 
 	t.Run("successful command is handled and acked", func(t *testing.T) {

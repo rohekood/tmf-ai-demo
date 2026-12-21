@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"slices"
@@ -175,7 +176,8 @@ func (i *Issuer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, ttl, err := i.Mint(req)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		slog.Error("devissuer: failed to mint token", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to issue token"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -72,7 +72,7 @@ func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) erro
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), response)
 }
 
-// replyError sends an error response
+// replyError sends the standard error envelope; the raw error is logged, never sent.
 func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 	replyTo := ctx.Value(rabbitmq.ContextKeyReplyTo)
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
@@ -81,7 +81,7 @@ func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 		return fmt.Errorf("missing replyTo or correlationId in context")
 	}
 
-	errResponse := map[string]string{"error": err.Error()}
+	errResponse := logAndReply(ctx, correlationID.(string), err)
 	// Publisher marshals the body
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), errResponse)
 }

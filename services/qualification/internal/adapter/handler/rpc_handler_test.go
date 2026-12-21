@@ -1,8 +1,10 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"testing"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type MockSessionRepository struct {
@@ -206,4 +209,47 @@ func TestRPCHandler(t *testing.T) {
 		err := h.BindRPCHandlers(cons)
 		assert.Error(t, err)
 	})
+}
+
+// TestRPCHandler_ErrorRepliesAreSafe asserts the {"error"} envelope never carries
+// raw repository text (SQL, hostnames) and that the raw error is logged instead.
+func TestRPCHandler_ErrorRepliesAreSafe(t *testing.T) {
+	cases := []struct {
+		name    string
+		getErr  error
+		expires time.Time
+		want    map[string]string
+	}{
+		{"not found", fmt.Errorf("%w: sess-1", domain.ErrSessionNotFound), time.Time{},
+			map[string]string{"error": "session not found", "code": "NOT_FOUND"}},
+		{"expired", nil, time.Now().UTC().Add(-time.Hour),
+			map[string]string{"error": "session expired", "code": "NOT_FOUND"}},
+		{"database failure", errors.New("failed to get session: pq: connection refused 10.0.0.9:5432"), time.Time{},
+			map[string]string{"error": "internal error", "code": "INTERNAL"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			repo := new(MockSessionRepository)
+			pub := new(MockPublisher)
+			h := handler.NewRPCHandler(repo, pub, logger)
+			ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "replyQ")
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-77")
+			if c.getErr != nil {
+				repo.On("Get", ctx, "sess-1").Return(nil, c.getErr)
+			} else {
+				repo.On("Get", ctx, "sess-1").Return(&domain.QualificationSession{ID: "sess-1", ExpiresAt: c.expires}, nil)
+			}
+			var sent any
+			pub.On("PublishToQueue", ctx, "replyQ", "corr-77", mock.Anything).Run(func(a mock.Arguments) { sent = a.Get(3) }).Return(nil)
+
+			require.NoError(t, h.HandleGetSession(ctx, []byte(`{"sessionId":"sess-1"}`)))
+			assert.Equal(t, c.want, sent)
+			if c.name == "database failure" {
+				assert.Contains(t, logs.String(), "10.0.0.9", "raw error is logged server-side")
+				assert.Contains(t, logs.String(), "corr-77")
+			}
+		})
+	}
 }

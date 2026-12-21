@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -265,6 +266,59 @@ func TestPartyHandler_AdditionalErrors(t *testing.T) {
 			mux.ServeHTTP(w, req)
 			if w.Code != tc.code {
 				t.Errorf("expected %d got %d", tc.code, w.Code)
+			}
+		})
+	}
+}
+
+// TestPartyHandler_ServiceErrorEnvelope: a backing service answers a failed command
+// with an {"error": "...", "code": "..."} envelope. The BFF must turn it into a
+// matching HTTP status and the JSON {error, correlationId} body, never a 2xx.
+func TestPartyHandler_ServiceErrorEnvelope(t *testing.T) {
+	const dup = `{"error":"a party with these details already exists","code":"ALREADY_EXISTS"}`
+	cases := []struct {
+		name    string
+		call    func(*PartyHandler, http.ResponseWriter, *http.Request)
+		method  string
+		path    string
+		reply   string
+		want    int
+		wantMsg string
+	}{
+		{"create duplicate", (*PartyHandler).CreateParty, "POST", "/api/parties", dup, http.StatusConflict, "a party with these details already exists"},
+		{"create invalid", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"invalid payload","code":"INVALID_INPUT"}`, http.StatusUnprocessableEntity, "invalid payload"},
+		{"create no code", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"boom"}`, http.StatusUnprocessableEntity, "boom"},
+		{"create internal", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"internal error","code":"INTERNAL"}`, http.StatusBadGateway, "internal error"},
+		{"update not found", (*PartyHandler).UpdateParty, "PUT", "/api/parties/p1", `{"error":"party not found","code":"NOT_FOUND"}`, http.StatusNotFound, "party not found"},
+		{"update duplicate", (*PartyHandler).UpdateParty, "PUT", "/api/parties/p1", dup, http.StatusConflict, "a party with these details already exists"},
+		{"patch duplicate", (*PartyHandler).PatchParty, "PATCH", "/api/parties/p1", dup, http.StatusConflict, "a party with these details already exists"},
+		{"patch no code", (*PartyHandler).PatchParty, "PATCH", "/api/parties/p1", `{"error":"x"}`, http.StatusUnprocessableEntity, "x"},
+		{"get not found", (*PartyHandler).GetParty, "GET", "/api/parties/p1", `{"error":"party not found","code":"NOT_FOUND"}`, http.StatusNotFound, "party not found"},
+		{"get no code", (*PartyHandler).GetParty, "GET", "/api/parties/p1", `{"error":"x"}`, http.StatusNotFound, "x"},
+		{"search error", (*PartyHandler).SearchParties, "GET", "/api/parties", `{"error":"internal error","code":"INTERNAL"}`, http.StatusBadGateway, "internal error"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			client := &MockRPCClient{CallRPCFunc: func(context.Context, string, string, any, map[string]any) ([]byte, error) {
+				return []byte(c.reply), nil
+			}}
+			h := NewPartyHandler(client)
+			mux := http.NewServeMux()
+			mux.HandleFunc(c.method+" "+strings.Replace(c.path, "p1", "{id}", 1), func(w http.ResponseWriter, r *http.Request) { c.call(h, w, r) })
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(c.method, c.path, strings.NewReader(`{"@type":"Individual"}`)))
+			if w.Code != c.want {
+				t.Fatalf("status = %d, want %d (body %s)", w.Code, c.want, w.Body)
+			}
+			var body struct{ Error, CorrelationID string }
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Error != c.wantMsg || body.CorrelationID == "" {
+				t.Errorf("body = %s, want error %q and a correlationId", w.Body, c.wantMsg)
+			}
+			if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+				t.Errorf("content-type = %q", ct)
 			}
 		})
 	}

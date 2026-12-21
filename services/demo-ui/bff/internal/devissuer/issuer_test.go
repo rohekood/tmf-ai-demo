@@ -1,6 +1,7 @@
 package devissuer
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -219,5 +221,28 @@ func TestCORS(t *testing.T) {
 		if rr := req(http.MethodOptions, origin); rr.Header().Get("Access-Control-Allow-Origin") != "" {
 			t.Errorf("origin %q must get no CORS header: %v", origin, rr.Header())
 		}
+	}
+}
+
+func TestTokenEndpoint_SignFailureDoesNotLeakError(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
+
+	iss := newTest(t)
+	iss.signer = failSigner{iss.signer}
+	rr := do(t, iss.Handler(), http.MethodPost, "/token", `{"sub":"u"}`)
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rr.Code)
+	}
+	if strings.Contains(rr.Body.String(), "hsm offline") {
+		t.Errorf("body leaks the raw error: %s", rr.Body)
+	}
+	if !strings.Contains(rr.Body.String(), "failed to issue token") {
+		t.Errorf("body = %s, want the generic message", rr.Body)
+	}
+	if !strings.Contains(logs.String(), "hsm offline") {
+		t.Errorf("raw error is not logged: %s", logs.String())
 	}
 }

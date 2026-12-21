@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 )
 
@@ -53,7 +54,7 @@ func (h *RPCHandler) HandleGetSession(ctx context.Context, payload []byte) error
 			"expiresAt", session.ExpiresAt,
 			"now", time.Now().UTC(),
 		)
-		return h.replyError(ctx, fmt.Errorf("session expired: now=%v, expires=%v", time.Now().UTC(), session.ExpiresAt))
+		return h.replyError(ctx, domain.ErrSessionExpired)
 	}
 
 	// Send RPC reply
@@ -67,7 +68,8 @@ func (h *RPCHandler) HandleGetSession(ctx context.Context, payload []byte) error
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), session)
 }
 
-// replyError sends an error response
+// replyError sends the standard error envelope {"error", "code"}: the caller only
+// sees a safe message, the raw error stays in the log.
 func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 	replyTo := ctx.Value(rabbitmq.ContextKeyReplyTo)
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
@@ -76,7 +78,11 @@ func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 		return fmt.Errorf("missing replyTo or correlationId in context")
 	}
 
-	errResponse := map[string]string{"error": err.Error()}
+	code, message := classifyError(err)
+	if code == CodeInternal {
+		h.logger.ErrorContext(ctx, "Internal error handling request", "error", err, "correlation_id", correlationID)
+	}
+	errResponse := map[string]string{"error": message, "code": code}
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), errResponse)
 }
 

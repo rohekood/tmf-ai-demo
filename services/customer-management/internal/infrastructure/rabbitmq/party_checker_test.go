@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"tmf/services/customer-management/internal/domain"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -31,7 +33,7 @@ func TestPartyCheckerRPC_CheckParty_Deleted(t *testing.T) {
 	}
 	err := checker.CheckParty(context.Background(), "p1")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "deleted")
+	assert.ErrorIs(t, err, domain.ErrPartyDeleted)
 }
 
 func TestPartyCheckerRPC_CheckParty_DeletionPending(t *testing.T) {
@@ -40,7 +42,7 @@ func TestPartyCheckerRPC_CheckParty_DeletionPending(t *testing.T) {
 	}
 	err := checker.CheckParty(context.Background(), "p1")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "pending deletion")
+	assert.ErrorIs(t, err, domain.ErrPartyDeletionPending)
 }
 
 func TestPartyCheckerRPC_CheckParty_NotFound(t *testing.T) {
@@ -49,7 +51,7 @@ func TestPartyCheckerRPC_CheckParty_NotFound(t *testing.T) {
 	}
 	err := checker.CheckParty(context.Background(), "p1")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "not found")
+	assert.ErrorIs(t, err, domain.ErrPartyNotFound)
 }
 
 func TestPartyCheckerRPC_CheckParty_RPCError(t *testing.T) {
