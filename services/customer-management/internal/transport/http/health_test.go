@@ -11,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	rabbitContainer "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -40,7 +43,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatalf("failed to start postgres container: %v", err)
 	}
-	defer func() { _ = postgresC.Terminate(ctx) }()
 
 	host, _ := postgresC.Host(ctx)
 	port, _ := postgresC.MappedPort(ctx, "5432")
@@ -54,6 +56,8 @@ func TestMain(m *testing.M) {
 	sharedDB = db
 
 	code := m.Run()
+	// os.Exit skips defers, so terminate the container explicitly.
+	_ = postgresC.Terminate(ctx)
 	os.Exit(code)
 }
 
@@ -121,4 +125,38 @@ func TestHealthHandler_ServeHTTP_DBConnected(t *testing.T) {
 
 	details := response["details"].(map[string]any)
 	assert.Equal(t, "connected", details["database"])
+}
+
+func TestHealthHandler_ServeHTTP_UpThenDownWhenBrokerConnectionCloses(t *testing.T) {
+	ctx := context.Background()
+	rabbit, err := rabbitContainer.Run(ctx, "rabbitmq:3-management",
+		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(60*time.Second)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rabbit.Terminate(ctx) })
+
+	url, err := rabbit.AmqpURL(ctx)
+	require.NoError(t, err)
+	conn, err := amqp.Dial(url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	handler := NewHealthHandler(sharedDB, conn)
+	probe := func() (int, map[string]any) {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(rr.Body).Decode(&body))
+		return rr.Code, body
+	}
+
+	code, body := probe()
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "UP", body["status"])
+	assert.Equal(t, "connected", body["details"].(map[string]any)["rabbitmq"])
+
+	require.NoError(t, conn.Close())
+	code, body = probe()
+	assert.Equal(t, http.StatusServiceUnavailable, code)
+	assert.Equal(t, "DOWN", body["status"])
+	assert.Equal(t, "disconnected", body["details"].(map[string]any)["rabbitmq"])
 }

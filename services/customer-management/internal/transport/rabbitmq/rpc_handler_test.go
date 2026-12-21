@@ -117,3 +117,29 @@ func TestRPCHandler_BindRPCHandlers(t *testing.T) {
 
 	mockConsumer.AssertExpectations(t)
 }
+
+func TestRPCHandler_HandleGetCustomer_BadRequests(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	replyCtx := context.WithValue(context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "q"),
+		rabbitmq.ContextKeyAMQPCorrelationID, "corr")
+
+	t.Run("malformed JSON", func(t *testing.T) {
+		h := NewRPCHandler(new(MockRepository), new(MockPublisher), logger)
+		err := h.HandleGetCustomer(replyCtx, []byte(`{nope`))
+		assert.ErrorContains(t, err, "failed to unmarshal request")
+	})
+	t.Run("found customer but no reply destination in context", func(t *testing.T) {
+		repo := new(MockRepository)
+		repo.On("GetCustomer", mock.Anything, "c-1").Return(&domain.Customer{ID: "c-1"}, nil)
+		h := NewRPCHandler(repo, new(MockPublisher), logger)
+		err := h.HandleGetCustomer(context.Background(), []byte(`{"customerId":"c-1"}`))
+		assert.ErrorContains(t, err, "missing replyTo or correlationId")
+	})
+	t.Run("lookup error but no reply destination in context", func(t *testing.T) {
+		repo := new(MockRepository)
+		repo.On("GetCustomer", mock.Anything, "c-1").Return(nil, errors.New("not found"))
+		h := NewRPCHandler(repo, new(MockPublisher), logger)
+		err := h.HandleGetCustomer(context.Background(), []byte(`{"customerId":"c-1"}`))
+		assert.ErrorContains(t, err, "missing replyTo or correlationId")
+	})
+}

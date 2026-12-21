@@ -1,7 +1,7 @@
 {
   "title": "Raise services/customer-management test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/customer-management measured 83.6% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/customer-management",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,52 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:10:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the dead `RowsAffected == 0 -> ErrNotFound` check in CustomerRepository.UpdateCustomer.",
+      "rationale": "tx.Save upserts (UPDATE, then INSERT .. ON CONFLICT when no row matched), so on PostgreSQL the result always affects one row and the branch can never run. Kept instead of contorting a test; the not-found behaviour for PATCH/DELETE is unchanged and tested."
+    },
+    {
+      "timestamp": "2026-12-21T10:10:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Restructured Listener.Start: per-delivery logic moved into dispatch/replyError/settle; a closed command delivery channel now returns an error; the two ch.Close() error logs (Start, reply channel) became `_ = ch.Close()`.",
+      "rationale": "dispatch/settle can be tested with a fake amqp.Acknowledger instead of a flaky broker. The old `case d := <-msgs` spun forever on empty deliveries once the broker closed the channel; returning an error lets run() cancel workers and the health check go DOWN. amqp091 Channel.Close returns nil on an already-closed channel, so the close-error log was unreachable without a network fault; rejected excluding it from coverage."
+    },
+    {
+      "timestamp": "2026-12-21T10:10:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Added package-level seams (otel newResource/newSpanExporter/newMetricReader, cmd/server initTracer) instead of exclusions.",
+      "rationale": "resource.New and prometheus.New cannot fail with real inputs and OTLP gRPC dials lazily, so tests substitute failing constructors to cover the error and shutdown-ordering logic. Rejected //nocover-style exclusions."
+    },
+    {
+      "timestamp": "2026-12-21T10:10:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Integration tests inject failures with a gorm callback on a private connection pool (failingDB) and use private RabbitMQ vhosts to build incomplete broker topologies; cmd/server tests run against real Postgres and RabbitMQ containers, including main() ending on SIGTERM.",
+      "rationale": "Cancelled-context tricks cannot reach the second-statement errors, and mocks would not prove the real wiring. Every container is terminated in TestMain/t.Cleanup (Ryuk is disabled); a fixed health_test TestMain that leaked its Postgres container (defer skipped by os.Exit)."
+    },
+    {
+      "timestamp": "2026-12-21T10:10:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Declared the `customer.events` and `tmf.party` exchanges in the rabbitmq integration TestMain.",
+      "rationale": "The outbox worker publishes to customer.events, which the test broker never declared: the broker closed the shared publisher channel with a 404 and TestUseCase_PartyEvent_DeletionInitiated_* failed intermittently (also seen on the baseline run). Production provisions these exchanges externally, as the test setup already assumes for the others."
     }
   ]
 }

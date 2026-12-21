@@ -27,7 +27,11 @@ import (
 	"gorm.io/gorm"
 )
 
-var osExit = os.Exit
+var (
+	osExit = os.Exit
+	// initTracer is a variable so tests can simulate telemetry failures.
+	initTracer = telemetry.InitTracer
+)
 
 func main() {
 	// Initialize structured logging
@@ -65,7 +69,7 @@ func run(ctx context.Context,
 	slog.Info("starting customer management service")
 
 	// Initialize OpenTelemetry
-	shutdown, err := telemetry.InitTracer("customer-management")
+	shutdown, err := initTracer("customer-management")
 	if err != nil {
 		slog.Error("failed to initialize tracer", "error", err)
 	} else {
