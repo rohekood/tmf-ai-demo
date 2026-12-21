@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/351).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:16:04Z",
@@ -47,5 +46,12 @@
     "pr_number": 369,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/369",
     "pushed_at": "2026-12-21T14:16:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:24:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/369",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "BFF and product-catalog-management go test -race 100% (DB tests ran, 0 skips); gofmt/vet/golangci-lint, check-modules-standalone, UI coverage gate 100%, yarn lint, lint:classes, build all pass. Party delete 409 / purge 422 fallbacks unchanged (only product-catalog-management sends a code). Smoke (Playwright, mocked BFF): party delete 409 toast shows the JSON error text; spec save 422 shows the server detail. Only UI consumer of a raw response.data string was PartyListPage (fixed); all other consumers use saveErrorMessage or status only. No e2e test asserts BFF error bodies. 3 non-blocking follow-ups filed."
   }
 }
