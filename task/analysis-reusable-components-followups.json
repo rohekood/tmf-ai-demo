@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:49:46Z",
@@ -37,5 +37,11 @@
       "decision": "Keep ui-component-lazy-route chained after ui-component-detail-section; ui-component-deletion-polling stays after ui-component-confirm-dialog (PartyListPage/PartyDetailPage lines). Items 1-4 of the checklist were already satisfied on main (REUSABLE_COMPONENTS.md D2/D9 counts and src/router.tsx, storybook-repair closed with Dependabot/alignment steps), verified by reading the doc.",
       "rationale": "Un-chaining would require placing LazyRoute outside the src/components sharedArea (e.g. src/router/), diverging from the doc's C11 component convention and the stories/test layout of the other ui-component tasks, to save little: it is the lowest-priority task, scheduled last (doc item 12), so it is rarely blocked. Rejected: moving it under src/router for independence; the parallelism gain does not justify a one-off layout. deletion-polling chain is real (same lines as confirm-dialog)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/analysis-reusable-components-followups",
+    "pr_number": 266,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/266",
+    "pushed_at": "2026-12-21T09:49:57Z"
+  }
 }
