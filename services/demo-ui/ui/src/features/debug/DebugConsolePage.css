@@ -95,6 +95,22 @@
     /* Show details when selected (could add class via JS but for now just hide) */
     /* This is a simplification; optimal would be responsive layout handling */
 }
+/* Phones (same breakpoint as the sidebar and layout): stack filters above the feed so the feed
+   keeps the full width; the page scrolls instead of squeezing both panels into one row. */
+@media (max-width: 768px) {
+    .console-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(20rem, 1fr);
+        overflow-y: auto;
+    }
+
+    .console-sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--color-border);
+        overflow-y: visible;
+    }
+}
+
 .console-header .page-header {
     flex: 1;
     align-items: center;

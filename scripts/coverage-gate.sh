@@ -48,7 +48,9 @@ fi
 
 if [ "$SCOPE" = ui ] || [ "$SCOPE" = all ]; then
   cd "$ROOT/services/demo-ui/ui"
-  if yarn vitest --run --coverage --coverage.thresholds.100 >"$OUT/ui.log" 2>&1; then
+  # Per-run reportsDirectory: concurrent runs in one worktree must not share coverage/.tmp.
+  # Nothing reads coverage/ (CI and scripts only use the exit code); $OUT is removed on exit.
+  if yarn vitest --run --coverage --coverage.thresholds.100 --coverage.reportsDirectory="$OUT/ui-coverage" >"$OUT/ui.log" 2>&1; then
     echo "[ok]   services/demo-ui/ui: 100%"
   else
     echo "[fail] services/demo-ui/ui: tests failed or coverage < ${THRESHOLD}%"

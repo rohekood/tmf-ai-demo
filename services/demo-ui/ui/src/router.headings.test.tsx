@@ -8,55 +8,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 // each page must expose exactly one h1 (the 404 and the error page included).
 const { ctl } = vi.hoisted(() => ({ ctl: { fail: false, layoutFail: false } }))
 
-// Minimal realistic API fixtures, keyed by URL, so every page renders its own content rather
-// than falling into the route error boundary. Lists return one item, details a complete-enough
-// object, anything unknown an empty list (list pages) or object.
-const { fixtures } = vi.hoisted(() => {
-    const validFor = { startDateTime: '2025-01-01T00:00:00Z' }
-    const common = { id: '1', name: 'Fixture', description: 'Fixture description', lifecycleStatus: 'Active', validFor, lastUpdate: '2025-01-01T00:00:00Z' }
-    const party = {
-        id: '1', '@type': 'Individual', givenName: 'Jane', familyName: 'Doe', status: 'Active',
-        contactMediums: [{ id: 'cm1', mediumType: 'email', value: 'jane@example.com', preferred: true }],
-        identifications: [], relatedParties: [],
+// Realistic API fixtures live in ./test/fixtures/api (loaded lazily: vi.mock is hoisted).
+vi.mock('./api/client', async () => {
+    const { apiFixture } = await import('./test/fixtures/api')
+    return {
+        apiClient: {
+            get: vi.fn((url: string) => Promise.resolve({ data: apiFixture(url) })),
+            post: vi.fn(() => Promise.resolve({ data: {} })),
+            put: vi.fn(() => Promise.resolve({ data: {} })),
+            patch: vi.fn(() => Promise.resolve({ data: {} })),
+            delete: vi.fn(() => Promise.resolve({ data: {} })),
+        },
+        setAuthToken: vi.fn(),
     }
-    const customer = {
-        id: '1', name: 'Jane Doe', status: 'active', partyId: 'party-0001', partyName: 'Jane Doe',
-        accounts: [], creditProfiles: [], customerInteractions: [], marketSegments: [],
-        paymentMethods: [], privacyConsents: [], relatedParties: [],
-    }
-    const offering = {
-        ...common, isBundle: false, isSellable: true, categories: [], attachments: [],
-        productOfferingPrice: [], productSpecification: { id: '1', name: 'Fixture' },
-    }
-    const spec = { ...common, productNumber: 'P-1', isBundle: false, characteristics: [] }
-    const category = { ...common, isRoot: true }
-    const byUrl: Array<[RegExp, unknown]> = [
-        [/^\/api\/parties\/[^/?]+/, party],
-        [/^\/api\/parties/, [party]],
-        [/^\/api\/customers\/[^/?]+/, customer],
-        [/^\/api\/customers/, [customer]],
-        [/^\/api\/catalogs\/[^/?]+/, common],
-        [/^\/api\/catalogs/, [common]],
-        [/^\/api\/categories\/[^/?]+/, category],
-        [/^\/api\/categories/, [category]],
-        [/^\/api\/specifications\/[^/?]+/, spec],
-        [/^\/api\/specifications/, [spec]],
-        [/^\/api\/offerings\/[^/?]+/, offering],
-        [/^\/api\/offerings/, [offering]],
-    ]
-    return { fixtures: (url: string) => byUrl.find(([re]) => re.test(url))?.[1] ?? [] }
 })
-
-vi.mock('./api/client', () => ({
-    apiClient: {
-        get: vi.fn((url: string) => Promise.resolve({ data: fixtures(url) })),
-        post: vi.fn(() => Promise.resolve({ data: {} })),
-        put: vi.fn(() => Promise.resolve({ data: {} })),
-        patch: vi.fn(() => Promise.resolve({ data: {} })),
-        delete: vi.fn(() => Promise.resolve({ data: {} })),
-    },
-    setAuthToken: vi.fn(),
-}))
 vi.mock('./auth/context', () => ({
     useAuth: () => {
         if (ctl.layoutFail) throw new Error('layout exploded')
