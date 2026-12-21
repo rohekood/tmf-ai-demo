@@ -32,7 +32,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:51:41Z",
@@ -52,5 +52,11 @@
       "decision": "app.go gets package-level constructor variables (newRPCClient, newConsumer) swapped by tests via export_test.go.",
       "rationale": "Needed to reach 100% on app.go: the post-publisher error paths cannot fail naturally against a live broker, and pkg/ must not change."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-015-pocv-golang-migrate",
+    "pr_number": 267,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/267",
+    "pushed_at": "2026-12-21T09:52:00Z"
+  }
 }
