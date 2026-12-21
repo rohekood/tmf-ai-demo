@@ -75,7 +75,8 @@ export default function QualifyPage() {
             loginWithRedirect({
                 appState: { returnTo: '/order/qualify' },
                 authorizationParams: { screen_hint: 'login' },
-            }).catch(() => {
+            }).catch((err: unknown) => {
+                console.error('Error starting sign in', err);
                 setRedirectingToSignIn(false);
                 showToast('Could not start sign in – try again', 'error');
             });
@@ -155,7 +156,7 @@ export default function QualifyPage() {
                 <div className="stack">
                     <h2 className="section-title">Available Offerings</h2>
                     {/* Always mounted so assistive tech registers the live region before the text appears. */}
-                    <p role="status" className="muted qualify-redirect-status">
+                    <p role="status" aria-live="polite" aria-atomic="true" className="muted qualify-redirect-status">
                         {redirectingToSignIn ? 'Redirecting to sign in…' : ''}
                     </p>
                     {result.qualifiedOffers.length === 0 ? (

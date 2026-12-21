@@ -249,12 +249,18 @@ describe('QualifyPage', () => {
             </NotificationProvider>
         );
 
-        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+        const region = screen.getByRole('status');
+        expect(region).toBeEmptyDOMElement();
+        expect(region).toHaveAttribute('aria-live', 'polite');
+        expect(region).toHaveAttribute('aria-atomic', 'true');
+        expect(region).toHaveClass('qualify-redirect-status');
     });
 
     it('resets the redirect status and shows an error toast when loginWithRedirect rejects', async () => {
         authState.isAuthenticated = false;
-        mockLoginWithRedirect.mockRejectedValueOnce(new Error('popup closed'));
+        const err = new Error('popup closed');
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockLoginWithRedirect.mockRejectedValueOnce(err);
         const user = userEvent.setup();
 
         vi.mocked(api.useCheckQualification).mockReturnValue({
@@ -280,6 +286,8 @@ describe('QualifyPage', () => {
 
         const toast = await screen.findByRole('alert');
         expect(toast).toHaveTextContent('Could not start sign in – try again');
+        expect(consoleSpy).toHaveBeenCalledWith('Error starting sign in', err);
+        consoleSpy.mockRestore();
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 

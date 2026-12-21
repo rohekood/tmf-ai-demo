@@ -479,6 +479,19 @@ select option { background: var(--surface-2); color: var(--text); }
 .faint { color: var(--text-faint); }
 .mono { font-family: var(--font-mono); }
 
+/* Visually hidden but still exposed to assistive tech (e.g. live regions). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
 /* =======================  Layout helpers (sparingly used)  ======================= */
 
 .stack { display: flex; flex-direction: column; gap: 1rem; }

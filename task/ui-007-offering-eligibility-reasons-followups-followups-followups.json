@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups-followups review",
   "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups-followups (PR #304).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Add a shared .sr-only utility to the shared styles (only Sidebar.css has one today) so pages can use visually-hidden live regions without coupling to the sidebar stylesheet",
-      "done": false
+      "done": true
     },
     {
       "step": "QualifyPage test 'keeps the redirect status region mounted and empty' also passes on origin/main (DOM was already empty; jsdom ignores CSS). Strengthen it or cover the display/min-height behaviour in a browser-level check",
-      "done": false
+      "done": true
     },
     {
       "step": "RequireAuth.tsx (`void loginWithRedirect`) and LoginButton.tsx (onClick) still have no .catch on loginWithRedirect; a rejection is an unhandled promise rejection. Handle consistently with QualifyPage (toast)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:16:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Added shared .sr-only to src/index.css; left Sidebar.css's own copy and Sidebar.tsx untouched; the QualifyPage status region stays visible (not sr-only).",
+      "rationale": "PR #327 is changing Sidebar.css/Sidebar.tsx, so deduping the copy is deferred to a later follow-up (both rules are identical, cascade is harmless). Making the redirect status sr-only would remove the visible 'Redirecting to sign in...' feedback and the min-height reservation, so no page needed it yet."
+    },
+    {
+      "timestamp": "2026-12-21T13:16:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Strengthened the QualifyPage status-region test by asserting aria-live=polite, aria-atomic=true and the qualify-redirect-status class, and added those attributes to the element; failing-first proven against main's QualifyPage. Playwright smoke additionally checks computed min-height (24px).",
+      "rationale": "The old assertion (empty DOM) passed on main. Explicit aria-live is also more robust than relying on role=status implicit semantics in older AT. Rejected a Playwright-only check since it is not part of the unit gate."
+    },
+    {
+      "timestamp": "2026-12-21T13:16:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Added .catch (console.error + error toast 'Could not start sign in - try again') on loginWithRedirect in RequireAuth.tsx and LoginButton.tsx, and console.error in QualifyPage's existing catch. Neither file is src/auth/returnTo.ts, LocalAuthProvider.tsx or client.tsx, so nothing was skipped.",
+      "rationale": "Consistent with QualifyPage. Both components now need NotificationProvider (provided in main.tsx above the router); existing router and Sidebar.states tests were wrapped in it."
     }
   ]
 }
