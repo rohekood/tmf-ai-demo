@@ -32,7 +32,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:33:24Z",
@@ -40,5 +40,11 @@
       "decision": "Change the cart handler (consumer) to read the catalog's real event shape {productOffering:{id,productOfferingPrice[{priceType,price:{unit,value}}]}}; the catalog payload is unchanged. Unit price = recurring price, falling back to one_time; usage prices ignored; .deleted events ignored; unusable payloads are rabbitmq.Permanent (dead-lettered).",
       "rationale": "The catalog payload is the TMF620 ProductOffering resource also consumed by other services and pinned by docs; adding a flattened price field to it would duplicate pricing. Rejected: changing catalog payload to {id, price:{amount,currency}} (breaks TMF shape, offerings have several prices). Shared fixture testdata/contracts/catalog/offering.created.json is used by both services' tests."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload",
+    "pr_number": 258,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/258",
+    "pushed_at": "2026-12-21T09:33:33Z"
+  }
 }
