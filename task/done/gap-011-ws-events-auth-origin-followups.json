@@ -93,5 +93,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race tests, 100% BFF/UI coverage (container tests ran), fmt/vet/lint/modules/yarn lint/classes/build and dist grep all pass; smoke re-run on a fresh build: tmf.v1 selected, JWT not echoed, cross-user isolation, 1008 at exp, close/ping handled, no token 401. Non-blocking findings tracked in gap-011-ws-events-auth-origin-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:09:23Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with current origin/main (clean): BFF go test -race -cover ./... 100% all packages; check-modules-standalone ok; coverage-gate ui 100% and yarn build ok; board validator clean; diff has no go.work.sum or humanMergePaths. Read full diff. Finding 2 (X-Correlation-ID == victim sub routes to victim) is pre-existing on main: old hub.go:55-73 routed by correlation id first against clients keyed by sub (ws_auth.go:114). The PR narrows it (user ids always routed; correlation additive). The BFF never reads a client X-Correlation-ID (no r.Header.Get for it; only auth/Origin headers), so no client-controlled path in the BFF; stays a follow-up."
   }
 }
