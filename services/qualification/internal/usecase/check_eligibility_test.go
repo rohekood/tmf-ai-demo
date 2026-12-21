@@ -6,321 +6,257 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+
+	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
-func TestCheckEligibilityUseCase_Check(t *testing.T) {
-	// Logger that discards output
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+type fixture struct {
+	gis   *MockGISClient
+	inv   *MockInventoryClient
+	cat   *MockCatalogClient
+	store *fakeStore
+	uc    *CheckEligibility
+}
 
-	// Common test data
+func newFixture(catPricing ports.CatalogPricingClient) *fixture {
+	f := &fixture{
+		gis:   new(MockGISClient),
+		inv:   new(MockInventoryClient),
+		cat:   new(MockCatalogClient),
+		store: &fakeStore{},
+	}
+	if catPricing == nil {
+		catPricing = &MockCatalogPricingClient{}
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	f.uc = NewCheckEligibility(f.gis, f.inv, f.cat, f.store, &MockCustomerPricingClient{}, catPricing, logger)
+	return f
+}
+
+func TestCheckEligibilityUseCase_Check(t *testing.T) {
 	cmd := domain.CheckEligibilityCommand{
-		CorrelationID: "test-correlation-id",
-		Address: domain.Address{
-			Street: "Main St",
-			Number: "123",
-			City:   "Tech City",
-		},
+		CorrelationID:  "test-correlation-id",
+		Address:        domain.Address{Street: "Main St", Number: "123", City: "Tech City"},
 		CategoryFilter: []string{"Fiber"},
 	}
+	offers := []domain.EligibleCategory{{ID: "offer-1", Name: "Fiber 100"}}
 
-	offers := []domain.EligibleCategory{
-		{
-			ID:   "offer-1",
-			Name: "Fiber 100",
-		},
-	}
+	t.Run("Qualified: session and outbox event saved together", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
-	t.Run("Scenario 1: Success (Qualified)", func(t *testing.T) {
-		// Arrange
-		mockGIS := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
+		require.NoError(t, f.uc.Execute(context.Background(), cmd))
 
-		mockSessionRepo := &MockSessionRepository{}
-		mockCustomerClient := &MockCustomerPricingClient{}
-		mockCatalogPricing := &MockCatalogPricingClient{}
-		uc := NewCheckEligibility(mockGIS, mockInv, mockCat, mockPub, mockSessionRepo, mockCustomerClient, mockCatalogPricing, logger)
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusQualified, r.Status)
+		assert.Equal(t, cmd.CorrelationID, r.CorrelationID)
+		assert.NotEmpty(t, r.QualificationID)
+		assert.Len(t, r.EligibleCategories, 1)
 
-		// Expectation: GIS returns true (in polygon)
-		mockGIS.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		require.Len(t, f.store.sessions, 1)
+		assert.Equal(t, f.store.sessions[0].ID, r.SessionID, "event references the saved session")
+		assert.NotEmpty(t, r.SessionID)
+		assert.JSONEq(t, `{"X-Correlation-ID":"test-correlation-id"}`, string(f.store.events[0].Headers))
+	})
 
-		// Expectation: Inventory returns 5 ports
-		mockInv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+	t.Run("Pre-generated session id is kept", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
-		// Expectation: Catalog returns offers
-		mockCat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+		c := cmd
+		c.SessionID = "sess-123"
+		require.NoError(t, f.uc.Execute(context.Background(), c))
 
-		// Expectation: Publisher called with Status="Qualified"
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.MatchedBy(func(result domain.EligibilityResult) bool {
-			return result.Status == domain.StatusQualified &&
-				result.CorrelationID == cmd.CorrelationID &&
-				len(result.EligibleCategories) > 0
-		})).Return(nil)
-
-		// Act
-		err := uc.Execute(context.Background(), cmd)
-
-		// Assert
-		assert.NoError(t, err)
-		mockGIS.AssertExpectations(t)
-		mockInv.AssertExpectations(t)
-		mockCat.AssertExpectations(t)
-		mockPub.AssertExpectations(t)
+		assert.Equal(t, "sess-123", f.store.result(t).SessionID)
+		assert.Equal(t, "sess-123", f.store.sessions[0].ID)
 	})
 
 	t.Run("Anonymous caller gets generic-priced offers", func(t *testing.T) {
-		mockGIS := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
-		mockSessionRepo := &MockSessionRepository{}
-		mockCustomerClient := &MockCustomerPricingClient{}
-		mockCatalogPricing := &MockCatalogPricingClient{}
-		uc := NewCheckEligibility(mockGIS, mockInv, mockCat, mockPub, mockSessionRepo, mockCustomerClient, mockCatalogPricing, logger)
+		require.NoError(t, f.uc.Execute(context.Background(), cmd))
 
-		mockGIS.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
-		mockInv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
-		mockCat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
-
-		var published domain.EligibilityResult
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.MatchedBy(func(result domain.EligibilityResult) bool {
-			published = result
-			return true
-		})).Return(nil)
-
-		// cmd has no CustomerID -> anonymous path.
-		err := uc.Execute(context.Background(), cmd)
-
-		assert.NoError(t, err)
-		assert.Len(t, published.QualifiedOffers, 1)
-		assert.Equal(t, domain.PriceTypeGeneric, published.QualifiedOffers[0].PriceType)
-		assert.Equal(t, 100.0, published.QualifiedOffers[0].Price.Amount) // base price, no discount
+		r := f.store.result(t)
+		require.Len(t, r.QualifiedOffers, 1)
+		assert.Equal(t, domain.PriceTypeGeneric, r.QualifiedOffers[0].PriceType)
+		assert.Equal(t, 100.0, r.QualifiedOffers[0].Price.Amount)
 	})
 
 	t.Run("Authenticated caller gets customer-priced offers", func(t *testing.T) {
-		mockGIS := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
-
-		mockSessionRepo := &MockSessionRepository{}
-		mockCustomerClient := &MockCustomerPricingClient{}
-		mockCatalogPricing := &MockCatalogPricingClient{}
-		uc := NewCheckEligibility(mockGIS, mockInv, mockCat, mockPub, mockSessionRepo, mockCustomerClient, mockCatalogPricing, logger)
-
+		f := newFixture(nil)
 		authCmd := cmd
 		authCmd.CustomerID = "cust-1"
+		f.gis.On("CheckPolygon", mock.Anything, authCmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, authCmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
-		mockGIS.On("CheckPolygon", mock.Anything, authCmd.Address).Return(true, nil)
-		mockInv.On("GetPortCapacity", mock.Anything, authCmd.Address).Return(5, nil)
-		mockCat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+		require.NoError(t, f.uc.Execute(context.Background(), authCmd))
 
-		var published domain.EligibilityResult
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.MatchedBy(func(result domain.EligibilityResult) bool {
-			published = result
-			return true
-		})).Return(nil)
-
-		err := uc.Execute(context.Background(), authCmd)
-
-		assert.NoError(t, err)
-		assert.Len(t, published.QualifiedOffers, 1)
-		assert.Equal(t, domain.PriceTypeCustomer, published.QualifiedOffers[0].PriceType)
+		r := f.store.result(t)
+		require.Len(t, r.QualifiedOffers, 1)
+		assert.Equal(t, domain.PriceTypeCustomer, r.QualifiedOffers[0].PriceType)
 	})
 
-	t.Run("Scenario 2: Success (Unqualified)", func(t *testing.T) {
-		// Arrange
-		mockGIS := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
+	t.Run("Unqualified: no capacity", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(0, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
 
-		mockSessionRepo := &MockSessionRepository{}
-		mockCustomerClient := &MockCustomerPricingClient{}
-		mockCatalogPricing := &MockCatalogPricingClient{}
-		uc := NewCheckEligibility(mockGIS, mockInv, mockCat, mockPub, mockSessionRepo, mockCustomerClient, mockCatalogPricing, logger)
+		require.NoError(t, f.uc.Execute(context.Background(), cmd))
 
-		// Expectation: GIS returns true
-		mockGIS.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
-
-		// Expectation: Inventory returns 0 ports
-		mockInv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(0, nil)
-
-		// Expectation: Catalog returns offers (still queried in parallel)
-		mockCat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
-
-		// Expectation: Publisher called with Status="Unqualified"
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.MatchedBy(func(result domain.EligibilityResult) bool {
-			return result.Status == domain.StatusUnqualified &&
-				result.CorrelationID == cmd.CorrelationID &&
-				result.UnavailabilityReason == "No network capacity available"
-		})).Return(nil)
-
-		// Act
-		err := uc.Execute(context.Background(), cmd)
-
-		// Assert
-		assert.NoError(t, err)
-		mockGIS.AssertExpectations(t)
-		mockInv.AssertExpectations(t)
-		mockCat.AssertExpectations(t)
-		mockPub.AssertExpectations(t)
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusUnqualified, r.Status)
+		assert.Equal(t, "No network capacity available", r.UnavailabilityReason)
+		assert.Len(t, f.store.sessions, 1)
 	})
 
-	t.Run("Scenario 3: Infrastructure Failure", func(t *testing.T) {
-		// Arrange
-		mockGIS := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
+	t.Run("Unqualified: address outside service area", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{}, nil)
 
-		mockSessionRepo := &MockSessionRepository{}
-		mockCustomerClient := &MockCustomerPricingClient{}
-		mockCatalogPricing := &MockCatalogPricingClient{}
-		uc := NewCheckEligibility(mockGIS, mockInv, mockCat, mockPub, mockSessionRepo, mockCustomerClient, mockCatalogPricing, logger)
+		require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Nowhere"}}))
 
-		// Expectation: GIS returns error
-		gisErr := errors.New("GIS service down")
-		mockGIS.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, gisErr)
-
-		// Expectation: Inventory and Catalog might be called because of parallel execution.
-		// However, if we want to ensure robustness, we should probably allow them to be called or wait.
-		// Since errgroup cancels context on first error, the others might be canceled or return.
-		// For simplicity in mocking, let's assume they might be called or context canceled.
-		// But in this specific test setup, the prompt implies "GIS returns error" -> "PublishError".
-		// To avoid "Unexpected call" errors if goroutines race, we can use .Maybe() or just mock them to return success/error.
-		// But errgroup.Wait() returns the first non-nil error.
-
-		// To make it deterministic, we can make the other mocks return successfully or sleep.
-		// But since we are testing "GIS returns error", let's mock the others to return values (as they run in parallel).
-		mockInv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
-		mockCat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
-
-		// Expectation: Publisher called with Status="Error"
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.MatchedBy(func(result domain.EligibilityResult) bool {
-			return result.Status == domain.StatusError &&
-				result.CorrelationID == cmd.CorrelationID
-		})).Return(nil)
-
-		// Act
-		err := uc.Execute(context.Background(), cmd)
-
-		// Assert
-		assert.NoError(t, err) // The Execute method suppresses the error internally and publishes it?
-		// Let's check implementation of Execute:
-		// if err := g.Wait(); err != nil { ... return uc.publishResult(...) }
-		// publishResult returns uc.publisher.PublishEligibilityChecked(...)
-		// Since our mock publisher returns nil, Execute should return nil.
-
-		// We need to wait a bit to ensure async goroutines finish if we want to be strict, but Wait() handles that.
-
-		mockGIS.AssertExpectations(t)
-		mockPub.AssertExpectations(t)
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusUnqualified, r.Status)
+		assert.Equal(t, "Address outside service area", r.UnavailabilityReason)
 	})
 
-	t.Run("Catalog Error", func(t *testing.T) {
-		mockGis := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
-		mockSess := new(MockSessionRepository)
-		mockCustPricing := new(MockCustomerPricingClient)
-		mockCatPricing := new(MockCatalogPricingClient)
+	t.Run("Dependency failure with session id: ERROR session and event saved together", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
 
-		uc := NewCheckEligibility(mockGis, mockInv, mockCat, mockPub, mockSess, mockCustPricing, mockCatPricing, logger)
+		c := cmd
+		c.SessionID = "sess-err"
+		c.CustomerID = "cust-1"
+		require.NoError(t, f.uc.Execute(context.Background(), c))
 
-		cmd := domain.CheckEligibilityCommand{
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusError, r.Status)
+		assert.Equal(t, "sess-err", r.SessionID)
+		assert.Contains(t, r.UnavailabilityReason, "GIS service down")
+		require.Len(t, f.store.sessions, 1)
+		assert.Equal(t, "sess-err", f.store.sessions[0].ID)
+		assert.Equal(t, string(domain.StatusError), f.store.sessions[0].Status)
+	})
+
+	t.Run("Dependency failure without session id: only the event is saved", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
+
+		require.NoError(t, f.uc.Execute(context.Background(), cmd))
+
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusError, r.Status)
+		assert.Empty(t, r.SessionID)
+		assert.Empty(t, f.store.sessions)
+	})
+
+	t.Run("Failure-path save error is returned, not discarded", func(t *testing.T) {
+		f := newFixture(nil)
+		f.store.err = errors.New("db down")
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil).Maybe()
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil).Maybe()
+
+		c := cmd
+		c.SessionID = "sess-err"
+		err := f.uc.Execute(context.Background(), c)
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "db down")
+		assert.Empty(t, f.store.events, "no event without the session")
+		assert.Empty(t, f.store.sessions)
+	})
+
+	t.Run("Catalog error is reported as an Error result", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Internet").Return(nil, errors.New("catalog err"))
+
+		err := f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{
 			Address:        domain.Address{City: "Berlin"},
 			CategoryFilter: []string{"Internet"},
-		}
-
-		mockGis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
-		mockInv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
-		mockCat.On("GetOffersByCategory", mock.Anything, "Internet").Return(nil, errors.New("catalog err"))
-
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.Anything).Return(nil)
-
-		err := uc.Execute(context.Background(), cmd)
-		assert.NoError(t, err) // publishResult returns nil if successful
+		})
+		require.NoError(t, err)
+		assert.Equal(t, domain.StatusError, f.store.result(t).Status)
 	})
 
-	t.Run("Address outside service area", func(t *testing.T) {
-		mockGis := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
-		mockSess := new(MockSessionRepository)
-		mockCustPricing := new(MockCustomerPricingClient)
-		mockCatPricing := new(MockCatalogPricingClient)
+	t.Run("Inventory error is reported as an Error result", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil).Maybe()
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(0, errors.New("inv err"))
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
 
-		uc := NewCheckEligibility(mockGis, mockInv, mockCat, mockPub, mockSess, mockCustPricing, mockCatPricing, logger)
-
-		cmd := domain.CheckEligibilityCommand{
-			Address: domain.Address{City: "Nowhere"},
-		}
-
-		mockGis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
-		mockInv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
-		mockCat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{}, nil)
-
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.MatchedBy(func(r domain.EligibilityResult) bool {
-			return r.Status == domain.StatusUnqualified && r.UnavailabilityReason == "Address outside service area"
-		})).Return(nil)
-
-		err := uc.Execute(context.Background(), cmd)
-		assert.NoError(t, err)
+		require.NoError(t, f.uc.Execute(context.Background(), cmd))
+		assert.Equal(t, domain.StatusError, f.store.result(t).Status)
 	})
 
-	t.Run("Pricing Error and Session Error", func(t *testing.T) {
-		mockGis := new(MockGISClient)
-		mockInv := new(MockInventoryClient)
-		mockCat := new(MockCatalogClient)
-		mockPub := new(MockEventPublisher)
-
-		// Custom mock implementations for Scenario 6
-		mockSess := &mockSessErr{MockSessionRepository{}}
-		mockCustPricing := &MockCustomerPricingClient{}
-		mockCatPricing := &mockCatPricingErr{MockCatalogPricingClient{}}
-
-		uc := NewCheckEligibility(mockGis, mockInv, mockCat, mockPub, mockSess, mockCustPricing, mockCatPricing, logger)
-
-		cmd := domain.CheckEligibilityCommand{
-			Address:    domain.Address{City: "Berlin"},
-			CustomerID: "cust-1",
-		}
-
-		mockGis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
-		mockInv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
-
-		offers := []domain.EligibleCategory{
+	t.Run("Pricing error skips the offer; success path save error fails the command atomically", func(t *testing.T) {
+		f := newFixture(&mockCatPricingErr{})
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{
 			{ID: "off-1", Name: "Offer 1"},
 			{ID: "off-err", Name: "Offer Err"},
-		}
-		mockCat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil)
+		}, nil)
 
-		// We removed the invalid .On() calls. The custom classes mockCatPricingErr and
-		// mockSessErr handle returning errors automatically when called.
-		mockPub.On("PublishEligibilityChecked", mock.Anything, mock.Anything).Return(nil)
+		c := domain.CheckEligibilityCommand{Address: domain.Address{City: "Berlin"}, CustomerID: "cust-1"}
+		require.NoError(t, f.uc.Execute(context.Background(), c))
+		assert.Len(t, f.store.result(t).QualifiedOffers, 1)
 
-		err := uc.Execute(context.Background(), cmd)
-		assert.NoError(t, err)
+		f.store.err = errors.New("session err")
+		f.store.events, f.store.sessions = nil, nil
+		err := f.uc.Execute(context.Background(), c)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "session err")
+		assert.Empty(t, f.store.events)
+		assert.Empty(t, f.store.sessions)
+	})
+
+	t.Run("Saving survives an already-cancelled request context", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil).Maybe()
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(1, nil).Maybe()
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		require.NoError(t, f.uc.Execute(ctx, cmd))
+		assert.NoError(t, f.store.ctxErr)
 	})
 }
 
-// Custom error mocks for Scenario 6
-type mockSessErr struct {
-	MockSessionRepository
-}
+func TestOutboxHeaders(t *testing.T) {
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUser, "alice")
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer secret-token")
 
-func (m *mockSessErr) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	return "", errors.New("session err")
+	got := string(outboxHeaders(ctx, "corr-1"))
+	assert.JSONEq(t, `{"X-Correlation-ID":"corr-1","user":"alice"}`, got)
+	assert.NotContains(t, got, "secret-token")
+	assert.NotContains(t, got, "Authorization")
+
+	assert.JSONEq(t, `{}`, string(outboxHeaders(context.Background(), "")))
 }
 
 type mockCatPricingErr struct {
@@ -331,10 +267,5 @@ func (m *mockCatPricingErr) GetOffering(ctx context.Context, offeringID string) 
 	if offeringID == "off-err" {
 		return nil, errors.New("pricing err")
 	}
-	return &ports.Offering{
-		ID:        offeringID,
-		Name:      "Offer 1",
-		BasePrice: 10.0,
-		Currency:  "EUR",
-	}, nil
+	return &ports.Offering{ID: offeringID, Name: "Offer 1", BasePrice: 10.0, Currency: "EUR"}, nil
 }

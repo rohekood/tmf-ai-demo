@@ -2,11 +2,13 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 
@@ -18,8 +20,7 @@ type CheckEligibility struct {
 	gisClient     ports.GISClient
 	invClient     ports.InventoryClient
 	catalogClient ports.CatalogClient
-	publisher     ports.EventPublisher
-	sessionRepo   ports.SessionRepository
+	store         ports.ResultStore
 	pricingCalc   *PricingCalculator
 	logger        *slog.Logger
 }
@@ -28,8 +29,7 @@ func NewCheckEligibility(
 	gis ports.GISClient,
 	inv ports.InventoryClient,
 	cat ports.CatalogClient,
-	pub ports.EventPublisher,
-	sessionRepo ports.SessionRepository,
+	store ports.ResultStore,
 	customerClient ports.CustomerPricingClient,
 	catalogPricing ports.CatalogPricingClient,
 	logger *slog.Logger,
@@ -40,8 +40,7 @@ func NewCheckEligibility(
 		gisClient:     gis,
 		invClient:     inv,
 		catalogClient: cat,
-		publisher:     pub,
-		sessionRepo:   sessionRepo,
+		store:         store,
 		pricingCalc:   pricingCalc,
 		logger:        logger,
 	}
@@ -118,17 +117,19 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 			Status:               domain.StatusError,
 			UnavailabilityReason: fmt.Sprintf("System Dependency Failed: %v", err),
 		}
+		var session *domain.QualificationSession
 		if cmd.SessionID != "" {
-			_, _ = uc.sessionRepo.Create(ctx, &domain.QualificationSession{
+			session = &domain.QualificationSession{
 				ID:         cmd.SessionID,
 				CustomerID: cmd.CustomerID,
 				Address:    cmd.Address,
 				Status:     string(domain.StatusError),
 				CreatedAt:  time.Now().UTC(),
 				ExpiresAt:  time.Now().UTC().Add(24 * time.Hour),
-			})
+			}
+			result.SessionID = cmd.SessionID
 		}
-		return uc.publishResult(ctx, cmd, result)
+		return uc.saveResult(ctx, logger, cmd, session, result)
 	}
 
 	// 2. Logic: Rule Engine
@@ -154,7 +155,6 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 
 	logger.Info("Eligibility determined", "status", status, "reason", reason)
 
-	var sessionID string
 	var qualifiedOffers []domain.QualifiedOffer
 
 	if isQualified {
@@ -187,8 +187,12 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 
 	// Always persist the session so async callers can poll for the result.
 	// Use cmd.SessionID if the caller pre-generated one (async flow).
+	sessionID := cmd.SessionID
+	if sessionID == "" {
+		sessionID = uuid.New().String()
+	}
 	session := &domain.QualificationSession{
-		ID:              cmd.SessionID,
+		ID:              sessionID,
 		CustomerID:      cmd.CustomerID,
 		Address:         cmd.Address,
 		QualifiedOffers: qualifiedOffers,
@@ -196,30 +200,64 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 		CreatedAt:       time.Now().UTC(),
 		ExpiresAt:       time.Now().UTC().Add(24 * time.Hour),
 	}
-	var err error
-	sessionID, err = uc.sessionRepo.Create(ctx, session)
-	if err != nil {
-		logger.Error("Failed to create session", "error", err)
-	} else {
-		logger.Info("Created qualification session", "sessionId", sessionID)
-	}
 
 	result := domain.EligibilityResult{
 		Status:               status,
-		SessionID:            sessionID,
+		SessionID:            session.ID,
 		EligibleCategories:   eligible,
 		QualifiedOffers:      qualifiedOffers,
 		UnavailabilityReason: reason,
 	}
 
-	// 3. Publish Result Event
-	return uc.publishResult(ctx, cmd, result)
+	// 3. Persist the session and the evt.qual.checked outbox event atomically;
+	// the outbox worker relays the event to the broker.
+	return uc.saveResult(ctx, logger, cmd, session, result)
 }
 
-func (uc *CheckEligibility) publishResult(ctx context.Context, cmd domain.CheckEligibilityCommand, result domain.EligibilityResult) error {
-	// Enrich result
+// saveResult enriches the result and writes session + outbox event in one
+// transaction. Nothing is published directly: a crash after the commit cannot
+// lose the event, and a failed transaction leaves neither row behind.
+func (uc *CheckEligibility) saveResult(ctx context.Context, logger *slog.Logger, cmd domain.CheckEligibilityCommand, session *domain.QualificationSession, result domain.EligibilityResult) error {
 	result.QualificationID = uuid.New().String()
 	result.CorrelationID = cmd.CorrelationID
 
-	return uc.publisher.PublishEligibilityChecked(ctx, result)
+	// Marshalling a plain struct of strings, numbers and slices cannot fail.
+	payload, _ := json.Marshal(result)
+	headers := outboxHeaders(ctx, cmd.CorrelationID)
+
+	event := domain.OutboxEvent{
+		ID:         uuid.New().String(),
+		RoutingKey: domain.RoutingKeyEligibilityChecked,
+		Payload:    payload,
+		Headers:    headers,
+		Status:     domain.OutboxStatusPending,
+		CreatedAt:  time.Now().UTC(),
+	}
+
+	// Persist even when the scatter-gather deadline already expired, but bound it.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := uc.store.SaveResult(saveCtx, session, event); err != nil {
+		logger.Error("Failed to persist eligibility result", "error", err)
+		return fmt.Errorf("persist eligibility result: %w", err)
+	}
+	if session != nil {
+		logger.Info("Created qualification session", "sessionId", session.ID)
+	}
+	return nil
+}
+
+// outboxHeaders captures propagation metadata only. The Authorization bearer
+// token is deliberately never stored in the outbox (GAP-012).
+func outboxHeaders(ctx context.Context, correlationID string) json.RawMessage {
+	headers := map[string]string{}
+	if correlationID != "" {
+		headers[rabbitmq.HeaderCorrelationID] = correlationID
+	}
+	if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok && user != "" {
+		headers[rabbitmq.HeaderUser] = user
+	}
+	// Marshalling a map[string]string cannot fail.
+	b, _ := json.Marshal(headers)
+	return b
 }

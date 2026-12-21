@@ -2,10 +2,13 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
+	"testing"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type MockGISClient struct {
@@ -38,36 +41,36 @@ func (m *MockCatalogClient) GetOffersByCategory(ctx context.Context, category st
 	return nil, args.Error(1)
 }
 
-type MockEventPublisher struct {
-	mock.Mock
+// fakeStore records what would be committed atomically: a saved result is a
+// (session, event) pair, and a failing store records nothing.
+type fakeStore struct {
+	err      error
+	sessions []*domain.QualificationSession
+	events   []domain.OutboxEvent
+	ctxErr   error
 }
 
-func (m *MockEventPublisher) PublishEligibilityChecked(ctx context.Context, result domain.EligibilityResult) error {
-	args := m.Called(ctx, result)
-	return args.Error(0)
-}
-
-// New mocks for session and pricing
-type MockSessionRepository struct{}
-
-func (m *MockSessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	return "mock-session-id", nil
-}
-
-func (m *MockSessionRepository) Get(ctx context.Context, sessionID string) (*domain.QualificationSession, error) {
-	return nil, nil
-}
-
-func (m *MockSessionRepository) Update(ctx context.Context, session *domain.QualificationSession) error {
+func (f *fakeStore) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
+	f.ctxErr = ctx.Err()
+	if f.err != nil {
+		return f.err
+	}
+	if session != nil {
+		f.sessions = append(f.sessions, session)
+	}
+	f.events = append(f.events, event)
 	return nil
 }
 
-func (m *MockSessionRepository) Delete(ctx context.Context, sessionID string) error {
-	return nil
-}
-
-func (m *MockSessionRepository) FindExpired(ctx context.Context) ([]*domain.QualificationSession, error) {
-	return nil, nil
+// result decodes the single recorded evt.qual.checked payload.
+func (f *fakeStore) result(t *testing.T) domain.EligibilityResult {
+	t.Helper()
+	require.Len(t, f.events, 1)
+	require.Equal(t, "evt.qual.checked", f.events[0].RoutingKey)
+	require.Equal(t, domain.OutboxStatusPending, f.events[0].Status)
+	var r domain.EligibilityResult
+	require.NoError(t, json.Unmarshal(f.events[0].Payload, &r))
+	return r
 }
 
 type MockCustomerPricingClient struct{}
