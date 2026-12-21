@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:46:22Z",
@@ -25,5 +25,11 @@
       "decision": "Breakpoint single-sourced in new components/layout/breakpoint.ts (DRAWER_MAX_WIDTH_PX=768, DESKTOP_QUERY derived); Layout.css/Sidebar.css keep the literal with a comment pointing to it; breakpoint.test.ts reads both CSS files and fails on drift. No smoke test: no visible change.",
       "rationale": "Rejected a CSS custom property read via getComputedStyle: custom properties cannot be used inside @media conditions, so CSS would still duplicate the value and jsdom does not evaluate it. Rejected exporting the constant from Layout.tsx (react-refresh lint). Test uses fs+__dirname because ?raw CSS imports returned no matches under vitest."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-app-shell-followups-followups-followups",
+    "pr_number": 347,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/347",
+    "pushed_at": "2026-12-21T13:46:33Z"
+  }
 }
