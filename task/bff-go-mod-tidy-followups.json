@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from bff-go-mod-tidy review",
+  "description": "Non-blocking findings from the review of task bff-go-mod-tidy (PR #263, https://github.com/rohekood/tmf-ai-demo/pull/263).",
+  "status": "open",
+  "milestone": "M0",
+  "area": "services/demo-ui/bff/go.mod, scripts/",
+  "depends_on": [
+    "bff-go-mod-tidy"
+  ],
+  "checklist": [
+    {
+      "step": "After a failing run of scripts/check-modules-standalone.sh against the pre-fix bff go.mod/go.sum, go.work.sum was left modified in the worktree (708 lines added); not reproduced by go list -m or the bff tidy/build alone. Find which step writes it and make the script leave go.mod/go.sum/go.work.sum untouched (or restore/ document it)",
+      "done": false
+    }
+  ]
+}

@@ -31,7 +31,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:42:52Z",
@@ -45,5 +45,18 @@
     "pr_number": 263,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/263",
     "pushed_at": "2026-12-21T09:43:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:45:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/263",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Script is not robust: no `set -e` and `for dir in $(go list -m ...)` ignores a go list failure, so the loop runs zero times and the script prints \"all modules tidy and build standalone\" and exits 0 (reproduced with GOFLAGS=-mod=bogus). A guard must fail closed: use set -euo pipefail, collect the module dirs first (mapfile -t dirs < <(go list -m -f ...) or dirs=$(go list ...) so failure aborts), and fail if zero modules are found.",
+        "file": "scripts/check-modules-standalone.sh",
+        "line": 5
+      }
+    ],
+    "notes": "Verified: bff go.mod/go.sum diff is a pure tidy (only x/crypto 0.52->0.58 plus go.sum refresh); bff tests pass; script passes on all 9 modules after the fix and fails (rc 1, both tidy and build messages) on main bff go.mod/go.sum. Not yet run because only the script needs changes: docker compose build, run-checks (re-run after the fix)."
   }
 }
