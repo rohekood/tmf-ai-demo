@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from coverage-100-customer-management-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #340 (https://github.com/rohekood/tmf-ai-demo/pull/340), parent task coverage-100-customer-management-followups-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/customer-management",
+  "depends_on": [
+    "coverage-100-customer-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management TestRun_StalledOutboxPublishDoesNotHangShutdown uses a mock publisher, so it does not exercise the real rabbitPublisher.Close() path while a Publish holds its mutex and is stalled. Add a test (or a comment) confirming shutdown after the timeout also completes with the real publisher/connection close.",
+      "done": true
+    },
+    {
+      "step": "After the outbox wait times out, the abandoned worker goroutine is never confirmed to exit once the stall is released. Have the stalled-publish test wait for the goroutine to finish after close(pub.release) (cleanup ordering) so a leaked goroutine would be caught.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:10:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed rabbitPublisher.Close() in pkg/rabbitmq to call conn.CloseDeadline(2s) instead of ch.Close() then conn.Close(); tested via a TCP proxy that stops reading so a 16MB real publish stalls holding the mutex.",
+      "rationale": "A new test showed the old Close hung >30s: the graceful channel close queues behind the stalled write's connection write lock. CloseDeadline sets a socket deadline that fails the stalled write. Rejected taking p.mu in Close (would deadlock by construction) and a mock-only comment (does not prove it). The first item's test asserts the 'Failed to close publisher' i/o timeout log, since the real Publish also honours context cancel and so the outbox wait itself does not time out in that scenario."
+    },
+    {
+      "timestamp": "2026-12-21T14:10:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Abandoned-worker exit is confirmed by waiting (assert.Eventually in a cleanup registered before the release cleanup, so it runs after close(pub.release)) for the 'Stopping Outbox Worker' log line.",
+      "rationale": "The worker goroutine is local to run; its stop log is the observable exit signal. Rejected exporting a handle from run to avoid changing production code."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups-followups-followups",
+    "pr_number": 357,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/357",
+    "pushed_at": "2026-12-21T14:10:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:30:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/357",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CloseDeadline exists in amqp091-go v1.17.0 and sends connection.close gracefully (Close() is the same call with a default deadline); only the explicit channel.close is skipped and the stall is bounded at 2s. pkg/rabbitmq 100%; all 7 services importing it pass with race and 100% (party-management cmd/server flaked 99.0% once, 100% on rerun, untouched code). Stalled-publish test ~13s. Origin has no branch for coverage-100-pkg-followups-followups yet, so no overlap. Non-blocking findings tracked in coverage-100-customer-management-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T21:58:20Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Trial-merged with origin/main: pkg/rabbitmq -race 100%; customer-management -race -p 2 all packages 100%; demo-ui/bff go test passes; check-modules-standalone.sh passes; board validator clean. No go.work.sum or humanMergePaths in diff (go.work.sum restored after the standalone script). Close is still a graceful connection.close via CloseDeadline (only the channel.close is skipped); stall bounded at 2s. Inconsistency with main's rpc.go Close (no ErrClosed ignore, no closeErr logging) is non-blocking: same ErrClosed behaviour as the old conn.Close, and it is tracked in the follow-up task."
+  }
+}

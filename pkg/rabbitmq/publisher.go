@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -117,7 +118,14 @@ func (p *rabbitPublisher) PublishToQueue(ctx context.Context, queueName string, 
 	)
 }
 
+// closeTimeout bounds how long Close waits on the broker.
+const closeTimeout = 2 * time.Second
+
+// Close closes the connection (and with it the channel). It deliberately neither takes p.mu
+// nor closes the channel first: a Publish stalled in a TCP write holds both the mutex and the
+// connection's write lock, so a graceful channel close would block behind it forever.
+// CloseDeadline sets a deadline on the socket, which fails the stalled write and lets the
+// close finish.
 func (p *rabbitPublisher) Close() error {
-	_ = p.ch.Close()
-	return p.conn.Close()
+	return p.conn.CloseDeadline(time.Now().Add(closeTimeout))
 }
