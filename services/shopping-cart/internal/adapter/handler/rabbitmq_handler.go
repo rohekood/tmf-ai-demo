@@ -3,7 +3,10 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/ports"
@@ -61,19 +64,51 @@ func (h *CartHandler) HandleUpdatePrice(ctx context.Context, payload []byte) err
 	return h.priceUC.UpdatePrice(ctx, cmd)
 }
 
-// HandleCatalogEvent handles evt.catalog.offering.*
+// catalogOfferingEvent is the subset of the catalog's ProductOffering event
+// ({"productOffering": {...}}, published by product-catalog-management) the cart needs.
+type catalogOfferingEvent struct {
+	ProductOffering *struct {
+		ID                   string `json:"id"`
+		ProductOfferingPrice []struct {
+			PriceType string `json:"priceType"`
+			Price     struct {
+				Unit  string  `json:"unit"`
+				Value float64 `json:"value"`
+			} `json:"price"`
+		} `json:"productOfferingPrice"`
+	} `json:"productOffering"`
+}
+
+// Price types, in the order the cart prefers them for its unit price: the recurring
+// charge is the headline price of a subscription; a one-time price is the fallback.
+// Usage prices are never a unit price.
+var cartPriceTypes = []string{"recurring", "one_time"}
+
+// HandleCatalogEvent handles evt.catalog.offering.* (created/updated/deleted).
+// Payloads that can never be processed are returned as rabbitmq.Permanent so they are
+// dead-lettered instead of retried.
 func (h *CartHandler) HandleCatalogEvent(ctx context.Context, payload []byte) error {
-	var event struct {
-		ID    string `json:"id"`
-		Price struct {
-			Amount   float64 `json:"amount"`
-			Currency string  `json:"currency"`
-		} `json:"price"`
-	}
+	var event catalogOfferingEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return err
 	}
-	return h.syncUC.SyncOffering(ctx, event.ID, event.Price.Amount, event.Price.Currency)
+	if rk, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string); strings.HasSuffix(rk, ".deleted") {
+		// Delete events carry only {id}; the cart keeps its price row for existing carts.
+		slog.InfoContext(ctx, "Ignoring catalog offering delete event", "routingKey", rk)
+		return nil
+	}
+	o := event.ProductOffering
+	if o == nil || o.ID == "" {
+		return rabbitmq.Permanent(errors.New("catalog offering event has no productOffering.id"))
+	}
+	for _, t := range cartPriceTypes {
+		for _, p := range o.ProductOfferingPrice {
+			if p.PriceType == t {
+				return h.syncUC.SyncOffering(ctx, o.ID, p.Price.Value, p.Price.Unit)
+			}
+		}
+	}
+	return rabbitmq.Permanent(fmt.Errorf("catalog offering %s has no recurring or one_time price", o.ID))
 }
 
 // HandleRemoveItem handles cmd.cart.item.remove

@@ -383,8 +383,9 @@ func (s *E2ESuite) Test3_UnhappyPath_PaymentDeclined() {
 	// Seed Catalog (shopping-cart consumes offering events from the catalog_events exchange)
 	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
 	offeringID := uuid.New().String()
+	// Real ProductOffering event shape, as published by product-catalog-management
 	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
-		fmt.Sprintf(`{"id": "%s", "price": {"amount": 2000, "currency": "EUR"}}`, offeringID))
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Expensive", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 2000}}]}}`, offeringID))
 	time.Sleep(100 * time.Millisecond)
 
 	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",

@@ -1,0 +1,27 @@
+{
+  "productOffering": {
+    "id": "0b1c3a52-7e0f-4d6e-9a53-3f6f1c2d8e41",
+    "name": "Fiber 1G",
+    "description": "1 Gbit/s fiber broadband",
+    "lifecycleStatus": "Active",
+    "validFor": {
+      "startDateTime": "2026-01-01T00:00:00Z"
+    },
+    "lastUpdate": "2026-06-01T12:00:00Z",
+    "isBundle": false,
+    "isSellable": true,
+    "productOfferingPrice": [
+      {
+        "id": "pop-install",
+        "priceType": "one_time",
+        "price": {"unit": "EUR", "value": 99}
+      },
+      {
+        "id": "pop-monthly",
+        "priceType": "recurring",
+        "price": {"unit": "EUR", "value": 49.9},
+        "unitOfMeasure": "month"
+      }
+    ]
+  }
+}
