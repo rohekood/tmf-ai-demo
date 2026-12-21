@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. go.work.sum is no longer in the diff; diff is services/party-management plus task files only. git range-diff vs round-1 head: the three commits are identical apart from the rebase. party-management is 100.0% in every package (go test -count=1 -coverprofile). scripts/check-modules-standalone.sh passes for all modules including bff. pkg TestDefinitions passes (first run hit a RabbitMQ container startup timeout under load; passed on retry). Round-1 verification (Validate removal, handler extraction, test isolation, compose smoke) still applies since the feature diff is unchanged. Non-blocking findings are tracked in coverage-100-party-management-followups. Note: main has since gained #276 and #284, which do not touch party-management; merge-base is abc0463."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:15:12Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 7a3fd22 with origin/main 68bf023 in a throwaway worktree. party-management go test -count=1 -cover ./...: 100.0% in all 8 packages. pkg TestDefinitions passed (no startup timeout). Skimmed diff: cmd/server seams and handler extraction (listener handleEvent/handleCommand) are behaviour-preserving; removed in-handler Validate calls were dead after ID defaulting; no go.work.sum in diff. Board validator: no violations."
   }
 }
