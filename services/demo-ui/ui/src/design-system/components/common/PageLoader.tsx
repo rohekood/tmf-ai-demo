@@ -6,7 +6,7 @@ import './PageLoader.css';
 export function PageLoader(): ReactNode {
     return (
         <div className="page-loader">
-            <LoadingState />
+            <LoadingState variant="bare" />
         </div>
     );
 }

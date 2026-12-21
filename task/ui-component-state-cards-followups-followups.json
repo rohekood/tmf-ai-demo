@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-state-cards-followups review",
   "description": "Non-blocking findings from the review of PR #270 (https://github.com/rohekood/tmf-ai-demo/pull/270), parent task ui-component-state-cards-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "PageLoader now renders LoadingState's boxed card chrome (bordered card in the middle of the viewport) instead of the old bare spinner; decide whether route-level/auth-gate loaders should drop the card styling (e.g. a bare variant).",
-      "done": false
+      "done": true
     },
     {
       "step": "role=status/alert is now on a <p> that mounts together with its text; some screen readers do not announce a live region inserted already populated (role=alert is reliable, status less so). Consider a persistent wrapper live region or verify with a screen reader.",
-      "done": false
+      "done": true
     },
     {
       "step": "The 404 mapping applies to every ErrorState with an error, including DataTable list errors (a 404 on a list endpoint reads 'Customers not found', rendered as a status). Decide whether list cards should keep 'Failed to load' for 404.",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke artifacts show the 404/500 detail pages pass; add a test at a page level (e.g. CatalogDetailPage) that a 404 error with Back link renders status plus link, to protect the integration beyond the unit tests.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:03:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Route-level/auth-gate loaders drop the card chrome: added a 'bare' StateVariant (no 'card' class, no padding, 32px spinner); PageLoader uses it.",
+      "rationale": "The boxed card in the middle of a full viewport looked wrong for Suspense/auth-gate loading, and the smoke screenshot confirms a bare centered spinner inside the layout. Rejected a separate PageLoader-only component or CSS override: a variant keeps one LoadingState and is testable."
+    },
+    {
+      "timestamp": "2026-12-21T10:03:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept role=status/alert on the <p>; no persistent live-region wrapper added.",
+      "rationale": "A wrapper rendered by the same component mounts together with its text, so it is no more 'persistent' than the <p>; real persistence needs an app-level always-mounted region fed by messages, which is a larger cross-cutting change out of scope here. Real failures use role=alert (reliably announced on insertion); not-found/loading are informational and also visible with a Back link/spinner, so a missed announcement is low impact. Not verified with a screen reader (none available)."
+    },
+    {
+      "timestamp": "2026-12-21T10:03:47Z",
+      "recorded_by": "task-worker",
+      "decision": "List cards keep 'Failed to load ...' (role=alert) for HTTP 404: ErrorState/errorMessage/isNotFound take mapNotFound (default true); DataTable passes false.",
+      "rationale": "A 404 on a list endpoint is a routing/backend failure, not a missing record. Chose an explicit prop over inferring from variant='card' so the card variant stays usable for not-found elsewhere."
+    },
+    {
+      "timestamp": "2026-12-21T10:03:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Page-level 404 test added in CatalogDetailPage.test.tsx only.",
+      "rationale": "It exercises the shared ErrorState integration (status + Back link); the other detail pages use the same component, and repeating it everywhere adds little."
+    }
+  ],
+  "stage": "implementing"
 }

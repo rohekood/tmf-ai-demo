@@ -22,6 +22,11 @@ describe('ErrorState', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Catalog not found');
     });
 
+    it('keeps an HTTP 404 as a load failure when mapNotFound is false', () => {
+        render(<ErrorState subject="things" variant="card" mapNotFound={false} error={{ message: 'gone', response: { status: 404 } }} />);
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load things: gone');
+    });
+
     it('keeps other HTTP errors as load failures', () => {
         render(<ErrorState subject="catalog" error={{ message: 'bad gateway', response: { status: 502 } }} />);
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to load catalog: bad gateway');
