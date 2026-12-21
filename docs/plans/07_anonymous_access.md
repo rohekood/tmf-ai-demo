@@ -147,7 +147,7 @@ requirements above).
 - [x] **C2.** Change the index redirect: anonymous → `/order/qualify`; authenticated
   → existing default (`/parties`). — **Done** (`IndexRedirect`).
 - [x] **C3.** In [`Layout.tsx`](../../services/demo-ui/ui/src/components/layout/Layout.tsx),
-  remove the global `!isAuthenticated → <LoginPage />` block. Keep the `isLoading`
+  remove the global `!isAuthenticated → <LoginPage />` block (`LoginPage` removed in ui-015). Keep the `isLoading`
   spinner. The Layout now always renders the shell; route guards handle protection.
   — **Done** (`LoginPage` import removed; only `isLoading` spinner remains).
 - [x] **C4.** `<RequireAuth>` behaviour for anonymous hitting a protected route:
