@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:35:33Z",
@@ -25,5 +25,11 @@
       "decision": "Bound the outbox wait with a 5s timeout (package var outboxStopTimeout) logged at ERROR; ignore amqp.ErrClosed when closing the shared connection (via a closeConn var).",
       "rationale": "Rejected making pkg/rabbitmq publisher.Close() not close the shared connection (pkg is shared, PR #314 touches it) and rejected tracking ownership flags; ignoring ErrClosed is the minimal fix and other close errors are still logged. The goroutine is abandoned on timeout since a stalled TCP write cannot be interrupted."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups-followups",
+    "pr_number": 340,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/340",
+    "pushed_at": "2026-12-21T13:35:42Z"
+  }
 }
