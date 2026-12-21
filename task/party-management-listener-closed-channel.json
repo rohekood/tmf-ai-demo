@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:29:20Z",
@@ -61,5 +61,11 @@
       "decision": "Verified with go test without -race for the whole module (100% on every package) and -race for cmd/server and transport/rabbitmq (pass). The -race run of internal/infrastructure/rabbitmq (TestConnectionManager_Reconnect) reports the ConnectionManager data race in connection.go that PR #295 fixes; not touched. pkg TestDefinitions fails with exactly the known mock-billing billingQueue non-literal error and nothing party-related.",
       "rationale": "Both are out of bounds per the task instructions."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/party-management-listener-closed-channel",
+    "pr_number": 307,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/307",
+    "pushed_at": "2026-12-21T12:29:43Z"
+  }
 }
