@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:04:34Z",
@@ -35,5 +35,11 @@
       "decision": "Item 3: Test2 seeds one Internet offering and asserts the evt.qual.checked payload's qualifiedOffers are all NOT_AVAILABLE with constraint 'Address outside service area'.",
       "rationale": "The e2e suite starts its own testcontainers (Postgres, RabbitMQ) and builds service binaries, no docker compose, so no compose lock was used. Without a seeded offer the list could be empty and the assertion vacuous; seeding makes it deterministic. Ran Test2 for real against the stack: passed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-not-available-offers-followups",
+    "pr_number": 353,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/353",
+    "pushed_at": "2026-12-21T14:04:47Z"
+  }
 }
