@@ -109,14 +109,23 @@ type fakeChannel struct {
 	bound     [][3]string
 	closed    bool
 	publishFn func() error
+	calls     map[string]int
 }
 
 func newFakeChannel(failOn string) *fakeChannel {
 	return &fakeChannel{failOn: failOn, msgs: make(chan amqp.Delivery, 4), orderMsgs: make(chan amqp.Delivery, 4), consumed: make(chan struct{}, 1)}
 }
 
+// fail reports errBoom when failOn is op (the first call) or "op#2" (the
+// second call, the order-domain declaration).
 func (f *fakeChannel) fail(op string) error {
-	if f.failOn == op {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.calls == nil {
+		f.calls = map[string]int{}
+	}
+	f.calls[op]++
+	if f.failOn == op && f.calls[op] == 1 || f.failOn == op+"#2" && f.calls[op] == 2 {
 		return errBoom
 	}
 	return nil
@@ -139,8 +148,11 @@ func (f *fakeChannel) Consume(string, string, bool, bool, bool, bool, amqp.Table
 	if err := f.fail("consume"); err != nil {
 		return nil, err
 	}
+	f.mu.Lock()
 	f.consumes++
-	if f.consumes == 2 {
+	n := f.consumes
+	f.mu.Unlock()
+	if n == 2 {
 		select {
 		case f.consumed <- struct{}{}:
 		default:
@@ -196,7 +208,8 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestRun_ErrorsAtEachSetupStep(t *testing.T) {
-	for _, op := range []string{"exchange", "queue", "bind", "consume"} {
+	ops := []string{"exchange", "queue", "bind", "consume", "exchange#2", "queue#2", "bind#2", "consume#2"}
+	for _, op := range ops {
 		t.Run(op, func(t *testing.T) {
 			conn := &fakeConn{ch: newFakeChannel(op)}
 			swapDial(t, conn, nil)

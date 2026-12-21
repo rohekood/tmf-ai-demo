@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-qualification review",
   "description": "Non-blocking findings from the review of task coverage-100-qualification (PR #302, https://github.com/rohekood/tmf-ai-demo/pull/302).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "TestMain_StopsOnSigterm (services/qualification/cmd/server/main_test.go:~470): the goroutine that sends SIGTERM polls f.ready() with no cancel and no deadline, and sends SIGTERM to the whole process after the guard Notify may already be stopped. If main() fails early (broker not ready) the goroutine leaks until the process ends, or a late SIGTERM can kill the test binary. Stop it with a done channel/context and send the signal only while the guard is registered.",
-      "done": false
+      "done": true
     },
     {
       "step": "mock-inventory ignores the errors of ExchangeDeclare/QueueDeclare/QueueBind/Consume for the order domain (services/qualification/cmd/mock-inventory/main.go:~88-93, pre-existing, now preserved behind amqpconn). A failed Consume leaves a nil msgsOrder channel and serveReservations blocks forever silently; return the errors like the RPC half does and cover them.",
-      "done": false
+      "done": true
     },
     {
       "step": "The compose qualification flow needs product-catalog-management (catalog pricing RPC) to complete: with only qualification, mock-gis, mock-inventory, valkey, postgres and rabbitmq a cmd.qual.eligibility.check ends in 'Catalog Check failed ... context deadline exceeded' after 10s (GIS and inventory both replied and were acked). Document the required service set or add depends_on/mock so a qualification check can be driven from compose with fewer services.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:02:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose dependency on product-catalog-management is documented (docs/design/02_qualification_flow.md section 2.1), docker-compose.yml is not changed.",
+      "rationale": "Qualification starts and runs without the catalog; only the pricing RPC times out. A depends_on would force the catalog and its DB into every qualification run, and would touch the shared docker-compose.yml that PR #319 edits. Rejected: depends_on (too heavy, merge conflict risk) and a catalog mock (out of scope)."
+    },
+    {
+      "timestamp": "2026-12-21T13:02:12Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-inventory order-domain setup errors are wrapped with fmt.Errorf context and returned from run (main logs and exits 1); tests inject the failure into the second declaration via an 'op#2' failOn syntax. The SIGTERM test signaller is bound to a 60s context and a done channel and is joined before the guard Notify is stopped.",
+      "rationale": "Mirrors the RPC half's fail-fast behaviour; joining before signal.Stop guarantees SIGTERM is only sent while the guard is registered, so it can never kill the test binary."
     }
   ]
 }
