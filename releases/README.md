@@ -119,6 +119,10 @@ The `tmf-secrets` Secret must contain the following keys:
 | `RABBITMQ_URL` | all backend services (uses `tmf` user) |
 | `RABBITMQ_PASSWORD` | rabbitmq HelmRelease |
 
+`POCV_DB_URL` must be a `postgres://user:pass@host:5432/db?sslmode=disable` URL: pocv applies its
+schema with golang-migrate at startup and no longer accepts a `key=value` DSN (it fails with
+`create migrator`). Check the live secret before rolling out a pocv image with the migrations.
+
 ## Customising Values
 
 Override Helm values in each `releases/flux/apps/<service>.yaml` under `spec.values`, for example:

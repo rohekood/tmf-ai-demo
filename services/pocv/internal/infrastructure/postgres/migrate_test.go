@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -11,7 +14,29 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	gormpostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"tmf/services/pocv/internal/adapter/repository"
 )
+
+// latestVersion is the highest migration version embedded in the binary.
+func latestVersion(t *testing.T) int {
+	t.Helper()
+	files, err := fs.Glob(migrationsFS, "migrations/*.up.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no embedded migrations: %v", err)
+	}
+	latest := 0
+	for _, f := range files {
+		n, err := strconv.Atoi(strings.SplitN(strings.TrimPrefix(f, "migrations/"), "_", 2)[0])
+		if err != nil {
+			t.Fatalf("bad migration name %s: %v", f, err)
+		}
+		latest = max(latest, n)
+	}
+	return latest
+}
 
 // startPG starts a throwaway PostgreSQL and returns its postgres:// URL, or
 // skips the test when no container runtime is available.
@@ -64,8 +89,13 @@ func scalar(t *testing.T, db *sql.DB, q string, args ...any) string {
 // assertFullSchema checks everything the migrations must leave behind.
 func assertFullSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if v := scalar(t, db, "SELECT version::text || '/' || dirty::text FROM schema_migrations"); v != "4/false" {
-		t.Errorf("schema_migrations = %s, want 4/false", v)
+	want := fmt.Sprintf("%d/false", latestVersion(t))
+	if v := scalar(t, db, "SELECT version::text || '/' || dirty::text FROM schema_migrations"); v != want {
+		t.Errorf("schema_migrations = %s, want %s", v, want)
+	}
+	if n := scalar(t, db, `SELECT count(*)::text FROM pg_constraint
+		WHERE contype = 'f' AND conrelid = 'saga_aliases'::regclass AND confrelid = 'saga_instances'::regclass`); n != "1" {
+		t.Errorf("saga_aliases -> saga_instances foreign keys = %s, want 1", n)
 	}
 	for _, tbl := range []string{"saga_instances", "saga_aliases", "outbox_events"} {
 		if scalar(t, db, "SELECT to_regclass($1)::text", "public."+tbl) == "" {
@@ -119,22 +149,47 @@ func TestMigrate_FreshDatabase(t *testing.T) {
 	}
 }
 
+// autoMigrate reproduces what the former gorm AutoMigrate startup did, using
+// the real models: drop the legacy per-cart constraints, then AutoMigrate the
+// three tables (this is the old repository.Migrate verbatim; the models have
+// not changed since). The result has no schema_migrations and no audit schema.
+func autoMigrate(t *testing.T, url string) {
+	t.Helper()
+	gdb, err := gorm.Open(gormpostgres.Open(url), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	for _, name := range []string{"saga_instances_cart_id_key", "uni_saga_instances_cart_id"} {
+		if err := gdb.Exec("ALTER TABLE IF EXISTS saga_instances DROP CONSTRAINT IF EXISTS " + name).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := gdb.AutoMigrate(&repository.SagaTable{}, &repository.SagaAliasTable{}, &repository.OutboxTable{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestMigrate_AdoptsAutoMigratedDatabase covers a deployment created by the
-// former gorm AutoMigrate: tables exist (text columns, timestamptz, the
-// uni_saga_instances_cart_id constraint) but there is no schema_migrations and
-// no audit schema.
+// former gorm AutoMigrate, generated from the real models (autoMigrate): text
+// columns, timestamptz, no foreign key on saga_aliases, no schema_migrations,
+// no audit schema. It also holds an orphan alias, which the FK migration must
+// remove, and a valid alias, which must survive.
 func TestMigrate_AdoptsAutoMigratedDatabase(t *testing.T) {
 	url := startPG(t)
+	autoMigrate(t, url)
 	db := openDB(t, url)
 	for _, stmt := range []string{
-		`CREATE TABLE saga_instances (id uuid PRIMARY KEY, cart_id uuid NOT NULL, customer_id uuid,
-			current_step text NOT NULL, status text NOT NULL, payload jsonb, history jsonb,
-			created_at timestamptz, updated_at timestamptz,
-			CONSTRAINT uni_saga_instances_cart_id UNIQUE (cart_id))`,
-		`CREATE TABLE outbox_events (id uuid PRIMARY KEY, topic text NOT NULL, payload jsonb NOT NULL,
-			headers jsonb, status text DEFAULT 'PENDING', created_at timestamptz, processed_at timestamptz)`,
-		`CREATE INDEX idx_outbox_events_status ON outbox_events (status)`,
-		`INSERT INTO saga_instances (id, cart_id, current_step, status) VALUES (gen_random_uuid(), gen_random_uuid(), 'X', 'COMPLETED')`,
+		`INSERT INTO saga_instances (id, cart_id, current_step, status)
+			VALUES ('00000000-0000-0000-0000-000000000001', gen_random_uuid(), 'X', 'COMPLETED')`,
+		`INSERT INTO saga_aliases (alias_id, saga_id)
+			VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000001')`,
+		`INSERT INTO saga_aliases (alias_id, saga_id)
+			VALUES ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000ff')`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
@@ -146,6 +201,141 @@ func TestMigrate_AdoptsAutoMigratedDatabase(t *testing.T) {
 	assertFullSchema(t, db)
 	if n := scalar(t, db, "SELECT count(*)::text FROM saga_instances WHERE current_step = 'X'"); n != "1" {
 		t.Error("existing data must survive adoption")
+	}
+	if got := scalar(t, db, "SELECT string_agg(alias_id::text, ',') FROM saga_aliases"); got != "00000000-0000-0000-0000-0000000000a1" {
+		t.Errorf("aliases after adoption = %q, want only the one with a saga", got)
+	}
+}
+
+// TestMigrate_AdoptsLegacyConstraintDatabase covers an older AutoMigrate
+// deployment (before the active-cart index and saga_aliases existed): the
+// tables carry the uni_saga_instances_cart_id constraint. Hand-written because
+// the old models are gone: it is the schema of the gorm tag removed in the
+// saga id mismatch fix.
+func TestMigrate_AdoptsLegacyConstraintDatabase(t *testing.T) {
+	url := startPG(t)
+	db := openDB(t, url)
+	for _, stmt := range []string{
+		`CREATE TABLE saga_instances (id uuid PRIMARY KEY, cart_id uuid NOT NULL, customer_id uuid,
+			current_step text NOT NULL, status text NOT NULL, payload jsonb, history jsonb,
+			created_at timestamptz, updated_at timestamptz,
+			CONSTRAINT uni_saga_instances_cart_id UNIQUE (cart_id))`,
+		`CREATE TABLE outbox_events (id uuid PRIMARY KEY, topic text NOT NULL, payload jsonb NOT NULL,
+			headers jsonb, status text DEFAULT 'PENDING', created_at timestamptz, processed_at timestamptz)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := Migrate(url); err != nil {
+		t.Fatalf("Migrate over legacy schema: %v", err)
+	}
+	assertFullSchema(t, db)
+}
+
+// schemaConstraints lists every constraint and index of the public schema in a
+// comparable form.
+func schemaConstraints(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	var out []string
+	for _, q := range []string{
+		`SELECT 'constraint ' || conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid)
+			FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1`,
+		`SELECT 'index ' || indexname || ' ' || indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`,
+	} {
+		rows, err := db.Query(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(s, "WHERE") {
+				// The partial predicate is rendered with casts on a varchar column
+				// ("((status)::text <> 'X'::text)") and without on text; same
+				// predicate, so compare it without casts and parentheses.
+				s = strings.NewReplacer("::text", "", "(", "", ")", "").Replace(s)
+			}
+			out = append(out, s)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		_ = rows.Close()
+	}
+	return out
+}
+
+// TestMigrate_FreshAndAdoptedSchemasMatch guards against drift: a fresh
+// database and one adopted from the real AutoMigrate end with identical
+// constraints and indexes. Column types still differ where the SQL migration
+// is stricter than gorm (varchar(50) vs text, SQL defaults on timestamps);
+// that known difference is pinned so any new drift fails here.
+func TestMigrate_FreshAndAdoptedSchemasMatch(t *testing.T) {
+	freshURL := startPG(t)
+	if err := Migrate(freshURL); err != nil {
+		t.Fatal(err)
+	}
+	adoptedURL := startPG(t)
+	autoMigrate(t, adoptedURL)
+	if err := Migrate(adoptedURL); err != nil {
+		t.Fatal(err)
+	}
+	fresh, adopted := openDB(t, freshURL), openDB(t, adoptedURL)
+
+	if f, a := strings.Join(schemaConstraints(t, fresh), "\n"), strings.Join(schemaConstraints(t, adopted), "\n"); f != a {
+		t.Errorf("constraints/indexes differ\nfresh:\n%s\nadopted:\n%s", f, a)
+	}
+
+	const cols = `SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || coalesce(character_maximum_length::text, '') ||
+		' ' || is_nullable || ' ' || coalesce(column_default, '')
+		FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1`
+	diff := func(db *sql.DB) map[string]bool {
+		m := map[string]bool{}
+		rows, err := db.Query(cols)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			m[s] = true
+		}
+		return m
+	}
+	f, a := diff(fresh), diff(adopted)
+	var drift []string
+	for k := range f {
+		if !a[k] {
+			drift = append(drift, "fresh only: "+k)
+		}
+	}
+	for k := range a {
+		if !f[k] {
+			drift = append(drift, "adopted only: "+k)
+		}
+	}
+	for _, d := range drift {
+		// Only these table/columns may differ, and only in type/length/default.
+		ok := false
+		for _, allowed := range []string{
+			"saga_instances.current_step", "saga_instances.status",
+			"saga_instances.created_at", "saga_instances.updated_at",
+			"outbox_events.topic", "outbox_events.status",
+			"outbox_events.created_at",
+		} {
+			if strings.Contains(d, ": "+allowed+" ") {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Errorf("unexpected column drift: %s", d)
+		}
 	}
 }
 
@@ -216,5 +406,65 @@ func TestMigrateFrom_Errors(t *testing.T) {
 	}
 	if err := migrateFrom(migrationsFS, "migrations", "nope://x"); err == nil || !strings.Contains(err.Error(), "create migrator") {
 		t.Errorf("bad url: got %v", err)
+	}
+}
+
+func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
+	t.Helper()
+	b, err := migrationsFS.ReadFile("migrations/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(string(b))
+	return err
+}
+
+// TestMigrate_DownPolicy pins the down-migration policy: reversible downs
+// (000002, 000004, 000005) work, and the destructive ones (000001, 000003)
+// refuse explicitly instead of failing on data or silently losing it.
+func TestMigrate_DownPolicy(t *testing.T) {
+	url := startPG(t)
+	if err := Migrate(url); err != nil {
+		t.Fatal(err)
+	}
+	db := openDB(t, url)
+
+	// Several sagas for one cart (terminal plus active), the case that broke
+	// the old 000003 down.
+	cart := "00000000-0000-0000-0000-0000000000c1"
+	for i, st := range []string{"COMPLETED", "IN_PROGRESS"} {
+		if _, err := db.Exec(`INSERT INTO saga_instances (id, cart_id, current_step, status) VALUES (gen_random_uuid(), $1, 'S', $2)`, cart, st); err != nil {
+			t.Fatalf("saga %d: %v", i, err)
+		}
+	}
+	for _, f := range []string{"000003_saga_aliases.down.sql", "000001_init_schema.down.sql"} {
+		err := execMigrationFile(t, db, f)
+		if err == nil || !strings.Contains(err.Error(), "irreversible") {
+			t.Errorf("%s: want irreversible error, got %v", f, err)
+		}
+	}
+	if n := scalar(t, db, "SELECT count(*)::text FROM saga_instances"); n != "2" {
+		t.Errorf("irreversible downs must leave data untouched, sagas = %s", n)
+	}
+
+	if err := execMigrationFile(t, db, "000005_saga_aliases_fk.down.sql"); err != nil {
+		t.Fatalf("000005 down: %v", err)
+	}
+	if n := scalar(t, db, "SELECT count(*)::text FROM pg_constraint WHERE conname = 'saga_aliases_saga_id_fkey'"); n != "0" {
+		t.Error("000005 down must drop the foreign key")
+	}
+	// The up migration is idempotent over its own down.
+	if err := execMigrationFile(t, db, "000005_saga_aliases_fk.up.sql"); err != nil {
+		t.Fatalf("000005 up after down: %v", err)
+	}
+	if n := scalar(t, db, "SELECT count(*)::text FROM pg_constraint WHERE conname = 'saga_aliases_saga_id_fkey'"); n != "1" {
+		t.Error("000005 up must restore the foreign key")
+	}
+
+	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {
+		t.Fatalf("000002 down: %v", err)
+	}
+	if n := scalar(t, db, "SELECT count(*)::text FROM pg_trigger WHERE tgname = 'audit_trigger_saga'"); n != "0" {
+		t.Error("000002 down must drop the audit trigger")
 	}
 }
