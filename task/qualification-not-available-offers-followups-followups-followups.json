@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:24:55Z",
@@ -59,5 +59,11 @@
       "decision": "TERM/INT traps call exit 143/130 so the EXIT cleanup runs; x-expires is 600000 ms.",
       "rationale": "Bash defers a trap until its foreground child (a $(...) subshell) ends, bounded by one rpc wait; x-expires backs up SIGKILL. A shorter expiry risks deleting the queue during the 120 s readiness wait, which only counts idle consumers/gets (each rpc polls it), so 10 minutes is safe."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-not-available-offers-followups-followups-followups",
+    "pr_number": 398,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/398",
+    "pushed_at": "2026-12-21T23:25:09Z"
+  }
 }
