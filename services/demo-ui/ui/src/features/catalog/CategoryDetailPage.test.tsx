@@ -131,7 +131,7 @@ describe('CategoryDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByText('Error: kaboom')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load category: kaboom');
     });
 
     it.each(['Active', 'Retired', 'Draft', 'Suspended'] as LifecycleStatus[])(

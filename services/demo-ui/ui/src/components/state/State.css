@@ -1,0 +1,45 @@
+/* Shared LoadingState / ErrorState layout. */
+.state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    text-align: center;
+}
+
+.state-card {
+    padding: 3rem 1rem;
+}
+
+.state-page {
+    padding: 4rem 2rem;
+}
+
+.state p {
+    margin: 0;
+}
+
+.state-loading p {
+    color: #64748b;
+}
+
+.state-error {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.2);
+}
+
+.state-error p,
+.state-error-icon {
+    color: #ef4444;
+}
+
+.state-spinner {
+    animation: state-spin 1s linear infinite;
+}
+
+@keyframes state-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

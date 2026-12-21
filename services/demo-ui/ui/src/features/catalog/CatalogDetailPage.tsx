@@ -1,9 +1,11 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Loader2, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Edit, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { useCatalog } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -21,10 +23,7 @@ export default function CatalogDetailPage() {
     if (isLoading) {
         return (
             <div className="specification-detail-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading catalog...</p>
-                </div>
+                <LoadingState subject="catalog" />
             </div>
         );
     }
@@ -32,13 +31,11 @@ export default function CatalogDetailPage() {
     if (error || !catalog) {
         return (
             <div className="specification-detail-page">
-                <div className="error-state">
-                    <AlertCircle size={48} className="error-icon" />
-                    <p>{error ? `Error: ${error.message}` : 'Catalog not found'}</p>
+                <ErrorState subject="catalog" error={error}>
                     <Link to="/catalog/catalogs" className="btn btn-primary">
                         Back to Catalogs
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

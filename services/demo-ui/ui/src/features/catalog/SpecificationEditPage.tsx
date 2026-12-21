@@ -1,8 +1,10 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useSpecification } from './api';
 import SpecificationEditForm from './SpecificationEditForm.tsx';
 import '../parties/PartyFormPage.css';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function SpecificationEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -12,10 +14,7 @@ export default function SpecificationEditPage() {
     if (!isNew && isLoading) {
         return (
             <div className="specification-edit-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading specification...</p>
-                </div>
+                <LoadingState subject="specification" />
             </div>
         );
     }
@@ -23,12 +22,11 @@ export default function SpecificationEditPage() {
     if (!isNew && !spec) {
         return (
             <div className="specification-edit-page">
-                <div className="error-state">
-                    <p>Specification not found</p>
+                <ErrorState subject="specification">
                     <Link to="/catalog/specifications" className="btn btn-primary">
                         Back to Specifications
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

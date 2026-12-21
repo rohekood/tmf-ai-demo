@@ -6,6 +6,7 @@ import type { PartyType, PartyUnion, CreatePartyPayload, UpdatePartyPayload, Con
 import PartyPicker from './components/PartyPicker';
 import { getPartyDisplayName } from './types';
 import { DateInput } from '../../design-system/components/common/DateInput';
+import { LoadingState } from '../../components/state/LoadingState';
 
 interface FormState {
     type: PartyType;
@@ -229,10 +230,7 @@ export default function PartyFormPage() {
     if (isEdit && loadingParty) {
         return (
             <div className="party-form-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading party...</p>
-                </div>
+                <LoadingState subject="party" />
             </div>
         );
     }

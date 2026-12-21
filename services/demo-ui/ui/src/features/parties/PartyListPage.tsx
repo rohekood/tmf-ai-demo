@@ -19,6 +19,8 @@ import { IconButtonArea } from '../../design-system/components/common/IconButton
 import { useQueryClient } from '@tanstack/react-query';
 import './PartyListPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 const columnHelper = createColumnHelper<PartyUnion>();
 
@@ -274,14 +276,9 @@ export default function PartyListPage() {
             </div>
 
             {error ? (
-                <div className="card error-card" role="alert">
-                    <p>Failed to load parties: {error.message}</p>
-                </div>
+                <ErrorState subject="parties" error={error} variant="card" />
             ) : isLoading ? (
-                <div className="card loading-card" role="status">
-                    <Loader2 className="spin" size={24} />
-                    <p>Loading parties...</p>
-                </div>
+                <LoadingState subject="parties" variant="card" />
             ) : parties.length === 0 ? (
                 <EmptyState
                     icon={<User size={48} />}

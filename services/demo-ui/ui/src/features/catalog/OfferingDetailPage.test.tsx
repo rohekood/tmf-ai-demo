@@ -100,7 +100,7 @@ describe('OfferingDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByText('Error: explode')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load offering: explode');
     });
 
     it.each(['Active', 'Retired', 'Draft', 'Suspended'] as LifecycleStatus[])(

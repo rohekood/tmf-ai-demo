@@ -1,8 +1,10 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useOffering } from './api';
 import OfferingEditForm from './OfferingEditForm';
 import '../parties/PartyFormPage.css';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function OfferingEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -12,10 +14,7 @@ export default function OfferingEditPage() {
     if (!isNew && isLoading) {
         return (
             <div className="offering-edit-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading offering...</p>
-                </div>
+                <LoadingState subject="offering" />
             </div>
         );
     }
@@ -23,12 +22,11 @@ export default function OfferingEditPage() {
     if (!isNew && !offering) {
         return (
             <div className="offering-edit-page">
-                <div className="error-state">
-                    <p>Offering not found</p>
+                <ErrorState subject="offering">
                     <Link to="/catalog/offerings" className="btn btn-primary">
                         Back to Offerings
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

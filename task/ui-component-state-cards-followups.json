@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from ui-component-state-cards review",
+  "description": "Non-blocking findings from the review of PR #248 (https://github.com/rohekood/tmf-ai-demo/pull/248), parent task ui-component-state-cards.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-state-cards"
+  ],
+  "checklist": [
+    {
+      "step": "ErrorState requires `subject` even when `message` overrides it (CatalogEditForm passes subject=\"catalog\" for a save-failure banner that never uses it): make subject optional when message is given (discriminated props) or split a SaveError/alert banner variant.",
+      "done": false
+    },
+    {
+      "step": "Two visually different spinners remain for the same purpose: PageLoader (route Suspense fallback, 'Loading...') and LoadingState (.state-spinner). Unify, e.g. PageLoader wrapping LoadingState (REUSABLE_COMPONENTS C3 'may wrap PageLoader'), as part of ui-component-lazy-route.",
+      "done": false
+    },
+    {
+      "step": "ErrorState puts the recovery link (children) inside the role=alert region, so screen readers announce 'Back to ...' with the message; also a not-found state (no error) is announced as an alert. Consider role=status for not-found and moving children outside the live region.",
+      "done": false
+    },
+    {
+      "step": "A real API 404 on a detail page renders 'Failed to load catalog: Request failed with status code 404', never '<Subject> not found' (the not-found wording is reached only when the query returns no data). Map 404 to the not-found message (pre-existing behavior, surfaced by the new convention).",
+      "done": false
+    },
+    {
+      "step": "Other ad hoc error banners remain outside ErrorState (CategoryEditPage `alert alert-danger`, QualifyPage `alert alert-warning`); decide whether they belong to a form-error component (ui-component-form-field).",
+      "done": false
+    }
+  ]
+}

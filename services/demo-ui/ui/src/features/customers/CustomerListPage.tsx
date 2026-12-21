@@ -8,7 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
-import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, Loader2, ExternalLink, UserPlus } from 'lucide-react';
+import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, ExternalLink, UserPlus } from 'lucide-react';
 import { EmptyState } from '../../design-system/components/common/EmptyState';
 import { useCustomers, useDeleteCustomer } from './api';
 import type { Customer } from './types';
@@ -17,6 +17,8 @@ import './CustomerListPage.css';
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 const columnHelper = createColumnHelper<Customer>();
 
@@ -146,14 +148,9 @@ export default function CustomerListPage() {
             </form>
 
             {error ? (
-                <div className="card error-card" role="alert">
-                    <p>Failed to load customers: {error.message}</p>
-                </div>
+                <ErrorState subject="customers" error={error} variant="card" />
             ) : isLoading ? (
-                <div className="card loading-card" role="status">
-                    <Loader2 className="spin" size={24} />
-                    <p>Loading customers...</p>
-                </div>
+                <LoadingState subject="customers" variant="card" />
             ) : customers.length === 0 ? (
                 <EmptyState
                     icon={<UserPlus size={48} />}

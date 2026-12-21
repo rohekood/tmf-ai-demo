@@ -281,33 +281,6 @@
     padding: 1rem;
 }
 
-/* Loading & Error States */
-.loading-state,
-.error-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 4rem 2rem;
-    gap: 1rem;
-    text-align: center;
-}
-
-.loading-state p {
-    color: #64748b;
-    margin: 0;
-}
-
-.error-state {
-    background: rgba(239, 68, 68, 0.1);
-    border-color: rgba(239, 68, 68, 0.2);
-}
-
-.error-state p {
-    color: #ef4444;
-    margin: 0;
-}
-
 /* Shared List Styles for New Sections */
 .detail-item-row {
     display: flex;

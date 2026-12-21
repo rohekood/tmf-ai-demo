@@ -1,9 +1,11 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Loader2, Clock, CheckCircle, XCircle, AlertCircle, FolderTree } from 'lucide-react';
+import { ArrowLeft, Edit, Clock, CheckCircle, XCircle, AlertCircle, FolderTree } from 'lucide-react';
 import { useCategory, useCategories } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -22,10 +24,7 @@ export default function CategoryDetailPage() {
     if (isLoading) {
         return (
             <div className="specification-detail-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading category...</p>
-                </div>
+                <LoadingState subject="category" />
             </div>
         );
     }
@@ -33,13 +32,11 @@ export default function CategoryDetailPage() {
     if (error || !category) {
         return (
             <div className="specification-detail-page">
-                <div className="error-state">
-                    <AlertCircle size={48} className="error-icon" />
-                    <p>{error ? `Error: ${error.message}` : 'Category not found'}</p>
+                <ErrorState subject="category" error={error}>
                     <Link to="/catalog/categories" className="btn btn-primary">
                         Back to Categories
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }
