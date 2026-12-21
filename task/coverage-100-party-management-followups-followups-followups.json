@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups review",
+  "description": "Non-blocking findings from review of PR #324 (task coverage-100-party-management-followups-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "cmd/server/main.go passes connMgr.GetConnection() once to NewPublisherWithConnection/NewListener and never uses ReconnectNotify(), so after a broker reconnect the publisher and listener keep the dead connection (health check goes red). Pre-existing; decide whether to rebuild them on ReconnectNotify or exit for a restart",
+      "done": false
+    },
+    {
+      "step": "handleReconnect: isStale(conn) and Connect() are not atomic; an external Connect landing between them makes the loop install a second connection (the later one wins, the earlier is closed, so nothing leaks). Consider a Connect variant that installs only if m.conn is still the expected one",
+      "done": false
+    },
+    {
+      "step": "Rabbit integration tests rely on time.Sleep (100-1500ms) to sequence reconnect/backoff states; replace with polling/eventually to avoid flakes on slow CI",
+      "done": false
+    }
+  ]
+}

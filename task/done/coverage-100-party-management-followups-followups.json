@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups review",
   "description": "Non-blocking findings from review of PR #295 (task coverage-100-party-management-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:01:08Z",
@@ -45,5 +44,12 @@
     "pr_number": 324,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/324",
     "pushed_at": "2026-12-21T13:01:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:09:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/324",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race x5 clean; failing-first (Sleep backoff) fails; postgres -count=2 fails on origin/main, passes on PR; 13/13 tables truncated; coverage 100%; lint/vet/modules/pkg tests pass. Non-blocking findings tracked in -followups."
   }
 }
