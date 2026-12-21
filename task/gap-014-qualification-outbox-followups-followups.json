@@ -27,6 +27,10 @@
     {
       "step": "outbox_worker.go markPublished/release are conditional only on id (and status for release), not on still holding the lease: a worker whose lease expired and was reclaimed can release the new holder's claim (causing a duplicate delivery). The consumer of evt.qual.checked is the BFF hub, which does not dedupe, so a duplicate delivery is a repeated UI push (not a SaveResult concern; SaveResult is on the command side). Low impact, but add AND lease_until = <claimed value> (or a claim token) to both statements and a test",
       "done": false
+    },
+    {
+      "step": "pkg/rabbitmq/definitions_guard_test.go consumerSeams only sees package-level vars: a struct-field seam (s.newConsumer = rabbitmq.NewConsumer) or a var declared inside a function is not followed, so queues consumed through it go unchecked. No service uses those forms today (grep of services/ finds only package-level newConsumer/newConsumerFunc vars); extend the scanner (or add a self-test that fails on such a form) if one is introduced",
+      "done": false
     }
   ]
 }
