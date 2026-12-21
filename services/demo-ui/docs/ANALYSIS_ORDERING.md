@@ -199,8 +199,11 @@ Response 200:
       "constraints": ["string"]
     }
   ],
-  "unavailabilityReason": "string"
+  "unavailabilityReason": "string"  // not set by the BFF: the reason is in each offer's constraints
 }
+// qualifiedOffers lists every catalog offer. Offers that cannot be ordered carry
+// "eligibility": "NOT_AVAILABLE" and human-readable "constraints" (outside service area, no
+// free ports, pricing unavailable); an "Unqualified" session still lists them.
 ```
 
 **BFF Handler Pattern**: Uses existing `RPCClient.CallRPC()` pattern (same as catalog handlers).

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from qualification-not-available-offers review",
+  "description": "Non-blocking findings from the review of qualification-not-available-offers (PR #344, https://github.com/rohekood/tmf-ai-demo/pull/344).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "depends_on": [
+    "qualification-not-available-offers"
+  ],
+  "checklist": [
+    {
+      "step": "OfferingCard shows 'Standard price - sign in for your pricing' on an unpriced NOT_AVAILABLE offer (pricing failed or ineligible); hide the note when the price block is hidden",
+      "done": false
+    },
+    {
+      "step": "A Qualified session whose every offer fails pricing renders 'Available Offerings' with only disabled cards; decide whether the session should become Unqualified or the page should show a notice, and record it in decisions",
+      "done": false
+    },
+    {
+      "step": "e2e Test2_UnhappyPath_QualificationFailed only checks 'Unqualified'; assert the session's qualifiedOffers are NOT_AVAILABLE with constraints",
+      "done": false
+    }
+  ]
+}

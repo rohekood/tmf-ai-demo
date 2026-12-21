@@ -506,6 +506,44 @@ describe('QualifyPage', () => {
         expect(screen.getByRole('button', { name: /Check Another Address/i })).toBeInTheDocument();
     });
 
+    it('on Unqualified: lists the catalog offers as not available with their reasons', () => {
+        vi.mocked(api.useCheckQualification).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+            reset: vi.fn(),
+            data: {
+                sessionId: 's1',
+                status: 'Unqualified',
+                qualifiedOffers: [
+                    {
+                        offeringId: 'o1',
+                        offeringName: 'Fiber 100',
+                        price: { amount: 30, currency: 'EUR', taxIncluded: true },
+                        eligibility: 'NOT_AVAILABLE',
+                        constraints: ['Address outside service area'],
+                    },
+                ],
+            },
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        vi.mocked(api.useAddCartItem).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        render(
+            <NotificationProvider>
+                <MemoryRouter>
+                    <QualifyPage />
+                </MemoryRouter>
+            </NotificationProvider>
+        );
+
+        expect(screen.getByText('Service Not Available')).toBeInTheDocument();
+        expect(screen.getByText('Fiber 100')).toBeInTheDocument();
+        expect(screen.getByText('Address outside service area')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Add to Cart/i })).toBeDisabled();
+    });
+
     it('on error: shows error message and retry button', async () => {
         const user = userEvent.setup();
         const mockReset = vi.fn();

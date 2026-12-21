@@ -1,0 +1,71 @@
+{
+  "title": "Qualification returns NOT_AVAILABLE offers with constraints",
+  "description": "services/qualification/internal/usecase/check_eligibility.go only emits QualifiedOffer entries with Eligibility \"QUALIFIED\" (line ~183) and never sets `Constraints` (domain/session.go:34, omitempty). Offers that fail pricing are silently dropped (`continue` after the CalculatePrice warning). A non-qualified address returns an empty qualifiedOffers plus a session-level unavailabilityReason. So the demo-ui's per-offer 'Not available at this address.' + constraints list and disabled Add to Cart (ui-007, PR #287) is unreachable against the real stack and was only exercised with fixtures. Return catalog offers with eligibility NOT_AVAILABLE and a constraints reason (e.g. outside service area, no network capacity, pricing unavailable) when the address cannot take them; keep the BFF pass-through and update the qualification contract docs.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "skill": "go-test-coverage-validation",
+  "depends_on": [
+    "ui-007-offering-eligibility-reasons"
+  ],
+  "checklist": [
+    {
+      "step": "check_eligibility.go emits NOT_AVAILABLE offers with human-readable constraints for the unqualified paths (outside polygon, no free ports) and for offers whose pricing fails, instead of returning none or dropping them",
+      "done": true
+    },
+    {
+      "step": "Decide whether Unqualified sessions still use the session-level unavailabilityReason as well as per-offer constraints; record in decisions",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "Qualification service docs / interface contract and the BFF response type reflect NOT_AVAILABLE and constraints",
+      "done": true
+    },
+    {
+      "step": "Smoke run through the real stack shows a non-qualified offer reaching the demo-ui with its reason, screenshot looked at",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:41:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Unqualified sessions return every catalog offer as NOT_AVAILABLE with one constraint (Address outside service area / No free ports at this address), and the evt.qual.checked result keeps the session-level unavailabilityReason; the persisted session does not store it.",
+      "rationale": "Event consumers already read unavailabilityReason, so it stays on the event result. The session table has no column for it and the BFF/UI read the session, so the per-offer constraints are the reason that reaches the UI; adding a column and migration was rejected as out of scope. The BFF needed no change since it passes qualifiedOffers through as raw JSON."
+    },
+    {
+      "timestamp": "2026-12-21T13:41:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Pricing is still computed for NOT_AVAILABLE offers on Unqualified sessions; if it fails the offer gets an extra 'Pricing unavailable' constraint and a zero Price. On a Qualified session a pricing failure makes only that offer NOT_AVAILABLE and the session stays Qualified.",
+      "rationale": "Showing the price of an unavailable offer is informative and cheap; skipping pricing would show 0 on the card. Downgrading the whole session to Unqualified for one failed price was rejected because other offers are orderable."
+    },
+    {
+      "timestamp": "2026-12-21T13:41:36Z",
+      "recorded_by": "task-worker",
+      "decision": "UI change: the Unqualified card on QualifyPage now renders the offer cards below the headline, and OfferingCard hides the price block for a non-eligible offer with an empty currency.",
+      "rationale": "Without it the per-offer reasons (ui-007) stay unreachable for the outside-area and no-ports paths, which are Unqualified sessions the page only showed as a single message. Hiding the unpriced zero avoids showing '0' for an offer whose pricing failed."
+    }
+  ],
+  "git": {
+    "branch": "task/qualification-not-available-offers",
+    "pr_number": 344,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/344",
+    "pushed_at": "2026-12-21T13:42:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:50:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/344",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification coverage 100%, gofmt/vet/golangci-lint, modules-standalone, pkg rabbitmq tests, UI coverage gate 100%, yarn lint/lint:classes/build all pass. Consumers checked: shopping-cart only accepts eligibility QUALIFIED (manage_items.go:128), BFF passes raw JSON, UI cart flow disables Add to Cart for NOT_AVAILABLE, e2e tests assert only status/first offer on Qualified sessions. Pricing failure leaves Price{} so currency is empty and the UI hides it; no totals use it. unavailabilityReason decision matches ARCHITECTURE.md 5.3. Smoke (mocked BFF, Playwright): Unqualified+NOT_AVAILABLE and Qualified+mixed render correctly, axe shows only pre-existing contrast on the primary buttons. No conflict with main; PR #342 does not touch the same files."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:55:09Z",
+    "verdict": "merge",
+    "notes": "Read check_eligibility.go and UI diff. Confirmed shopping-cart guard rejects non-QUALIFIED (manage_items.go:128 via GetOfferingPrice, qualification_client.go:92/121). Trial-merged with origin/main: qualification go test -race -cover all 100%, check-modules-standalone ok, pkg rabbitmq tests ok, coverage-gate ui 100%, yarn lint and build ok. No go.work.sum, .smoke or humanMergePaths in diff. Board validator clean."
+  }
+}

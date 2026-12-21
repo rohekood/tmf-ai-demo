@@ -95,6 +95,10 @@ cleanly).
 }
 ```
 
+> Session and RPC responses carry `qualifiedOffers[]` with `eligibility` (`QUALIFIED` | `NOT_AVAILABLE`)
+> and `constraints[]` for every catalog offer, including those of `Unqualified` sessions; see
+> `services/qualification/docs/ARCHITECTURE.md` section 5.3.
+
 ### 3.3 Event: `evt.qual.eligibility.checked`
 **Topic**: `evt.qual.eligibility.checked`
 **Payload**:

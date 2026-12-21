@@ -137,6 +137,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 	isQualified := false
 	var eligible []domain.EligibleCategory
 	var reason string
+	var constraint string // human-readable per-offer reason
 
 	if inPolygon {
 		if freePorts > 0 {
@@ -144,9 +145,11 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 			eligible = catalogOffers
 		} else {
 			reason = "No network capacity available"
+			constraint = domain.ConstraintNoFreePorts
 		}
 	} else {
 		reason = "Address outside service area"
+		constraint = domain.ConstraintOutsideServiceArea
 	}
 
 	status := domain.StatusQualified
@@ -156,34 +159,41 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 
 	logger.Info("Eligibility determined", "status", status, "reason", reason)
 
+	// Every catalog offer is returned: QUALIFIED when the address can take it,
+	// NOT_AVAILABLE with constraints otherwise (never silently dropped), so the
+	// UI can explain why an offer cannot be ordered.
+	// Authenticated callers (CustomerID set) get segment/tier pricing;
+	// anonymous callers get the generic catalog base price.
 	var qualifiedOffers []domain.QualifiedOffer
-
-	if isQualified {
-		// Authenticated callers (CustomerID set) get segment/tier pricing;
-		// anonymous callers get the generic catalog base price.
-		anonymous := cmd.CustomerID == ""
-		for _, category := range eligible {
-			var price *domain.Price
-			var err error
-			priceType := domain.PriceTypeCustomer
-			if anonymous {
-				priceType = domain.PriceTypeGeneric
-				price, err = uc.pricingCalc.CalculateGenericPrice(ctx, category.ID)
-			} else {
-				price, err = uc.pricingCalc.CalculatePrice(ctx, category.ID, cmd.CustomerID)
-			}
-			if err != nil {
-				logger.Warn("Failed to calculate price", "offeringId", category.ID, "priceType", priceType, "error", err)
-				continue
-			}
-			qualifiedOffers = append(qualifiedOffers, domain.QualifiedOffer{
-				OfferingID:   category.ID,
-				OfferingName: category.Name,
-				Price:        *price,
-				PriceType:    priceType,
-				Eligibility:  "QUALIFIED",
-			})
+	anonymous := cmd.CustomerID == ""
+	for _, category := range catalogOffers {
+		var price *domain.Price
+		var err error
+		priceType := domain.PriceTypeCustomer
+		if anonymous {
+			priceType = domain.PriceTypeGeneric
+			price, err = uc.pricingCalc.CalculateGenericPrice(ctx, category.ID)
+		} else {
+			price, err = uc.pricingCalc.CalculatePrice(ctx, category.ID, cmd.CustomerID)
 		}
+		offer := domain.QualifiedOffer{
+			OfferingID:   category.ID,
+			OfferingName: category.Name,
+			PriceType:    priceType,
+			Eligibility:  domain.EligibilityQualified,
+		}
+		if !isQualified {
+			offer.Eligibility = domain.EligibilityNotAvailable
+			offer.Constraints = []string{constraint}
+		}
+		if err != nil {
+			logger.Warn("Failed to calculate price", "offeringId", category.ID, "priceType", priceType, "error", err)
+			offer.Eligibility = domain.EligibilityNotAvailable
+			offer.Constraints = append(offer.Constraints, domain.ConstraintPricingUnavailable)
+		} else {
+			offer.Price = *price
+		}
+		qualifiedOffers = append(qualifiedOffers, offer)
 	}
 
 	// Always persist the session so async callers can poll for the result.

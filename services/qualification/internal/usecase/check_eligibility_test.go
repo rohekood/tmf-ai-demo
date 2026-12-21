@@ -181,10 +181,37 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		r := f.store.result(t)
 		assert.Equal(t, domain.StatusUnqualified, r.Status)
 		assert.Equal(t, "No network capacity available", r.UnavailabilityReason)
-		assert.Len(t, f.store.sessions, 1)
+		require.Len(t, f.store.sessions, 1)
+
+		// The catalog offers are returned as NOT_AVAILABLE with a reason instead of dropped,
+		// both in the event result and in the persisted session the BFF reads.
+		for _, offers := range [][]domain.QualifiedOffer{r.QualifiedOffers, f.store.sessions[0].QualifiedOffers} {
+			require.Len(t, offers, 1)
+			assert.Equal(t, "offer-1", offers[0].OfferingID)
+			assert.Equal(t, domain.EligibilityNotAvailable, offers[0].Eligibility)
+			assert.Equal(t, []string{"No free ports at this address"}, offers[0].Constraints)
+			assert.Equal(t, 100.0, offers[0].Price.Amount, "price is still shown")
+		}
 	})
 
 	t.Run("Unqualified: address outside service area", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Nowhere"}, CustomerID: "cust-1"}))
+
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusUnqualified, r.Status)
+		assert.Equal(t, "Address outside service area", r.UnavailabilityReason)
+		require.Len(t, r.QualifiedOffers, 1)
+		assert.Equal(t, domain.EligibilityNotAvailable, r.QualifiedOffers[0].Eligibility)
+		assert.Equal(t, []string{"Address outside service area"}, r.QualifiedOffers[0].Constraints)
+		assert.Equal(t, domain.PriceTypeCustomer, r.QualifiedOffers[0].PriceType)
+	})
+
+	t.Run("Unqualified with an empty catalog: no offers, session-level reason only", func(t *testing.T) {
 		f := newFixture(nil)
 		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
@@ -195,6 +222,21 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		r := f.store.result(t)
 		assert.Equal(t, domain.StatusUnqualified, r.Status)
 		assert.Equal(t, "Address outside service area", r.UnavailabilityReason)
+		assert.Empty(t, r.QualifiedOffers)
+	})
+
+	t.Run("Unqualified and pricing fails: both reasons, zero price", func(t *testing.T) {
+		f := newFixture(&mockCatPricingErr{})
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(false, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{{ID: "off-err", Name: "Offer Err"}}, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Nowhere"}}))
+
+		r := f.store.result(t)
+		require.Len(t, r.QualifiedOffers, 1)
+		assert.Equal(t, []string{"Address outside service area", "Pricing unavailable"}, r.QualifiedOffers[0].Constraints)
+		assert.Equal(t, domain.Price{}, r.QualifiedOffers[0].Price)
 	})
 
 	t.Run("Dependency failure with session id: ERROR session and event saved together", func(t *testing.T) {
@@ -272,7 +314,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.Equal(t, domain.StatusError, f.store.result(t).Status)
 	})
 
-	t.Run("Pricing error skips the offer; success path save error fails the command atomically", func(t *testing.T) {
+	t.Run("Pricing error marks the offer NOT_AVAILABLE; success path save error fails the command atomically", func(t *testing.T) {
 		f := newFixture(&mockCatPricingErr{})
 		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
 		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
@@ -283,7 +325,15 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 		c := domain.CheckEligibilityCommand{Address: domain.Address{City: "Berlin"}, CustomerID: "cust-1"}
 		require.NoError(t, f.uc.Execute(context.Background(), c))
-		assert.Len(t, f.store.result(t).QualifiedOffers, 1)
+		got := f.store.result(t).QualifiedOffers
+		require.Len(t, got, 2)
+		assert.Equal(t, domain.EligibilityQualified, got[0].Eligibility)
+		assert.Empty(t, got[0].Constraints)
+		assert.Equal(t, "off-err", got[1].OfferingID)
+		assert.Equal(t, domain.EligibilityNotAvailable, got[1].Eligibility)
+		assert.Equal(t, []string{"Pricing unavailable"}, got[1].Constraints)
+		assert.Equal(t, domain.Price{}, got[1].Price)
+		assert.Equal(t, domain.StatusQualified, f.store.result(t).Status, "session stays Qualified while other offers are available")
 
 		f.store.err = errors.New("session err")
 		f.store.events, f.store.sessions = nil, nil

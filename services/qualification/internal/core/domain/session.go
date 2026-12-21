@@ -22,7 +22,19 @@ const (
 	PriceTypeCustomer = "customer"
 )
 
-// QualifiedOffer represents an offering that passed qualification.
+// Offer eligibility values and the human-readable constraints shown to the user
+// when an offer cannot be taken at the address.
+const (
+	EligibilityQualified    = "QUALIFIED"
+	EligibilityNotAvailable = "NOT_AVAILABLE"
+
+	ConstraintOutsideServiceArea = "Address outside service area"
+	ConstraintNoFreePorts        = "No free ports at this address"
+	ConstraintPricingUnavailable = "Pricing unavailable"
+)
+
+// QualifiedOffer is a catalog offering evaluated for an address. Despite the
+// name it also carries NOT_AVAILABLE offers, with Constraints explaining why.
 // Price is either the generic catalog price (anonymous) or the
 // customer-specific price (authenticated), indicated by PriceType.
 type QualifiedOffer struct {
