@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Characterisation tests (round trips, raw-SQL table/column pin, outbox) run green on origin/main's code in a scratch copy and on the PR, with Postgres testcontainers actually running. Party-management coverage 100% with -race; gofmt, vet, golangci-lint, build, check-modules-standalone and the pkg/rabbitmq tests pass. Child collections are still replaced inside the same withUser transaction; the fault-injection tests confirm rollback. The attachment duplicate-key on update (resending stored ContentData) reproduces identically on origin/main, so it is pre-existing; the test tweak only avoids that earlier failure and is justified. No visible surface, so no smoke run. Non-blocking findings filed in gap-018-domain-purity-party-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:05:49Z",
+    "verdict": "merge",
+    "notes": "Read repo/mappers diff: every domain field is mapped both ways (child entities via struct conversion that stops compiling on drift; Party, Attachment minus ContentData, OutboxEvent explicit and complete). Trial merge with origin/main: go test -race -cover ./... all packages 100% (postgres package -v: 81 tests PASS, none skipped, testcontainers ran); check-modules-standalone.sh passes; board validator clean; no go.work.sum or humanMergePaths in the diff; go.work.sum restored after the script. Pre-existing attachment duplicate-key bug is filed in the follow-ups task."
   }
 }
