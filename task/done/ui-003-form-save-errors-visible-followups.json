@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-003-form-save-errors-visible review",
   "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible (PR #286, https://github.com/rohekood/tmf-ai-demo/pull/286).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:47:53Z",
@@ -37,5 +36,12 @@
     "pr_number": 318,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/318",
     "pushed_at": "2026-12-21T12:48:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:52:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/318",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "BFF go test -race (TESTCONTAINERS_HOST_OVERRIDE set) all ok, 100% coverage; gofmt, vet, golangci-lint 0 issues; check-modules-standalone ok; pkg/rabbitmq TestDefinitions|TestConsumerScanner ok; UI coverage-gate 100%, yarn lint, lint:classes, build pass. Failing-first: reverting CreateParty to http.Error(...err.Error()) fails TestHandlers_RPCFailuresDoNotLeakInternals; tree restored. grep err.Error() in the BFF finds only devissuer/issuer.go (dev-only token issuer, tracked in followups); websocket frames and debug paths send no error text. UI has no status-specific handling for 422/504 (generic saveErrorMessage/toast), so provision 500->422 and publish 500->504 need no UI change. Security: services' RPC reply envelopes DO carry raw err.Error() (party-management listener.go handleCommand wraps gorm text such as 'failed to create individual: <pg error>'; product-catalog replyError; qualification replyError; customer-management CheckParty), so the 422 pass-through (me/provision) and the pre-existing raw pass-through paths (party create/update bodies, delete 409, purge 422, catalog 422) can still expose DB text. Not blocking: the 422 text on provision is identical to what the old 500 body already exposed (no regression), the task scope was BFF transport errors; fix belongs in the services and is tracked in followups."
   }
 }
