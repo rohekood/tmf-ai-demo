@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/393).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq publisher: publishConfirmed holds p.mu across the whole confirm round trip, so all publishes through one Publisher are fully serialised (throughput ~ 1/RTT, up to 5s per stuck publish blocking every other caller, including the RPC replies of customer-management/party-management). Correct (delivery tags cannot mismatch) but a bottleneck under load; consider pipelining (hold the lock only for the PublishWithDeferredConfirm call and wait for the DeferredConfirmation outside it, matching returns by message) or a small channel pool, and add a benchmark",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq tests: no test runs many concurrent Publish calls against a real broker with confirms (asserting every call gets its own ack and none is lost); add one under -race, plus a Close-during-redial / publish-during-reopen stress test",
+      "done": false
+    },
+    {
+      "step": "outbox_worker.go processBatch: a batch of 10 can hold row locks for up to 10 x 5s confirm waits (bounded by the 2 min batchTimeout) and one pooled DB connection for that time; acceptable now, but consider publishing then saving in short transactions or lowering the per-batch bound if the DB pool is small or events grow slow",
+      "done": false
+    }
+  ]
+}

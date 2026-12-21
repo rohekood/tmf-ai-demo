@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/332).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:10:18Z",
@@ -63,5 +62,12 @@
     "pr_number": 393,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/393",
     "pushed_at": "2026-12-21T23:13:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:24:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/393",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race x5, 100% coverage (pkg/rabbitmq, product-catalog), five other services, e2e 7/7, lint/vet/fmt/standalone clean. Non-blocking findings filed in -followups."
   }
 }
