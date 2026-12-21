@@ -1,5 +1,5 @@
 import { render, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AuthTokenSync } from './AuthTokenSync';
 import * as clientApi from '../../api/client';
 
@@ -139,5 +139,42 @@ describe('AuthTokenSync', () => {
         expect(mockLoginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/customers?x=1' } });
         unmount();
         expect(configureSpy).toHaveBeenLastCalledWith(null);
+    });
+
+    describe('late token after the readiness timeout', () => {
+        beforeEach(() => vi.useFakeTimers());
+        afterEach(() => vi.useRealTimers());
+
+        it('does not re-hold requests on a re-render after the gate timed out', async () => {
+            const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+            let resolve!: (t: string) => void;
+            mockGetAccessTokenSilently.mockReturnValue(new Promise<string>((r) => (resolve = r)));
+            mockUseAuth.mockReturnValue(auth());
+            const { rerender } = render(<AuthTokenSync />);
+            await vi.advanceTimersByTimeAsync(clientApi.AUTH_READY_TIMEOUT_MS);
+            expect(err).toHaveBeenCalledWith(expect.stringContaining('not ready'));
+
+            const seen: Array<string | undefined> = [];
+            const previous = clientApi.apiClient.defaults.adapter;
+            clientApi.apiClient.defaults.adapter = async (config) => {
+                seen.push(config.headers.Authorization as string | undefined);
+                return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+            };
+            rerender(<AuthTokenSync />);
+            await clientApi.apiClient.get('/api/x'); // would hang forever if held again
+            expect(seen).toEqual([undefined]);
+
+            // The late token still arrives and a later session is gated again.
+            await act(async () => resolve('late'));
+            expect(setAuthTokenSpy).toHaveBeenCalledWith('late');
+            clientApi.holdRequestsUntilAuthReady();
+            const held = clientApi.apiClient.get('/api/y');
+            await vi.advanceTimersByTimeAsync(10);
+            expect(seen).toHaveLength(1);
+            clientApi.markAuthReady();
+            await held;
+            clientApi.apiClient.defaults.adapter = previous;
+            err.mockRestore();
+        });
     });
 });
