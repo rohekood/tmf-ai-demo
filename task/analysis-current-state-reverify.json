@@ -1,7 +1,7 @@
 {
   "title": "Re-verify CURRENT_STATE.md sections 4 to 9 against main",
   "description": "CURRENT_STATE.md sections 4-9 still describe baseline 45a2b9e; only the findings stale after #213, #245, #247, #249, #251 were folded in (task analysis-current-state-followups-followups). Do a real pass over the remaining file:line citations, coverage table (9.2), per-service facts and the tmf-gitops topology (4.4, 7.4) against current main so the baseline stops drifting.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/CURRENT_STATE.md",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "Re-check every path:line citation in sections 4 to 8 against main and fix or drop the ones that moved.",
-      "done": false
+      "done": true
     },
     {
       "step": "Re-run the Go coverage gate and update the table in 9.2 and the e2e status in 9.4.",
-      "done": false
+      "done": true
     },
     {
       "step": "Re-read tmf-gitops at its current commit and update 4.4, 7.4 and the F5/F7 gitops statements.",
-      "done": false
+      "done": true
     },
     {
       "step": "Rewrite the baseline header and the 'Changes since the baseline' block to the new commit.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "New baseline is e10b43c; coverage numbers are recorded as of that commit, stated in the doc, and customer-management/party-management are flagged as moving.",
+      "rationale": "Other tasks are raising coverage in those two modules concurrently, so the figures will go stale; rejected waiting for them because the reverify must land against a fixed commit."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "The scripts/coverage-gate.sh go run hit my 590 s command timeout after five modules; qualification, shopping-cart and tests/e2e were run separately with the gate's own go test commands.",
+      "rationale": "Same measure, no threshold touched; rejected reporting partial numbers. The customer-management package run fails TestUseCase_PartyEvent_DeletionInitiated_NoCustomer (order dependent, passes alone); recorded in 9.2 and 11 rather than filing a task because customer-management coverage work is in flight."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed small inaccuracies in place instead of filing follow-ups (F1/F3/F4 rows stale, 4.2/4.3 line numbers, compose lines, gitops PASSIVE_DECLARE count 7 not 8, golang:1.27.4, POCV one-active-saga-per-cart, UI 114/667).",
+      "rationale": "All were small and the doc is the deliverable; tmf-gitops origin/main d28d0ff is identical in content to 061bcf9 so only the baseline commit changed there."
     }
   ]
 }

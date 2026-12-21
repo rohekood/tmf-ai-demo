@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-current-state-followups-followups review",
   "description": "Non-blocking findings from the review of task analysis-current-state-followups-followups (PR #271, https://github.com/rohekood/tmf-ai-demo/pull/271).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/CURRENT_STATE.md",
   "depends_on": [
@@ -10,15 +10,23 @@
   "checklist": [
     {
       "step": "CURRENT_STATE.md line ~558 (round-2 verification note) still says 'no x-dead-letter-exchange argument in pkg/rabbitmq (F7)' without a stale marker; mark it stale after #249 or fold it into the reverify task.",
-      "done": false
+      "done": true
     },
     {
       "step": "CURRENT_STATE.md F8 row says grep finds SKIP LOCKED 'only in the qualification worker and two comments'; it also appears in qualification tests and the comment count should be stated precisely (party outbox_repo.go:25 TODO, catalog outbox_worker.go:52 comment).",
-      "done": false
+      "done": true
     },
     {
       "step": "CURRENT_STATE.md section 5.4 cites saveResult as check_eligibility.go:212-250; the function is at 220-248 (outboxHeaders follows at 252). Correct the range (or leave to analysis-current-state-reverify).",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Folded this task into analysis-current-state-reverify (same PR) and closed it without a separate review pass.",
+      "rationale": "All three items are corrections to CURRENT_STATE.md that the reverify pass touches anyway: the line ~558 F7 note is now marked stale after #249 and re-checked against tmf-gitops d28d0ff, the F8 row names the party TODO (outbox_repo.go:25) and the catalog comment (outbox_worker.go:52) and the qualification worker/tests, and the 5.4 saveResult range is 220-248. Rejected landing them separately: they would conflict with the reverify rewrite of the same lines."
     }
   ]
 }
