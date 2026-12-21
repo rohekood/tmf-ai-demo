@@ -201,6 +201,10 @@ func run() error {
 	stop()
 	log.Println("shutting down gracefully, press Ctrl+C again to force")
 
+	// End the debug subscription and release its AMQP channel before the
+	// connection closes (rpcClient.Close is deferred in run).
+	debugConsumer.Stop()
+
 	// The context is used to inform the server it has 5 seconds to finish
 	// the request it is currently handling
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

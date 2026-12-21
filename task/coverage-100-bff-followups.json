@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff review",
   "description": "Non-blocking findings from the review of coverage-100-bff (PR #299, https://github.com/rohekood/tmf-ai-demo/pull/299).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Pre-existing: DebugConsumer.StartSubscribing (services/demo-ui/bff/internal/transport/rabbitmq/debug_consumer.go) opens an AMQP channel and never closes it, and has no stop path; if it is ever called per reconnect it leaks a channel. Add a Stop/Close (the debugChannel seam now makes it testable) or document that it is called once",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:25:28Z",
+      "recorded_by": "task-worker",
+      "decision": "On a closed delivery channel (broker drop) the debug consumer logs and ends its loop; it does not resubscribe. DebugConsumer gains an idempotent Stop() (sync.Once channel close, shared with the broker-drop path), wired into cmd/server shutdown before the HTTP server shutdown; StartSubscribing is single-shot, refuses after Stop, and closes the channel on each of its own failure paths.",
+      "rationale": "The BFF has no broker reconnect anywhere (rpc client, event consumer) and customer-management's listener returns on a closed delivery channel and lets the process restart; resubscribing on a dead connection would fail anyway, so exiting matches the rest of the BFF. Rejected: a resubscribe loop (needs connection-recovery machinery that does not exist) and a context-only API (Stop is simpler to wire into the existing shutdown and the test seam)."
     }
   ]
 }
