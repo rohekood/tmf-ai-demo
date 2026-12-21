@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:40:11Z",
@@ -21,5 +21,11 @@
       "decision": "At <=1024px the detail pane is an overlay drawer opened by selecting a message (is-open class), closed by Close, Escape or a scrim click; focus moves to the pane on open and back to the feed item on close. Feed items became keyboard-focusable (tabIndex 0, Enter/Space) so there is something to return focus to. The closed drawer is visibility:hidden so its buttons leave the tab order.",
       "rationale": "Rejected stacking the pane below the feed (the feed already stacks under the filters and would need much scrolling) and a separate toggle button (selection is the natural trigger). Escape, focus handling and Close-clears-selection apply only when matchMedia reports <=1024px so wider layouts are unchanged."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups-followups",
+    "pr_number": 343,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/343",
+    "pushed_at": "2026-12-21T13:41:00Z"
+  }
 }
