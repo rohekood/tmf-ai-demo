@@ -127,6 +127,19 @@ func WithLogger(l *slog.Logger) RPCClientOption {
 	}
 }
 
+// WithConnectionName sets the connection_name client property, the label the RabbitMQ
+// management UI shows for the connection (also after a reconnect). Other dial settings
+// match amqp.Dial.
+func WithConnectionName(name string) RPCClientOption {
+	return func(c *RPCClient) {
+		c.dial = func(url string) (*amqp.Connection, error) {
+			props := amqp.NewConnectionProperties()
+			props.SetClientConnectionName(name)
+			return amqp.DialConfig(url, amqp.Config{Properties: props})
+		}
+	}
+}
+
 // WithPoolSize sets the number of AMQP channels in the publish pool (default: NumCPU*2).
 func WithPoolSize(n int) RPCClientOption {
 	return func(c *RPCClient) { c.poolSize = n }

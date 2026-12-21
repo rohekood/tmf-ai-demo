@@ -7,6 +7,7 @@ import (
 	"github.com/auth0/go-jwt-middleware/v2/validator"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -302,8 +303,63 @@ func TestRun_DebugConsumerLoss_Exits(t *testing.T) {
 	}
 }
 
+// A shutdown failure after a broker loss must not hide the loss: the exit error
+// carries both, so the restart reason stays visible.
+func TestRun_BrokerLossThenShutdownError_JoinsBoth(t *testing.T) {
+	stubDeps(t)
+	listenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
+	shutdownFunc = func(*http.Server, context.Context) error { return errors.New("stuck") }
+	lost := make(chan *amqp.Error, 1)
+	lost <- &amqp.Error{Code: amqp.ConnectionForced, Reason: "CONNECTION_FORCED - broker shutdown"}
+	newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
+		return &mockConsumer{}, lost, nil
+	}
+	select {
+	case err := <-runAsync():
+		if err == nil || !strings.Contains(err.Error(), "CONNECTION_FORCED - broker shutdown") || !strings.Contains(err.Error(), "forced to shutdown") {
+			t.Fatalf("run() = %v, want the broker loss and the shutdown error", err)
+		}
+		var amqpErr *amqp.Error
+		if !errors.As(err, &amqpErr) {
+			t.Fatalf("run() = %v, want the amqp error reachable with errors.As", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not exit")
+	}
+}
+
 func runAsync() <-chan error {
 	done := make(chan error, 1)
 	go func() { done <- run() }()
 	return done
+}
+
+func TestRun_ServesHealthProbes(t *testing.T) {
+	stubDeps(t)
+	// The stub client has no connection: liveness stays 200, readiness is 503.
+	addr := make(chan string, 1)
+	listenAndServeFunc = func(srv *http.Server) error {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return err
+		}
+		addr <- ln.Addr().String()
+		return srv.Serve(ln)
+	}
+	done := runAsync()
+	base := "http://" + <-addr
+	for path, want := range map[string]int{"/healthz": http.StatusOK, "/readyz": http.StatusServiceUnavailable} {
+		resp, err := http.Get(base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+	interruptSelf(t)
+	if err := <-done; err != nil {
+		t.Fatalf("run() = %v", err)
+	}
 }
