@@ -1,0 +1,25 @@
+{
+  "title": "Compose smoke: drive a real pocv saga through PAYMENT",
+  "description": "Split from gap-003-mock-billing-deployable-followups. scripts/smoke-mock-billing.sh proves mock-billing in isolation with synthetic sagaIds. Once Order Management lands (gap-002), add a compose run that drives a real pocv saga through PAYMENT for both authorized and declined (compensation) outcomes.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "docker-compose.yml, services/pocv, scripts/",
+  "skill": null,
+  "depends_on": [
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "Compose run drives a real pocv saga to PAYMENT authorized and asserts completion",
+      "done": false
+    },
+    {
+      "step": "Compose run drives a declined payment and asserts compensation",
+      "done": false
+    },
+    {
+      "step": "Script documents prerequisites and MGMT_URL like smoke-mock-billing.sh",
+      "done": false
+    }
+  ]
+}

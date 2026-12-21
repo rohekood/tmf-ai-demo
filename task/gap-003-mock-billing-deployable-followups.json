@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-mock-billing-deployable review",
   "description": "Non-blocking findings from the review of gap-003-mock-billing-deployable (PR https://github.com/rohekood/tmf-ai-demo/pull/319).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "docker-compose.yml, services/pocv",
   "depends_on": [
@@ -9,16 +9,43 @@
   ],
   "checklist": [
     {
-      "step": "Run shellcheck on scripts/smoke-mock-billing.sh (not installed in the review environment) and fix findings; consider adding shellcheck to the checks",
-      "done": false
+      "step": "Run shellcheck on scripts/smoke-mock-billing.sh (not installed in the review environment) and fix findings; consider adding shellcheck to the checks (done: shellcheck 0.10.0 reports nothing on the smoke script; other scripts and the checks question moved to follow-up gap-003-shellcheck-scripts-followup)",
+      "done": true
     },
     {
-      "step": "scripts/smoke-mock-billing.sh only proves mock-billing in isolation with synthetic sagaIds; add a compose run that drives a real pocv saga through PAYMENT (authorized and declined/compensation) once gap-002 lands",
-      "done": false
+      "step": "scripts/smoke-mock-billing.sh only proves mock-billing in isolation with synthetic sagaIds; add a compose run that drives a real pocv saga through PAYMENT (authorized and declined/compensation) once gap-002 lands (moved to follow-up gap-003-pocv-saga-payment-smoke, depends on gap-002-order-management-step)",
+      "done": true
     },
     {
-      "step": "The smoke script depends on curl and jq and a reachable management port; document prerequisites and the MGMT_URL override (e.g. rootless Podman needs host.containers.internal) in the script or README",
-      "done": false
+      "step": "The smoke script depends on curl and jq and a reachable management port; document prerequisites and the MGMT_URL override (e.g. rootless Podman needs host.containers.internal) in the script or README (done: script header)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "shellcheck 0.10.0 (static release binary) finds nothing in scripts/smoke-mock-billing.sh, so no fix is needed. Other scripts have findings (check-dockerfile-go-version.test.sh SC2016 x9, coverage-gate.sh SC2164 x2); recorded in follow-up gap-003-shellcheck-scripts-followup rather than fixed here.",
+      "rationale": "Scope is the smoke script and docs; fixing other scripts widens the change."
+    },
+    {
+      "timestamp": "2026-12-21T23:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not add shellcheck to the checks in .claude/harness.json; the follow-up task proposes it.",
+      "rationale": ".claude/ is in humanMergePaths so a human must merge such an edit, and adding it would fail until the other scripts are clean. Rejected: editing the config in this PR."
+    },
+    {
+      "timestamp": "2026-12-21T23:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "The real pocv saga through PAYMENT (authorized and declined/compensation) is split out into gap-003-pocv-saga-payment-smoke, depends_on gap-002-order-management-step.",
+      "rationale": "The saga cannot reach PAYMENT until Order Management lands; implementing it now would be untestable. Rejected: stubbing the saga."
+    },
+    {
+      "timestamp": "2026-12-21T23:18:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Prerequisites and the MGMT_URL override are documented in the script header only, not the README.",
+      "rationale": "README has no smoke section; the header is where a user running the script looks. Verified by running the script against a compose stack (rabbitmq + mock-billing, temp override on port 25672) with MGMT_URL=http://host.containers.internal:25672: both outcomes ok."
     }
   ]
 }
