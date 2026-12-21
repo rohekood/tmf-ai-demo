@@ -80,5 +80,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lint, lint:classes, build, build-storybook, coverage-gate ui (100%) pass. Recount: no status-badge/party-type-badge/type-badge in non-test source (only char-type-badge, justified). Tone map semantics checked per status against old CSS: none changed meaning (inactive on party list red->neutral is the only downgrade, matches party detail's old grey). The removed party-list <button> had no handler since its introduction. Tests retargeted, not weakened. Smoke: Auth0 bypassed without code changes by seeding the SDK localStorage cache in a preview build with VITE_AUTH0_* set, stubbing /api; customers, parties, catalog specifications, offerings screenshots reviewed, no console errors."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:02:55Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, lint, build, coverage-gate ui (100%), vitest StatusBadge+parties (115 pass); grep shows no status-badge/party-type-badge/type-badge in non-test source (only char-type-badge, out of scope); merge-tree vs origin/main clean; validate_tasks.py clean; GitHub checks pass. Retargeted assertions in CustomerListPage/PartyListPage tests still check tone class/text (one casing negative assertion dropped, now moot since lookup lowercases). Party-list inactive red->neutral is not a real regression: old code used un-lowercased class (status-badge Inactive) so .status-badge.inactive never matched and it rendered unstyled; neutral matches party detail. Fine as follow-up (already filed). Viewed auth-parties.png and story-all-mapped-statuses.png: correct tones."
   }
 }
