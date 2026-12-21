@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T00:13:57Z",
@@ -76,6 +76,9 @@
     }
   ],
   "git": {
-    "branch": "task/ui-component-state-cards"
+    "branch": "task/ui-component-state-cards",
+    "pr_number": 248,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/248",
+    "pushed_at": "2026-12-21T00:14:27Z"
   }
 }
