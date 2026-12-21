@@ -1,8 +1,12 @@
 package rabbitmq_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -241,7 +245,7 @@ func TestRPCClient_CloseSemantics(t *testing.T) {
 		case <-time.After(waitFor):
 			t.Fatal("Done not closed")
 		}
-		assert.Error(t, client.Close(), "second Close reports the already-closed connection")
+		assert.NoError(t, client.Close(), "second Close must not report the already-closed connection")
 	})
 
 	t.Run("client that never connected closes cleanly", func(t *testing.T) {
@@ -346,7 +350,7 @@ func TestRPCClient_CloseDuringReconnectStopsRedialing(t *testing.T) {
 
 	// First redial happens after 500ms and fails; the next one would follow after ~1s more.
 	require.Eventually(t, func() bool { return d.calls.Load() == 2 }, 3*time.Second, 20*time.Millisecond)
-	_ = client.Close()
+	assert.NoError(t, client.Close(), "Close during backoff must ignore ErrClosed from the stale connection")
 
 	// Absence check, so it cannot be polled: wait longer than the next backoff step (~1s) and
 	// prove nothing redialed. A shorter wait could pass vacuously.
@@ -383,4 +387,41 @@ func TestRPCClient_UnsolicitedReplyIsIgnored(t *testing.T) {
 	resp, err = client.Request(ctx, q.Name, "y")
 	require.NoError(t, err, "the client keeps working after dropping a stale reply")
 	assert.Equal(t, `"real"`, string(resp))
+}
+
+// syncBuffer is a goroutine-safe log sink.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestRPCClient_ReconnectLogsCloseError(t *testing.T) {
+	var sink syncBuffer
+	logger := slog.New(slog.NewTextHandler(&sink, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	client, err := rabbitmq.NewRPCClient(amqpURL, rabbitmq.WithLogger(logger))
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	oldConn := client.Connection()
+	// A broker-side channel error yields a non-nil close error on the consumer channel.
+	_, err = client.ConsumerChannel().QueueDeclarePassive(uniq("q.missing"), true, false, false, false, nil)
+	require.Error(t, err)
+
+	require.Eventually(t, func() bool { return client.Connection() != oldConn }, 10*time.Second, 50*time.Millisecond)
+	out := sink.String()
+	assert.Contains(t, out, "level=WARN")
+	assert.Contains(t, out, "NOT_FOUND", "the amqp close error must be logged")
+	assert.True(t, strings.Contains(out, "reconnect"), "log message should mention reconnecting: %s", out)
 }
