@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from coverage-100-qualification review",
+  "description": "Non-blocking findings from the review of task coverage-100-qualification (PR #302, https://github.com/rohekood/tmf-ai-demo/pull/302).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "coverage-100-qualification"
+  ],
+  "checklist": [
+    {
+      "step": "TestMain_StopsOnSigterm (services/qualification/cmd/server/main_test.go:~470): the goroutine that sends SIGTERM polls f.ready() with no cancel and no deadline, and sends SIGTERM to the whole process after the guard Notify may already be stopped. If main() fails early (broker not ready) the goroutine leaks until the process ends, or a late SIGTERM can kill the test binary. Stop it with a done channel/context and send the signal only while the guard is registered.",
+      "done": false
+    },
+    {
+      "step": "mock-inventory ignores the errors of ExchangeDeclare/QueueDeclare/QueueBind/Consume for the order domain (services/qualification/cmd/mock-inventory/main.go:~88-93, pre-existing, now preserved behind amqpconn). A failed Consume leaves a nil msgsOrder channel and serveReservations blocks forever silently; return the errors like the RPC half does and cover them.",
+      "done": false
+    },
+    {
+      "step": "The compose qualification flow needs product-catalog-management (catalog pricing RPC) to complete: with only qualification, mock-gis, mock-inventory, valkey, postgres and rabbitmq a cmd.qual.eligibility.check ends in 'Catalog Check failed ... context deadline exceeded' after 10s (GIS and inventory both replied and were acked). Document the required service set or add depends_on/mock so a qualification check can be driven from compose with fewer services.",
+      "done": false
+    }
+  ]
+}

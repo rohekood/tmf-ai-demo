@@ -1,7 +1,7 @@
 {
   "title": "Raise services/qualification test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/qualification measured 48.8% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:07:24Z",
@@ -64,5 +63,12 @@
     "pr_number": 302,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/302",
     "pushed_at": "2026-12-21T12:07:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:27:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/302",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100.0% (go test -race -count=1 -p 2, container runtime available); gofmt/vet/golangci-lint clean; check-modules-standalone passes; no go.work.sum in diff. Extracted loops diff identical to main (ack/nack, reply-to/correlation-id, exit on channel close); only the shared err became a local. No typed-nil bug existed before (the concrete *RPCClient was only used after an err check); the wrapper is needed solely because the seam returns an interface. amqpconn does not duplicate pkg/rabbitmq (no Connection/Channel interfaces there) and sits in internal/infrastructure like other services. pkg TestDefinitions fails only on the known pocv mock-billing case. Compose smoke: qualification+mocks+valkey+postgres+rabbitmq came up, 2 eligibility commands made qualification call GIS and inventory, q.mock.gis.rpc and q.mock.inventory.rpc each delivered and acked 2, reserve command handled by serveReservations; qualification then timed out on the catalog RPC because product-catalog was not in the stack (not a regression). 3 follow-ups filed."
   }
 }
