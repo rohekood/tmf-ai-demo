@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-005-icon-button-accessible-names-followups-followups review",
+  "description": "Non-blocking findings from the review of task ui-005-icon-button-accessible-names-followups-followups (PR #327, https://github.com/rohekood/tmf-ai-demo/pull/327). All in services/demo-ui/ui.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout, services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-005-icon-button-accessible-names-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Sidebar.tsx: when collapsed, the four role=group wrappers have no accessible name (no title is rendered), so they announce as anonymous groups. Either give them aria-label from the section name when collapsed (and render the title visually hidden or use aria-label always), or omit role=group when collapsed; update the 'leaves the groups unnamed' test accordingly",
+      "done": false
+    },
+    {
+      "step": "PartyFormPage.tsx (~line 755-780): the new role=group div around PartyPicker is not indented like its children; reindent the wrapped block",
+      "done": false
+    }
+  ]
+}
