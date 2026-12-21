@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:14:48Z",
@@ -47,5 +47,11 @@
       "decision": "Removed CustomerRepository.UpdateCustomer, its helper updateSubResources, the domain.Repository entry, the test mock method and their tests (rather than documenting them).",
       "rationale": "No production caller (update handler uses PatchCustomer) and it silently upserted a missing customer; updateSubResources was only used by it. Dead code removal keeps coverage at 100% without tests for unused paths. Rejected: documenting it, since it invites misuse."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups",
+    "pr_number": 292,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/292",
+    "pushed_at": "2026-12-21T11:15:09Z"
+  }
 }
