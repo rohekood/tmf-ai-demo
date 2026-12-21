@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests pass, coverage 100.0% in all packages, gofmt/vet/golangci-lint clean, check-modules-standalone ok, pkg TestDefinitions passes (newConsumerFunc detected), no go.work.sum in diff. TranslateError only changes error text (no code matches raw pg errors; service is RabbitMQ-only, no HTTP/409 mapping; ErrAlreadyExists unreachable via API since IDs are server UUIDs and there are no unique constraints beyond PK). No visible surface, no smoke run. Repos ignore use-case transactions (GetTx unused): filed as catalog-repos-honour-transactions. Other findings in coverage-100-product-catalog-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:12:20Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 1e8bd5c: go test -cover ./... in services/product-catalog-management 100.0% in every package (no retries needed); pkg rabbitmq TestDefinitions passes. Skimmed full diff incl. cmd/main.go (run/main split, seams, defers preserved, exit after stop). No go.work.sum in diff. Board validator clean. Follow-up tasks catalog-repos-honour-transactions and the followups file are well formed and cover the review's non-blocking findings."
   }
 }
