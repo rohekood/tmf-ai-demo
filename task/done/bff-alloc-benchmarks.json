@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Benchmarks measure what they claim: handler benches reuse request/writer, setup precedes b.ResetTimer (b.Loop). CallRPC allocs are process-wide and include the responder; documented in the doc caveats and file header. 62 = 28 + 34 holds: 249-187=62 and broadcast benches give 28/34; the broadcaster is set unconditionally in cmd/server/main.go. Reproduced allocs/op and B/op for all 7 benchmarks (count=3) matching the doc. Benchmarks never run under go test without -bench. BFF coverage 100% (-race), gofmt/vet/golangci-lint/check-modules-standalone clean, board validator clean. Smoke: no visible surface. Non-blocking findings tracked in bff-alloc-benchmarks-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:28:56Z",
+    "verdict": "merge",
+    "notes": "Diff is 2 benchmark _test.go files, BFF_ALLOC_BASELINE.md and task files only: no production code, no go.work.sum, no humanMergePaths. Benchmarks use b.Loop and only run with -bench. Trial-merged with current origin/main in a throwaway worktree: BFF go test -race -cover ./... 100% in every package, check-modules-standalone.sh clean (go.work.sum drift reverted), board validator clean (229 files). Doc arithmetic (62=28+34) and follow-up tasks checked; 3 doc follow-ups tracked in bff-alloc-benchmarks-followups."
   }
 }
