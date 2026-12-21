@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race x5 SIGTERM test passes; qualification coverage 100% in all packages; gofmt/vet/golangci-lint, check-modules-standalone, pkg/rabbitmq guard tests pass. No visible surface, smoke N/A. Non-blocking findings tracked in coverage-100-qualification-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:12:06Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: qualification go test -race -p 2 -cover all packages 100%; pkg/rabbitmq TestDefinitions|TestConsumerScanner pass; check-modules-standalone passes; board validator clean. Diff skimmed: no go.work.sum, no humanMergePaths touched; SIGTERM signaller is joined before signal.Stop; mock-inventory order-domain errors covered by 4 new #2 subtests; doc service names consistent."
   }
 }
