@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-current-state review",
   "description": "Non-blocking findings from the review of task analysis-current-state (PR #211, https://github.com/rohekood/tmf-ai-demo/pull/211).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/CURRENT_STATE.md",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:42:27Z",
@@ -47,5 +46,12 @@
     "pr_number": 262,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/262",
     "pushed_at": "2026-12-21T09:42:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:44:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/262",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. Spot-checked on main 0e0fd26: Test3 fix (#213), saga id (POCV decodes sagaId, #245), pkg coverage (#247), Storybook (#215) plausible/consistent; getWebSocketUrl 23-29 correct on baseline and main (review's 22-28 was wrong). Non-blocking: the block omits stale F7/DLX (#249) and the qualification-outbox statement (#251), and does not name sections 3 and 7 as stale."
   }
 }
