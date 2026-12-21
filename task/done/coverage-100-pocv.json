@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Removed publisher branch proven dead (Key and ContextKeyUser are both contextKey(\"user\"); no producer uses another type). Coverage 100% every package; vet/lint/gofmt/modules-standalone clean; pkg TestDefinitions passes. Compose smoke: pocv and mock-billing start, bind queues and consume; SIGTERM exits 0 gracefully. internal/app flake (pre-existing, untouched by this PR) tracked in coverage-100-pocv-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:45:30Z",
+    "verdict": "merge",
+    "notes": "go.work.sum is not in the PR's own commits (merge-base diff and gh pr diff name-only list 11 files, none go.work.sum). Trial merge with origin/main 3fdbae3: go test -count=1 -cover ./... in services/pocv is 100% in every package including internal/app (passed). pkg rabbitmq TestDefinitions passes. internal/app flake also failed on origin/main in a throwaway worktree (count=3 run), so it predates the PR. Confirmed rabbitmq.Key returns contextKey so the removed else-if was dead. Skimmed both cmd mains and the outbox changes. Board validator clean."
   }
 }
