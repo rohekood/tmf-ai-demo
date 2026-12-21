@@ -320,6 +320,23 @@ func TestRPCClient_ConsumerChannelLossTriggersReconnect(t *testing.T) {
 	requestEventuallySucceeds(t, client, q, 10*time.Second)
 }
 
+func TestRPCClient_ConsumerChannelLossClosesStaleConnection(t *testing.T) {
+	client, err := rabbitmq.NewRPCClient(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	oldConn := client.Connection()
+
+	// Only the consumer channel dies; the connection itself stays open.
+	_, err = client.ConsumerChannel().QueueDeclarePassive(uniq("q.missing"), true, false, false, false, nil)
+	require.Error(t, err)
+	require.False(t, oldConn.IsClosed(), "precondition: the connection survives a channel error")
+
+	require.Eventually(t, func() bool { return client.Connection() != oldConn }, 10*time.Second, 50*time.Millisecond)
+	assert.Eventually(t, oldConn.IsClosed, 5*time.Second, 50*time.Millisecond,
+		"the superseded connection must be closed, not leaked")
+}
+
 func TestRPCClient_CloseDuringReconnectStopsRedialing(t *testing.T) {
 	d := &countingDialer{failFrom: 2, failureErr: errors.New("broker down")}
 	client, err := rabbitmq.NewRPCClient(amqpURL, rabbitmq.WithDialer(d.dial))
@@ -331,6 +348,8 @@ func TestRPCClient_CloseDuringReconnectStopsRedialing(t *testing.T) {
 	require.Eventually(t, func() bool { return d.calls.Load() == 2 }, 3*time.Second, 20*time.Millisecond)
 	_ = client.Close()
 
+	// Absence check, so it cannot be polled: wait longer than the next backoff step (~1s) and
+	// prove nothing redialed. A shorter wait could pass vacuously.
 	time.Sleep(1500 * time.Millisecond)
 	assert.EqualValues(t, 2, d.calls.Load(), "no redial attempts after Close")
 }

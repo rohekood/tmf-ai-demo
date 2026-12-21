@@ -216,14 +216,17 @@ func (c *RPCClient) reconnectLoop() {
 		chClose := c.consumerCh.NotifyClose(make(chan *amqp.Error, 1))
 		c.connMu.RUnlock()
 
+		// Either the connection or the consumer channel was lost. Both outcomes lead to the same
+		// cleanup, so they share one (empty) branch: a connection close also closes its channels,
+		// which makes the winner of the select non-deterministic.
+		var closeErr *amqp.Error
 		select {
 		case <-c.done:
 			return
-		case closeErr := <-connClose:
-			_ = closeErr // connection closed: clean up and reconnect
-		case closeErr := <-chClose:
-			_ = closeErr // consumer channel closed: clean up and reconnect
+		case closeErr = <-connClose:
+		case closeErr = <-chClose:
 		}
+		_ = closeErr
 
 		// Fail all in-flight callers immediately so they don't hang until their context expires.
 		c.connMu.Lock()
@@ -231,7 +234,17 @@ func (c *RPCClient) reconnectLoop() {
 		if c.pool != nil {
 			c.pool.drain()
 		}
+		// Capture the old connection under the lock but close it after unlocking: Close is a
+		// network round trip that must not block publishers on a stalled broker. When only the
+		// consumer channel was lost the connection is still open, so close it to avoid a leak
+		// (a no-op if already closed). This happens before connect() assigns the new conn, so
+		// the replacement is never closed by mistake; the pool is already drained, so
+		// publishers get a clean error until the swap.
+		oldConn := c.conn
 		c.connMu.Unlock()
+		if oldConn != nil {
+			_ = oldConn.Close()
+		}
 
 		// Reconnect with exponential backoff.
 		for {

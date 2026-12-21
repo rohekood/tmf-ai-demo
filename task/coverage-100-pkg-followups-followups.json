@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from coverage-100-pkg-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-pkg-followups (PR #314, https://github.com/rohekood/tmf-ai-demo/pull/314).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg",
+  "depends_on": [
+    "coverage-100-pkg-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq reconnectLoop: log the amqp close error (connection vs consumer channel) before reconnecting for operational visibility, instead of discarding it with _ = closeErr; keep the select coverage deterministic.",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq RPCClient.Close(): when called during reconnect backoff it returns the ErrClosed of the already-closed old connection; consider ignoring amqp.ErrClosed so a clean shutdown reports nil.",
+      "done": false
+    }
+  ]
+}

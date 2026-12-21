@@ -128,9 +128,6 @@ func TestRPCClient_RequestReply(t *testing.T) {
 		}
 	}()
 
-	// Give responder time to start
-	time.Sleep(100 * time.Millisecond)
-
 	// Send RPC request
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -185,8 +182,6 @@ func TestRPCClient_RequestWithHeaders(t *testing.T) {
 			}
 		}
 	}()
-
-	time.Sleep(100 * time.Millisecond)
 
 	// Create context with values
 	ctx := context.WithValue(context.Background(), rabbitmq.Key(rabbitmq.HeaderCorrelationID), "test-corr-123")
@@ -260,8 +255,6 @@ func TestRPCClient_StringResponseNotUnwrapped(t *testing.T) {
 			}
 		}
 	}()
-
-	time.Sleep(50 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -337,8 +330,6 @@ func TestRPCClient_MultipleClientsIsolation(t *testing.T) {
 			}
 		}
 	}()
-
-	time.Sleep(100 * time.Millisecond)
 
 	ctx := context.Background()
 
@@ -521,8 +512,8 @@ func TestRPCClient_ReconnectDrainsInFlight(t *testing.T) {
 		callDone <- err
 	}()
 
-	// Give the goroutine time to register its pending entry.
-	time.Sleep(100 * time.Millisecond)
+	require.Eventually(t, func() bool { return client.PendingCount() == 1 }, 3*time.Second, 5*time.Millisecond,
+		"the request must be registered as pending before the drop")
 
 	// Force-close the underlying connection to simulate a broker drop.
 	client.Connection().Close() //nolint:errcheck
@@ -584,7 +575,7 @@ func TestRPCClient_ReconnectFullCycle(t *testing.T) {
 		_, err := client.Request(ctx, "q.never.replies.cycle", map[string]string{})
 		callDone <- err
 	}()
-	time.Sleep(80 * time.Millisecond)
+	require.Eventually(t, func() bool { return client.PendingCount() == 1 }, 3*time.Second, 5*time.Millisecond)
 	client.Connection().Close() //nolint:errcheck
 
 	select {

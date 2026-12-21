@@ -1,0 +1,69 @@
+{
+  "title": "Follow-ups from coverage-100-pkg review",
+  "description": "Non-blocking findings from the review of coverage-100-pkg (PR #247, https://github.com/rohekood/tmf-ai-demo/pull/247).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg",
+  "depends_on": [
+    "coverage-100-pkg"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq RPCClient.reconnectLoop does not close the old connection when only the consumer channel was lost (connection still open), leaking it on each reconnect; close the stale connection before installing the new one, with a test. Not covered by GAP-006 or the consumer-reconnect follow-up (those concern consumers, not RPCClient).",
+      "done": true
+    },
+    {
+      "step": "Replace fixed sleeps in pkg/rabbitmq tests with condition polling where an absence is not being asserted: pkg/rabbitmq/consumer_integration_test.go:162 (300ms) and rpc_coverage_integration_test.go:334 (1500ms 'no redial after Close') are absence checks sized to the backoff and could pass vacuously under load; consider an injectable backoff or a done-channel signal.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:40:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Close the stale connection in reconnectLoop right after draining pending/pool, under connMu; the test asserts the superseded *amqp.Connection IsClosed after reconnect.",
+      "rationale": "Observing the old connection directly is deterministic and needs no management API. Rejected a fake/seam: a real broker already backs these tests and no signature changes."
+    },
+    {
+      "timestamp": "2026-12-21T12:40:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the 'give responder time to start' sleeps (queues are declared before requests so messages wait for the consumer); replaced the 'pending registered' sleeps with require.Eventually on a test-only RPCClient.PendingCount in export_test.go. Kept the absence-check sleeps (consumer_retry x3, 1500ms no-redial) with explanatory comments.",
+      "rationale": "Absence cannot be polled; an injectable backoff would change production code/public API. consumer_integration_test.go:162 sleep no longer exists on main."
+    },
+    {
+      "timestamp": "2026-12-21T13:19:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Merged the connClose and chClose select cases into one empty branch (case closeErr = <-connClose / <-chClose) and moved oldConn.Close() outside the connMu write lock.",
+      "rationale": "A connection close also closes its channels, so which case wins the select is random; separate bodies left one uncovered at random. Sharing one branch makes coverage deterministic. Rejected: bare 'case <-ch' (errcheck) and 'case _ = <-ch' (staticcheck S1005). The old conn is captured under the lock before connect() assigns the new one, so the new conn is never closed; the pool is already drained so publishers get a clean error; Close() takes no connMu while closing so no deadlock."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-pkg-followups",
+    "pr_number": 314,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/314",
+    "pushed_at": "2026-12-21T12:40:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:35:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/314",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: reconnectLoop discards the close error (_ = closeErr); origin/main also discarded it, so nothing is lost, but logging it before reconnecting would aid operations. Tracked in coverage-100-pkg-followups-followups.",
+        "file": "pkg/rabbitmq/rpc.go",
+        "line": 228
+      },
+      {
+        "summary": "Non-blocking: RPCClient.Close() during reconnect backoff returns the amqp ErrClosed from the already-closed old conn. Same observable behaviour as main (broker-closed conn); tracked in followups.",
+        "file": "pkg/rabbitmq/rpc.go",
+        "line": 403
+      }
+    ],
+    "notes": "Round 2. Coverage 100.0% in 9 of 9 runs of go test -race -count=1 on ./rabbitmq (previously 99.7% x3). Race x10 on RPC|Reconnect|Close clean. pkg full -race coverage all 100%; gofmt/vet/golangci-lint clean; TestDefinitions|TestConsumerScanner pass; check-modules-standalone OK; bff and qualification tests pass; mergeStateStatus CLEAN. Lock review: oldConn is read under connMu and connect() has set c.conn non-nil before the loop starts, so never nil (guarded anyway); the loop closes only the old conn before connect() swaps, and Close() uses the current c.conn, so the new conn is never closed by the loop; a double close of the same conn (loop vs client Close) returns ErrClosed which the loop ignores safely. The empty select with _ = closeErr is not hiding behaviour: errors were discarded on main too."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:46:25Z",
+    "verdict": "merge",
+    "notes": "Round 2. Read reconnectLoop: shared empty select branch for connClose/chClose, oldConn captured under connMu and closed after unlock before connect(). Trial-merged with origin/main: pkg/rabbitmq go test -race -coverprofile 5/5 runs 100.0%; -race -count=5 RPC|Reconnect|Close ok; TestDefinitions|TestConsumerScanner ok; golangci-lint 0 issues; check-modules-standalone ok; demo-ui/bff and qualification tests pass. No go.work.sum or humanMergePaths in diff; board validator ok."
+  }
+}
