@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from coverage-100-customer-management-followups review",
+  "description": "Non-blocking findings from the review of PR #292 (https://github.com/rohekood/tmf-ai-demo/pull/292), parent task coverage-100-customer-management-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/customer-management",
+  "depends_on": [
+    "coverage-100-customer-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management run(): the deferred wait on the outbox goroutine (<-outboxDone) is unbounded. A publish stalled in a TCP write (rabbitPublisher.Publish holds its mutex and PublishWithContext does not interrupt a blocked write) would hang shutdown/exit until the orchestrator SIGKILLs. Bound the wait (select with a timeout, logged) and test it.",
+      "done": true
+    },
+    {
+      "step": "customer-management run(): on a clean SIGTERM stop an ERROR 'Failed to close RabbitMQ connection ... channel/connection is not open' is logged, because publisher.Close() already closes the shared connection and the deferred conn.Close() runs again. Avoid the double close (or ignore amqp.ErrClosed) so a clean stop logs no error.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:35:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Bound the outbox wait with a 5s timeout (package var outboxStopTimeout) logged at ERROR; ignore amqp.ErrClosed when closing the shared connection (via a closeConn var).",
+      "rationale": "Rejected making pkg/rabbitmq publisher.Close() not close the shared connection (pkg is shared, PR #314 touches it) and rejected tracking ownership flags; ignoring ErrClosed is the minimal fix and other close errors are still logged. The goroutine is abandoned on timeout since a stalled TCP write cannot be interrupted."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups-followups",
+    "pr_number": 340,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/340",
+    "pushed_at": "2026-12-21T13:35:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:46:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/340",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% all packages (-race, -p 2); gofmt/vet/golangci-lint clean; check-modules-standalone ok; pkg/rabbitmq TestDefinitions|TestConsumerScanner ok. New tests -race -count=5 clean. Failing-first confirmed by reverting main.go (stalled-outbox and clean-shutdown tests fail). amqp091 v1.17.0 second Close() returns bare ErrClosed from beginClose, so errors.Is works. outboxStopTimeout/closeConn are test seams only, restored via t.Cleanup, no t.Parallel in package. run() never closes the DB and the real publisher Close() does not take the publish mutex, so timeout path does not deadlock or race. No visible surface (shutdown path only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:54:30Z",
+    "verdict": "merge",
+    "notes": "Read main.go run() diff: outbox wait bounded by outboxStopTimeout with ERROR log, conn close ignores amqp.ErrClosed, defer order sound. Trial-merged with origin/main in throwaway worktree: go test -race -count=1 -p 2 -cover ./... all 7 packages 100.0%; check-modules-standalone ok; pkg/rabbitmq TestDefinitions|TestConsumerScanner ok. Diff has no go.work.sum and no humanMergePaths; go.work.sum restored, worktree removed."
+  }
+}

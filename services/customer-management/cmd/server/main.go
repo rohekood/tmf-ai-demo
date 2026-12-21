@@ -31,6 +31,11 @@ var (
 	osExit = os.Exit
 	// initTracer is a variable so tests can simulate telemetry failures.
 	initTracer = telemetry.InitTracer
+	// outboxStopTimeout bounds how long run waits for the outbox worker goroutine on exit;
+	// a variable so tests can shorten it.
+	outboxStopTimeout = 5 * time.Second
+	// closeConn closes the shared RabbitMQ connection; a variable so tests can make it fail.
+	closeConn = func(c *amqp.Connection) error { return c.Close() }
 )
 
 func main() {
@@ -107,7 +112,9 @@ func run(ctx context.Context,
 	defer func() {
 		if conn != nil {
 			defer func() { _ = recover() }() // Catch amqp091-go panics on empty structs
-			if err := conn.Close(); err != nil {
+			// The publisher shares this connection and closes it on a clean stop, so an
+			// already-closed connection is expected and not an error.
+			if err := closeConn(conn); err != nil && !errors.Is(err, amqp.ErrClosed) {
 				slog.Error("Failed to close RabbitMQ connection", "error", err)
 			}
 		}
@@ -170,7 +177,13 @@ func run(ctx context.Context,
 	}()
 	defer func() {
 		workerCancel()
-		<-outboxDone
+		// A publish stalled in a TCP write ignores the context and would hang shutdown
+		// until the orchestrator SIGKILLs the process, so the wait is bounded.
+		select {
+		case <-outboxDone:
+		case <-time.After(outboxStopTimeout):
+			slog.Error("Timed out waiting for outbox worker to stop", "timeout", outboxStopTimeout)
+		}
 	}()
 	defer outboxWorker.Stop()
 
