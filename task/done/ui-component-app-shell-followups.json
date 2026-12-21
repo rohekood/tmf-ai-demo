@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Failing-first: with origin/main layout files swapped in, 5 of 7 Layout.interactions tests fail; restored. coverage-gate ui 100%, lint, lint:classes, build, build-storybook pass. Smoke (stub-Auth0 preview + Playwright, 390px and 1280px): toggle display:none at desktop but aria-controls=app-sidebar resolves at all widths; open moves focus to Close menu (visible at t+50ms), Escape/nav link/close button/backdrop all close and return focus to the toggle; sidebar visibility goes hidden after the 0.3s slide-out (no flash); desktop Escape and nav clicks cause no focus jump; axe at 390px open/closed and desktop shows only pre-existing color-contrast on .btn-primary and the 404 alert (nothing from the drawer); toggle accessible name 'Toggle menu'; 404 route at 390px with drawer works (open, nav out, close). Storybook MobileOpen renders at Small mobile 320x568. Non-blocking findings in ui-component-app-shell-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:24:03Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head c1b4ab0 with origin/main a6cc0be in a throwaway worktree (removed): coverage-gate ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff (Layout, Sidebar, CSS, story, tests, docs, task wording); no go.work.sum. Board validator: no violations. Mobile-to-desktop resize with drawer open: pre-existing (isMobileMenuOpen state was never reset on resize); at desktop .sidebar--open rules, .mobile-overlay and .sidebar-close and the toggle are all inside/behind max-width 768 media queries, so the sidebar is neither hidden nor covered; only stale aria-expanded on a display:none toggle. Non-blocking, already tracked in ui-component-app-shell-followups-followups."
   }
 }
