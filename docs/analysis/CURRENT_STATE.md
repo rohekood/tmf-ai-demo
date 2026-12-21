@@ -329,7 +329,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
   (`product-catalog-management/internal/core/domain/events.go:58-60`, `offering.go:24,41-47`, serialised at `publisher/outbox_publisher.go:21`)
   and a shared contract fixture (`testdata/contracts/catalog/offering.created.json`) is tested from both services. Baseline text: the
   handler expected top-level `id` and `price.amount` and would have called `SyncOffering("", 0, "")`.
-- **Dead code:** `AddItemUseCase` (`usecase/add_item.go`) and `CartRepository.AddItem` which emits `evt.cart.updated` (`adapter/repository/cart_repo.go:19-48`) have no caller outside tests;
+- **Dead code (shopping-cart part since removed by `coverage-100-shopping-cart`; the references below describe the state when this analysis was written):** `AddItemUseCase` (`usecase/add_item.go`) and `CartRepository.AddItem` which emits `evt.cart.updated` (`adapter/repository/cart_repo.go:19-48`) have no caller outside tests;
   `HandleUpdatePrice` is marked "(Deprecated/Internal)" and not subscribed (`rabbitmq_handler.go:58`; `cmd.cart.price.update` has no consumer);
   `qualification_client.go:112` carries a `// Deprecated:` helper. The plan's separate Pricing service (`docs/plans/FINAL_IMPLEMENTATION_PLAN.md` Phase 3.2) was not built; pricing comes from the qualification session.
 - **Auth:** none. **Tests:** handler, use-case, repository, RPC client tests; coverage 90.4% at `e10b43c` (89.6% in the first baseline run).
@@ -547,7 +547,7 @@ Every module except `pkg` is below the 100% bar, so the Go gate still fails on m
 Dead or unreachable code found by reading (no tool-based dead-code scan was run **[unverified: no `deadcode`/`staticcheck -U1000` run]**):
 
 - customer-management: `cmd.customer.patch` binding without handler (5.1); tracing middleware disabled.
-- shopping-cart: `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
+- shopping-cart (`AddItemUseCase`, `CartRepository.AddItem` and `evt.cart.updated` since deleted; `HandleUpdatePrice`/`UpdatePriceUseCase` remain): `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
 - pocv: unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain events; SQL migrations never run; `HandleOrderCreated` unreachable in production.
 - `tests/e2e/test_output.log` and `antigravity_context.md` (an AI-tool context dump at the repo root) are committed artefacts.
 - `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.

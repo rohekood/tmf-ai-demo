@@ -42,7 +42,7 @@ type OutboxTable struct {
 	ID        string `gorm:"primaryKey;type:uuid"`
 	Topic     string `gorm:"not null"`
 	Payload   []byte `gorm:"type:jsonb;not null"`
-	Status    string `gorm:"default:'PENDING'"`
+	Status    string `gorm:"default:'PENDING'"` // must equal domain.OutboxStatusPending (tags cannot hold consts; guarded by a test)
 	CreatedAt time.Time
 }
 
