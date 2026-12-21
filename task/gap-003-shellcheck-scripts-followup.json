@@ -16,5 +16,19 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-003-shellcheck-scripts-followup",
+    "pr_number": 399,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/399",
+    "pushed_at": "2026-12-21T23:33:22Z"
+  },
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:33:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs go in a new scripts/README.md linked from README.md Contribution; SC2016 silenced with one file-level directive.",
+      "rationale": "No CONTRIBUTING exists. A directive before a single run_case only covers that command, so a file-level one with a reason was used instead of nine; rejected rewriting the fixtures with double quotes, which would need escaping that obscures intent."
+    }
+  ]
 }
