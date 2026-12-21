@@ -423,7 +423,7 @@
     color: var(--text);
 }
 
-/* Responsive */
+/* Responsive. Breakpoint is DRAWER_MAX_WIDTH_PX in breakpoint.ts (guarded by breakpoint.test.ts). */
 @media (max-width: 768px) {
     .sidebar {
         transform: translateX(-100%);

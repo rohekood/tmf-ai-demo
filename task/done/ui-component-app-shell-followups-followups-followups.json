@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from ui-component-app-shell-followups-followups review",
+  "description": "Non-blocking findings from the review of task ui-component-app-shell-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/339).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout",
+  "depends_on": [
+    "ui-component-app-shell-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Layout.interactions.test.tsx imports from '@testing-library/react' twice (render/screen and act on a separate line); merge into one import",
+      "done": true
+    },
+    {
+      "step": "The 769px desktop breakpoint is duplicated as a string constant in Layout.tsx and as max-width: 768px in Sidebar.css/Layout.css; consider a single shared source or a test that fails when they drift",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:46:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Breakpoint single-sourced in new components/layout/breakpoint.ts (DRAWER_MAX_WIDTH_PX=768, DESKTOP_QUERY derived); Layout.css/Sidebar.css keep the literal with a comment pointing to it; breakpoint.test.ts reads both CSS files and fails on drift. No smoke test: no visible change.",
+      "rationale": "Rejected a CSS custom property read via getComputedStyle: custom properties cannot be used inside @media conditions, so CSS would still duplicate the value and jsdom does not evaluate it. Rejected exporting the constant from Layout.tsx (react-refresh lint). Test uses fs+__dirname because ?raw CSS imports returned no matches under vitest."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-app-shell-followups-followups-followups",
+    "pr_number": 347,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/347",
+    "pushed_at": "2026-12-21T13:46:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:49:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/347",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Drift test verified to fail when Sidebar.css 768->769 (restored). Layout.css and Sidebar.css are the only drawer CSS files; ordering.css 768px is an unrelated checkout grid. Coverage gate 100%, lint, lint:classes, build pass; merge state CLEAN. No smoke: no visible surface. Two non-blocking findings tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:52:38Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main cleanly; coverage-gate ui 100%, yarn lint, lint:classes, build pass. No go.work.sum, root yarn.lock or humanMergePaths in diff. Drift test covers Layout.css and Sidebar.css; follow-up task filed for the two non-blocking findings. No smoke: no visible change."
+  }
+}
