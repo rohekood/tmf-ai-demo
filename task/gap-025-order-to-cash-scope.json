@@ -54,5 +54,11 @@
       "rationale": "State once that landscape=target, plan=first slice, board=roadmap."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-order-to-cash-scope",
+    "pr_number": 256,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/256",
+    "pushed_at": "2026-12-21T09:30:32Z"
+  }
 }
