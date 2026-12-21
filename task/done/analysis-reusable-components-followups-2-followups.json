@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-reusable-components-followups-2 review",
   "description": "Non-blocking findings from the review of PR #269 (https://github.com/rohekood/tmf-ai-demo/pull/269, task analysis-reusable-components-followups-2).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
   "depends_on": [
@@ -10,15 +10,33 @@
   "checklist": [
     {
       "step": "docs/analysis/REUSABLE_COMPONENTS.md line 3 says \"Baseline: main at 9e20aba\" while the counts reproduce only at 9d0dba4; reconcile the header wording with the baseline note",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/analysis/REUSABLE_COMPONENTS.md D8: the title-with-badge grep now returns 0 in .tsx on main (likely absorbed by PageHeader badges) while empty-text (31) remains; note this under D8",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/analysis/REUSABLE_COMPONENTS.md: D7 counts have drifted on main (form-group 102 vs 101, btn 115 vs 111/80); state that D5-D11 counts also reproduce only at 9d0dba4",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/analysis-reusable-components-followups-2-followups",
+    "pr_number": 272,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/272",
+    "pushed_at": "2026-12-21T09:57:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:57:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/272",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Greps re-run at 9d0dba4 and origin/main; all doc numbers match; #250 attribution confirmed. Docs only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:58:17Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (docs only). Re-ran title-with-badge grep over services/demo-ui/ui/src excl tests/stories: 5 at 9d0dba4, 0 at origin/main (matches doc); #250 PageHeader commit exists on main. Board validator clean (128 files). Branch contains origin/main, merge-tree clean."
+  }
 }
