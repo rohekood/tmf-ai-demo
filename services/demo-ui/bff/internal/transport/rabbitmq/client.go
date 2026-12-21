@@ -18,6 +18,10 @@ type Client struct {
 	broadcaster Broadcaster
 }
 
+// ConnectionName is the connection_name the broker UI shows for the RPC connection
+// (the debug consumer's channel shares it). The events consumer's is tmf-bff-events.
+const ConnectionName = "tmf-bff-rpc"
+
 var newRPCClientFunc = pkgrmq.NewRPCClient
 
 // NewClient creates a new BFF RabbitMQ client using the shared library
@@ -26,7 +30,7 @@ func NewClient(url string) (*Client, error) {
 		url = "amqp://guest:guest@localhost:5672/"
 	}
 
-	rpcClient, err := newRPCClientFunc(url, pkgrmq.WithReplyQueue(pkgrmq.DirectReplyToQueue))
+	rpcClient, err := newRPCClientFunc(url, pkgrmq.WithReplyQueue(pkgrmq.DirectReplyToQueue), pkgrmq.WithConnectionName(ConnectionName))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -72,6 +76,16 @@ func (c *Client) PublishCommand(ctx context.Context, exchange, routingKey string
 // Connection returns the underlying AMQP connection for advanced use cases
 func (c *Client) Connection() *amqp.Connection {
 	return c.RPCClient.Connection()
+}
+
+// Connected reports whether the RPC connection is currently open. It is false
+// before a connection exists and while the RPC client is reconnecting.
+func (c *Client) Connected() bool {
+	if c.RPCClient == nil {
+		return false
+	}
+	conn := c.RPCClient.Connection()
+	return conn != nil && !conn.IsClosed()
 }
 
 // Close closes the underlying RPC client

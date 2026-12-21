@@ -84,3 +84,20 @@ func TestEventConsumer_DeclareFailureReleasesConnection(t *testing.T) {
 		t.Fatal("expected a declare error")
 	}
 }
+
+// The events connection carries a connection_name so the broker UI can tell it
+// from the RPC connection.
+func TestDialNamed_SetsConnectionName(t *testing.T) {
+	_, url := startBroker(t)
+	conn, err := dialNamed(url, eventsConnectionName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if got := conn.Config.Properties["connection_name"]; got != "tmf-bff-events" {
+		t.Fatalf("connection_name = %v", got)
+	}
+	if _, err := dialNamed("amqp://guest:guest@127.0.0.1:1/", "x"); err == nil {
+		t.Fatal("expected a dial error")
+	}
+}

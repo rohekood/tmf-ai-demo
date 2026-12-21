@@ -30,6 +30,25 @@ env:
   auth0Domain: ""
   auth0Audience: ""
 
+# Probes target the BFF's unauthenticated endpoints: /healthz answers while the process
+# serves HTTP; /readyz is 200 only while the RabbitMQ RPC connection is open. The BFF exits
+# non-zero when the events or debug consumer loses the broker, so liveness stays broker-free
+# (a broker outage must not be amplified by liveness kills). Set a probe to {} to omit it.
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
 resources: {}
 
 nodeSelector: {}

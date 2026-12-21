@@ -48,6 +48,17 @@ func (c *connConsumer) Close() error {
 	return err
 }
 
+// eventsConnectionName is the connection_name the broker UI shows for the events
+// consumer's connection; the RPC client's is tmf-bff-rpc (see the rabbitmq package).
+const eventsConnectionName = "tmf-bff-events"
+
+// dialNamed is amqp.Dial with the connection_name client property set.
+func dialNamed(url, name string) (*amqp.Connection, error) {
+	props := amqp.NewConnectionProperties()
+	props.SetClientConnectionName(name)
+	return amqp.DialConfig(url, amqp.Config{Properties: props})
+}
+
 // newEventConsumer opens a dedicated connection for the events consumer so a
 // broker drop can be observed: the shared consumer's delivery loop ends
 // silently when the broker closes the connection, and the BFF does not retry.
@@ -55,7 +66,7 @@ func (c *connConsumer) Close() error {
 // connection is closed by Close) so run() can exit and let the orchestrator
 // restart the pod.
 func newEventConsumer(url, exchange, queue string, opts ...rabbitmqpkg.ConsumerOption) (rabbitmqpkg.Consumer, <-chan *amqp.Error, error) {
-	conn, err := amqp.Dial(url)
+	conn, err := dialNamed(url, eventsConnectionName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -150,6 +161,10 @@ func run() error {
 	// Per-user event streaming: origin-checked, JWT-authenticated, client id = token sub.
 	mux.Handle("/ws/events", httpTransport.NewEventsHandler(authValidator, httpTransport.NewWSUpgrader(cfg.WSAllowedOrigins), eventHub))
 
+	// 7b. Liveness and readiness probes (unauthenticated, outside /api). Readiness
+	// follows the RPC connection, which the RPC client re-dials by itself.
+	httpTransport.RegisterHealthRoutes(mux, rpcClient.Connected)
+
 	// 8. Register API Routes
 	handler := httpTransport.NewHandler(rpcClient, hub)
 	handler.RegisterRoutes(mux)
@@ -233,7 +248,9 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := shutdownFunc(srv, ctx); err != nil {
-		return fmt.Errorf("server forced to shutdown: %w", err)
+		// Keep the broker-loss reason (nil when the exit was a signal): it is why the
+		// BFF is restarting, and errors.Join drops a nil operand.
+		return errors.Join(brokerLost, fmt.Errorf("server forced to shutdown: %w", err))
 	}
 
 	log.Println("Server exiting")

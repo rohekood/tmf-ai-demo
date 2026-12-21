@@ -91,7 +91,7 @@ Both the **UI** and **BFF** components are designed to be **stateless** and **ho
 -   **Horizontal Scaling**:
     -   Deploy multiple BFF replicas behind a Kubernetes Service or Load Balancer.
     -   No session affinity (sticky sessions) required.
-    -   Health checks via `/health` endpoint for liveness/readiness probes.
+    -   Probes: `GET /healthz` (liveness) and `GET /readyz` (readiness, RabbitMQ RPC connection open). See [BFF_RUNBOOK.md](BFF_RUNBOOK.md).
 
 #### Deployment Requirements
 | Component | Scaling Strategy | Session Affinity | State Storage |

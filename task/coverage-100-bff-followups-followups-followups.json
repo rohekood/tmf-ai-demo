@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-bff-followups-followups (PR #377, https://github.com/rohekood/tmf-ai-demo/pull/377).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "Name the AMQP connections: amqp.Dial (BFF events consumer, main.go) and the RPC client set no connection_name, so the broker UI cannot tell the BFF's two connections apart. Use amqp.DialConfig with Properties connection_name (e.g. tmf-bff-events) and document in the BFF docs that the BFF holds two connections (RPC + events) plus the debug channel on the RPC connection, and that RabbitMQ has no connection limit configured in compose or the chart",
-      "done": false
+      "done": true
     },
     {
       "step": "bff chart (releases/charts/bff/templates/deployment.yaml) has no liveness/readiness probes: a pod that exits on broker loss restarts (default restartPolicy Always, CrashLoopBackOff caps at 5 min and converges), but a broker outage now means restart loops with no readiness gating; add a readiness probe so Services do not route /api to a BFF still starting",
-      "done": false
+      "done": true
     },
     {
       "step": "run() returns the shutdown error instead of the broker-loss error when shutdownFunc fails after a broker loss (the reason is only logged); join them (errors.Join) so the exit error carries both",
-      "done": false
+      "done": true
     },
     {
       "step": "Document the fail-fast broker-loss behaviour (exit non-zero, k8s/compose restart, /ws clients reconnect) in the demo-ui BFF docs/runbook, including that the debug channel shares the RPC connection so an RPC connection drop now also exits the BFF despite the RPC client's own reconnect",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:41:05Z",
+      "recorded_by": "task-worker",
+      "decision": "RPC connection name via a new backward-compatible pkg option rabbitmq.WithConnectionName (tmf-bff-rpc); events connection via amqp.DialConfig in main.go (tmf-bff-events).",
+      "rationale": "RPCClient's dialer is unexported and redials on reconnect, so the name must be set inside pkg to survive reconnects; rejected re-dialing in the BFF. The option is one small function with a test; other dial defaults match amqp.Dial."
+    },
+    {
+      "timestamp": "2026-12-21T23:41:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Added GET /healthz (liveness, broker-free) and GET /readyz (200 only while the RPC connection is open) to the BFF; no health endpoint existed (the architecture doc's /health was aspirational).",
+      "rationale": "Liveness stays broker-free so an outage is not amplified by liveness kills; readiness follows the RPC connection, which the RPC client re-dials itself. The events/debug losses already exit the process, so they need no readiness signal. Routes sit outside /api so they are unauthenticated."
+    },
+    {
+      "timestamp": "2026-12-21T23:41:05Z",
+      "recorded_by": "task-worker",
+      "decision": "No bff chart version bump (0.2.1 kept).",
+      "rationale": "Recent chart behaviour changes (#330, #371) did not bump, tmf-platform depends on bff with '>=0.0.0-0', and a bump would require regenerating tmf-platform/Chart.lock (a shared area outside this task's scope). Probes are values-driven and default on; set to {} to omit."
+    },
+    {
+      "timestamp": "2026-12-21T23:41:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Runbook written as a new services/demo-ui/docs/BFF_RUNBOOK.md, linked from ARCHITECTURE.md (whose /health reference was corrected).",
+      "rationale": "No BFF runbook existed; a dedicated page keeps ARCHITECTURE.md focused."
     }
   ]
 }
