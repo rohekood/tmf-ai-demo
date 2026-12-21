@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from analysis-gap-followups review",
+  "description": "Non-blocking finding from the review of task analysis-gap-followups (PR #265, https://github.com/rohekood/tmf-ai-demo/pull/265).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/GAP_ANALYSIS.md",
+  "depends_on": [
+    "analysis-gap-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/analysis/GAP_ANALYSIS.md section 7 (Q1-Q4) and the 'All are unanswered' line near the gitops tasks table are stale: the owners answered Q1 (gap-025-order-to-cash-scope), Q2 (gap-023-pricing-scope-decision) and Q3 (gap-010 question). Mark the answered questions and the line, referencing the task ids.",
+      "done": false
+    }
+  ]
+}

@@ -55,10 +55,6 @@ listed so the follow-up task `analysis-gap-tasks` links it instead of duplicatin
   usage; `go tool cover -func` on `pkg` shows 0.0% for those functions). CURRENT_STATE s.9.2 repeats
   the tag claim; see GAP-033.
 - **pkg coverage** measured today: 44.8% (CURRENT_STATE: 45.1%; the figure moves a little between runs).
-- **Testcontainers leak (user-reported):** after my `pkg` run no container of mine was left. Four
-  `org.testcontainers.lang=go` containers (3 rabbitmq, 1 postgres, created 23:03 UTC, a different
-  testcontainers session id) were running during my analysis; they belong to another agent's run, so I
-  did not touch them. I could not reproduce a leak myself: GAP-045 stays **unverified**.
 
 ## 2. Service architecture review (matrix)
 
