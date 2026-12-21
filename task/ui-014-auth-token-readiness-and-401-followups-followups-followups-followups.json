@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:57:28Z",
@@ -21,5 +21,11 @@
       "decision": "Reset the timeout at render time through a new client.ts noteAuthState(authenticated), which compares against the last-seen settled state held in client module state.",
       "rationale": "A ref written in render is rejected by the react-hooks/refs lint rule (not weakened), and setState in render doubled the holds. A module-level last-seen state is idempotent per state, so repeated or discarded renders change nothing. Removed the effect's equivalent reset; resetAuthTimeout also clears the last-seen state so tests can start clean."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups-followups-followups-followups",
+    "pr_number": 350,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/350",
+    "pushed_at": "2026-12-21T13:57:40Z"
+  }
 }
