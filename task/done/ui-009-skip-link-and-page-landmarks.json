@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 at e8f9457. Failing-first: without NotificationProvider exactly /order/qualify, /complete-profile, /parties, /parties/1 fail; with fixtures replaced by [] exactly the 6 detail routes (/parties/1, /customers/1, /catalog/{catalogs,categories,specifications,offerings}/1) fail; restored, 35/35 pass. renderAt mirrors main.tsx (QueryClientProvider, NotificationProvider, router); AuthProvider/AuthTokenSync are deliberately replaced by the useAuth stub, StrictMode and the Notification/Query nesting order differ (harmless). Fixtures conform to Customer/Party/ContactMedium types in src/features and are a subset of the real shape; CustomerDetailPage and PartyDetailPage guard all optional collections with ?./||, so the fixtures do not hide a crash on the real shape. coverage-gate.sh ui passed twice (once concurrently with vitest --coverage; the concurrent full run itself aborted on the shared coverage/.tmp dir, which is inherent to two coverage runs in one dir, not the gate); standalone full run 771/771, 119 files; lint, lint:classes, build pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:15:54Z",
+    "verdict": "merge",
+    "notes": "Trial-merged f39fe0c with origin/main bfbf74f: coverage-gate ui 100% pass, yarn lint, lint:classes, build pass; router.headings.test.tsx 35/35 pass incl. /order/qualify (expected h1 Service Qualification); test now per-URL fixtures, NotificationProvider, not-error-page assertion; no go.work.sum in diff; board validator clean."
   }
 }
