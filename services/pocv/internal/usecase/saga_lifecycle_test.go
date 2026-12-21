@@ -685,7 +685,9 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 
 	t.Run("create loses the race but the winner is gone again: error returned", func(t *testing.T) {
 		repo := &mockSagaRepository{
-			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return domain.ErrActiveSagaExists },
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+				return domain.ErrActiveSagaExists
+			},
 		}
 		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); !errors.Is(err, domain.ErrActiveSagaExists) {
 			t.Errorf("err = %v, want ErrActiveSagaExists", err)
