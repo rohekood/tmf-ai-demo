@@ -1,7 +1,7 @@
 {
   "title": "Complete saga compensation (inventory release consumed, saga ends FAILED)",
   "description": "Major. HandlePaymentDeclined sets COMPENSATING and queues cmd.inventory.resource.release (services/pocv/internal/usecase/saga_lifecycle.go:152-177) but mock-inventory binds only reserve (CS s.4.2) and nothing sets FAILED afterwards, so a declined checkout stays COMPENSATING forever and the reserved port is never released (docs/design/04 s.2/4.3, services/pocv/docs/ARCHITECTURE.md:56-58). Plausible root cause of the e2e Test3 timeout 'Timeout waiting for compensation' (tests/e2e/e2e_test.go:409), not yet investigated; Test3 investigation is item 5 of go-format-lint-baseline-followups, so coordinate rather than duplicate. Source: docs/analysis/GAP_ANALYSIS.md GAP-004. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/pocv/cmd/mock-inventory",
   "skill": "harness:spec-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:39:16Z",
@@ -67,5 +66,12 @@
     "pr_number": 342,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/342",
     "pushed_at": "2026-12-21T13:39:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:48:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/342",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: pkg TestDefinitions/TestConsumerScanner pass; pocv and qualification race tests 100% every package; gofmt, vet, golangci-lint (pkg, pocv, qualification, tests/e2e) clean; check-modules-standalone ok; e2e Test3 run locally PASS (release command, released event, FAILED asserted). mock-inventory is not scanned by the definitions guard (raw amqp) and POCV q.pocv.saga has a '#' binding on ex.domain.order, so the reply is received. Non-blocking findings tracked in gap-004-saga-compensation-completes-followups. Merge state UNSTABLE/MERGEABLE (checks pending); qualification-not-available-offers also touches services/qualification, expect a rebase conflict risk in mock-inventory only if it edits it. No UI surface, native smoke by worker is adequate."
   }
 }
