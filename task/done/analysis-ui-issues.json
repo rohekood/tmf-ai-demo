@@ -1,7 +1,7 @@
 {
   "title": "Identify all demo-ui issues and create a task for each",
   "description": "From docs/analysis/UI_ANALYSIS.md, docs/analysis/UX_ANALYSIS.md, the browser console, lint/test/build output and a code read, list every UI issue (functional bugs, visual defects, UX problems, a11y violations, error handling, performance, test gaps) in docs/analysis/UI_ISSUES.md as UI-NNN with severity, evidence and suggested fix. Then create one task per issue (or a group of tightly related issues) with harness:add-task, id prefix ui-NNN-, milestone M2 (blocker/major) or M3, each bug task starting with a failing test (project rule). Reusable-component extraction is out of scope here (analysis-reusable-components owns it); link instead of duplicating.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/UI_ISSUES.md, task/",
   "skill": "ui-architecture-review",
@@ -41,11 +41,17 @@
       "rationale": "Existing tasks already own those files; separate tasks would only add serialisation. Lint, build, vitest and console were not re-run (docs-only, no code change); results are cited from the two analyses and marked as such in UI_ISSUES.md."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-ui-issues",
     "pr_number": 283,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/283",
     "pushed_at": "2026-12-21T10:18:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:19:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/283",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Citations spot-checked against origin/main 0d89394 (all Majors, 30+ lines) are accurate; UI-029..032 hold; 19 tasks well formed, acyclic, no duplicates; validator clean. Minor notes: UI-014 cites main.tsx:15-16 (query defaults) alongside the token wiring at :23-27; ui-017 and ui-018 touch the same files with no mutual order. Blocked by ui-component-list-scaffold (in_review): ui-006, 008, 011 directly; 010, 012, 016, 017, 018, 019 transitively."
   }
 }
