@@ -96,6 +96,9 @@ export default function QualifyPage() {
                 onError: (err) => {
                     if (isAxiosError(err) && err.response?.status === 422) {
                         const errorCode = err.response.data?.error;
+                        // Reserved contract: no backend emits SESSION_EXPIRED today (cart add is
+                        // fire-and-forget over RabbitMQ, the BFF answers 202). Kept so a synchronous
+                        // 422 SESSION_EXPIRED from the BFF shows the re-check banner.
                         if (errorCode === 'SESSION_EXPIRED') {
                             setSessionExpired(true);
                         } else {
