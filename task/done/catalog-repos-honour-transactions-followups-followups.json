@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/317).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups"
+  ],
+  "checklist": [
+    {
+      "step": "outbox_worker.go processEvent: a shutdown between a successful publish and the status save now leaves the event pending, so it is re-published on restart (at-least-once; the cart catalog-sync consumer is an idempotent upsert, so harmless today). Consider saving the final status with a short-timeout context detached from ctx (context.WithoutCancel + ~2s timeout) to shrink the duplicate window, keeping the prompt-shutdown test",
+      "done": true
+    },
+    {
+      "step": "outbox_worker.go processBatch: the loop over the fetched batch does not check ctx.Err(), so after cancel every remaining event still attempts a publish and a save; return early when ctx is done",
+      "done": true
+    },
+    {
+      "step": "outbox_worker.go: events whose publish fails are saved as StatusFailed, but only StatusPending is polled, so a failed event is never retried; decide on a retry/backoff or dead-letter policy",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:18:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry policy: a failed publish is saved FAILED with attempts+1 and next_attempt_at = now + min(5s*2^(attempts-1), 5m); the worker polls PENDING plus FAILED rows that are due (next_attempt_at NULL or past); after 8 failed attempts the event becomes terminal DEAD and is no longer polled. Schema change is golang-migrate 000006 (attempts int not null default 0, next_attempt_at timestamptz), down folds DEAD back to FAILED and drops the columns.",
+      "rationale": "Backoff plus a terminal state avoids hot-looping a poison event and keeps the existing FAILED meaning. Rejected: re-queueing FAILED as PENDING with only a cap (no backoff, hammers a down broker every second). Consumers are idempotent upserts so at-least-once is fine. Legacy FAILED rows (NULL next_attempt_at) are due immediately. Catalog manages schema with golang-migrate (cmd/server runs it); AutoMigrate is only used by tests."
+    },
+    {
+      "timestamp": "2026-12-21T13:18:49Z",
+      "recorded_by": "task-worker",
+      "decision": "The final status save runs on context.WithoutCancel(ctx) with a 3s timeout; a publish error while ctx is already cancelled leaves the event untouched (no attempt counted); processBatch returns before each event once ctx is done.",
+      "rationale": "Shutdown must not cause a re-publish after a successful publish, and must not burn retry attempts for publishes cut short by shutdown. Rejected: counting shutdown-interrupted publishes as failures (would drive events toward DEAD during rolling restarts)."
+    },
+    {
+      "timestamp": "2026-12-21T13:18:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Observed in the smoke: the publisher has no publisher confirms, so a publish to a deleted exchange is silently lost the first time and the channel then closes; later publishes fail with 'channel/connection is not open' and the publisher does not reconnect, so recovery needs a service restart. Not changed here.",
+      "rationale": "Out of scope for the outbox worker (pkg/rabbitmq publisher behaviour); noted for a possible follow-up rather than fixed."
+    }
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups",
+    "pr_number": 332,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/332",
+    "pushed_at": "2026-12-21T13:19:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:22:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/332",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% all packages (-race); gofmt/vet/golangci-lint/check-modules-standalone/pkg rabbitmq tests pass. Failing-first verified: reverting the WithoutCancel save and the per-event ctx check makes CancelAfterPublishStillSavesPublished and CancelMidBatchLeavesRestPending fail. Migration 000006 numbering/format follow convention; up is safe on existing FAILED rows (NULL next_attempt_at counts as due); down folds DEAD to FAILED then drops columns. No visible surface (background worker); smoke not applicable. Non-blocking findings tracked in the -followups-followups-followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:25:46Z",
+    "verdict": "merge",
+    "notes": "Read outbox_worker.go and poll query: publish error under cancelled ctx returns before counting an attempt (row stays PENDING/FAILED); poll only selects PENDING or due FAILED so DEAD is never re-polled; retryBackoff loop caps at 5m with early return, overflow-safe. Trial-merged with origin/main: go test -race -cover all packages 100%, check-modules-standalone pass, pkg rabbitmq TestDefinitions/TestConsumerScanner pass, board validator clean, no go.work.sum or humanMergePaths in diff; reran cancel/backoff tests."
+  }
+}
