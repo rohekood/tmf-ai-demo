@@ -36,7 +36,7 @@
     },
     {
       "step": "saveErrorMessage falls back to the generic message for HTML-looking or >200-char string bodies, with tests",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -63,6 +63,12 @@
       "recorded_by": "task-worker",
       "decision": "console.error removed from the five catch blocks; the old tests that asserted it were replaced by role=alert tests.",
       "rationale": "The message is now the user-visible signal and no lint rule needs console.error; keeping it would only add noise to test and browser consoles."
+    },
+    {
+      "timestamp": "2026-12-21T11:12:43Z",
+      "recorded_by": "task-worker",
+      "decision": "saveErrorMessage rejects any string (plain body or error/message/reason/detail) that is trimmed-empty, longer than 200 chars, or looks like HTML (starts with \"<\" or contains \"<html\"/\"<!doctype\", case-insensitive); a rejected field does not stop later fields being tried.",
+      "rationale": "Review required it. Rejected: stripping tags and showing the remaining text (nginx pages leave noise like the server name) and truncating (a cut-off message is misleading); the generic fallback is clearer."
     }
   ],
   "git": {
@@ -84,5 +90,5 @@
     ],
     "notes": "Failing-first confirmed (10 new tests fail with main's five forms). Coverage gate 100%, yarn lint/lint:classes/build pass. Smoked CustomerEditForm and PartyFormPage in a stub-Auth0 preview with failing saves: role=alert shown, input kept, cleared on next submit and on success, generic fallback on empty body. Non-blocking: BFF returns err.Error() as plain text (rpc/timeout strings) and nginx HTML error pages are rendered raw; tracked in ui-003-form-save-errors-visible-followups. pr-decision override: the nginx 502 HTML blob rendered raw in the alert is a defect this PR introduces on a common failure path (BFF down; before the PR users saw nothing, now a wall of markup), and the fix is cheap, so it is blocking here rather than a follow-up. The BFF err.Error() pass-through stays a follow-up; the HTML item should be removed from ui-003-form-save-errors-visible-followups once fixed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

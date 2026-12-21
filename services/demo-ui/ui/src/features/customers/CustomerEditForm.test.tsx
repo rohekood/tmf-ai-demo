@@ -178,6 +178,16 @@ describe('CustomerEditForm', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('Failed to update customer.');
     });
 
+    it('shows the generic message for an HTML 502 proxy page', async () => {
+        const html = '<html><head><title>502 Bad Gateway</title></head><body><center>nginx</center></body></html>';
+        setup(vi.fn().mockRejectedValue({ response: { status: 502, data: html } }));
+        renderForm();
+        fireEvent.submit(document.getElementById('edit-form')!);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('Failed to update customer.');
+        expect(alert).not.toHaveTextContent('Bad Gateway');
+    });
+
     it('disables save while pending', () => {
         setup(vi.fn(), true);
         renderForm();
