@@ -1,7 +1,7 @@
 {
   "title": "Rename the catalog entrypoint to cmd/server/main.go",
   "description": "Minor. docs/architecture/GENERAL_STANDARDS.md s.2 MUST: cmd/server/main.go. Catalog uses services/product-catalog-management/cmd/main.go and its Dockerfile builds ./cmd/main.go (Dockerfile:8). Convention only. Source: docs/analysis/GAP_ANALYSIS.md GAP-024. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/product-catalog-management",
   "skill": "service-architecture-review",
@@ -24,11 +24,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-024-catalog-entrypoint",
     "pr_number": 310,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/310",
     "pushed_at": "2026-12-21T12:31:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:36:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/310",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rename confirmed (git log --follow). Grep for old path forms empty outside task/ JSON; layout matches other services. Trial merge with origin/main 2d504df: pkg rabbitmq guard tests pass and catalog_commands/catalog_queries/catalog_rpc_queue detected. docker build OK (tag removed). tests/e2e vet OK. Catalog 100% coverage, gofmt/vet/golangci-lint clean, check-modules-standalone OK. No visible surface; compose smoke not re-run (worker evidence accepted)."
   }
 }
