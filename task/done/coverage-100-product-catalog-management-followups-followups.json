@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Both modules 100% with -race and DB tests running; fmt/vet/golangci-lint/standalone-modules clean. classifyError: errors.As on *ValidationError (Error() is sentinel + domain-authored detail only; wrapped infra text never reachable); other paths unchanged. UI saveErrorMessage reads the body regardless of status, so 422/404/409/502 all show the service message ('internal error' for INTERNAL). Non-blocking findings tracked in the -followups-followups-followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:06:08Z",
+    "verdict": "merge",
+    "notes": "Read classifyError and all NewValidationError calls: details are fixed domain strings; only validateLifecycleTransition echoes status values (old from DB, new from caller), shown by the UI as React text, served text/plain via http.Error, so no markup risk; length bounding is tracked in the followups task. Trial-merged with origin/main: both modules 100% with -race and DB tests, standalone-modules clean, no go.work.sum or humanMergePaths in diff, board validator clean."
   }
 }
