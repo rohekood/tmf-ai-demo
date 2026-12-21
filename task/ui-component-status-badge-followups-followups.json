@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:36:46Z",
@@ -51,5 +51,11 @@
       "decision": "No change to ui-006-contrast-tokens: .table-count is already in scope.",
       "rationale": "It lives in components/list/DataTable.css, which ui-006's area lists (components/{layout,list,state}/*.css) and which contains #64748b, so the checklist grep (#64748b in src finds nothing) covers it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge-followups-followups",
+    "pr_number": 341,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/341",
+    "pushed_at": "2026-12-21T13:36:53Z"
+  }
 }
