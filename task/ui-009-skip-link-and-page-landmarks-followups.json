@@ -23,6 +23,14 @@
     {
       "step": "router.headings.test.tsx: with the stubbed API (lists return [], details return {}), /parties, /parties/1, /customers/1, /catalog/*/1, /order/qualify and /complete-profile render the route error page ('Something went wrong'), not their page, so the one-h1 check passes via the error boundary. Make the stub data realistic enough per route (or assert the heading is not 'Something went wrong'/'Page not found' except for the 404 and the error test) so each route proves its own page heading",
       "done": true
+    },
+    {
+      "step": "Two concurrent vitest --coverage runs in one worktree collide on coverage/.tmp (scripts/coverage-gate.sh ui and a manual run); consider a per-run --coverage.reportsDirectory in coverage-gate.sh",
+      "done": false
+    },
+    {
+      "step": "router.headings.test.tsx keeps API fixtures inline; page tests mock hooks so no shared API-level fixtures exist. Consider extracting them to a shared test helper so fixtures track the src/features types",
+      "done": false
     }
   ]
 }

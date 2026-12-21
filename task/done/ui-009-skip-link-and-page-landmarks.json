@@ -1,7 +1,7 @@
 {
   "title": "Add a skip-to-content link and give the Debug console a proper h1",
   "description": "Keyboard users tab through 11 sidebar controls before the first field on every page; there is no skip link (grep `skip` finds none in src; UX_ANALYSIS M5). The Debug console has only an `<h2>` (DebugConsolePage.tsx:56) so axe reports page-has-heading-one (UX M8). `<main>` is at Layout.tsx:65.\n\nSource: docs/analysis/UI_ISSUES.md (UI-009). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/components/layout/Layout.css, services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
   "skill": "ui-architecture-review",
@@ -67,19 +67,10 @@
     "pushed_at": "2026-12-21T11:47:55Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T12:04:30Z",
+    "reviewed_at": "2026-12-21T12:13:49Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/298",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Headings test hollow for 9 routes (error page passes the h1 check)",
-        "detail": "pr-decision override: router.headings.test.tsx claims one h1 per page but 9 of 35 route cases (/order/qualify, /complete-profile, /parties, /parties/1, /customers/1, /catalog/{catalogs,categories,specifications,offerings}/1) render the route error page ('Something went wrong') under the stub data and pass via the error boundary (router.headings.test.tsx:84-90). Checklist item 'tests assert one h1 per page' is therefore not met for those pages. Fix: give the apiClient stub per-URL realistic minimal fixtures (lists with one item, details with an object) and, in the per-route test, assert the h1 text is not /Something went wrong|Page not found/ except for '/no/such/page' and the explicit error tests. Verified by adding that assertion in a scratch trial merge: exactly these 9 fail.",
-        "file": "services/demo-ui/ui/src/router.headings.test.tsx",
-        "line": 84,
-        "blocking": true
-      }
-    ],
-    "notes": "Round 2 at a1202bc. Flake fixed: scripts/coverage-gate.sh ui passed 3 times (25s, 29s, and 50s while a full vitest --coverage ran concurrently, which also passed 771/771; load roughly doubled wall time). Routes derived from router.routes: 32 paths incl. nested, index and the '*' 404; added routes are covered automatically; the RootErrorPage is exercised by the new Layout-throws test (one h1, one main; mocks restored in finally, ctl flag reset). Probe: all 32 paths route (none hit the 404 wrongly) but ~12 list/detail paths render the error page under the stub data (see follow-up). Layout/skip link/debug files unchanged since round 1 so no re-smoke; #296/#297 tests pass in the full run. yarn lint, lint:classes and build pass. | pr-decision: overridden to needs_work, see comments; the 4th follow-up item is promoted to blocking for this task."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at e8f9457. Failing-first: without NotificationProvider exactly /order/qualify, /complete-profile, /parties, /parties/1 fail; with fixtures replaced by [] exactly the 6 detail routes (/parties/1, /customers/1, /catalog/{catalogs,categories,specifications,offerings}/1) fail; restored, 35/35 pass. renderAt mirrors main.tsx (QueryClientProvider, NotificationProvider, router); AuthProvider/AuthTokenSync are deliberately replaced by the useAuth stub, StrictMode and the Notification/Query nesting order differ (harmless). Fixtures conform to Customer/Party/ContactMedium types in src/features and are a subset of the real shape; CustomerDetailPage and PartyDetailPage guard all optional collections with ?./||, so the fixtures do not hide a crash on the real shape. coverage-gate.sh ui passed twice (once concurrently with vitest --coverage; the concurrent full run itself aborted on the shared coverage/.tmp dir, which is inherent to two coverage runs in one dir, not the gate); standalone full run 771/771, 119 files; lint, lint:classes, build pass."
+  }
 }
