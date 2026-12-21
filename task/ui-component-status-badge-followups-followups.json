@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-component-status-badge-followups review",
+  "description": "Non-blocking findings from the review of ui-component-status-badge-followups (PR #337).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-status-badge-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Normalise the StatusBadge lookup in tones.ts (lowercase, strip spaces, underscores and hyphens) and drop the hand-written spaced/underscore/hyphen variant keys; today 'In-Progress', 'IN FLIGHT' and 'Inventory Reserved' still fall back to neutral while 'in progress' and 'deletion-pending' work",
+      "done": false
+    },
+    {
+      "step": "Decide whether 'unqualified' should be warning rather than neutral once the qualify page renders it through StatusBadge (the page does not use StatusBadge today, so the choice is unused); record in decisions",
+      "done": false
+    },
+    {
+      "step": "Decide tones for the saga states PAYMENT_AUTHORIZED and PAYMENT_FAILED used in features/ordering/OrderStepTracker.tsx (not in the Go domain constants) if they are ever shown as a badge; add them to STATUS_TONES with tests",
+      "done": false
+    },
+    {
+      "step": "ui-006-contrast-tokens: add the .table-count label in components/list/DataTable.css (#64748b, 3.68:1 on the table footer) to its contrast scope if not already covered by the #64748b grep; axe flags it on every list page",
+      "done": false
+    }
+  ]
+}
