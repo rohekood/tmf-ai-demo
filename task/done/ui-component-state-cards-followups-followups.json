@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-state-cards-followups review",
   "description": "Non-blocking findings from the review of PR #270 (https://github.com/rohekood/tmf-ai-demo/pull/270), parent task ui-component-state-cards-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -51,11 +51,17 @@
       "rationale": "It exercises the shared ErrorState integration (status + Back link); the other detail pages use the same component, and repeating it everywhere adds little."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-component-state-cards-followups-followups",
     "pr_number": 274,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/274",
     "pushed_at": "2026-12-21T10:04:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:07:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/274",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, yarn lint, yarn build, build-storybook pass. Stub-Auth0 Playwright smoke: detail 404 -> role=status 'Catalog not found' + Back link; list 404 -> role=alert 'Failed to load catalogs...'; route loader renders state-bare without card. DataTable is the only list-context ErrorState caller; all others are detail pages. No blocking findings."
   }
 }
