@@ -20,6 +20,8 @@ Pattern: `<type>.<domain>.<entity>.<action>`
 ### 2.2 Domain Separation & Topic List
 
 #### Market Domain
+> The Pricing Svc rows below are the decided target (owner decision Q2, 2026-12-21); `services/pricing` is not built yet (task `gap-023-pricing-service`). Until then the cart takes prices from the qualification session.
+
 | Topic | Type | Payload | Producer | Consumer |
 | :--- | :--- | :--- | :--- | :--- |
 | `cmd.qual.eligibility.check` | Command | `CheckEligibilityCmd` | BFF | Qualification Svc |

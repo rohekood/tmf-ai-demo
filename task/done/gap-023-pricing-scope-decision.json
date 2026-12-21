@@ -1,7 +1,7 @@
 {
   "title": "Decide pricing architecture: separate Pricing service or qualification-session pricing",
   "description": "Major, scope decision. docs/design/03 s.1-5 (cart does not price; Pricing reacts to evt.cart.session.updated and answers cmd.cart.price.update with versions, tax, campaigns), plan 3.2 (services/pricing) and docs/design/01 s.2.2 describe a Pricing service; none exists. The cart takes the price from the qualification session (manage_items.go:95-130), cmd.cart.price.update and evt.cart.session.priced have no real consumer/producer (CS s.4.2, s.5.5), TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67) and customer-tier discounts live in qualification (pricing.go:27-83). This task records the answer to Q2 and corrects the docs accordingly (design 03, plan, GAP-027 follow-on); the build is gap-023-pricing-service. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (decision). Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M2",
   "area": "docs/design/03_cart_pricing_flow.md, docs/plans",
   "skill": "harness:add-task",
@@ -12,16 +12,20 @@
       "done": true
     },
     {
-      "step": "If kept in qualification: docs/design/03, docs/design/01 s.2.2 and the plan corrected, gap-023-pricing-service and gap-023-tax-calculation closed as not needed (or tax retargeted to qualification) with a decisions entry",
-      "done": false
+      "step": "If kept in qualification: docs/design/03, docs/design/01 s.2.2 and the plan corrected, gap-023-pricing-service and gap-023-tax-calculation closed as not needed (or tax retargeted to qualification) with a decisions entry (not applicable: owner answered A, separate service)",
+      "done": true
+    },
+    {
+      "step": "docs/design/03, docs/design/01 s.2.2 and plan 3.2 marked as decided target (not yet built); design 03 overview/s.5 made consistent (cmd.cart.price.update, local price replica); no doc presents qualification-session pricing as accepted design",
+      "done": true
     },
     {
       "step": "If separate service: gap-023-pricing-service and gap-023-tax-calculation confirmed as the work",
-      "done": false
+      "done": true
     },
     {
       "step": "validate_tasks.py passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [
@@ -40,6 +44,30 @@
       "recorded_by": "owner (rainoko), recorded by Claude",
       "decision": "Separate Pricing service (owner answer A to Q2). gap-023-pricing-service and gap-023-tax-calculation are the work; docs/design/03 stays the target.",
       "rationale": "Owner choice 2026-12-21; consistent with Q1=D (Rating/Pricing in scope)."
+    },
+    {
+      "timestamp": "2026-12-21T09:25:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs-only follow-through of answer A: marked design 03, design 01 s.2.2 and plan 3.2 as decided, not yet built; added gap-023-tier-discounts-to-pricing for the qualification cleanup; left docs/ARCHITECTURE.md and docs/ANALYSIS.md to gap-025/gap-027.",
+      "rationale": "Rejected editing the shared architecture docs here (owned by other tasks). Rejected folding tier-discount removal into gap-023-pricing-service only: it is a separate qualification change that must land after Pricing can answer, so a separate task keeps PRs reviewable. docs/plans/07_anonymous_access.md describes current state and was left as is."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-scope-decision",
+    "pr_number": 255,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/255",
+    "pushed_at": "2026-12-21T09:26:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:26:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/255",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board-only change: coverage, checks and smoke run not applicable. Q2 answer A reflected in design 03, design 01 s.2.2 and plan 3.2 as decided, not yet built; ARCHITECTURE.md/ANALYSIS.md untouched; task retargeting and new tier-discounts task are well-formed. Two non-blocking nits tracked in gap-023-pricing-scope-decision-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:27:27Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only; re-ran validate_tasks.py (97 files, no violations); skimmed full diff; cart event names match pkg/rabbitmq/topics.go (evt.cart.session.updated, cmd.cart.price.update); evt.catalog.offering.* exist in catalog service; ARCHITECTURE.md/ANALYSIS.md untouched; merge-tree against origin/main (7129c33) clean."
+  }
 }

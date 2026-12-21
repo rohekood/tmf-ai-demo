@@ -1,0 +1,41 @@
+{
+  "title": "Move customer-tier discounts out of qualification into Pricing",
+  "description": "Follow-on of owner answer A to Q2 (2026-12-21). Customer-tier discounts and the TaxIncluded TODO live in services/qualification/internal/usecase/pricing.go:27-83. Once services/pricing owns them (gap-023-pricing-service), remove the pricing logic and the GetCustomer pricing dependency from qualification so qualification only decides eligibility, and keep the demo-ui/BFF offer display working (qualification offers carry catalog base prices or none). Note docs/plans/07_anonymous_access.md: anonymous users see generic prices; confirm which service supplies them after the move and record it. Source: docs/analysis/GAP_ANALYSIS.md GAP-023.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: qualification returns eligibility without tier discounts; Pricing applies them",
+      "done": false
+    },
+    {
+      "step": "pricing.go tier discount logic and TaxIncluded TODO removed from qualification; no dead code left",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows offers and cart prices still working; screenshots saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:25:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Separate task, depends on gap-023-pricing-service.",
+      "rationale": "Removal must follow Pricing being able to answer; keeps each PR reviewable."
+    }
+  ]
+}
