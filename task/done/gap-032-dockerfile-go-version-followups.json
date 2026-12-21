@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-032-dockerfile-go-version review",
   "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version (PR https://github.com/rohekood/tmf-ai-demo/pull/355).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/*/Dockerfile, go.work",
   "depends_on": [
@@ -17,8 +17,8 @@
       "done": true
     },
     {
-      "step": "Wire scripts/check-dockerfile-go-version.sh into CI / .claude/harness.json checks (humanMergePaths, so a human change) e.g. via the ci-modules-standalone-guard task; it is currently run by hand only.",
-      "done": false
+      "step": "MOVED to task gap-032-drift-check-ci-wiring (needs a human merge: .github/workflows and .claude/harness.json are humanMergePaths). Original: wire scripts/check-dockerfile-go-version.sh into CI / .claude/harness.json checks.",
+      "done": true
     },
     {
       "step": "Update .claude/harness.json 'setup' text (Go 1.26.3 devcontainer) and docs/analysis/CURRENT_STATE.md / GAP_ANALYSIS.md mentions of golang:1.27.x, which are now stale after this change.",
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:19:00Z",
@@ -67,5 +66,12 @@
     "pr_number": 372,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/372",
     "pushed_at": "2026-12-21T14:21:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:21:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/372",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fixture test 12/12, drift script OK (8 Dockerfiles at 1.26.7 >= go.work 1.26.2), check-modules-standalone OK, shopping-cart image built with golang:1.26.7 and its tag removed. Dependabot ignore with dependency-name + update-types parses and has the valid structure on all 7 entries. No go.work.sum or humanMergePaths in the diff. Minimum/patch split is documented in the script header, README 'Go toolchain patch bumps', dependabot comments and the decisions. CI wiring item moved to gap-032-drift-check-ci-wiring (human merge). No non-blocking findings beyond that."
   }
 }
