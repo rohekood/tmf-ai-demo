@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-status-badge review",
   "description": "Non-blocking findings from the review of ui-component-status-badge (PR #246).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Extend STATUS_TONES in components/StatusBadge/tones.ts with backend statuses that currently fall back to neutral (e.g. Published, Pending, InProgress, Obsolete, Closed, Deleted-pending variants, Cancelled, Failed); add tests/story entries",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide whether party-list 'inactive' (was red there, grey on party detail) should be neutral or danger; record in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Check CategoryPicker and other legacy chips for old 'draft' amber meaning; confirm neutral draft is intended everywhere",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:26:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Added backend statuses to STATUS_TONES: success=published/paid/completed/qualified; warning=pending/compensating/deletionpending (+ spaced/underscore/hyphen variants); info=new/in_progress/inprogress/'in progress'/in_flight/inventory_reserved/pricing; danger=failed/cancelled/canceled/error/obsolete; neutral=closed/created/unqualified.",
+      "rationale": "Set derived from the Go domain status enums (party, customer, cart, catalog, qualification, pocv order/saga, outbox). Closed/Created/Unqualified are terminal or initial non-error states so they stay neutral like draft; failures and cancellations are danger like retired/deleted. Rejected adding every key per service as a separate map: the lookup is global and lowercase."
+    },
+    {
+      "timestamp": "2026-12-21T13:26:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Party-list 'inactive' stays neutral (not danger); documented in tones.ts and tested.",
+      "rationale": "Inactive is a deliberate off state like draft, not a failure; party detail already rendered it grey and one tone per status keeps every page consistent. Danger is reserved for retired/deleted/failed. The legacy customers getStatusColor red is unused by StatusBadge and out of scope."
+    },
+    {
+      "timestamp": "2026-12-21T13:26:52Z",
+      "recorded_by": "task-worker",
+      "decision": "No change needed for the old amber 'draft' meaning; neutral draft confirmed everywhere.",
+      "rationale": "CategoryPicker, catalog list/detail pages and edit forms all go through StatusBadge (draft neutral) or use text-muted icons; grep of features and components found no amber/draft-specific CSS."
     }
   ]
 }
