@@ -300,7 +300,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                             </select>
                                         </div>
                                         <div className="form-group form-group--action">
-                                            <button type="button" className="btn-icon btn-icon--danger" onClick={() => removeAccount(index)}>
+                                            <button type="button" className="btn-icon btn-icon--danger" onClick={() => removeAccount(index)} aria-label={`Remove account ${index + 1}`}>
                                                 <Trash2 size={16} />
                                             </button>
                                         </div>
@@ -363,6 +363,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removePrivacyConsent(index)}
+                                                aria-label={`Remove privacy consent ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>

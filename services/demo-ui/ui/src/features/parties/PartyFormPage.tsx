@@ -442,6 +442,7 @@ export default function PartyFormPage() {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removeContactMedium(index)}
+                                                aria-label={`Remove contact medium ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>
@@ -501,6 +502,7 @@ export default function PartyFormPage() {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removeIdentification(index)}
+                                                aria-label={`Remove identification ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>
@@ -575,6 +577,7 @@ export default function PartyFormPage() {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removeTaxExemption(index)}
+                                                aria-label={`Remove tax exemption ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>
@@ -634,6 +637,7 @@ export default function PartyFormPage() {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removeExternalReference(index)}
+                                                aria-label={`Remove external reference ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>
@@ -706,6 +710,7 @@ export default function PartyFormPage() {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removeAttachment(index)}
+                                                aria-label={`Remove attachment ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>
@@ -793,6 +798,7 @@ export default function PartyFormPage() {
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"
                                                 onClick={() => removeRelatedParty(index)}
+                                                aria-label={`Remove related party ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>

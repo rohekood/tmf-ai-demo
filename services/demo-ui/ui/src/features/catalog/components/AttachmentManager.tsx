@@ -58,8 +58,9 @@ export default function AttachmentManager({ attachments, onChange }: AttachmentM
                                     type="button"
                                     className="btn-icon btn-icon--danger"
                                     onClick={() => handleRemove(index)}
+                                    aria-label={`Remove attachment ${a.name}`}
                                 >
-                                    <Trash2 size={16} />
+                                    <Trash2 size={16} aria-hidden="true" />
                                 </button>
                             </div>
                         </div>

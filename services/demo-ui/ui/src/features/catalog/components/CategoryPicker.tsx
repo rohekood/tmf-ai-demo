@@ -161,8 +161,8 @@ export default function CategoryPicker({
                 <div className="picker-dropdown">
                     <div className="picker-header">
                         <h4>Select Category</h4>
-                        <button type="button" className="btn-icon btn-sm" onClick={() => setIsSelecting(false)}>
-                            <X size={16} />
+                        <button type="button" className="btn-icon btn-sm" onClick={() => setIsSelecting(false)} aria-label="Close category picker">
+                            <X size={16} aria-hidden="true" />
                         </button>
                     </div>
                     <div className="picker-search p-2 border-bottom">

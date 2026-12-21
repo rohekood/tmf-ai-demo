@@ -29,7 +29,7 @@ describe('AttachmentsSection', () => {
         expect(screen.getByText('a.pdf')).toBeInTheDocument()
         expect(screen.getByText('Doc • application/pdf')).toBeInTheDocument()
         expect(screen.getAllByRole('link')).toHaveLength(1)
-        expect(screen.getByRole('link')).toHaveAttribute('href', 'http://x/a.pdf')
+        expect(screen.getByRole('link', { name: 'Download a.pdf' })).toHaveAttribute('href', 'http://x/a.pdf')
         expect(screen.getByRole('link')).toHaveAttribute('rel', 'noopener noreferrer')
     })
 })

@@ -88,3 +88,12 @@ describe('CategoryPicker', () => {
         expect(screen.getByText('Smartphones')).toBeInTheDocument();
     });
 });
+
+describe('CategoryPicker accessible names', () => {
+    it('names the dropdown close button', () => {
+        render(<CategoryPicker selectedIds={[]} onChange={vi.fn()} />);
+        fireEvent.click(screen.getByText('Add to Category'));
+        fireEvent.click(screen.getByRole('button', { name: 'Close category picker' }));
+        expect(screen.queryByPlaceholderText('Search categories...')).not.toBeInTheDocument();
+    });
+});

@@ -192,8 +192,9 @@ export default function CustomerOnboardPage() {
                                         type="button"
                                         className="btn-icon danger"
                                         onClick={() => removePrivacyConsent(index)}
+                                        aria-label={`Remove privacy consent ${index + 1}`}
                                     >
-                                        &times;
+                                        <span aria-hidden="true">&times;</span>
                                     </button>
                                 </div>
                             ))}
@@ -306,8 +307,9 @@ export default function CustomerOnboardPage() {
                                         type="button"
                                         className="btn-icon danger"
                                         onClick={() => removeAccount(index)}
+                                        aria-label={`Remove account ${index + 1}`}
                                     >
-                                        &times;
+                                        <span aria-hidden="true">&times;</span>
                                     </button>
                                 </div>
                             ))}

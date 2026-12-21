@@ -80,3 +80,13 @@ describe('AttachmentManager', () => {
         expect(mockOnChange).toHaveBeenCalledWith([]);
     });
 });
+
+describe('AttachmentManager accessible names', () => {
+    it('names each remove button after its attachment', () => {
+        const onChange = vi.fn();
+        const atts: Attachment[] = [{ id: '1', name: 'report.pdf', url: 'http://x/r.pdf', type: 'Document', mimeType: 'application/pdf' }];
+        render(<AttachmentManager attachments={atts} onChange={onChange} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove attachment report.pdf' }));
+        expect(onChange).toHaveBeenCalledWith([]);
+    });
+});
