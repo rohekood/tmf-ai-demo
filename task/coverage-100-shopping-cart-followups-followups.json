@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:50:00Z",
@@ -25,5 +25,11 @@
       "decision": "Also deleted internal/adapter/repository/outbox_model.go (OutboxEventModel, NewOutboxEvent, TableName, Status* consts) and TestNewOutboxEvent, and recorded the overlap with gap-031-dead-code-cleanup-general without closing or ticking it.",
       "rationale": "After removing the legacy repo, NewOutboxEvent had no production caller (production uses dao.go OutboxEventDAO via postgresCartRepo.Save), and its TableName was only covered through the legacy AddItem; keeping it would need tests for dead code. gap-031-dead-code-cleanup-general lists AddItemUseCase and CartRepository.AddItem, but its step bundles other items (POCV ports, customer-management binding, artefacts) and a dead-code tool run, so it is left untouched for its own worker; its description now partly done."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-shopping-cart-followups-followups",
+    "pr_number": 320,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/320",
+    "pushed_at": "2026-12-21T12:50:14Z"
+  }
 }
