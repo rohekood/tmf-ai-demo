@@ -38,7 +38,7 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 }
 
 func (w *OutboxWorker) processEvents(ctx context.Context) {
-	// Use the Table struct (DAO) which has GORM tags
+	// OutboxTable is the persistence model; the domain OutboxEvent carries no GORM tags.
 	var events []repository.OutboxTable
 
 	err := w.db.Transaction(func(tx *gorm.DB) error {
