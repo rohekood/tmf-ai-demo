@@ -78,5 +78,11 @@
       "rationale": "Reconnect is a separate follow-up; retry does not require it."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-006-rabbitmq-dlq-retry-lib",
+    "pr_number": 249,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/249",
+    "pushed_at": "2026-12-21T00:27:44Z"
+  }
 }
