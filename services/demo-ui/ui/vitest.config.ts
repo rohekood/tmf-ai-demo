@@ -9,6 +9,11 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     clearMocks: true,
+    // The 5 s default timed out spuriously (layout.test.tsx and others) when many agents
+    // shared the machine; a generous limit keeps the 100% gate from flaking under load.
+    // Coverage thresholds are unchanged.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     setupFiles: './src/test/setup.ts',
     exclude: ['**/*.stories.tsx', '**/*.stories.ts', 'node_modules', 'dist'],
     coverage: {
