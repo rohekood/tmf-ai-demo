@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:48:52Z",
@@ -51,5 +51,11 @@
       "decision": "Qualification: BFF GetQualificationSession goes through writeServiceReply (fallback 404, so NOT_FOUND maps to 404, INTERNAL to 502; the dead POCV 'saga not found' branch is replaced by the fallback). The shopping-cart qualification_client reads the error envelope: NOT_FOUND (unknown or expired session) returns the new sentinel ErrSessionUnavailable, other envelopes a plain error, and the ExpiresAt check stays as a defence (also wrapping the sentinel).",
       "rationale": "The qualification service already sends {error, code: NOT_FOUND} for both unknown and expired sessions, so the cart no longer has to infer it from a zero ExpiresAt. QualifyPage's SESSION_EXPIRED flow is unaffected: it keys on a 422 body from add-to-cart, which no Go code emits today (cart add is fire-and-forget) and this task does not change. Rejected: making the cart emit SESSION_EXPIRED (out of scope; needs the order handlers, which another worker is editing)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-003-form-save-errors-visible-followups-followups-followups",
+    "pr_number": 389,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/389",
+    "pushed_at": "2026-12-21T22:49:10Z"
+  }
 }
