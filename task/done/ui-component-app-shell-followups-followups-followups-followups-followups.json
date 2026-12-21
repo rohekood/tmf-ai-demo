@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/376).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-component-app-shell-followups-followups-followups-followups-followups",
     "pr_number": 381,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/381",
     "pushed_at": "2026-12-21T14:40:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:02:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/381",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, lint, lint:classes, build pass. Test still ties Layout.css and Sidebar.css to DRAWER_MAX_WIDTH_PX. Multiple comments verified. Trivia (not filed): an unterminated /* is not stripped, so a following @media is still parsed; browsers would treat it as a comment, but the helper over-reports and fails loudly rather than skipping, so it is conservative. No smoke run (test-only)."
   }
 }
