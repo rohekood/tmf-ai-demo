@@ -1,7 +1,7 @@
 {
   "title": "Align catalog offering event payload with the cart handler",
   "description": "Major. The cart reads {id, price:{amount,currency}} (services/shopping-cart/internal/adapter/handler/rabbitmq_handler.go:65-76) while the catalog publishes {productOffering:{...}} (services/product-catalog-management/internal/core/domain/events.go:58-60, internal/adapter/publisher/outbox_publisher.go:15-22), so SyncOffering is called with empty values and the cart's local price table is probably never populated (docs/design/03 s.5, plan 3.2). The cart works today only because prices come from the qualification session (manage_items.go:95). Verify at runtime and fix one side; the contract test is gap-043-cross-service-contract-tests. Source: docs/analysis/GAP_ANALYSIS.md GAP-008 (CS-F4). Severity/size/dependencies as in the gap index there.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/shopping-cart, services/product-catalog-management",
   "skill": "harness:spec-review",
@@ -49,7 +49,7 @@
   "review": {
     "reviewed_at": "2026-12-21T09:45:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/258",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Interim price rule vs Pricing service: the cart picks one price (recurring, else one_time, ignoring usage) from the catalog event into product_prices (rabbitmq_handler.go HandleCatalogEvent). That is a pricing decision inside the cart and drops the one_time fee when a recurring price exists (fixture 99 install fee lost). When gap-023-pricing-service lands (docs/design/03: cart does not price, evt.pricing.calculated), remove the cart's catalog price sync/product_prices read-model and the selection rule, or move it into services/pricing; mark the rule as interim in gap-023-pricing-service."
@@ -59,8 +59,12 @@
       },
       {
         "summary": "No test covers a mixed-currency or multiple recurring prices case (first recurring wins silently); decide and pin the behaviour, ideally when Pricing owns it."
+      },
+      {
+        "summary": "BLOCKING (pr-decision): go.work.sum +577 lines is unrelated tool noise from workspace-mode runs. Revert it to origin/main's version (git checkout origin/main -- go.work.sum) so the PR touches no go.work.sum; it would conflict with every other open PR. Shopping-cart and catalog publisher tests pass with main's go.work.sum. Run go commands in a way that does not leave it modified (re-check git status before pushing)."
       }
     ],
-    "notes": "Coverage: shopping-cart 90.4% (main 89.6%), product-catalog-management 90.5% (main 90.5%), tests/e2e no statements; touched handler file 100%. vet/golangci-lint/gofmt clean on the three modules. Smoke on rebased head: catalog offering.create -> outbox PUBLISHED -> cart product_prices 49.90 EUR (recurring chosen over one_time 99 and usage 1); one_time fallback 10.00; usage-only offering dead-lettered (q.cart.catalog.sync.dlq=1); deleted event ignored; no panics. Board validated."
-  }
+    "notes": "Coverage: shopping-cart 90.4% (main 89.6%), product-catalog-management 90.5% (main 90.5%), tests/e2e no statements; touched handler file 100%. vet/golangci-lint/gofmt clean on the three modules. Smoke on rebased head: catalog offering.create -> outbox PUBLISHED -> cart product_prices 49.90 EUR (recurring chosen over one_time 99 and usage 1); one_time fallback 10.00; usage-only offering dead-lettered (q.cart.catalog.sync.dlq=1); deleted event ignored; no panics. Board validated. pr-decision override: accept withdrawn solely for the go.work.sum churn (non-blocking finding 2 is blocking). Code, tests, coverage, board validation and mergeability otherwise re-confirmed."
+  },
+  "stage": "needs_work"
 }
