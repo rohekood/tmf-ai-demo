@@ -58,5 +58,11 @@
       "rationale": "They delete and recreate exchanges and queues, which other tests of the package rely on. One extra container per package run, terminated in runTests."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/coverage-100-party-management",
+    "pr_number": 278,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/278",
+    "pushed_at": "2026-12-21T10:15:40Z"
+  }
 }
