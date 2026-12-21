@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, yarn lint, yarn build, build-storybook pass. Stub-Auth0 Playwright smoke: detail 404 -> role=status 'Catalog not found' + Back link; list 404 -> role=alert 'Failed to load catalogs...'; route loader renders state-bare without card. DataTable is the only list-context ErrorState caller; all others are detail pages. No blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:09:05Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/coverage-gate.sh ui (100%), yarn lint, yarn build: pass. Skimmed full diff; DataTable is the only list-context ErrorState (passes mapNotFound=false), others are Detail/Edit pages or message-only form errors. Board validator clean. Merge-tree against origin/main 71a7cf0 is conflict-free. Decisions recorded for all four checklist items."
   }
 }
