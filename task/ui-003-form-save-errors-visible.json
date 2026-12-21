@@ -1,7 +1,7 @@
 {
   "title": "Show save failures in the create/edit forms instead of only console.error",
   "description": "Six forms swallow a failed save: the catch block only calls console.error and the user sees nothing (OfferingEditForm.tsx:69-71, SpecificationEditForm.tsx:58-60, CustomerEditForm.tsx:59-61, CustomerOnboardPage.tsx:66-68, PartyFormPage.tsx:136-138; LogInteractionModal.tsx:33-35 is handled by ui-component-confirm-dialog). CatalogEditForm already shows `<ErrorState message={formError} variant=\"card\" />` (CatalogEditForm.tsx:87-89): reuse that pattern. UI_ANALYSIS F15/section F; found in the code read for UI_ISSUES.\n\nSource: docs/analysis/UI_ISSUES.md (UI-003). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/catalog/OfferingEditForm.tsx, services/demo-ui/ui/src/features/catalog/SpecificationEditForm.tsx, services/demo-ui/ui/src/features/customers/CustomerEditForm.tsx, services/demo-ui/ui/src/features/customers/CustomerOnboardPage.tsx, services/demo-ui/ui/src/features/parties/PartyFormPage.tsx (and their tests)",
   "skill": "ui-architecture-review",
@@ -33,6 +33,10 @@
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
       "done": true
+    },
+    {
+      "step": "saveErrorMessage falls back to the generic message for HTML-looking or >200-char string bodies, with tests",
+      "done": false
     }
   ],
   "decisions": [
@@ -70,8 +74,15 @@
   "review": {
     "reviewed_at": "2026-12-21T11:07:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/286",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Failing-first confirmed (10 new tests fail with main's five forms). Coverage gate 100%, yarn lint/lint:classes/build pass. Smoked CustomerEditForm and PartyFormPage in a stub-Auth0 preview with failing saves: role=alert shown, input kept, cleared on next submit and on success, generic fallback on empty body. Non-blocking: BFF returns err.Error() as plain text (rpc/timeout strings) and nginx HTML error pages are rendered raw; tracked in ui-003-form-save-errors-visible-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/demo-ui/ui/src/lib/saveError.ts",
+        "line": 14,
+        "summary": "services/demo-ui/ui/src/lib/saveError.ts:14-17: saveErrorMessage must fall back to the generic message when a string body looks like HTML (trimmed, starts with '<' or contains '<html'/'<!doctype', case-insensitive) or is longer than 200 characters. Applies to the plain-string body and to the error/message/reason/detail fields. Add tests in saveError.test.ts (nginx 502 HTML page, 201-char string falls back, 200-char and short plain text still shown) and one form-level test showing the generic fallback for an HTML 502 body."
+      }
+    ],
+    "notes": "Failing-first confirmed (10 new tests fail with main's five forms). Coverage gate 100%, yarn lint/lint:classes/build pass. Smoked CustomerEditForm and PartyFormPage in a stub-Auth0 preview with failing saves: role=alert shown, input kept, cleared on next submit and on success, generic fallback on empty body. Non-blocking: BFF returns err.Error() as plain text (rpc/timeout strings) and nginx HTML error pages are rendered raw; tracked in ui-003-form-save-errors-visible-followups. pr-decision override: the nginx 502 HTML blob rendered raw in the alert is a defect this PR introduces on a common failure path (BFF down; before the PR users saw nothing, now a wall of markup), and the fix is cheap, so it is blocking here rather than a follow-up. The BFF err.Error() pass-through stays a follow-up; the HTML item should be removed from ui-003-form-save-errors-visible-followups once fixed."
+  },
+  "stage": "needs_work"
 }
