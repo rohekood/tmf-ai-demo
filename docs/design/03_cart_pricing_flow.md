@@ -25,7 +25,7 @@ sequenceDiagram
     deactivate C
     
     activate P
-    note over P: Look up Price in Catalog<br>Apply Bundle Discount<br>Calculate VAT
+    note over P: Look up Price in local price_lookup replica<br>Apply Bundle Discount<br>Calculate VAT
     P->>C: cmd.cart.price.update (CartID, Total: 50EUR)
     deactivate P
     

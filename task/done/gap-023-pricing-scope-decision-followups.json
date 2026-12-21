@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from gap-023-pricing-scope-decision review",
+  "description": "Non-blocking findings from the review of gap-023-pricing-scope-decision (PR https://github.com/rohekood/tmf-ai-demo/pull/255).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "docs/design/03_cart_pricing_flow.md, docs/design/01_architecture_eda.md",
+  "depends_on": [
+    "gap-023-pricing-scope-decision"
+  ],
+  "checklist": [
+    {
+      "step": "docs/design/03 s.2 sequence diagram note still says 'Look up Price in Catalog'; align with the local price_lookup replica (s.5) when the Pricing service lands",
+      "done": true
+    },
+    {
+      "step": "docs/design/01 s.2.2 target note sits above the Market Domain table only; check the other Pricing Svc rows (e.g. the cart session rows) are covered or flagged the same way",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-pricing-scope-decision-followups",
+    "pr_number": 260,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/260",
+    "pushed_at": "2026-12-21T09:42:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:44:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/260",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both follow-ups verified; only two Pricing Svc rows exist in docs/design/01 and both are covered. validate_tasks.py passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:45:47Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Skimmed full diff; confirmed only two Pricing Svc rows in docs/design/01 (lines 30-31) and both named in note; docs/design/03 note matches s.5 price_lookup replica. Board validator passes (117 files). Branch up to date with origin/main, clean merge-tree."
+  }
+}
