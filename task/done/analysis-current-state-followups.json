@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from analysis-current-state review",
+  "description": "Non-blocking findings from the review of task analysis-current-state (PR #211, https://github.com/rohekood/tmf-ai-demo/pull/211).",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "depends_on": [
+    "analysis-current-state"
+  ],
+  "checklist": [
+    {
+      "step": "CURRENT_STATE.md section 5.8 lists 'Storybook 11' without noting the build is broken by Dependabot PR #114 (UI_ANALYSIS.md F2); add the cross-reference so the docs do not read as contradictory.",
+      "done": true
+    },
+    {
+      "step": "getWebSocketUrl line refs in CURRENT_STATE.md (useDebugWebSocket.ts:23-29) are off by one (function is at :22-28).",
+      "done": true
+    },
+    {
+      "step": "Refresh CURRENT_STATE.md once go-format-lint-baseline-followups merges (header names baseline commits only).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:42:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Left the getWebSocketUrl line reference at useDebugWebSocket.ts:23-29 unchanged.",
+      "rationale": "Checked against the baseline commit 45a2b9e and current main: the function starts at line 23 (`export function getWebSocketUrl`) and its closing brace is line 29, so 23-29 is correct. The review's 22-28 would cut off the closing brace. Rejected editing it to 22-28."
+    },
+    {
+      "timestamp": "2026-12-21T09:42:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Refreshed CURRENT_STATE.md with a 'Changes since the baseline' block listing merges from 45a2b9e to 0e0fd26 instead of rewriting the sections.",
+      "rationale": "A full re-verification of 560 lines against ~20 merged PRs is a separate analysis task; the block marks which findings (Test3, saga id, pkg coverage, Storybook) are now stale. Rejected silently editing findings I did not re-run."
+    },
+    {
+      "timestamp": "2026-12-21T09:42:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Storybook cross-reference states the build was broken by #114 and repaired by #215 rather than only pointing at F2.",
+      "rationale": "#215 is on main, so saying 'broken' alone would again contradict reality."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-current-state-followups",
+    "pr_number": 262,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/262",
+    "pushed_at": "2026-12-21T09:42:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:44:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/262",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. Spot-checked on main 0e0fd26: Test3 fix (#213), saga id (POCV decodes sagaId, #245), pkg coverage (#247), Storybook (#215) plausible/consistent; getWebSocketUrl 23-29 correct on baseline and main (review's 22-28 was wrong). Non-blocking: the block omits stale F7/DLX (#249) and the qualification-outbox statement (#251), and does not name sections 3 and 7 as stale."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:45:50Z",
+    "verdict": "merge",
+    "notes": "Docs only. Skimmed full diff; board validator passes (118 files); merge-tree against origin/main 0e0fd26 is clean (branch based on it). Block lists #249 and #251 with their effects and states sections were not re-verified, so it is not misleading; missing F7/section 3 and qualification-outbox markers are tracked in analysis-current-state-followups-followups. No code, so coverage/smoke not applicable."
+  }
+}
