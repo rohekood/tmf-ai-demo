@@ -16,13 +16,20 @@ import (
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
 	"tmf/services/product-catalog-management/internal/usecase/catalog"
+	"tmf/services/product-catalog-management/internal/usecase/category"
+	"tmf/services/product-catalog-management/internal/usecase/offering"
+	"tmf/services/product-catalog-management/internal/usecase/specification"
 )
 
 var errRollback = errors.New("forced failure after the repository write")
 
-// failingPublisher saves nothing and fails every catalog event, simulating an
-// outbox insert that fails after the entity write.
-type failingPublisher struct{ ports.EventPublisher }
+// failingPublisher fails every event, simulating an outbox insert that fails
+// after the entity write. Every ports.EventPublisher method is implemented
+// explicitly, so a use case calling an event the test did not anticipate gets
+// errRollback back instead of a nil-pointer panic.
+type failingPublisher struct{}
+
+var _ ports.EventPublisher = failingPublisher{}
 
 func (failingPublisher) PublishCatalogCreated(context.Context, domain.CatalogCreatedEvent) error {
 	return errRollback
@@ -31,6 +38,33 @@ func (failingPublisher) PublishCatalogUpdated(context.Context, domain.CatalogUpd
 	return errRollback
 }
 func (failingPublisher) PublishCatalogDeleted(context.Context, domain.CatalogDeletedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishCategoryCreated(context.Context, domain.CategoryCreatedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishCategoryUpdated(context.Context, domain.CategoryUpdatedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishCategoryDeleted(context.Context, domain.CategoryDeletedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishProductSpecificationCreated(context.Context, domain.ProductSpecificationCreatedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishProductSpecificationUpdated(context.Context, domain.ProductSpecificationUpdatedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishProductSpecificationDeleted(context.Context, domain.ProductSpecificationDeletedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishProductOfferingCreated(context.Context, domain.ProductOfferingCreatedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishProductOfferingUpdated(context.Context, domain.ProductOfferingUpdatedEvent) error {
+	return errRollback
+}
+func (failingPublisher) PublishProductOfferingDeleted(context.Context, domain.ProductOfferingDeletedEvent) error {
 	return errRollback
 }
 
@@ -256,4 +290,88 @@ func TestCatalogUseCases_RollbackWhenPublisherFails(t *testing.T) {
 	err = catalog.NewDeleteCatalogUseCase(repo, failing, tm).Execute(ctx, ports.DeleteCatalogInput{ID: created.ID})
 	assert.ErrorIs(t, err, errRollback)
 	assert.Equal(t, int64(1), count(t, db, &repository.CatalogModel{}, "id = ?", created.ID))
+}
+
+func TestCategoryUseCases_RollbackWhenPublisherFails(t *testing.T) {
+	db := setupTestDB(t)
+	cleanOutbox(t, db)
+	ctx := context.Background()
+	tm := repository.NewTransactionManager(db)
+	repo := repository.NewCategoryRepo(db)
+	failing := failingPublisher{}
+
+	_, err := category.NewCreateCategory(repo, failing, tm).Execute(ctx, ports.CreateCategoryInput{Name: "Atomic", IsRoot: true})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Zero(t, count(t, db, &repository.CategoryModel{}, "name = ?", "Atomic"))
+
+	real := publisher.NewOutboxPublisher(db)
+	created, err := category.NewCreateCategory(repo, real, tm).Execute(ctx, ports.CreateCategoryInput{Name: "Atomic", IsRoot: true})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count(t, db, &repository.CategoryModel{}, "id = ?", created.ID))
+
+	newName := "Changed"
+	_, err = category.NewUpdateCategoryUseCase(repo, failing, tm).Execute(ctx, ports.UpdateCategoryInput{ID: created.ID, Name: &newName})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Equal(t, int64(1), count(t, db, &repository.CategoryModel{}, "id = ? AND name = ?", created.ID, "Atomic"))
+
+	err = category.NewDeleteCategoryUseCase(repo, failing, tm).Execute(ctx, ports.DeleteCategoryInput{ID: created.ID})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Equal(t, int64(1), count(t, db, &repository.CategoryModel{}, "id = ?", created.ID))
+}
+
+func TestSpecificationUseCases_RollbackWhenPublisherFails(t *testing.T) {
+	db := setupTestDB(t)
+	cleanOutbox(t, db)
+	ctx := context.Background()
+	tm := repository.NewTransactionManager(db)
+	repo := repository.NewProductSpecificationRepo(db)
+	failing := failingPublisher{}
+	in := ports.CreateProductSpecificationInput{Name: "Atomic", ProductNumber: "P-1"}
+
+	_, err := specification.NewCreateProductSpecification(repo, failing, tm).Execute(ctx, in)
+	assert.ErrorIs(t, err, errRollback)
+	assert.Zero(t, count(t, db, &repository.ProductSpecificationModel{}, "name = ?", "Atomic"))
+
+	real := publisher.NewOutboxPublisher(db)
+	created, err := specification.NewCreateProductSpecification(repo, real, tm).Execute(ctx, in)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count(t, db, &repository.ProductSpecificationModel{}, "id = ?", created.ID))
+
+	newName := "Changed"
+	_, err = specification.NewUpdateProductSpecificationUseCase(repo, failing, tm).Execute(ctx, ports.UpdateProductSpecificationInput{ID: created.ID, Name: &newName})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Equal(t, int64(1), count(t, db, &repository.ProductSpecificationModel{}, "id = ? AND name = ?", created.ID, "Atomic"))
+
+	err = specification.NewDeleteProductSpecificationUseCase(repo, failing, tm).Execute(ctx, ports.DeleteProductSpecificationInput{ID: created.ID})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Equal(t, int64(1), count(t, db, &repository.ProductSpecificationModel{}, "id = ?", created.ID))
+}
+
+func TestOfferingUseCases_RollbackWhenPublisherFails(t *testing.T) {
+	db := setupTestDB(t)
+	cleanOutbox(t, db)
+	ctx := context.Background()
+	tm := repository.NewTransactionManager(db)
+	repo := repository.NewProductOfferingRepo(db)
+	specRepo := repository.NewProductSpecificationRepo(db)
+	failing := failingPublisher{}
+	in := ports.CreateProductOfferingInput{Name: "Atomic"}
+
+	_, err := offering.NewCreateProductOffering(repo, specRepo, failing, tm).Execute(ctx, in)
+	assert.ErrorIs(t, err, errRollback)
+	assert.Zero(t, count(t, db, &repository.ProductOfferingModel{}, "name = ?", "Atomic"))
+
+	real := publisher.NewOutboxPublisher(db)
+	created, err := offering.NewCreateProductOffering(repo, specRepo, real, tm).Execute(ctx, in)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count(t, db, &repository.ProductOfferingModel{}, "id = ?", created.ID))
+
+	newName := "Changed"
+	_, err = offering.NewUpdateProductOfferingUseCase(repo, specRepo, failing, tm).Execute(ctx, ports.UpdateProductOfferingInput{ID: created.ID, Name: &newName})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Equal(t, int64(1), count(t, db, &repository.ProductOfferingModel{}, "id = ? AND name = ?", created.ID, "Atomic"))
+
+	err = offering.NewDeleteProductOfferingUseCase(repo, failing, tm).Execute(ctx, ports.DeleteProductOfferingInput{ID: created.ID})
+	assert.ErrorIs(t, err, errRollback)
+	assert.Equal(t, int64(1), count(t, db, &repository.ProductOfferingModel{}, "id = ?", created.ID))
 }
