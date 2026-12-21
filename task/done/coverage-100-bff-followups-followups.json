@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race tests (-count=3) on debug consumer and cmd/server clean; full BFF suite 100% with broker tests run; fmt/vet/lint/standalone modules pass. Startup with a down broker already failed fatally before this PR (RPC client connect); loss exits after a 5s graceful server.Shutdown; compose has restart: unless-stopped; chart has no probes (default restartPolicy Always, backoff caps at 5min). Smoke with compose not run. Findings filed in coverage-100-bff-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T21:57:18Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with current origin/main in a throwaway worktree (removed): BFF go test -race -count=1 -p 2 -cover ./... 100% in every package incl. broker tests; check-modules-standalone.sh passes (go.work.sum touched by the run was restored). Read full diff: no go.work.sum, no humanMergePaths. Board validator clean (238 files). Debug-channel-shares-RPC-connection concern is not a blocking regression: on an RPC drop the old debug channel died permanently before too (no resubscribe), leaving a silently dead debug stream; now the BFF exits and restarts with all subscriptions restored, which is the recorded fail-fast decision, and it is filed as a follow-up (docs item) in coverage-100-bff-followups-followups-followups."
   }
 }
