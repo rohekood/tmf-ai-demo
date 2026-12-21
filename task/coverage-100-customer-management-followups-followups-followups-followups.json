@@ -1,13 +1,51 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #357 (https://github.com/rohekood/tmf-ai-demo/pull/357), parent task coverage-100-customer-management-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/customer-management",
-  "depends_on": ["coverage-100-customer-management-followups-followups-followups"],
+  "depends_on": [
+    "coverage-100-customer-management-followups-followups-followups"
+  ],
   "checklist": [
-    {"step": "pkg/rabbitmq rabbitPublisher.Close() no longer closes the channel before the connection (CloseDeadline sends connection.close only) and is now bounded at 2s; add a pkg/rabbitmq test (or comment) asserting that a normal Close with no stalled publish completes gracefully, and reconcile with the concurrent coverage-100-pkg-followups-followups edits to Close (closeErr logging, ErrClosed handling) when both land.", "done": false},
-    {"step": "services/party-management cmd/server coverage came out at 99.0% in one full run and 100.0% on rerun (same code, not touched by PR #357): a nondeterministic gap. Find the racy/unstable path and make its test deterministic.", "done": false},
-    {"step": "customer-management TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex takes ~13s (16MB stalled publish through a TCP proxy); consider a smaller payload or tighter socket buffers if it proves slow/flaky in CI.", "done": false}
+    {
+      "step": "pkg/rabbitmq rabbitPublisher.Close() no longer closes the channel before the connection (CloseDeadline sends connection.close only) and is now bounded at 2s; add a pkg/rabbitmq test (or comment) asserting that a normal Close with no stalled publish completes gracefully, and reconcile with the concurrent coverage-100-pkg-followups-followups edits to Close (closeErr logging, ErrClosed handling) when both land.",
+      "done": true
+    },
+    {
+      "step": "services/party-management cmd/server coverage came out at 99.0% in one full run and 100.0% on rerun (same code, not touched by PR #357): a nondeterministic gap. Find the racy/unstable path and make its test deterministic.",
+      "done": true
+    },
+    {
+      "step": "customer-management TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex takes ~13s (16MB stalled publish through a TCP proxy); consider a smaller payload or tighter socket buffers if it proves slow/flaky in CI.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T22:26:28Z",
+      "recorded_by": "task-worker",
+      "decision": "rabbitPublisher.Close treats amqp.ErrClosed as success and returns any other close error, matching RPCClient.Close (#361); the existing double-close test now asserts NoError. No logging was added in the publisher.",
+      "rationale": "rpc.go does not log either: it returns the non-ErrClosed error and callers log it (customer-management run logs 'Failed to close publisher'). A logger in the publisher would need a new constructor parameter and log twice. Rejected keeping Close-twice as an error: it is inconsistent with RPCClient and makes shutdown paths noisy."
+    },
+    {
+      "timestamp": "2026-12-21T22:26:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Graceful-close test uses conn.NotifyClose: a closed channel with no *amqp.Error means client-initiated connection.close/close-ok, plus a <1s bound.",
+      "rationale": "Avoids a fake AMQP server or proxy; asserts both the handshake outcome and that the 2s deadline was not needed."
+    },
+    {
+      "timestamp": "2026-12-21T22:26:28Z",
+      "recorded_by": "task-worker",
+      "decision": "party-management nondeterminism: TestRun_ShutdownTimesOutOnStuckConnection sent unfinished headers, leaving the connection in http StateNew; Shutdown treats StateNew as idle once older than 5s at whole-second resolution, so on a slow run it closed it and returned nil, skipping the 'forced to shutdown' branch. The test now sends complete headers with an undelivered Content-Length body (server-side state is Active). Reproduced the mechanism in a scratch program (partial headers: nil depending on second phase and delay; Content-Length variant: always deadline exceeded). Could not reproduce the 99.0% in the real suite (5+4 runs, GOMAXPROCS=1 included), so the link to the observed 99.0% is by reasoning; 5/5 runs at 100% after the fix.",
+      "rationale": "Only statement covered solely by a timing-dependent path. Rejected lengthening the sleep, which does not remove the race."
+    },
+    {
+      "timestamp": "2026-12-21T22:26:28Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management stalled-publish test: payload 16MB to 1MB, proxy accepted sockets get a 4KB receive buffer, and outboxStopTimeout (already a test-overridable var) is set to 300ms. Test time 13s to about 5s.",
+      "rationale": "Most of the 13s was run waiting the 5s outboxStopTimeout on the stuck worker before the close that unsticks it. It still stalls: the test asserts that the publisher close failed on the socket deadline ('Failed to close publisher'). Remaining ~5s is container-backed setup (~2s), 0.5s stall wait, 1s shutdown sleep and the 2s close deadline."
+    }
   ]
 }

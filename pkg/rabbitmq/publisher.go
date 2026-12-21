@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -126,6 +127,13 @@ const closeTimeout = 2 * time.Second
 // connection's write lock, so a graceful channel close would block behind it forever.
 // CloseDeadline sets a deadline on the socket, which fails the stalled write and lets the
 // close finish.
+//
+// Like RPCClient.Close, it treats an already-closed connection (amqp.ErrClosed) as success, so
+// closing twice, or after the broker dropped the connection, is not a failure; any other close
+// error is returned to the caller.
 func (p *rabbitPublisher) Close() error {
-	return p.conn.CloseDeadline(time.Now().Add(closeTimeout))
+	if err := p.conn.CloseDeadline(time.Now().Add(closeTimeout)); !errors.Is(err, amqp.ErrClosed) {
+		return err
+	}
+	return nil
 }

@@ -124,7 +124,7 @@ func TestPublisher_PublishAfterCloseFails(t *testing.T) {
 
 	assert.Error(t, pub.Publish(context.Background(), "ex", "key", "x"))
 	assert.Error(t, pub.PublishToQueue(context.Background(), "q", "c", "x"))
-	assert.Error(t, pub.Close(), "closing twice reports the already-closed connection")
+	assert.NoError(t, pub.Close(), "closing twice is idempotent: an already-closed connection is not a failure")
 }
 
 func TestNewPublisher_ConnectionErrors(t *testing.T) {
@@ -168,4 +168,29 @@ func TestPublisher_SharedConnectionStaysOpenOnPublisherUse(t *testing.T) {
 	body, _ := json.Marshal("x")
 	require.NoError(t, pub.PublishToQueue(context.Background(), uniq("q.nowhere"), "c", string(body)))
 	assert.False(t, conn.IsClosed())
+}
+
+// A Close with nothing stalled must be the graceful connection.close/close-ok handshake: it
+// returns nil quickly (well inside closeTimeout) and the connection reports a client-initiated
+// close (NotifyClose delivers no *amqp.Error).
+func TestPublisher_CloseWithoutStalledPublishIsGraceful(t *testing.T) {
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	closed := conn.NotifyClose(make(chan *amqp.Error, 1))
+
+	pub, err := rabbitmq.NewPublisherWithConnection(conn)
+	require.NoError(t, err)
+	require.NoError(t, pub.Publish(context.Background(), "", "no.such.queue", map[string]string{"k": "v"}))
+
+	start := time.Now()
+	require.NoError(t, pub.Close())
+	assert.Less(t, time.Since(start), time.Second, "a graceful close must not wait out the 2s deadline")
+	assert.True(t, conn.IsClosed())
+
+	select {
+	case e, ok := <-closed:
+		assert.False(t, ok, "closed channel without an error value means close-ok, got %v", e)
+	case <-time.After(waitFor):
+		t.Fatal("connection never reported closing")
+	}
 }

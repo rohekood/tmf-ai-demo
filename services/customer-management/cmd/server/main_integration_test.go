@@ -510,6 +510,11 @@ func newStallProxy(t *testing.T, target string) *stallProxy {
 			if err != nil {
 				return
 			}
+			// A tiny receive buffer keeps the proxy's own buffering small, so a modest payload is
+			// enough to stall the publisher's write.
+			if tc, ok := c.(*net.TCPConn); ok {
+				_ = tc.SetReadBuffer(4096)
+			}
 			up, err := net.Dial("tcp", target)
 			if err != nil {
 				_ = c.Close()
@@ -577,6 +582,11 @@ func (p *freezingPublisher) Publish(ctx context.Context, exchange, routingKey st
 // deadline and is logged).
 func TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex(t *testing.T) {
 	logs := captureDefaultLogs(t)
+	// The outbox worker is stuck in the stalled write, so run's wait for it only ends at this
+	// timeout (the close that unsticks it runs afterwards); shorten it from the 5s default.
+	oldTimeout := outboxStopTimeout
+	outboxStopTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { outboxStopTimeout = oldTimeout })
 
 	u, err := url.Parse(rabbitURL)
 	require.NoError(t, err)
@@ -593,8 +603,9 @@ func TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex(t *testi
 		pub.Publisher = real
 		return pub, err
 	}
-	// A payload far larger than the socket buffers, so the write blocks once the proxy stops reading.
-	big := strings.Repeat("x", 16<<20)
+	// A payload larger than the (tiny, see newStallProxy) receive window plus the client's send
+	// buffer, so the write blocks once the proxy stops reading.
+	big := strings.Repeat("x", 1<<20)
 	d.dbDial = func(dsn string) (*gorm.DB, error) {
 		// Silent: the default logger would print the whole payload.
 		db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{Logger: gormLogger.Discard})
