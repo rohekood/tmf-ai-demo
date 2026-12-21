@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. index.css (imported in main.tsx) holds an identical .sr-only rule; only consumer is Sidebar.tsx. No overlap with PR #353 in QualifyPage.tsx (its only merge-tree conflict is tests/e2e/e2e_test.go, pre-existing, not touched here). Smoke (headless-shell 1260, VITE_DEV_LOCAL_AUTH dev server): sidebar expanded/collapsed and qualify page/results have zero axe violations, no console errors; collapsed .sr-only brand computes to 1px clipped box; status <p> renders role=status aria-atomic without aria-live."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:38:05Z",
+    "verdict": "merge",
+    "notes": "Read full diff (Sidebar.css duplicate .sr-only removed; identical rule confirmed in index.css, sole consumer Sidebar.tsx; QualifyPage aria-live dropped, role=status+aria-atomic kept, test updated). Viewed reviewer qualify.png: renders fully (not blank). Trial-merged with origin/main in throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn build ok. No go.work.sum or humanMergePaths touched. Board validator run."
   }
 }
