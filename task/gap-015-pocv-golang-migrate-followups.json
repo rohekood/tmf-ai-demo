@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:43:03Z",
@@ -67,5 +67,11 @@
       "decision": "Folded in coverage-100-pocv-followups-followups: TestRun_StartsAndShutdownsCleanly derives the latest version from the migration files and requires version == latest and not dirty; migrate_test.go does the same from the embedded FS. That task's item is ticked with a note, but the task is NOT moved to done/ or closed here.",
       "rationale": "Harness rules: closed means reviewed and accepted, and only a reviewer closes a task; this PR's own review will see the change. Rejected: closing it myself."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-015-pocv-golang-migrate-followups",
+    "pr_number": 315,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/315",
+    "pushed_at": "2026-12-21T12:43:30Z"
+  }
 }
