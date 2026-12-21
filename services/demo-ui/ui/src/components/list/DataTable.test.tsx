@@ -55,6 +55,13 @@ describe('DataTable', () => {
         expect(screen.queryByRole('table')).toBeNull();
     });
 
+    it('keeps "Failed to load" as an alert for a 404 on a list endpoint', () => {
+        const notFound = Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } });
+        render(<Harness data={rows} error={notFound} />);
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load things: Request failed with status code 404');
+        expect(screen.queryByRole('status')).toBeNull();
+    });
+
     it('shows the empty slot when there are no rows', () => {
         render(<Harness data={[]} />);
         expect(screen.getByText('Nothing here')).toBeInTheDocument();

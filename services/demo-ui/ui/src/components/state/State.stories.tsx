@@ -17,6 +17,8 @@ type Story = StoryObj<typeof meta>;
 export const LoadingPage: Story = { render: () => <LoadingState subject="catalog" /> };
 export const LoadingCard: Story = { render: () => <LoadingState subject="customers" variant="card" /> };
 
+export const LoadingBare: Story = { render: () => <LoadingState variant="bare" /> };
+
 export const ErrorPage: Story = {
     render: () => (
         <ErrorState subject="catalog" error={new Error('Request failed with status code 500')}>

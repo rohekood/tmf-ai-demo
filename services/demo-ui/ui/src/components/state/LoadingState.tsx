@@ -6,7 +6,7 @@ import './State.css';
 export interface LoadingStateProps {
     /** What is loading, e.g. "catalog"; rendered as "Loading catalog...". Omit for "Loading...". */
     subject?: string;
-    /** `card` fills a list card; `page` fills a detail/edit page. */
+    /** See `StateVariant`. */
     variant?: StateVariant;
 }
 

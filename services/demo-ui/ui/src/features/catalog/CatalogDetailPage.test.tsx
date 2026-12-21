@@ -85,6 +85,20 @@ describe('CatalogDetailPage', () => {
         expect(screen.getByText('Catalog not found')).toBeInTheDocument();
     });
 
+    it('renders a 404 as a not-found status with the Back link, not an alert', () => {
+        vi.mocked(api.useCatalog).mockReturnValue({
+            data: undefined,
+            isLoading: false,
+            error: Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } }),
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        renderComponent();
+
+        expect(screen.getByRole('status')).toHaveTextContent('Catalog not found');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('link', { name: 'Back to Catalogs' })).toHaveAttribute('href', '/catalog/catalogs');
+    });
+
     it('shows an error message when the query fails', () => {
         vi.mocked(api.useCatalog).mockReturnValue({
             data: undefined,

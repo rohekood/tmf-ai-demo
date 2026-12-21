@@ -21,7 +21,7 @@ export interface DataTableProps<T> {
  * a row-count footer. The first matching state wins, in that order.
  */
 export function DataTable<T>({ table, isLoading, error, subject, empty }: DataTableProps<T>) {
-    if (error) return <ErrorState subject={subject} error={error} variant="card" />;
+    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;
     if (rows.length === 0) return <>{empty}</>;

@@ -16,6 +16,14 @@ describe('LoadingState', () => {
         expect(container.querySelector('svg')).toHaveAttribute('width', '24');
     });
 
+    it('renders the bare variant without card chrome', () => {
+        const { container } = render(<LoadingState variant="bare" />);
+        const el = screen.getByRole('status');
+        expect(el).toHaveClass('state', 'state-bare');
+        expect(el).not.toHaveClass('card');
+        expect(container.querySelector('svg')).toHaveAttribute('width', '32');
+    });
+
     it('uses a larger spinner for the page variant', () => {
         const { container } = render(<LoadingState subject="party" />);
         expect(container.querySelector('svg')).toHaveAttribute('width', '32');

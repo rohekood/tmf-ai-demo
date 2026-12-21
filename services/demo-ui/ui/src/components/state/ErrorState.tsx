@@ -4,7 +4,7 @@ import { errorMessage, isNotFound, stateClassName, type LoadError, type StateVar
 import './State.css';
 
 interface ErrorStateBaseProps {
-    /** `card` fills a list card; `page` fills a detail/edit page. */
+    /** See `StateVariant`. */
     variant?: StateVariant;
     /** Optional recovery action, e.g. a "Back to ..." link. Rendered outside the live region. */
     children?: ReactNode;
@@ -15,6 +15,8 @@ interface LoadErrorProps extends ErrorStateBaseProps {
     subject: string;
     /** The load error; when absent, or an HTTP 404, the state reads "<Subject> not found". */
     error?: LoadError | null;
+    /** Treat an HTTP 404 as "not found" (default). Lists pass false: a 404 there is a failure. */
+    mapNotFound?: boolean;
     message?: undefined;
 }
 
@@ -23,17 +25,18 @@ interface MessageErrorProps extends ErrorStateBaseProps {
     message: string;
     subject?: undefined;
     error?: undefined;
+    mapNotFound?: undefined;
 }
 
 export type ErrorStateProps = LoadErrorProps | MessageErrorProps;
 
-export function ErrorState({ subject, error, message, variant = 'page', children }: ErrorStateProps) {
+export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', children }: ErrorStateProps) {
     // A real failure is announced assertively; "not found" is informational.
-    const role = message === undefined && isNotFound(error) ? 'status' : 'alert';
+    const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
         <div className={stateClassName('error', variant)}>
             {variant === 'page' && <AlertCircle size={48} className="state-error-icon" aria-hidden="true" />}
-            <p role={role}>{message ?? errorMessage(subject, error)}</p>
+            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound)}</p>
             {children}
         </div>
     );
