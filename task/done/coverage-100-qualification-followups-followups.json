@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from coverage-100-qualification-followups review",
+  "description": "Non-blocking findings from the review of task coverage-100-qualification-followups (PR #326, https://github.com/rohekood/tmf-ai-demo/pull/326).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "coverage-100-qualification-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestMain_StopsOnSigterm (services/qualification/cmd/server/main_test.go:~486): the 'done' (main returned early) branch of the signaller select is not exercised by any test; with the fake broker main only returns early on a setup failure. Add a small test (or extract the signaller into a helper) that proves the signaller exits without sending SIGTERM when main fails early.",
+      "done": true
+    },
+    {
+      "step": "services/qualification/cmd/mock-inventory/main.go:~89-104: order-domain setup errors are returned, but the RPC consumer goroutine serveInventory is already started before they happen; on early return it is left running until the deferred ch.Close ends msgs. Consider declaring the order-domain topology before starting serveInventory (fail before any goroutine starts).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T22:58:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: extracted the test's signaller loop into signalWhenReady(ctx, done, ready, send) and tested its three exits. Item 2: moved the order-domain topology and both Consume calls before starting either serve goroutine.",
+      "rationale": "Starting both goroutines only after all setup steps succeed means no failure point follows a started consumer (also covers the second Consume failing), which is stronger than only reordering the topology. Rejected: stopping the goroutine on return via a stop channel, as more machinery for the same effect."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-qualification-followups-followups",
+    "pr_number": 391,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/391",
+    "pushed_at": "2026-12-21T22:58:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:02:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/391",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification 100% (-race -count=1 -p 2), gofmt/vet/golangci-lint clean, standalone modules ok, e2e Test1/2 pass. Early-return test and signaller tests stable at -count=10 -race. Reorder only moves Consume/log later; queues/bindings unchanged; e2e waits on the log line which now means fully set up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:14:03Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main (already up to date) in a throwaway worktree. Per-module qualification go test -race -count=1 -p 2 -cover: all 100% (no failures, e2e passed), gofmt -l empty, check-modules-standalone.sh ok. mock-inventory reorder: both Consume calls and goroutine starts come after all setup, new early-return test covers each failure step; signalWhenReady tests cover ready/done/ctx exits. No go.work.sum or humanMergePaths in diff."
+  }
+}

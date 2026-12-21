@@ -75,16 +75,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
-	msgs, err := ch.Consume(q.Name, "", false, false, false, false, nil)
-	if err != nil {
-		return err
-	}
-
-	logger.Info("Mock Inventory Started. Waiting for RPC queries...")
-
-	go serveInventory(ch, msgs, logger)
-
-	// Handle Inventory Reservation (Order Domain)
+	// Declare the order-domain topology before consuming anything, and start the
+	// serving goroutines only once every setup step succeeded: an early return
+	// then leaves no consumer running.
 	exchangeOrder := "ex.domain.order"
 	if err := ch.ExchangeDeclare(exchangeOrder, "topic", true, false, false, false, nil); err != nil {
 		return fmt.Errorf("declare order exchange: %w", err)
@@ -104,11 +97,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("bind release command: %w", err)
 	}
 
+	msgs, err := ch.Consume(q.Name, "", false, false, false, false, nil)
+	if err != nil {
+		return err
+	}
+
 	msgsOrder, err := ch.Consume(qOrder.Name, "", false, false, false, false, nil)
 	if err != nil {
 		return fmt.Errorf("consume order queue: %w", err)
 	}
 
+	logger.Info("Mock Inventory Started. Waiting for RPC queries...")
+
+	go serveInventory(ch, msgs, logger)
 	go serveReservations(ch, exchangeOrder, msgsOrder, logger)
 
 	<-ctx.Done()

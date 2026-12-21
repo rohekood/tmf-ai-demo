@@ -455,6 +455,52 @@ func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	}
 }
 
+// signalWhenReady polls ready every 10ms and calls send once it reports true.
+// It gives up without sending when ctx ends (test over or timed out) or done is
+// closed (main returned early, e.g. broker not ready).
+func signalWhenReady(ctx context.Context, done <-chan struct{}, ready func() bool, send func()) {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for !ready() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+			return
+		case <-tick.C:
+		}
+	}
+	send()
+}
+
+func TestSignalWhenReady(t *testing.T) {
+	t.Run("sends once ready", func(t *testing.T) {
+		var polls, sent int
+		signalWhenReady(context.Background(), make(chan struct{}), func() bool { polls++; return polls > 2 }, func() { sent++ })
+		if sent != 1 {
+			t.Fatalf("sent = %d, want 1", sent)
+		}
+	})
+	t.Run("stops without sending when main returned early", func(t *testing.T) {
+		done := make(chan struct{})
+		close(done)
+		sent := false
+		signalWhenReady(context.Background(), done, func() bool { return false }, func() { sent = true })
+		if sent {
+			t.Fatal("signal sent although main had returned")
+		}
+	})
+	t.Run("stops without sending when the context ends", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		sent := false
+		signalWhenReady(ctx, make(chan struct{}), func() bool { return false }, func() { sent = true })
+		if sent {
+			t.Fatal("signal sent after the context ended")
+		}
+	})
+}
+
 func TestMain_StopsOnSigterm(t *testing.T) {
 	codes := swapExit(t)
 	f := &fakes{}
@@ -477,18 +523,7 @@ func TestMain_StopsOnSigterm(t *testing.T) {
 
 	go func() {
 		defer close(signalled)
-		tick := time.NewTicker(10 * time.Millisecond)
-		defer tick.Stop()
-		for !f.ready() {
-			select {
-			case <-ctx.Done(): // test over or timed out
-				return
-			case <-done: // main returned early, e.g. broker not ready
-				return
-			case <-tick.C:
-			}
-		}
-		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		signalWhenReady(ctx, done, f.ready, func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) })
 	}()
 
 	go func() { main(); close(done) }()
