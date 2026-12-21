@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from party-management-listener-closed-channel review",
   "description": "Non-blocking findings from the review of PR #307 (https://github.com/rohekood/tmf-ai-demo/pull/307) for task party-management-listener-closed-channel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Fix the load-dependent flake in services/party-management internal/transport/rabbitmq TestListener_MessageProcessing (listener_extended_test.go): the ReplyTo 'amq.rabbitmq.reply-to' publish without a consumer makes the broker close the publisher channel (406), so later publishes intermittently fail with 'channel/connection is not open' (seen once under -race -p 2; passes alone on main and the PR). Publish the invalid-command case on its own channel or consume direct reply-to.",
-      "done": false
+      "done": true
     },
     {
       "step": "run() in party-management cmd/server still returns nil when the HTTP server fails (ListenAndServe error), so the process exits 0 and the orchestrator will not restart it; make it return the error like the listener path, with a test (noted as out of scope by the worker).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:25:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the flake by consuming amq.rabbitmq.reply-to (auto-ack) on the publisher channel before publishing and asserting the error reply arrives; fixed run() by sending ListenAndServe errors on a channel selected alongside the listener error.",
+      "rationale": "Consuming direct reply-to keeps one channel and also proves the reply branch; a separate channel would hide the 406 rather than fix it. The existing integration test TestRun_HTTPServerFailureStopsService (occupied port) asserted NoError, so it was updated to require the error instead of adding a duplicate unit test."
     }
   ]
 }
