@@ -81,8 +81,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                     visitors only see the public Check Availability entry. */}
                 {isAuthenticated && (
                     <>
-                        <div className="sidebar-nav-section">
-                            {!collapsed && <h3 className="sidebar-nav-title">Management</h3>}
+                        <div className="sidebar-nav-section" role="group" aria-labelledby={collapsed ? undefined : "sidebar-section-management"} aria-label={collapsed ? "Management" : undefined}>
+                            {!collapsed && <div id="sidebar-section-management" className="sidebar-nav-title">Management</div>}
                             <NavItem
                                 onNavigate={onClose}
                                 to="/parties"
@@ -99,8 +99,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                             />
                         </div>
 
-                        <div className="sidebar-nav-section">
-                            {!collapsed && <h3 className="sidebar-nav-title">Product Catalog</h3>}
+                        <div className="sidebar-nav-section" role="group" aria-labelledby={collapsed ? undefined : "sidebar-section-catalog"} aria-label={collapsed ? "Product Catalog" : undefined}>
+                            {!collapsed && <div id="sidebar-section-catalog" className="sidebar-nav-title">Product Catalog</div>}
                             <NavItem
                                 onNavigate={onClose}
                                 to="/catalog/catalogs"
@@ -133,8 +133,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                     </>
                 )}
 
-                <div className="sidebar-nav-section">
-                    {!collapsed && <h3 className="sidebar-nav-title">Ordering</h3>}
+                <div className="sidebar-nav-section" role="group" aria-labelledby={collapsed ? undefined : "sidebar-section-ordering"} aria-label={collapsed ? "Ordering" : undefined}>
+                    {!collapsed && <div id="sidebar-section-ordering" className="sidebar-nav-title">Ordering</div>}
                     <NavItem
                                 onNavigate={onClose}
                         to="/order/qualify"
@@ -155,8 +155,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                 </div>
 
                 {isAuthenticated && (
-                    <div className="sidebar-nav-section">
-                        {!collapsed && <h3 className="sidebar-nav-title">Developer</h3>}
+                    <div className="sidebar-nav-section" role="group" aria-labelledby={collapsed ? undefined : "sidebar-section-developer"} aria-label={collapsed ? "Developer" : undefined}>
+                        {!collapsed && <div id="sidebar-section-developer" className="sidebar-nav-title">Developer</div>}
                         <NavItem
                                 onNavigate={onClose}
                             to="/debug"

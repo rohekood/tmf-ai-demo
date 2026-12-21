@@ -92,3 +92,25 @@ describe('Sidebar', () => {
         });
     });
 });
+
+describe('Sidebar section titles', () => {
+    it('are not headings (the outline starts at the page h1) and label their nav groups', () => {
+        render(
+            <MemoryRouter>
+                <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
+            </MemoryRouter>
+        );
+        expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
+        expect(screen.getByRole('group', { name: 'Ordering' })).toContainElement(screen.getByRole('link', { name: /Check Availability/i }));
+    });
+
+    it('names the groups with aria-label when collapsed (no title is rendered)', () => {
+        render(
+            <MemoryRouter>
+                <Sidebar collapsed mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
+            </MemoryRouter>
+        );
+        expect(screen.queryByText('Ordering')).not.toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Ordering' })).toContainElement(screen.getByRole('link', { name: /Check Availability/i }));
+    });
+});

@@ -1,0 +1,82 @@
+{
+  "title": "Follow-ups from ui-005-icon-button-accessible-names-followups review",
+  "description": "Non-blocking findings from the review of task ui-005-icon-button-accessible-names-followups (PR #308, https://github.com/rohekood/tmf-ai-demo/pull/308). All in services/demo-ui/ui.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/customers/components, services/demo-ui/ui/src/features/catalog, services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-005-icon-button-accessible-names-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CatalogEditForm.tsx (lines 95, 135) and CategoryEditPage.tsx (49, 89, 126) still use h3 section headings directly under the page h1 (h1 to h3 heading-order jump, same defect fixed on party/offering forms); change to h2 with the CSS selectors extended, and run axe on catalog-edit and category-edit",
+      "done": true
+    },
+    {
+      "step": "CategoryPicker.tsx keeps h3 for its own title, which is correct under the h2 in OfferingEditForm but sits under an h3 in CatalogEditForm; re-check heading order after the CatalogEditForm change",
+      "done": true
+    },
+    {
+      "step": "eslint-plugin-jsx-a11y ^6.10.2 declares an eslint ^9 peer while the repo uses eslint 10 (yarn peer warning, works at runtime); add a yarn packageExtensions/peer note or bump when upstream supports eslint 10",
+      "done": true
+    },
+    {
+      "step": "The sidebar section titles (Management, Product Catalog, Ordering, Developer) are h3 and precede the page h1 on every page; make them non-heading or lower-level so the document outline starts at h1 (axe passes today, so low priority)",
+      "done": true
+    },
+    {
+      "step": "Party form text inputs are named only by placeholder and not label/htmlFor (axe does not flag them); add label association",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:03:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: silence the eslint-plugin-jsx-a11y peer warning with a yarn logFilters entry that uses only `pattern` (\"*eslint is listed by your project*eslint-plugin-jsx-a11y*\", level discard) plus a comment in .yarnrc.yml; no packageExtensions entry, yarn.lock unchanged.",
+      "rationale": "packageExtensions can only add missing peerDependencies, not widen the ^9 range the plugin already declares. Bumping is impossible (6.10.2 is the latest). Round 1 review found that a `code: YN0060` key makes Yarn discard every YN0060 warning (hiding three unrelated vitest ones); `code` was dropped. Verified by forced re-resolution: only the eslint warning disappears, the 3 vitest warnings still print. Remove when upstream supports eslint 10."
+    },
+    {
+      "timestamp": "2026-12-21T13:03:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: sidebar section titles became div.sidebar-nav-title inside a role=group wrapper with aria-labelledby (unset when collapsed, as the title is not rendered); .sidebar-nav-title gets line-height: 1.2 to match the removed h3 rule.",
+      "rationale": "Keeps the grouping for screen readers without a heading before the page h1. Rejected role=presentation (drops the group name). Computed style and box of the div were verified identical to the old h3 in the browser."
+    },
+    {
+      "timestamp": "2026-12-21T13:03:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5: gave each repeated party-form text input a label[htmlFor] with an index-suffixed id; the related-party Party label (custom picker widget, no single control) names a role=group wrapper through aria-labelledby.",
+      "rationale": "Placeholders stay as hints. A for= pointing at a non-labelable picker would be invalid."
+    },
+    {
+      "timestamp": "2026-12-21T13:03:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 2: h3 became h2 in CatalogEditForm and CategoryEditPage; no CSS change was needed because .form-section h2 already shares the h3 rule in PartyFormPage.css (both pages import it). CategoryPicker keeps its h3, which now sits under h2 sections in all parents.",
+      "rationale": "Verified by a unit test with the real picker (h1,h2,h2,h3) and by axe in the browser."
+    },
+    {
+      "timestamp": "2026-12-21T13:11:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 1 rework also fixed the two filed follow-ups (collapsed sidebar groups now get aria-label from the section name; PartyPicker group wrapper reindented) in this PR, and the now-empty follow-ups task file was deleted.",
+      "rationale": "Both were tiny and in files already touched; avoids another PR. Chose aria-label when collapsed over dropping role=group, to keep group semantics. Deleted instead of closed: a closed task cannot depend on this still-open task, and both items are recorded here and in the PR."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-005-icon-button-accessible-names-followups-followups",
+    "pr_number": 327,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/327",
+    "pushed_at": "2026-12-21T13:03:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:15:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/327",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Re-resolved in a scratch copy: with the pattern-only filter only the eslint/jsx-a11y YN0060 is hidden and the 3 vitest warnings still print (without the filter all 4 print); yarn install --immutable passes, yarn.lock unchanged. Collapsed sidebar groups get aria-label (test names the group Ordering with no title rendered). PartyFormPage reindent is whitespace-only (git diff -w empty). Both deleted follow-up items are done in this PR and recorded as a decision. Coverage gate ui 100%, yarn lint, lint:classes, build green; mergeable (UNSTABLE = CI pending, not DIRTY). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:18:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head with current origin/main in a throwaway worktree: clean, no conflicts. There: yarn install --immutable (root and ui), scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build all green; validate_tasks.py no violations. Read the .yarnrc.yml diff: pattern-only logFilter, no code key. Diff has no go.work.sum, root yarn.lock or humanMergePaths files. Skimmed Sidebar, CategoryEditPage, PartyFormPage (-w diff is 27/13 lines of real label changes). Throwaway worktree removed."
+  }
+}

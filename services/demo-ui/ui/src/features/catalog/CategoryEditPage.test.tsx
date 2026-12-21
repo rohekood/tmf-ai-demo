@@ -128,3 +128,13 @@ describe('CategoryEditPage', () => {
         expect(container.querySelector('.spin')).toBeInTheDocument();
     });
 });
+
+describe('CategoryEditPage heading order', () => {
+    it('uses h2 section headings under the page h1 and no h3', () => {
+        setup();
+        renderNew();
+        expect(screen.getAllByRole('heading').map((h) => h.tagName)).toEqual(['H1', 'H2', 'H2', 'H2']);
+        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Basic Information', 'Hierarchy', 'Validity Period']);
+        expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
+    });
+});

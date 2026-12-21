@@ -426,8 +426,9 @@ export default function PartyFormPage() {
                                             </select>
                                         </div>
                                         <div className="form-group">
-                                            <label>Value</label>
+                                            <label htmlFor={`contact-medium-value-${index}`}>Value</label>
                                             <input
+                                                id={`contact-medium-value-${index}`}
                                                 type="text"
                                                 value={contact.value || ''}
                                                 onChange={(e) => {
@@ -473,8 +474,9 @@ export default function PartyFormPage() {
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group">
-                                            <label>ID Type</label>
+                                            <label htmlFor={`identification-type-${index}`}>ID Type</label>
                                             <input
+                                                id={`identification-type-${index}`}
                                                 type="text"
                                                 value={ident.identificationType || ''}
                                                 onChange={(e) => {
@@ -486,8 +488,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>ID Number</label>
+                                            <label htmlFor={`identification-number-${index}`}>ID Number</label>
                                             <input
+                                                id={`identification-number-${index}`}
                                                 type="text"
                                                 value={ident.identificationId || ''}
                                                 onChange={(e) => {
@@ -533,8 +536,9 @@ export default function PartyFormPage() {
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group">
-                                            <label>Certificate Number</label>
+                                            <label htmlFor={`tax-exemption-certificate-${index}`}>Certificate Number</label>
                                             <input
+                                                id={`tax-exemption-certificate-${index}`}
                                                 type="text"
                                                 value={ex.certificateNumber || ''}
                                                 onChange={(e) => {
@@ -546,8 +550,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>Jurisdiction</label>
+                                            <label htmlFor={`tax-exemption-jurisdiction-${index}`}>Jurisdiction</label>
                                             <input
+                                                id={`tax-exemption-jurisdiction-${index}`}
                                                 type="text"
                                                 value={ex.issuingJurisdiction || ''}
                                                 onChange={(e) => {
@@ -609,8 +614,9 @@ export default function PartyFormPage() {
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group">
-                                            <label>System ID</label>
+                                            <label htmlFor={`external-reference-system-${index}`}>System ID</label>
                                             <input
+                                                id={`external-reference-system-${index}`}
                                                 type="text"
                                                 value={ref.externalSystemId || ''}
                                                 onChange={(e) => {
@@ -622,8 +628,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>Reference ID</label>
+                                            <label htmlFor={`external-reference-id-${index}`}>Reference ID</label>
                                             <input
+                                                id={`external-reference-id-${index}`}
                                                 type="text"
                                                 value={ref.externalReference || ''}
                                                 onChange={(e) => {
@@ -669,8 +676,9 @@ export default function PartyFormPage() {
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group">
-                                            <label>Name</label>
+                                            <label htmlFor={`attachment-name-${index}`}>Name</label>
                                             <input
+                                                id={`attachment-name-${index}`}
                                                 type="text"
                                                 value={att.name || ''}
                                                 onChange={(e) => {
@@ -682,8 +690,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>URL</label>
+                                            <label htmlFor={`attachment-url-${index}`}>URL</label>
                                             <input
+                                                id={`attachment-url-${index}`}
                                                 type="text"
                                                 value={att.url || ''}
                                                 onChange={(e) => {
@@ -695,8 +704,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>Mime Type</label>
+                                            <label htmlFor={`attachment-mime-${index}`}>Mime Type</label>
                                             <input
+                                                id={`attachment-mime-${index}`}
                                                 type="text"
                                                 value={att.mimeType || ''}
                                                 onChange={(e) => {
@@ -742,35 +752,38 @@ export default function PartyFormPage() {
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group form-group--full">
-                                            <label>Party</label>
-                                            <PartyPicker
-                                                value={rel.relatedPartyId ? {
-                                                    id: rel.relatedPartyId,
-                                                    name: rel.relatedPartyName
-                                                } : null}
-                                                onChange={(party) => {
-                                                    const newRels = [...form.relatedParties];
-                                                    if (party) {
-                                                        newRels[index] = {
-                                                            ...newRels[index],
-                                                            relatedPartyId: party.id,
-                                                            relatedPartyName: getPartyDisplayName(party)
-                                                        };
-                                                    } else {
-                                                        newRels[index] = {
-                                                            ...newRels[index],
-                                                            relatedPartyId: '',
-                                                            relatedPartyName: ''
-                                                        };
-                                                    }
-                                                    setForm((prev) => ({ ...prev, relatedParties: newRels }));
-                                                }}
-                                                placeholder="Select related party..."
-                                            />
+                                            <label id={`related-party-label-${index}`}>Party</label>
+                                            <div role="group" aria-labelledby={`related-party-label-${index}`}>
+                                                <PartyPicker
+                                                    value={rel.relatedPartyId ? {
+                                                        id: rel.relatedPartyId,
+                                                        name: rel.relatedPartyName
+                                                    } : null}
+                                                    onChange={(party) => {
+                                                        const newRels = [...form.relatedParties];
+                                                        if (party) {
+                                                            newRels[index] = {
+                                                                ...newRels[index],
+                                                                relatedPartyId: party.id,
+                                                                relatedPartyName: getPartyDisplayName(party)
+                                                            };
+                                                        } else {
+                                                            newRels[index] = {
+                                                                ...newRels[index],
+                                                                relatedPartyId: '',
+                                                                relatedPartyName: ''
+                                                            };
+                                                        }
+                                                        setForm((prev) => ({ ...prev, relatedParties: newRels }));
+                                                    }}
+                                                    placeholder="Select related party..."
+                                                />
+                                            </div>
                                         </div>
                                         <div className="form-group">
-                                            <label>Role</label>
+                                            <label htmlFor={`related-party-role-${index}`}>Role</label>
                                             <input
+                                                id={`related-party-role-${index}`}
                                                 type="text"
                                                 value={rel.role || ''}
                                                 onChange={(e) => {
@@ -782,8 +795,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>Permissions (comma separated)</label>
+                                            <label htmlFor={`related-party-permissions-${index}`}>Permissions (comma separated)</label>
                                             <input
+                                                id={`related-party-permissions-${index}`}
                                                 type="text"
                                                 value={rel.permissions?.join(', ') || ''}
                                                 onChange={(e) => {

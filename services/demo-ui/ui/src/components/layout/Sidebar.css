@@ -68,6 +68,7 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: #64748b;
+    line-height: 1.2;
     padding: 0 0.75rem;
     margin: 0 0 0.5rem 0;
 }
