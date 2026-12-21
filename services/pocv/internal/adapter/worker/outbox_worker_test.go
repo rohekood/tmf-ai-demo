@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/repository"
 
 	"gorm.io/driver/sqlite"
@@ -157,4 +158,40 @@ func TestOutboxWorker_DBError(t *testing.T) {
 
 func (m *mockPublisher) PublishToQueue(ctx context.Context, exchange string, queue string, body any) error {
 	return nil
+}
+
+// The headers stored in the outbox must be re-attached to the publish context under the typed
+// rabbitmq keys, which is where the publisher looks them up (plain string keys are invisible).
+func TestOutboxWorker_RelaysStoredHeadersUnderRabbitMQKeys(t *testing.T) {
+	db := setupTestDB(t)
+	if err := db.Create(&repository.OutboxEventModel{
+		ID:        [16]byte{9},
+		Topic:     "test.topic.headers",
+		Payload:   []byte(`{"k": "v"}`),
+		Headers:   []byte(`{"user": "alice", "Authorization": "Bearer tok", "X-Correlation-ID": "corr-1"}`),
+		Status:    repository.StatusPending,
+		CreatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var got context.Context
+	pub := &mockPublisher{publish: func(ctx context.Context, _, _ string, _ any) error {
+		got = ctx
+		return nil
+	}}
+	NewOutboxWorker(db, pub, "ex").processBatch(context.Background())
+
+	if got == nil {
+		t.Fatal("event was not published")
+	}
+	if v, _ := got.Value(rabbitmq.ContextKeyUser).(string); v != "alice" {
+		t.Errorf("user header = %q, want alice", v)
+	}
+	if v, _ := got.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)).(string); v != "Bearer tok" {
+		t.Errorf("authorization header = %q, want Bearer tok", v)
+	}
+	if v, _ := got.Value(rabbitmq.Key("X-Correlation-ID")).(string); v != "corr-1" {
+		t.Errorf("correlation header = %q, want corr-1", v)
+	}
 }

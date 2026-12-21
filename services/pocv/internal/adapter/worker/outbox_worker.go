@@ -65,7 +65,7 @@ func (w *OutboxWorker) publishEvent(ctx context.Context, evt *repository.OutboxE
 		var headers map[string]string
 		if err := json.Unmarshal(evt.Headers, &headers); err == nil {
 			for k, v := range headers {
-				pubCtx = context.WithValue(pubCtx, k, v) //nolint:staticcheck
+				pubCtx = context.WithValue(pubCtx, rabbitmq.Key(k), v)
 			}
 		}
 	}
