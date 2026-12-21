@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-shopping-cart-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-shopping-cart-followups-followups (PR #320, https://github.com/rohekood/tmf-ai-demo/pull/320).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:12:16Z",
@@ -31,5 +30,12 @@
     "pr_number": 358,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/358",
     "pushed_at": "2026-12-21T14:12:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:14:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/358",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs annotations verified against code (AddItemUseCase, CartRepository.AddItem, cart_repo.go, outbox_model.go gone; HandleUpdatePrice/UpdatePriceUseCase/EvtCartSessionPriced remain). No bare PENDING/PUBLISHED literals left in shopping-cart non-test code except the gorm tag, guarded by the reflection test. Shopping-cart tests -race 100% with DB tests run; gofmt/vet/golangci-lint/standalone-modules pass; no go.work.sum in diff. Non-blocking: test files still use bare literals (intentional pins)."
   }
 }
