@@ -1,7 +1,7 @@
 dependencies:
 - name: bff
   repository: file://../bff
-  version: 0.2.1
+  version: 0.3.0
 - name: customer-management
   repository: file://../customer-management
   version: 0.1.0
@@ -23,5 +23,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.1.0
-digest: sha256:8eb8372696f2fe6b7d4da877eb48d42f43d26ebb04355799aa20dc50d458ded0
-generated: "2026-04-19T00:07:55.987292518+03:00"
+digest: sha256:f5ebf623695f6672642b3d441f03f536c1449defdf4a44fbae27c064ce10b00e
+generated: "2026-12-21T23:52:36.199623911Z"

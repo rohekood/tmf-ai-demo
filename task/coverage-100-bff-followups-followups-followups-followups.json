@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff-followups-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-bff-followups-followups-followups (PR #402, https://github.com/rohekood/tmf-ai-demo/pull/402).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Probe change does not deploy without a version bump: tmf-gitops HelmRelease tmf-platform builds the chart from the GitRepository path ./releases/charts/tmf-platform with no reconcileStrategy (default ChartVersion), so Flux re-packages only when a Chart.yaml version changes; bff stays 0.2.1 and tmf-platform 0.3.3. Bump bff and tmf-platform chart versions (and Chart.lock) when rolling this out",
-      "done": false
+      "done": true
     },
     {
       "step": "Rollout ordering: the gitops bff image tag (demo-ui-v0.24.0-bff) predates /healthz and /readyz. If the chart with default-on probes reaches the cluster before the image policy moves to an image containing the endpoints, probes 404 and liveness kills the pod (CrashLoop). Roll out chart and image together, or verify the tag first",
-      "done": false
+      "done": true
     },
     {
       "step": "bff chart has no startupProbe: liveness gives a slow-starting pod about 35 s (initialDelay 5 + 3 x 10 s) before kill, which is tight when RabbitMQ dial or Auth0 JWKS init is slow; add a startupProbe on /healthz or raise liveness initialDelaySeconds",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:52:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Make bff probes opt-in (probes.enabled, default false), add startupProbe on /healthz (2s x 30), bump bff 0.2.1->0.3.0 and tmf-platform 0.3.3->0.3.4 with Chart.lock regenerated.",
+      "rationale": "Chart versions are manual; image tags come from semantic-release and the tmf-gitops ImagePolicy (^demo-ui-v(.*)-bff$) moves them independently. The umbrella depends on bff >=0.0.0-0, so any bump would roll default-on probes onto the deployed demo-ui-v0.24.0-bff image, which lacks /healthz. Rejected: keeping default-on and coordinating by hand (fragile); waiting to bump (leaves the chart unchanged, so Flux never re-packages). Liveness initialDelaySeconds dropped because startupProbe covers startup."
     }
   ]
 }
