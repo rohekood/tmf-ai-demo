@@ -90,5 +90,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg 100.0% with -race; gofmt/vet/golangci-lint/build clean on all 9 modules; all 10 pkg-consumed queues declared by the consumer succeed against an image built from scripts/rabbitmq/definitions.json (no PRECONDITION_FAILED); worker smoke artifacts show permanent -> DLQ after 1 attempt, transient -> 4 attempts with 500ms/1s/2s -> DLQ, recovery acks. git merge-tree against origin/main c31ed28: clean, no conflicts (a rebase is still advisable). Non-blocking findings tracked in gap-006-rabbitmq-dlq-retry-lib-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:34:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran cd pkg && go test -race ./... : 100.0% (pkg/rabbitmq); all 9 go.work modules build; validate_tasks clean; git merge-tree vs origin/main clean; GitHub checks (CodeQL x4 + CodeQL) pass. Skimmed full diff. RPC question judged non-blocking: RPC handlers reply with an error payload and return nil on domain errors (not retried); only unreplied failures retry, and before this PR those nacked with no reply so callers timed out anyway (BFF timeouts 10-30s vs 3.5s retry window); late replies are dropped by correlation id lookup in handleReplies. Head-of-line stall tracked in follow-up 3."
   }
 }
