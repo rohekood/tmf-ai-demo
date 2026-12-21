@@ -1,9 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
 import * as api from './api';
+import { CART_ID_KEY } from './storage';
 
 vi.mock('./api', () => ({
     useCheckout: vi.fn(),
@@ -24,6 +25,14 @@ vi.mock('react-router-dom', async () => {
 });
 
 describe('CheckoutPage', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        mockNavigate.mockClear();
+        vi.mocked(api.useCart).mockReset();
+        vi.mocked(api.useCheckout).mockReset();
+    });
+
     it('renders checkout form', async () => {
         const user = userEvent.setup();
         vi.mocked(api.useCheckout).mockReturnValue({
@@ -73,10 +82,42 @@ describe('CheckoutPage', () => {
 
         await user.click(screen.getByRole('button', { name: /Place Order/i }));
 
+        expect(api.useCart).toHaveBeenCalledWith('cart-1');
         expect(mockMutate).toHaveBeenCalledWith(
-            expect.objectContaining({ customerId: 'cust-123' }),
+            {
+                cartId: 'cart-1',
+                customerId: 'cust-123',
+                paymentDetails: { method: 'credit_card', token: 'tok_visa_demo' },
+            },
             expect.anything()
         );
         expect(mockNavigate).toHaveBeenCalledWith('/order/status/saga123');
+        // The checkout is asynchronous (the saga can still fail and offer "Modify Cart"),
+        // so the stored cart id is kept.
+        expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-1');
+    });
+
+    it('shows the empty-cart state and does not load a cart without a stored cart id', () => {
+        localStorage.clear();
+        vi.mocked(api.useCheckout).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({
+            data: undefined,
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+
+        render(
+            <MemoryRouter>
+                <CheckoutPage />
+            </MemoryRouter>
+        );
+
+        expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /Browse Services/i })).toHaveAttribute('href', '/order/qualify');
+        expect(screen.queryByRole('button', { name: /Place Order/i })).not.toBeInTheDocument();
+        expect(api.useCart).toHaveBeenCalledWith(undefined);
+        expect(api.useCart).not.toHaveBeenCalledWith('default-cart');
     });
 });

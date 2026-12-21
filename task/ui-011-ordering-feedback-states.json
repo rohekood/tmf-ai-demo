@@ -37,6 +37,10 @@
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
       "done": false
+    },
+    {
+      "step": "Decide and implement clearing the stored cart id (CART_ID_KEY) when OrderStatusPage sees the saga COMPLETED (from ui-001 review of PR #284): POCV only allows one ACTIVE saga per cart (partial unique index, saga_lifecycle.go StartSaga aliases a repeat checkout), but after COMPLETED/FAILED a new saga for the same cart is accepted, so a user returning to Cart/Checkout can silently re-order a fulfilled cart. Keep the id on FAILED (Modify Cart link). Test it; record the decision",
+      "done": false
     }
   ],
   "decisions": [

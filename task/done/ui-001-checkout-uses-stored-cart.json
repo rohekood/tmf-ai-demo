@@ -1,0 +1,80 @@
+{
+  "title": "Checkout must use the cart the user filled, not \"default-cart\"",
+  "description": "CheckoutPage hard-codes `const cartId = 'default-cart'` (src/features/ordering/CheckoutPage.tsx:11), used for GET /api/cart/{id} (:13) and for the checkout request (:28), while CartPage/CartBadge/QualifyPage use the stored cart id (CART_ID_KEY in features/ordering/storage.ts:6; CartPage.tsx:14, CartBadge.tsx:6, QualifyPage.tsx:80). No service has a `default-cart` alias (BFF GetCart passes the id through, bff/internal/transport/http/order_handlers.go:248), so against real backends the checkout summary is empty with Place Order disabled (:94) or the wrong cart is ordered. UX_ANALYSIS H1; observed as GET /api/cart/default-cart after GET /api/cart/cart-1. alert() calls in this file are left to ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-001). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.test.tsx",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": true
+    },
+    {
+      "step": "CheckoutPage reads the cart id via CART_ID_KEY (same source as CartPage); no `default-cart` literal remains in non-test src (grep)",
+      "done": true
+    },
+    {
+      "step": "Without a stored cart id the page shows the empty-cart EmptyState with a link to /order/qualify and does not call the API",
+      "done": true
+    },
+    {
+      "step": "The submitted checkout request carries the stored cart id (exact payload assertion in the test)",
+      "done": true
+    },
+    {
+      "step": "Decide and record whether the stored cart id is cleared after a successful checkout (so a placed order's cart is not re-shown)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T10:44:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The stored cart id is NOT cleared after a successful checkout.",
+      "rationale": "The BFF checkout is fire-and-forget (202 PENDING with sagaId/cartId, order_handlers.go:319-364) and the saga can still FAIL; OrderStatusPage then offers a 'Modify Cart' link to /order/cart which needs the stored id, and POCV uses cartId as idempotency key (a repeat checkout during a running saga aliases it). Clearing on submit would strand a failed order with an empty cart and the CartBadge would drop prematurely. Rejected: clearing in onSuccess (loses the cart on failure); clearing on saga COMPLETED would be a separate change in OrderStatusPage/OrderConfirmationPage, outside this task's area. Neither page touches the cart id today."
+    },
+    {
+      "timestamp": "2026-12-21T10:44:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Empty-cart state uses a Link to /order/qualify (not a navigate button) and the existing ordering.extra.test.tsx CheckoutPage tests now seed the stored cart id; no shared hook created.",
+      "rationale": "Checklist says 'link'; a Link needs no navigate mock. ordering.extra.test.tsx asserted the buggy 'default-cart' payload, so it had to change. useCart hook is ui-018's job, so localStorage is read directly with CART_ID_KEY like CartPage."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-001-checkout-uses-stored-cart",
+    "pr_number": 284,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/284",
+    "pushed_at": "2026-12-21T10:44:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:48:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/284",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests fail on origin/main CheckoutPage.tsx (3 failures) and pass on the PR; coverage gate 100%; yarn lint, lint:classes, build pass; no default-cart in non-test src; exact payload asserted. Smoke (stub Auth0 + Playwright): with stored cart 'cart-xyz-42' GET /api/cart/cart-xyz-42 and POST /api/orders/checkout carried cartId cart-xyz-42, navigated to /order/status/saga-1; without stored id the empty state shows and only /api/me/customer is called. Non-blocking: not clearing the cart id after checkout is defensible (FAILED saga needs Modify Cart), but POCV accepts a new saga for a cart whose saga is COMPLETED (unique index is only over non-terminal sagas) and shopping-cart does not close the cart, so a completed cart can be re-ordered silently; this was already possible via the cart page and is not a regression. Tracked as a checklist item on ui-011 (OrderStatusPage clears on COMPLETED)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:51:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/coverage-gate.sh ui (100%) and yarn lint, lint:classes, build (pass) on PR head 875c0d0. Skimmed full diff: CheckoutPage reads CART_ID_KEY, empty state with no API call, tests assert exact payload; no default-cart in non-test src; ui-011 checklist item well-formed. Board validator clean (150 files). Conflict-free merge against current origin/main (merge-tree clean); no go.work.sum in diff."
+  }
+}
