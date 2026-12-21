@@ -65,5 +65,10 @@
       }
     ],
     "notes": "BFF go test -race -p 2 100% all packages; gofmt, vet, golangci-lint, check-modules-standalone pass. No smoke run (no visible surface). No containers left running."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:02:10Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 956ab69 with origin/main in a throwaway worktree: bff go test -race -p 2 -cover 100% all packages, check-modules-standalone.sh passes, board validator clean, no go.work.sum or humanMergePaths in diff, no leftover containers. Skimmed full diff. Compose does not forward APP_ENV so the doc's compose advice is ineffective, but the same paragraph says never set AUTH_ISSUER_MODE (which compose does forward only if set by the operator); low harm, tracked by the filed follow-up task."
   }
 }
