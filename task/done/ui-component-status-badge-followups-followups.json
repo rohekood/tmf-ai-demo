@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, lint/lint:classes/build pass, no key collisions, change not visible (StatusBadge unused on qualify/order pages), decisions reasonable. Non-blocking: DEAD outbox status unmapped; doc comment wrap."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:42:50Z",
+    "verdict": "merge",
+    "notes": "Read tones.ts; trial-merged with origin/main (clean); coverage-gate ui 100%; yarn lint, lint:classes, build pass; diff has no go.work.sum, root yarn.lock or humanMergePaths; non-blocking DEAD-outbox and comment wrap have a follow-up task; board validator run."
   }
 }
