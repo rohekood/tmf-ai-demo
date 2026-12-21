@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "The task decision text names 'dao.go OutboxEventDAO'; the real type is OutboxTable (dao.go). Behaviour is correct (same outbox_events table); only the wording is wrong, so correct it if the decision is ever quoted.",
-      "done": false
-    },
-    {
       "step": "Status literals PENDING/PUBLISHED are repeated as bare strings in shopping-cart usecase and worker code now that the Status* consts are gone; consider one shared const set in domain.",
       "done": false
     }

@@ -22,7 +22,7 @@
       "timestamp": "2026-12-21T12:50:00Z",
       "recorded_by": "task-worker",
       "decision": "Also deleted internal/adapter/repository/outbox_model.go (OutboxEventModel, NewOutboxEvent, TableName, Status* consts) and TestNewOutboxEvent, and recorded the overlap with gap-031-dead-code-cleanup-general without closing or ticking it.",
-      "rationale": "After removing the legacy repo, NewOutboxEvent had no production caller (production uses dao.go OutboxEventDAO via postgresCartRepo.Save), and its TableName was only covered through the legacy AddItem; keeping it would need tests for dead code. gap-031-dead-code-cleanup-general lists AddItemUseCase and CartRepository.AddItem, but its step bundles other items (POCV ports, customer-management binding, artefacts) and a dead-code tool run, so it is left untouched for its own worker; its description now partly done."
+      "rationale": "After removing the legacy repo, NewOutboxEvent had no production caller (production uses dao.go OutboxTable via postgresCartRepo.Save), and its TableName was only covered through the legacy AddItem; keeping it would need tests for dead code. gap-031-dead-code-cleanup-general lists AddItemUseCase and CartRepository.AddItem, but its step bundles other items (POCV ports, customer-management binding, artefacts) and a dead-code tool run, so it is left untouched for its own worker; its description now partly done."
     }
   ],
   "git": {
@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Deleted symbols have no remaining users in services/shopping-cart, tests, pkg or scripts (matches in services/pocv are that module's own separate outbox_model.go, untouched). Status strings PENDING/PUBLISHED are still literal in usecase and worker code; dao.go OutboxTable maps to outbox_events, same as the deleted model, and there is no AutoMigrate (SQL migrations). No live-code coverage lost: deleted tests only exercised deleted code. go test -race: all packages 100% incl. cmd/server TestRun; gofmt, vet, golangci-lint, check-modules-standalone, pkg rabbitmq tests pass. No visible surface for smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:55:34Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: go build, go test -race -count=1 -p 2 -cover in services/shopping-cart (all packages 100%), pkg rabbitmq TestDefinitions|TestConsumerScanner, check-modules-standalone.sh all pass. Diff skimmed: only deletions of dead cart_repo/add_item/outbox_model code and their tests; no go.work.sum, no humanMergePaths. Fixed decision wording (OutboxEventDAO -> OutboxTable) and dropped the redundant follow-up item. Board validator run."
   }
 }
