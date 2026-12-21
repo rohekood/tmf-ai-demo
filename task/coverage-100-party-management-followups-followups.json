@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:01:08Z",
@@ -39,5 +39,11 @@
       "decision": "Postgres test isolation: truncate all data tables (RESTART IDENTITY CASCADE) the first time each *testing.T calls setupTestDB.",
       "rationale": "Tests use fixed IDs/emails against one shared container; a per-test truncate makes every -count iteration start clean. Rejected: unique IDs per test (153 fixed literals, many asserted by value), and truncating on every setupTestDB call (would wipe data when a test calls newFaultDB after seeding)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups",
+    "pr_number": 324,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/324",
+    "pushed_at": "2026-12-21T13:01:27Z"
+  }
 }
