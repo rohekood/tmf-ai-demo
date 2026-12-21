@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:53:21Z",
@@ -49,5 +49,11 @@
       "decision": "CategoryEditPage alert-danger and QualifyPage alert-warning banners are left as is and belong to ui-component-form-field's form-error component.",
       "rationale": "They are form/validation or advisory banners with different semantics (warning vs load failure); folding them into ErrorState now would conflate them and overlap the form-field task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-state-cards-followups",
+    "pr_number": 270,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/270",
+    "pushed_at": "2026-12-21T09:53:36Z"
+  }
 }
