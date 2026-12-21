@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-pkg-followups review",
   "description": "Non-blocking findings from the review of coverage-100-pkg-followups (PR #314, https://github.com/rohekood/tmf-ai-demo/pull/314).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:15:36Z",
@@ -37,5 +36,12 @@
     "pr_number": 361,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/361",
     "pushed_at": "2026-12-21T14:15:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:21:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/361",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pkg rabbitmq 100% under -race; BFF and qualification tests pass; fmt/vet/lint/standalone clean; no go.work.sum in diff. Verified against origin/main in a scratch copy: the flipped Close assertion fails there and the logger test does not compile (no WithLogger). No service caller checks RPCClient.Close() errors (all discard with _ =). Merge-tree with PR #357 branch is conflict-free. ConcurrentP99 flake is pre-existing, filed as follow-up."
   }
 }
