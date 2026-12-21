@@ -1,7 +1,7 @@
 {
   "title": "party-management listener: closed delivery channel and RPC client shutdown",
   "description": "Split out of coverage-100-customer-management-followups (items 3 and 4), because PR #278 (coverage-100-party-management) touches the same cmd/server and listener files. Smoke on the customer-management review showed the party-management listener busy-looping on a closed delivery channel after the broker dropped its connection: a flood of 'unknown routing key' with an empty key and 'failed to nack: delivery not initialized'. customer-management Listener.Start already returns an error on a closed channel (d, ok := <-msgs) and its run() exits non-zero so the orchestrator restarts the process; party-management should behave the same. Start after PR #278 is merged.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -10,23 +10,56 @@
   "checklist": [
     {
       "step": "party-management Listener.Start returns an error (and stops dispatching) when the command delivery channel closes, using the (d, ok := <-msgs) check as in customer-management; a test proves no busy loop and no empty-routing-key dispatch",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd/server run() returns that listener error (process exits non-zero, logged) instead of waiting on the parent context, and the stop is logged before the process exits; tested",
-      "done": false
+      "done": true
     },
     {
       "step": "The party RPC client created in cmd/server run (rabbitmq.NewRPCClient) is closed on shutdown (defer client.Close()) and this is covered in the run tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Coverage stays 100% for services/party-management; gofmt, vet, golangci-lint and scripts/check-modules-standalone.sh pass",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke under compose: close the service's broker connection via the management API and show it exits non-zero with the stop logged and is restarted",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Listener.Start checks both delivery channels with the comma-ok receive: 'command delivery channel closed' and 'event delivery channel closed'. Tests: connection closed under a running Start, and each queue deleted with the connection open.",
+      "rationale": "customer-management only has one consumer; party also consumes party.events, and a closed eventMsgs channel would busy-loop the same way (the smoke showed the event channel closing first). Rejected: checking only the command channel as the task text says."
+    },
+    {
+      "timestamp": "2026-12-21T12:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "run() selects on signalCtx.Done and a buffered listener-error channel; a listener error is logged ('listener stopped'), then run shuts down the health server and returns 'listener stopped: <err>' so main exits 1. The previous behaviour (stop() then return nil) exited 0, which the orchestrator treats as a clean stop.",
+      "rationale": "Mirrors customer-management. Rejected: os.Exit in the goroutine (skips defers, untestable). The existing HTTP-server-failure path still returns nil: out of scope for this task."
+    },
+    {
+      "timestamp": "2026-12-21T12:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The wait for the outbox worker goroutine (so its 'Stopping Outbox Worker' line is written before main exits) is bounded from the start by waitDone with outboxStopTimeout=5s and logs an error on timeout; it is deferred after connMgr.Close's defer so it runs while the connection is still open, and the connection close then unblocks a stalled write.",
+      "rationale": "Learned from the customer-management review (unbounded <-outboxDone could hang shutdown on a publish stalled in a TCP write). Rejected: an unbounded wait, and no wait (loses the stop log)."
+    },
+    {
+      "timestamp": "2026-12-21T12:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No double close of the shared connection: connMgr.Close() stays the single deferred close and the publisher is not closed in run (pkg Publisher.Close would close the shared connection). The party RPC client is closed with defer client.Close() only when created; it owns its own connection, so it does not touch connMgr's. newRPCClient is a package-level seam so tests assert the client's Done() is closed after run (full stack and listener-failure runs).",
+      "rationale": "Learned from the customer-management review (double-close ERROR on a clean stop); the clean-stop smoke shows no error line. Did not touch infrastructure/rabbitmq/connection.go (PR #295)."
+    },
+    {
+      "timestamp": "2026-12-21T12:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Verified with go test without -race for the whole module (100% on every package) and -race for cmd/server and transport/rabbitmq (pass). The -race run of internal/infrastructure/rabbitmq (TestConnectionManager_Reconnect) reports the ConnectionManager data race in connection.go that PR #295 fixes; not touched. pkg TestDefinitions fails with exactly the known mock-billing billingQueue non-literal error and nothing party-related.",
+      "rationale": "Both are out of bounds per the task instructions."
     }
   ]
 }
