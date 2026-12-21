@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups review",
   "description": "Non-blocking findings from the review of PR #335 (task ui-009-skip-link-and-page-landmarks-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:40:11Z",
@@ -27,5 +26,28 @@
     "pr_number": 343,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/343",
     "pushed_at": "2026-12-21T13:41:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:45:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/343",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Debug feed: every message is tabIndex=0 (up to 100 tab stops) and the MessageFeed list container is also tabIndex=0 (from #335), a double focus stop. Use a roving tabindex or a listbox/option pattern with one tab stop and arrow-key navigation; drop the container tabIndex",
+        "file": "services/demo-ui/ui/src/features/debug/components/MessageFeed.tsx",
+        "line": 24
+      },
+      {
+        "summary": "Debug console drawer (<=1024px): no aria-modal, inert on the rest or focus trap; Tab past Close leaves to the page chrome and Shift+Tab reaches the feed behind the scrim. Make the rest inert (or trap focus) while the drawer is open, as the app-shell drawer does",
+        "file": "services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
+        "line": 132
+      },
+      {
+        "summary": "Debug console above 1024px: Close clears the selection and focus drops to BODY; return focus to the previously selected feed item (or the feed) on desktop too",
+        "file": "services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
+        "line": 63
+      }
+    ],
+    "notes": "Coverage 100%, lint/classes/build pass, new tests fail 9/9 on old code, smoke at 769/1440 with axe clean. Non-blocking findings tracked in the -followups task."
   }
 }
