@@ -55,6 +55,8 @@ describe('CategoryListPage', () => {
         } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
 
         renderComponent();
+        expect(screen.getByRole('heading', { level: 1, name: 'Categories' })).toBeInTheDocument();
+        expect(screen.getByText('Manage product catalog hierarchy')).toBeInTheDocument();
         expect(screen.getByText('Electronics')).toBeInTheDocument();
 
         // Expand Electronics to see Laptops

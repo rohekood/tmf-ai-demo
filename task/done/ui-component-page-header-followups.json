@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from ui-component-page-header review",
+  "description": "Non-blocking findings from the review of ui-component-page-header (PR #250, https://github.com/rohekood/tmf-ai-demo/pull/250).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/PageHeader, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-page-header"
+  ],
+  "checklist": [
+    {
+      "step": "Restore the indigo-tinted secondary action buttons on party/customer detail headers (PartyDetailPage.css .page-actions .btn-secondary was removed; Edit/Log Interaction now use the neutral btn-secondary) or record it as the intended design",
+      "done": true
+    },
+    {
+      "step": "Edit/onboard form headers: subtitle now sits ~10px above the first card (previous spacing was ~30px); add bottom margin to PageHeader or the form page wrapper and check all six form pages",
+      "done": true
+    },
+    {
+      "step": "CategoryListPage still has its own h1.page-title header and OrderStatus/OrderConfirmation their own centered h1; decide whether PageHeader gets a variant for them or document why not",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:17:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Secondary action buttons on detail headers keep the neutral global .btn-secondary; the indigo tint is not restored.",
+      "rationale": "The indigo .page-actions .btn-secondary rule lived in PartyDetailPage.css but was global CSS (it leaked to customer pages and nothing else); the rest of the app (every other page, index.css) uses the neutral surface style, and a smoke screenshot of the party detail header shows Edit legible next to the red Delete. Restoring would need a PageHeader-scoped override that makes detail pages the only indigo secondary buttons. Rejected: restoring the rule in PageHeader.css."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Header-to-first-card spacing on the form pages is fixed with a shared .form-page wrapper (flex column, gap 1.5rem) in index.css, applied to the catalog, specification, offering, customer edit and onboard pages and to CategoryEditPage; PartyFormPage already had the equivalent gap.",
+      "rationale": "Measured in a stub-Auth0 preview: five pages had 0px between header content and card (CustomerOnboardPage's own wrapper rule lived in a CSS file that is never imported, so it was dead; the other four returned a fragment). Now 24px on all six. Rejected: margin-bottom on PageHeader, because it would double up with the 1.5rem flex gaps on detail/list pages."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:16Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryListPage migrated to PageHeader; OrderStatusPage and OrderConfirmationPage keep their own centered h1, documented in the PageHeader doc comment; no variant added.",
+      "rationale": "CategoryListPage is a standard title + subtitle + primary action header, so PageHeader fits (its old h2 gradient css was dead for the h1 anyway). The order pages are centered single-column status panels with no actions or back link and a larger confirmation title; a centered variant would be one-use API surface with no shared behaviour."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-page-header-followups",
+    "pr_number": 282,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/282",
+    "pushed_at": "2026-12-21T10:17:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:23:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/282",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build and build-storybook pass. Removed selectors (.category-header, .customer-onboard-page, indigo .page-actions .btn-secondary) have no remaining users. Smoke (stub Auth0, /api stubbed): header-to-card gap 24px on catalog, customer onboard, offering, spec and category forms; category list 32px with PageHeader; party detail Edit neutral next to Delete, legible. Cosmetic nit, not tracked: on CategoryEditPage the back-link wrapper's mb-4 plus the new 1.5rem gap makes the back link to title gap about 24px larger than before."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:44:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage-gate ui (100%), yarn lint, lint:classes, build (pass); board validator clean; merge-tree against origin/main clean. Skimmed full diff; grep confirms .category-header, .customer-onboard-page and indigo .page-actions .btn-secondary have no remaining users; .form-page applied on six form pages. Decisions recorded; cosmetic CategoryEditPage back-link nit is non-blocking."
+  }
+}

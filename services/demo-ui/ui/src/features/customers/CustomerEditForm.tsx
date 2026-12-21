@@ -92,7 +92,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
     };
 
     return (
-        <>
+        <div className="form-page">
             <PageHeader
                 title="Edit Customer"
                 subtitle={`Editing ${customer.name}`}
@@ -111,7 +111,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
 
             <form id="edit-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Linked Party */}
-                <div className="card form-section mt-4">
+                <div className="card form-section">
                     <h3>Linked Party</h3>
                     <p className="section-description">
                         The Individual or Organization linked to this customer account.
@@ -364,6 +364,6 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                     )}
                 </div>
             </form>
-        </>
+        </div>
     );
 }

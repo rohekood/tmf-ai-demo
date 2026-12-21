@@ -99,7 +99,7 @@ export default function CustomerOnboardPage() {
 
 
     return (
-        <div className="customer-onboard-page">
+        <div className="form-page">
             <PageHeader
                 title="Onboard Customer"
                 subtitle="Create a new customer linked to an existing party"

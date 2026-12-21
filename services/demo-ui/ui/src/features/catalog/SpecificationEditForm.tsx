@@ -63,7 +63,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
     const isPending = createMutation.isPending || updateMutation.isPending;
 
     return (
-        <>
+        <div className="form-page">
             <PageHeader
                 title={isNew ? 'New Product Specification' : 'Edit Specification'}
                 subtitle={isNew ? 'Create a new technical blueprint' : `Editing ${specification?.name}`}
@@ -169,6 +169,6 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                     onChange={setCharacteristics}
                 />
             </form>
-        </>
+        </div>
     );
 }

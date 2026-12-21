@@ -74,7 +74,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
     const isPending = createMutation.isPending || updateMutation.isPending;
 
     return (
-        <>
+        <div className="form-page">
             <PageHeader
                 title={isNew ? 'New Product Offering' : 'Edit Offering'}
                 subtitle={isNew ? 'Create a commercial offering' : `Editing ${offering?.name}`}
@@ -195,6 +195,6 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                     </div>
                 </div>
             </form>
-        </>
+        </div>
     );
 }

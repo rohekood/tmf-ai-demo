@@ -67,7 +67,7 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
     const isPending = createCatalogMutation.isPending || updateCatalogMutation.isPending;
 
     return (
-        <>
+        <div className="form-page">
             <PageHeader
                 title={isNew ? 'New Product Catalog' : 'Edit Catalog'}
                 subtitle={isNew ? 'Define a new collection' : `Editing ${catalog?.name}`}
@@ -186,6 +186,6 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                     </div>
                 )}
             </form>
-        </>
+        </div>
     );
 }
