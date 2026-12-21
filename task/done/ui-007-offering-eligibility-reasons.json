@@ -1,7 +1,7 @@
 {
   "title": "Explain disabled Add to Cart and the anonymous sign-in step on offers",
   "description": "OfferingCard disables the button when eligibility is not QUALIFIED with no reason (OfferingCard.tsx:28) and the `constraints` field of QualifiedOffer is never shown (features/ordering/types.ts:23). Anonymous Add to Cart silently starts the Auth0 redirect (QualifyPage.tsx:71-78); the only hint is the small price note (OfferingCard.tsx:22-24). The empty result (\"No offerings available for this address\") offers no next step (UX_ANALYSIS H4, L5).\n\nSource: docs/analysis/UI_ISSUES.md (UI-007). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/types.ts, services/demo-ui/ui/src/features/ordering/ordering.css",
   "skill": "ui-architecture-review",
@@ -49,11 +49,17 @@
       "rationale": "The qualification service never emits per-offer reasons: it only returns QUALIFIED offers, never sets `constraints` (omitempty, unused) and gives a reason only at session level (unavailabilityReason: 'Address outside service area' / 'No network capacity available'), which QualifyPage already shows for Unqualified. Inventing per-code reasons was rejected. Supplying real per-offer reasons needs a backend change in services/qualification check_eligibility.go to emit NOT_AVAILABLE offers with constraints; recommended as a follow-up. Rejected a title tooltip because it is not accessible; used aria-describedby on the disabled button."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-007-offering-eligibility-reasons",
     "pr_number": 287,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/287",
     "pushed_at": "2026-12-21T10:55:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:07:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/287",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass. Smoke (vite preview + Playwright, mixed eligibilities, anon and authenticated): non-qualified cards show reason + constraints with aria-describedby resolving to the reason text; anon shows 'Sign in to add to cart' and click still goes to the Auth0 login redirect; authenticated add navigates to cart; no console errors. axe: no new violations (only pre-existing muted-text contrast). Backend claim verified: check_eligibility.go emits only QUALIFIED and never sets constraints; filed qualification-not-available-offers. Non-blocking items in ui-007-offering-eligibility-reasons-followups."
   }
 }
