@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:39:16Z",
@@ -61,5 +61,11 @@
       "decision": "Smoke was native (pocv + mock-inventory + mock-billing binaries against docker-run postgres/rabbitmq): saga seeded at INVENTORY with total 5000, reserved event published, observed IN_PROGRESS -> COMPENSATING -> FAILED in 2 s, release command logged by mock-inventory, no errors in pocv log. No UI/compose run: no user-visible UI change.",
       "rationale": "Requested in the task brief; the compose recipe needs a shared lock and a UI adds nothing for a backend-only saga path."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-004-saga-compensation-completes",
+    "pr_number": 342,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/342",
+    "pushed_at": "2026-12-21T13:39:35Z"
+  }
 }
