@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "Redirect status live region: replace `.qualify-redirect-status:empty{display:none}` with a visible-but-empty (min-height) or sr-only treatment so screen readers that ignore display:none regions still register it before 'Redirecting to sign in…' appears",
+      "step": "Redirect status live region: replace `.qualify-redirect-status:empty{display:none}` with a visible-but-empty (min-height) or sr-only treatment so screen readers that ignore display:none regions still register it before 'Redirecting to sign in\u2026' appears",
       "done": true
     },
     {
-      "step": "QualifyPage: loginWithRedirect is `void`-ed with no catch; if it rejects or is cancelled the status stays 'Redirecting to sign in…' forever. Catch, reset redirectingToSignIn, show an error toast, and add a test",
+      "step": "QualifyPage: loginWithRedirect is `void`-ed with no catch; if it rejects or is cancelled the status stays 'Redirecting to sign in\u2026' forever. Catch, reset redirectingToSignIn, show an error toast, and add a test",
       "done": true
     }
   ],
@@ -27,7 +27,7 @@
     {
       "timestamp": "2026-12-21T12:20:52Z",
       "recorded_by": "task-worker",
-      "decision": "loginWithRedirect rejection shows toast 'Could not start sign in – try again' (error) and resets the flag; no console logging.",
+      "decision": "loginWithRedirect rejection shows toast 'Could not start sign in \u2013 try again' (error) and resets the flag; no console logging.",
       "rationale": "Matches the existing toast wording style on this page."
     }
   ],
@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint/lint:classes/build pass. New reject test fails on origin/main QualifyPage.tsx (passes with PR). Smoke at 390/1280: empty role=status present in a11y tree before click, 24px line, acceptable gap; forced loginWithRedirect rejection (stubbed crypto.subtle.digest) -> one toast, flag reset, no unhandled rejection; happy path redirects to authorize. Auth client passes auth0.loginWithRedirect straight through, so no double toast. Non-blocking findings filed in followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:25:52Z",
+    "verdict": "merge",
+    "notes": "Trial-merged 2558a42 with current origin/main (clean): coverage-gate ui 100%, yarn lint, lint:classes, build pass. Skimmed diff (QualifyPage.tsx catch+toast, ordering.css live region, tests); no go.work.sum; non-blocking findings have followup task. Board validator run."
   }
 }
