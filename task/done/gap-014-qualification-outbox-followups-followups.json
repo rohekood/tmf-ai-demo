@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests -race -count=3 (outbox worker + migration) green; coverage 100% qualification and pkg (-race); gofmt/vet/golangci-lint clean; check-modules-standalone ok; no go.work.sum in diff. Failing-first: reverting the claim_token condition in release fails 'cannot release the new claimant's row'. postgres:15 in compose and tests has built-in gen_random_uuid. Trial merge with origin/main: TestDefinitions/TestConsumerScanner pass, no unsupported refs on main. NULL-token IN_FLIGHT rows from before the migration are reclaimed by the claim query (it ignores the token and stamps a fresh one). No compose smoke (per orchestrator). Non-blocking findings in gap-014-qualification-outbox-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:57:05Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (clean): go test -race -count=1 -p 2 -cover in services/qualification and pkg all 100%; check-modules-standalone ok; board validator clean; no go.work.sum or humanMergePaths in diff. Migration 000007 uses gen_random_uuid(), already used by migration 000001; postgres:15 in compose and tests (built in since PG13); gitops has no postgres version pin (external DB via secret URLs). Guard on merged tree: 12 literal queues as expected plus dynamic allowlist pocv cfg.QueueName and bff queue; TestDefinitionsMatchConsumerTopology passes."
   }
 }
