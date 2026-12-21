@@ -44,7 +44,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	if err := db.AutoMigrate(&repository.SagaTable{}, &repository.OutboxTable{}); err != nil {
+	if err := repository.Migrate(db); err != nil {
 		return fmt.Errorf("failed to auto migrate: %w", err)
 	}
 

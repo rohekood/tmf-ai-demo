@@ -99,6 +99,31 @@ func TestRPCHandlerHandleGetSaga(t *testing.T) {
 		}
 	})
 
+	t.Run("Nil saga returns not-found error response", func(t *testing.T) {
+		uc := &mockSagaUseCase{
+			getSaga: func(ctx context.Context, id string) (*domain.SagaInstance, error) {
+				return nil, nil
+			},
+		}
+		var publishedBody any
+		pub := &mockPublisher{
+			publishToQueue: func(ctx context.Context, queueName, correlationID string, body any) error {
+				publishedBody = body
+				return nil
+			},
+		}
+		h := NewRPCHandler(uc, pub, logger)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "reply_queue")
+
+		if err := h.HandleGetSaga(ctx, []byte(`{"sagaId":"unknown"}`)); err != nil {
+			t.Fatalf("Expected no error, got %v", err)
+		}
+		errResp, ok := publishedBody.(map[string]string)
+		if !ok || errResp["error"] != "saga not found" {
+			t.Errorf("Expected saga-not-found error reply, got %#v", publishedBody)
+		}
+	})
+
 	t.Run("InvalidJSON returns error", func(t *testing.T) {
 		h := NewRPCHandler(&mockSagaUseCase{}, &mockPublisher{}, logger)
 		err := h.HandleGetSaga(context.Background(), []byte(`{invalid`))

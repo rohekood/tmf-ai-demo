@@ -45,6 +45,14 @@ The Saga State must be persisted to DB to survive crashes.
 | :--- | :--- | :--- | :--- | :--- |
 | `SAGA_1` | `INVENTORY` | `PENDING` | `{cartId: "123"}` | 10:00:01 |
 
+### 3.0 Saga Identity
+The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, returns it immediately (202, before POCV has processed anything) and publishes it as `sagaId` in `cmd.order.checkout.submit`. POCV validates it as a UUID (a malformed id is logged and the command dropped, not retried) and adopts it as `saga_instances.id` (it only generates one itself when the command carries none). The status query `query.pocv.saga.get` takes `{"sagaId": "<id>"}`, the same key and value, so `GET /api/orders/saga/{sagaId}` resolves the saga that was started. An unknown id is answered `{"error":"saga not found"}`, which the BFF maps to HTTP 404 (the UI retries 404s for a while, because the first poll can race the command).
+
+**One active saga per cart.** The cart id is the idempotency key among *non-terminal* sagas (`PENDING`, `IN_PROGRESS`, `COMPENSATING`); this is enforced by a partial unique index on `saga_instances(cart_id) WHERE status NOT IN ('COMPLETED','FAILED')`.
+- *Repeat checkout while a saga is active* (double click, second Place Order): no new saga is started. POCV records the incoming `sagaId` in `saga_aliases (alias_id -> saga_id)`, and `query.pocv.saga.get` resolves an alias to the running saga, so every id the BFF returned polls the same saga. The same applies if two commands race and the loser hits the unique index.
+- *Repeat checkout after the saga is terminal* (`COMPLETED` or `FAILED`): the finished saga no longer holds the cart, so a new saga starts under the new id; the old id keeps resolving to the old saga.
+- *Redelivery* of a command whose `sagaId` already exists is a no-op.
+
 ### 3.1 Step Transitions
 1.  **Event Received**: `evt.inventory.resource.reserved`.
 2.  **Load Saga**: Find `SAGA_1` where `state=PENDING`.

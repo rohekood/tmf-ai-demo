@@ -92,4 +92,14 @@ describe('ordering hooks', () => {
         expect(interval({ state: { data: { status: 'COMPLETED' } } })).toBe(false)
         expect(interval({ state: { data: { status: 'FAILED' } } })).toBe(false)
     })
+
+    it('retries saga status 404s (saga not created yet) longer than other errors', () => {
+        const notFound = { response: { status: 404 } }
+        expect(api.shouldRetrySagaStatus(9, notFound)).toBe(true)
+        expect(api.shouldRetrySagaStatus(10, notFound)).toBe(false)
+        expect(api.shouldRetrySagaStatus(2, { response: { status: 500 } })).toBe(true)
+        expect(api.shouldRetrySagaStatus(3, { response: { status: 500 } })).toBe(false)
+        expect(api.shouldRetrySagaStatus(1, new Error('network'))).toBe(true)
+        expect(api.shouldRetrySagaStatus(3, new Error('network'))).toBe(false)
+    })
 })

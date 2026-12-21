@@ -24,9 +24,15 @@ const (
 	StepOrderCreation SagaStep = "ORDER_CREATION"
 )
 
+// IsTerminal reports whether the saga has finished (completed or failed) and
+// no longer holds its cart. COMPENSATING is still in flight.
+func (s SagaStatus) IsTerminal() bool {
+	return s == SagaStatusCompleted || s == SagaStatusFailed
+}
+
 type SagaInstance struct {
 	ID          string          `gorm:"primaryKey;type:uuid" json:"id"`
-	CartID      string          `gorm:"not null;unique;type:uuid" json:"cartId"`
+	CartID      string          `gorm:"not null;type:uuid" json:"cartId"`
 	CustomerID  *string         `gorm:"type:uuid" json:"customerId"` // Pointer for NULL support
 	CurrentStep SagaStep        `gorm:"not null" json:"currentStep"`
 	Status      SagaStatus      `gorm:"not null" json:"status"`

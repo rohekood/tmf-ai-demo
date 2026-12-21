@@ -26,14 +26,20 @@ func NewSagaUseCase(repo ports.SagaRepository, cartClient ports.CartClient) port
 	}
 }
 
-func (u *sagaUseCase) StartSaga(ctx context.Context, cartID string) error {
-	existing, err := u.repo.GetByCartID(ctx, cartID)
+func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
+	if sagaID != "" {
+		// Redelivery of a command whose saga was already created.
+		if dup, err := u.repo.Get(ctx, sagaID); err != nil || dup != nil {
+			return err
+		}
+	}
+
+	existing, err := u.repo.GetActiveByCartID(ctx, cartID)
 	if err != nil {
 		return err
 	}
 	if existing != nil {
-		slog.InfoContext(ctx, "Saga already exists", "sagaId", existing.ID)
-		return nil
+		return u.aliasToExisting(ctx, existing, sagaID)
 	}
 
 	cart, err := u.cartClient.GetCart(ctx, cartID)
@@ -42,7 +48,9 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID string) error {
 	}
 
 	cartJSON, _ := json.Marshal(cart)
-	sagaID := uuid.New().String()
+	if sagaID == "" {
+		sagaID = uuid.New().String()
+	}
 
 	// Create Command: Reserve Inventory
 	cmdPayload := map[string]any{
@@ -69,7 +77,25 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID string) error {
 		UpdatedAt:   time.Now().UTC(),
 	}
 
-	return u.repo.Create(ctx, saga, events)
+	if err := u.repo.Create(ctx, saga, events); err != nil {
+		// A concurrent checkout may have won the cart's single active slot.
+		if active, lookupErr := u.repo.GetActiveByCartID(ctx, cartID); lookupErr == nil && active != nil {
+			return u.aliasToExisting(ctx, active, sagaID)
+		}
+		return err
+	}
+	return nil
+}
+
+// aliasToExisting folds a repeated checkout into the cart's running saga: the
+// caller already holds sagaID, so it is recorded as an alias that resolves to
+// the saga that is actually running.
+func (u *sagaUseCase) aliasToExisting(ctx context.Context, existing *domain.SagaInstance, sagaID string) error {
+	slog.InfoContext(ctx, "Saga already running for cart", "sagaId", existing.ID, "alias", sagaID)
+	if sagaID == "" || sagaID == existing.ID {
+		return nil
+	}
+	return u.repo.CreateAlias(ctx, sagaID, existing.ID)
 }
 
 func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string) error {
@@ -189,5 +215,9 @@ func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID string) err
 }
 
 func (u *sagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error) {
-	return u.repo.Get(ctx, id)
+	saga, err := u.repo.Get(ctx, id)
+	if err != nil || saga != nil {
+		return saga, err
+	}
+	return u.repo.GetByAlias(ctx, id)
 }

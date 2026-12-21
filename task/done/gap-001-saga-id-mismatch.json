@@ -1,0 +1,113 @@
+{
+  "title": "Fix BFF/POCV saga id mismatch so checkout status resolves",
+  "description": "Blocker. The BFF generates a sagaId and puts it in the SubmitOrder command (services/demo-ui/bff/internal/transport/http/order_handlers.go:317-320), but SubmitOrderCommand has no such field (services/pocv/internal/core/domain/models.go:39-43) and POCV creates its own UUID (services/pocv/internal/usecase/saga_lifecycle.go:45). GetSagaStatus queries {\"id\": sagaId} (order_handlers.go:357) while the POCV RPC handler decodes sagaId (services/pocv/internal/adapter/handler/rpc_handler.go:30-33). So GET /api/orders/saga/{sagaId} can never resolve the saga that was started and the checkout status page is dead (docs/design/04_order_capture_saga.md s.3-4, plan 4.1). Anything that relies on saga status (timeout monitor, e2e) depends on this fix. Source: docs/analysis/GAP_ANALYSIS.md GAP-001 (CS-F1). Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, services/pocv",
+  "skill": "harness:spec-review",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Decide the single saga id owner (BFF-generated vs POCV-generated plus cart-id lookup) and the request key (id vs sagaId); record it as a decisions entry",
+      "done": true
+    },
+    {
+      "step": "Failing test first: BFF-issued saga id is the one POCV stores and GetSagaStatus resolves it (test exercising both sides' real payload shapes)",
+      "done": true
+    },
+    {
+      "step": "Fix SubmitOrderCommand/handler/BFF so the id is consistent end to end; docs/design/04 and services/pocv/docs updated if the contract wording changes",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (checkout reaches the status page and the saga is found)",
+      "done": true
+    },
+    {
+      "step": "Review round 1: repeat checkout resolves (active saga aliased, terminal saga starts a new one), failing-first tests, docs/design/04 s.3.0 synced, BFF Checkout coverage fixed, uuid validation, 404 for unknown id",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:57:47Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF owns the saga id; POCV adopts the sagaId from SubmitOrderCommand (generating a UUID only when absent). The status query key is sagaId on both sides (BFF GetSagaStatus now sends {\"sagaId\":...}).",
+      "rationale": "The BFF must return the id in the 202 response before POCV has processed the fire-and-forget command, so it has to exist up front. Rejected: POCV-owned id plus cart-id lookup: it would require a new cartId query/route and the UI would have to poll by cart, breaking the documented GET /api/orders/saga/{sagaId} contract. Rejected: changing POCV to decode id: sagaId matches the design doc (04 s.4) and every outbound saga command. Known limit: a repeat checkout for a cart that already has a saga keeps the first saga (cartId is the idempotency key), so the second BFF id will not resolve."
+    },
+    {
+      "timestamp": "2026-12-20T23:57:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage: new/changed code is 100% (usecase, handler packages; BFF Checkout/GetSagaStatus except the unreachable json.Marshal error branch). order_handlers.go remains below 100% in other functions.",
+      "rationale": "Remaining gaps in order_handlers.go (CheckQualification, GetCart, etc.) and the unreachable marshal branch belong to coverage-100-bff; refactoring them here would widen scope."
+    },
+    {
+      "timestamp": "2026-12-20T23:57:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke run used the real BFF order handlers (throwaway driver, not committed) over real RabbitMQ against the compose stack instead of a browser, because Auth0 is not configured so the BFF HTTP server rejects requests without a JWT. Evidence in .smoke/drive.log.",
+      "rationale": "Playwright cannot log in without Auth0. The driver ran POST /api/orders/checkout then GET /api/orders/saga/{id}: the saga was found under the BFF id (currentStep PAYMENT, stalled as expected without mock-billing, GAP-003). Checklist step 4 (100% per touched file) is left unchecked because order_handlers.go still has pre-existing gaps owned by coverage-100-bff."
+    },
+    {
+      "timestamp": "2026-12-21T00:16:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Repeat checkout (review round 1): POCV records the incoming sagaId as an alias (new table saga_aliases: alias_id -> saga_id) of the cart's active saga, and query.pocv.saga.get resolves an alias to the running saga. The BFF is unchanged apart from the 404 mapping and keeps returning 202 before POCV processes. Active = not COMPLETED/FAILED (PENDING, IN_PROGRESS, COMPENSATING). Concurrent commands are handled by catching the Create failure on the unique index and aliasing to the winner.",
+      "rationale": "Rejected: BFF asks POCV for the cart's active saga before minting an id: adds a blocking RPC to the 202 path, still racy (two requests can both see none), and needs a new cart-keyed query. Rejected: BFF stable id per cart: cannot work once a new saga must start after a terminal one, and leaks saga identity into cart identity. Rejected: rejecting the duplicate with an error reply: the BFF already answered 202, nobody receives the reply. Rejected: a column on saga_instances (e.g. alias array): one id per extra checkout needs a lookup index anyway; a small table keeps the lookup a primary-key read."
+    },
+    {
+      "timestamp": "2026-12-21T00:16:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Resubmit after a terminal saga starts a NEW saga. cart_id is no longer unique on saga_instances; instead a partial unique index uq_saga_instances_active_cart (cart_id WHERE status <> 'COMPLETED' AND status <> 'FAILED') enforces one active saga per cart. GetByCartID became GetActiveByCartID. The old id keeps resolving to the old (terminal) saga.",
+      "rationale": "Rejected: refusing a checkout once any saga exists for the cart: with the UI's hardcoded 'default-cart' a single failed payment would make checkout permanently impossible. Known limit: COMPENSATING counts as active and nothing yet moves a compensating saga to FAILED (pre-existing; inventory release has no completion handler), so a declined payment still holds the cart; its new ids resolve to that saga rather than hanging. Out of scope here."
+    },
+    {
+      "timestamp": "2026-12-21T00:16:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Schema ownership: the service builds its schema with GORM AutoMigrate (the SQL migrations are only used by tests), so a new repository.Migrate(db) drops the legacy unique constraints on cart_id (saga_instances_cart_id_key, uni_saga_instances_cart_id) with ALTER TABLE IF EXISTS ... DROP CONSTRAINT IF EXISTS and then AutoMigrates SagaTable, SagaAliasTable, OutboxTable; app.Run calls it. SQL migration 000003 mirrors the same schema. Integration tests cover SQL migrations, a fresh AutoMigrate database and an upgrade from the legacy constraint.",
+      "rationale": "Found by the compose smoke: the first run returned 404 for the alias because saga_aliases did not exist (AutoMigrate list lacked it). Rejected: only adding the SQL migration (never run by the service); rejected: relying on AutoMigrate alone (it never drops the old unique constraint on existing databases)."
+    },
+    {
+      "timestamp": "2026-12-21T00:16:28Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF: Checkout writes the 202 body with json.NewEncoder(w).Encode(resp) (a struct of three strings cannot fail to encode, a write error means the client left), removing the unreachable marshal branch; Checkout and GetSagaStatus are at 100%. GetSagaStatus maps POCV's {\"error\":\"saga not found\"} reply to 404; POCV's RPC handler now also answers a nil saga with that error instead of publishing null. POCV HandleSubmitOrder validates sagaId with uuid.Parse and drops (logs, no retry) a malformed id.",
+      "rationale": "Rejected: keeping the marshal error branch behind a test seam (extra indirection for a branch that cannot happen). Dropped malformed ids rather than Nack: the consumer cannot requeue and the BFF only ever sends UUIDs."
+    },
+    {
+      "timestamp": "2026-12-21T00:16:28Z",
+      "recorded_by": "task-worker",
+      "decision": "UI (minimal): useSagaStatus retries 404s up to 10 times at 1s intervals (other errors keep 3 retries, now explicit) via an exported shouldRetrySagaStatus. Without it the 404 mapping would turn the normal first-poll race (202 returned before POCV created the saga) into a permanent 'Error fetching status.' page. The status-enum mismatch follow-up is left open.",
+      "rationale": "Rejected: changing the BFF to return 200/PENDING for unknown ids (defeats the requested 404); rejected: UI changes beyond the retry policy. api.ts is at 100% with a new test."
+    },
+    {
+      "timestamp": "2026-12-21T00:16:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist step 4 is ticked on the basis that every statement added or changed in this PR is covered, BFF Checkout/GetSagaStatus and all touched POCV files except app.go are 100%. app.go Run stays at its pre-existing 85.0% (the only line touched is the migrate call, now covered by TestRun_MigrateFails); its remaining uncovered statements are RabbitMQ-construction error branches that need a broker failing mid-wiring and belong to the coverage-100 tasks. Totals: bff 87.6 -> 87.9, pocv 81.0 -> 83.1.",
+      "rationale": "Flagged for the reviewer rather than hidden: if app.go must be 100% in this PR, reject and say so."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch",
+    "pr_number": 245,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/245",
+    "pushed_at": "2026-12-21T00:16:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:21:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/245",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Both round-1 blockers fixed. Ran: go test -count=1 with coverage for pocv (83.4%, main 81.0) and bff (87.9%, main 87.6): pass; touched POCV usecase/handler/repository/domain 100%, BFF Checkout/GetSagaStatus 100%; app.go Run 87.5% with only pre-existing RabbitMQ-construction error branches uncovered (migrate call covered): accepted under the ratchet (totals did not drop, every changed statement covered). All harness checks pass (gofmt, vet, golangci-lint, build, yarn lint, yarn build, helm lint); scripts/coverage-gate.sh ui 100% on 3 consecutive runs (earlier one-off UI failure not reproduced). Integration tests assert the partial unique index behaviourally (second active saga rejected) on SQL migrations, fresh AutoMigrate and legacy-constraint upgrade. merge-tree against origin/main dd8f63f is clean. Smoke: reviewed worker's .smoke logs (first checkout resolves, repeat resolves to first saga via alias, unknown 404, terminal then new saga with old id still resolving; db-state confirms); did not re-run compose. Compensating-holds-cart is covered by gap-004. Non-blocking findings filed in gap-001-saga-id-mismatch-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:24:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -count=1 with coverage: pocv 83.4%, bff 87.9% (both pass, >= main 81.0/87.6); yarn lint ok; coverage-gate ui 100%; validate_tasks.py clean; GitHub checks green; git merge-tree vs origin/main clean. Read full diff. Follow-up (a) Create-error aliasing: alias is only written when GetActiveByCartID actually returns an existing saga, so no dangling alias; any other error is returned and the consumer Nacks without requeue, same as every pre-existing handler error (DLQ/retry is gap-006), so not a regression. Follow-up (b) alias redelivery after terminal: GetSaga resolves a direct saga id before aliases, so the id returns the new saga status; very narrow window, not user-harmful; non-blocking. Both filed in gap-001-saga-id-mismatch-followups. Spec check: design/04 saga-id contract covered by saga_id_contract_test.go (passes)."
+  }
+}
