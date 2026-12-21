@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups review",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/338).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Test isolation: client.ts has no test-only reset for the module-level timedOut/gate state; the new timeout test clears it only by calling markAuthReady at its end, so a mid-test failure would leak timedOut=true into later tests. Consider a try/finally or an afterEach markAuthReady().",
-      "done": false
+      "done": true
     },
     {
       "step": "After a gate timeout the unauthenticated request gets a 401 that the response interceptor rethrows without a refresh (it only handles requests that carried Authorization), and nothing refetches when the late token arrives. Consider refetching (or retrying 401s once the late token is set) so the page recovers without a manual reload.",
-      "done": false
+      "done": true
     },
     {
       "step": "If the identity provider hangs again in a later session after a timeout, timedOut stays true until it settles, so that session's requests go out unauthenticated without a fresh 15s hold. Document this or reset timedOut when authentication state changes.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Test isolation: added afterEach in client.test.ts that calls markAuthReady() and clears the late-auth listener; no test-only reset export.",
+      "rationale": "markAuthReady already clears timedOut, so an export would duplicate it. Rejected try/finally in the single test: an afterEach covers every current and future test in the file."
+    },
+    {
+      "timestamp": "2026-12-21T13:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Recovery after the timeout: client.ts keeps a sentUnauthenticated flag set at the timeout; when markAuthReady later runs it calls a listener registered with onLateAuthReady, and main.tsx registers () => queryClient.invalidateQueries().",
+      "rationale": "Invalidating the cache refetches exactly the data that failed and needs no per-request bookkeeping. Rejected retrying 401s in the response interceptor: it would need to track which requests left without a token, and failed react-query queries would not be re-run anyway. The listener indirection keeps client.ts free of react-query and AuthTokenSync (outside QueryClientProvider) free of the query client. Separate flag from timedOut so resetAuthTimeout cannot lose the pending refetch."
+    },
+    {
+      "timestamp": "2026-12-21T13:45:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Fresh hold for a later session: AuthTokenSync calls new resetAuthTimeout() in its effect when isAuthenticated changes, before holding.",
+      "rationale": "Reset on authentication-state change rather than documenting the gap. Done in the effect, not in render: a setState in render doubled the render-phase hold calls and broke the existing single-hold test. Re-renders and getAccessTokenSilently identity changes with the same auth state do not reset, so the no-rehold-per-render guarantee is kept."
     }
   ]
 }

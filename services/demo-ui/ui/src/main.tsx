@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { router } from './router'
-import { holdRequestsUntilAuthReady } from './api/client'
+import { holdRequestsUntilAuthReady, onLateAuthReady } from './api/client'
 import { AuthTokenSync } from './components/auth/AuthTokenSync'
 import { NotificationProvider } from './design-system/components/common/ToastProvider'
 import { AuthProvider } from './auth/client'
@@ -21,6 +21,9 @@ const queryClient = new QueryClient({
 
 // Requests wait for AuthTokenSync to resolve the session/token before going out.
 holdRequestsUntilAuthReady()
+// Requests sent unauthenticated after the readiness timeout may have failed with a 401
+// that nothing retries: once the late token arrives, refetch everything.
+onLateAuthReady(() => void queryClient.invalidateQueries())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

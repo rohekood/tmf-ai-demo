@@ -43,8 +43,29 @@ export const AUTH_READY_TIMEOUT_MS = 15_000;
 // unresolved. While set, holdRequestsUntilAuthReady is a no-op: AuthTokenSync
 // calls it from render, so without this every re-render after a timeout would
 // re-hold requests for another full timeout. Cleared by markAuthReady, i.e. when
-// the identity provider finally settles (late token or anonymous).
+// the identity provider finally settles (late token or anonymous), or by
+// resetAuthTimeout when the authentication state changes (a new session then
+// gets a fresh hold instead of inheriting the previous session's timeout).
 let timedOut = false;
+
+// Set at the timeout and cleared only by markAuthReady. Requests sent while it
+// is set went out without a token and may have failed with a 401 the client
+// cannot recover from (it only refreshes requests that carried a token), so
+// when the identity provider finally settles the listener below is told to
+// refetch. Separate from timedOut because resetAuthTimeout must not forget it.
+let sentUnauthenticated = false;
+
+let lateAuthReadyListener: (() => void) | null = null;
+
+/** Register what to do when auth settles after a timeout (main.tsx: refetch all queries). */
+export const onLateAuthReady = (listener: (() => void) | null) => {
+    lateAuthReadyListener = listener;
+};
+
+/** Forget a previous timeout so the next hold is a full, fresh one. */
+export const resetAuthTimeout = () => {
+    timedOut = false;
+};
 
 const openGate = () => {
     if (!gate) return;
@@ -56,6 +77,10 @@ const openGate = () => {
 export const markAuthReady = () => {
     timedOut = false;
     openGate();
+    if (sentUnauthenticated) {
+        sentUnauthenticated = false;
+        lateAuthReadyListener?.();
+    }
 };
 
 export const holdRequestsUntilAuthReady = () => {
@@ -67,6 +92,7 @@ export const holdRequestsUntilAuthReady = () => {
     const timer = setTimeout(() => {
         console.error(`Auth not ready after ${AUTH_READY_TIMEOUT_MS} ms; sending requests unauthenticated.`);
         timedOut = true;
+        sentUnauthenticated = true;
         openGate();
     }, AUTH_READY_TIMEOUT_MS);
     gate = { promise, release, timer };

@@ -25,4 +25,23 @@ describe('main entry point', () => {
         expect(isValidElement(tree)).toBe(true)
         expect(tree.type).toBe(StrictMode)
     })
+
+    it('refetches every query when auth settles after the readiness timeout', async () => {
+        const client = await import('./api/client')
+        const query = await import('@tanstack/react-query')
+        const invalidate = vi.spyOn(query.QueryClient.prototype, 'invalidateQueries').mockResolvedValue()
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.useFakeTimers()
+        try {
+            await import('./main')
+            await vi.advanceTimersByTimeAsync(client.AUTH_READY_TIMEOUT_MS)
+            expect(invalidate).not.toHaveBeenCalled()
+            client.markAuthReady()
+            expect(invalidate).toHaveBeenCalledTimes(1)
+        } finally {
+            vi.useRealTimers()
+            client.markAuthReady()
+            client.onLateAuthReady(null)
+        }
+    })
 })
