@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-alloc-benchmarks review",
   "description": "Non-blocking findings from the review of PR #373 (https://github.com/rohekood/tmf-ai-demo/pull/373), parent task bff-alloc-benchmarks.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/docs/BFF_ALLOC_BASELINE.md",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:17:01Z",
@@ -35,5 +34,12 @@
     "pr_number": 395,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/395",
     "pushed_at": "2026-12-21T23:17:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:17:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/395",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Ran the documented broker-free command for ./internal/transport/http/ without TESTCONTAINERS_HOST_OVERRIDE: no container needed, ListOfferings 9, GetCustomer 105, GetCustomerNoEnrichment 29 allocs/op, ns/op ~0.9/13/3.6 us, matching the doc. The +3 allocs drift is most likely from #389 (writeServiceReply envelope check added to GetCustomer; commit 17ee007), which the doc words only as 'main having moved'; not blocking, no follow-up filed (end of chain). Validator clean. Coverage/lint not applicable (no code change)."
   }
 }
