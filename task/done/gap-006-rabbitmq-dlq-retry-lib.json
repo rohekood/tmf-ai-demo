@@ -1,7 +1,7 @@
 {
   "title": "Add DLX/DLQ and bounded retry to pkg/rabbitmq consumers",
   "description": "Major, L. docs/design/01_architecture_eda.md s.5.1 (every consumer queue MUST have a DLQ via x-dead-letter-exchange) and s.5.2 (3 retries with backoff for transient errors, immediate DLQ for permanent errors); services/pocv/docs/ARCHITECTURE.md:113-115. pkg/rabbitmq/consumer.go Nack(false,false)s on any handler error (:198-201) and declares queues without arguments; only party-management declares x-dead-letter-exchange (listener.go:110); no retry/backoff exists though POCV comments say 'Retry'. A handler error silently drops the message and strands the saga (cf. GAP-005). pkg/ is a shared area, hence after coverage-100-pkg. Queue arguments in tmf-gitops are gap-006-dlq-queue-topology-gitops. Source: docs/analysis/GAP_ANALYSIS.md GAP-006 (CS-F7) library part. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "skill": "service-architecture-review",
@@ -78,11 +78,17 @@
       "rationale": "Reconnect is a separate follow-up; retry does not require it."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-006-rabbitmq-dlq-retry-lib",
     "pr_number": 249,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/249",
     "pushed_at": "2026-12-21T00:27:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:32:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/249",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg 100.0% with -race; gofmt/vet/golangci-lint/build clean on all 9 modules; all 10 pkg-consumed queues declared by the consumer succeed against an image built from scripts/rabbitmq/definitions.json (no PRECONDITION_FAILED); worker smoke artifacts show permanent -> DLQ after 1 attempt, transient -> 4 attempts with 500ms/1s/2s -> DLQ, recovery acks. git merge-tree against origin/main c31ed28: clean, no conflicts (a rebase is still advisable). Non-blocking findings tracked in gap-006-rabbitmq-dlq-retry-lib-followups."
   }
 }
