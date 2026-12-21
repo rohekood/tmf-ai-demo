@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -33,20 +34,44 @@ var (
 		return rabbitmqpkg.NewConsumer(url, exchange, queue, append(opts, rabbitmqpkg.WithMessageTimeout(30*time.Second))...)
 	}
 	listenAndServeFunc     = func(srv *http.Server) error { return srv.ListenAndServe() }
-	newAuthValidatorFunc   = auth.NewAuth0Validator
+	shutdownFunc           = func(srv *http.Server, ctx context.Context) error { return srv.Shutdown(ctx) }
+	newAuthValidatorFunc   = newAuthValidator
 	startDebugConsumerFunc = func(dc *rabbitmq.DebugConsumer, exchange string) error { return dc.StartSubscribing(exchange) }
 )
 
+// newAuthValidator builds the JWT validator for the configured issuer: Auth0 by
+// default, the dev-only local issuer when AUTH_ISSUER_MODE=local.
+func newAuthValidator(cfg *config.Config) (auth.TokenValidator, error) {
+	if cfg.AuthIssuerMode == config.IssuerModeLocal {
+		log.Printf("WARNING: trusting the local dev token issuer at %s (AUTH_ISSUER_MODE=local); never use outside local development", cfg.AuthIssuerURL)
+		return auth.NewLocalValidator(cfg.AuthIssuerURL, cfg.Auth0Audience)
+	}
+	return auth.NewAuth0Validator(cfg.Auth0Domain, cfg.Auth0Audience)
+}
+
+// fatalf reports an unrecoverable startup/runtime error and exits; a variable so
+// tests can observe it instead of terminating the test binary.
+var fatalf = log.Fatalf
+
 func main() {
+	if err := run(); err != nil {
+		fatalf("%v", err)
+	}
+}
+
+func run() error {
 	// 0. Load Config
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
 	// Match the email claim namespace the Auth0 tenant emits.
 	auth.EmailClaimKey = cfg.EmailClaimKey
 
 	// 1. Initialize RabbitMQ RPC Client
 	rpcClient, err := newClientFunc(cfg.RabbitMQURL)
 	if err != nil {
-		log.Fatalf("Failed to connect to RabbitMQ: %v", err)
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
 	}
 	defer rpcClient.Close()
 
@@ -54,9 +79,9 @@ func main() {
 	mux := http.NewServeMux()
 
 	// 3. Initialize Auth Validator (used by both WebSocket and API routes)
-	authValidator, err := newAuthValidatorFunc(cfg.Auth0Domain, cfg.Auth0Audience)
+	authValidator, err := newAuthValidatorFunc(cfg)
 	if err != nil {
-		log.Fatalf("Failed to initialize auth validator: %v", err)
+		return fmt.Errorf("failed to initialize auth validator: %w", err)
 	}
 
 	// 4. Initialize WebSocket Hub (Legacy Debug + New Event)
@@ -70,7 +95,7 @@ func main() {
 	// 4c. Start RabbitMQ Consumer for Events
 	eventConsumer, err := newConsumerFunc(cfg.RabbitMQURL, "catalog_events", "q.bff.events")
 	if err != nil {
-		log.Fatalf("Failed to create Event Consumer: %v", err)
+		return fmt.Errorf("failed to create event consumer: %w", err)
 	}
 	go eventHub.StartConsumer(eventConsumer)
 
@@ -161,7 +186,7 @@ func main() {
 	go func() {
 		log.Printf("BFF Server listening on port %s", cfg.Port)
 		if err := listenAndServeFunc(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("listen: %s\n", err)
+			fatalf("listen: %s\n", err)
 		}
 	}()
 
@@ -176,9 +201,10 @@ func main() {
 	// the request it is currently handling
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown: ", err)
+	if err := shutdownFunc(srv, ctx); err != nil {
+		return fmt.Errorf("server forced to shutdown: %w", err)
 	}
 
 	log.Println("Server exiting")
+	return nil
 }

@@ -1,0 +1,22 @@
+# DEV/TEST ONLY: local OIDC token issuer for docker compose (profile "dev-auth").
+# Not part of the production BFF image and not referenced by any Helm chart.
+FROM golang:1.27.4 AS builder
+
+WORKDIR /workspace
+
+COPY pkg ./pkg
+COPY services/demo-ui/bff ./services/demo-ui/bff
+
+WORKDIR /workspace/services/demo-ui/bff
+
+RUN go mod download
+RUN CGO_ENABLED=0 GOOS=linux go build -o /workspace/devissuer ./cmd/devissuer
+
+FROM gcr.io/distroless/static-debian12
+
+WORKDIR /app
+COPY --from=builder /workspace/devissuer .
+
+EXPOSE 9000
+
+CMD ["./devissuer"]

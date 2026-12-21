@@ -2,14 +2,21 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 
 	"testing"
 	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/demo-ui/bff/internal/auth"
+	"tmf/services/demo-ui/bff/internal/config"
 	bffrmq "tmf/services/demo-ui/bff/internal/transport/rabbitmq"
 )
 
@@ -28,48 +35,206 @@ func (m *mockConsumer) Close() error {
 	return nil
 }
 
-func TestMain_Success(t *testing.T) {
+// stubDeps replaces every injectable dependency of run() with a harmless fake
+// and restores the originals when the test ends.
+func stubDeps(t *testing.T) {
+	t.Helper()
+	oc, ocons, ov, od, ol, osd, of := newClientFunc, newConsumerFunc, newAuthValidatorFunc, startDebugConsumerFunc, listenAndServeFunc, shutdownFunc, fatalf
+	t.Cleanup(func() {
+		newClientFunc, newConsumerFunc, newAuthValidatorFunc = oc, ocons, ov
+		startDebugConsumerFunc, listenAndServeFunc, shutdownFunc, fatalf = od, ol, osd, of
+	})
 	t.Setenv("PORT", "0") // use random port
-
-	// Mock the external dependencies
+	t.Setenv("AUTH_ISSUER_MODE", "")
 	newClientFunc = func(url string) (*bffrmq.Client, error) {
-		// Return a client with a nil RPCClient. It will panic if used, but we don't use it.
+		// A client with a nil RPCClient: it would panic if used, but run() does not use it.
 		return &bffrmq.Client{}, nil
 	}
 	newConsumerFunc = func(url, exchange, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
 		return &mockConsumer{}, nil
 	}
-	newAuthValidatorFunc = func(domain, audience string) (auth.TokenValidator, error) {
+	newAuthValidatorFunc = func(_ *config.Config) (auth.TokenValidator, error) {
 		return &mockTokenValidator{}, nil
 	}
+	startDebugConsumerFunc = func(dc *bffrmq.DebugConsumer, exchange string) error { return nil }
+	shutdownFunc = func(srv *http.Server, ctx context.Context) error { return nil }
+}
 
-	startDebugConsumerFunc = func(dc *bffrmq.DebugConsumer, exchange string) error {
-		return nil
-	}
-	listenAndServeCalled := make(chan bool)
-	listenAndServeFunc = func(srv *http.Server) error {
-		listenAndServeCalled <- true
-		// Just simulate listening without blocking indefinitely
-		return http.ErrServerClosed
-	}
-
-	go func() {
-		main()
-	}()
-
-	select {
-	case <-listenAndServeCalled:
-		// main is running and server is starting
-	case <-time.After(2 * time.Second):
-		t.Fatal("Timeout waiting for ListenAndServe")
-	}
-
-	// Send an interrupt signal to stop main
+func interruptSelf(t *testing.T) {
+	t.Helper()
 	p, err := os.FindProcess(os.Getpid())
 	if err != nil {
 		t.Fatalf("find process: %v", err)
 	}
 	if err := p.Signal(os.Interrupt); err != nil {
 		t.Fatalf("signal interrupt: %v", err)
+	}
+}
+
+func TestRun_Success(t *testing.T) {
+	stubDeps(t)
+	listenAndServeCalled := make(chan bool)
+	listenAndServeFunc = func(srv *http.Server) error {
+		listenAndServeCalled <- true
+		return http.ErrServerClosed
+	}
+	startDebugConsumerFunc = func(dc *bffrmq.DebugConsumer, exchange string) error {
+		return errors.New("debug subscriber down") // only logged
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+
+	select {
+	case <-listenAndServeCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Timeout waiting for ListenAndServe")
+	}
+	interruptSelf(t)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run() = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Timeout waiting for run to return")
+	}
+}
+
+func TestRun_ServesAuthRouting(t *testing.T) {
+	stubDeps(t)
+	var handler http.Handler
+	listenAndServeCalled := make(chan bool)
+	listenAndServeFunc = func(srv *http.Server) error {
+		handler = srv.Handler
+		listenAndServeCalled <- true
+		return http.ErrServerClosed
+	}
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	<-listenAndServeCalled
+
+	// The mock validator rejects every token (nil claims), so a protected API
+	// route must answer 401 while a non-API route and a public route pass auth.
+	for path, wantNot401 := range map[string]bool{"/api/customers": false, "/healthz-nope": true} {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		handler.ServeHTTP(rr, req)
+		if (rr.Code != http.StatusUnauthorized) != wantNot401 {
+			t.Errorf("%s: status %d", path, rr.Code)
+		}
+	}
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/qualification/session/abc", nil))
+	if rr.Code == http.StatusUnauthorized {
+		t.Errorf("public route must not require auth, got %d", rr.Code)
+	}
+	interruptSelf(t)
+	if err := <-done; err != nil {
+		t.Errorf("run() = %v", err)
+	}
+}
+
+func TestRun_FailurePaths(t *testing.T) {
+	boom := errors.New("boom")
+	cases := []struct {
+		name string
+		prep func()
+		want string
+	}{
+		{"invalid config", func() { t.Setenv("AUTH_ISSUER_MODE", "bogus") }, "invalid configuration"},
+		{"rabbitmq", func() { newClientFunc = func(string) (*bffrmq.Client, error) { return nil, boom } }, "failed to connect to RabbitMQ"},
+		{"validator", func() {
+			newAuthValidatorFunc = func(*config.Config) (auth.TokenValidator, error) { return nil, boom }
+		}, "failed to initialize auth validator"},
+		{"consumer", func() {
+			newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) { return nil, boom }
+		}, "failed to create event consumer"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubDeps(t)
+			tc.prep()
+			err := run()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("run() = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRun_ShutdownError(t *testing.T) {
+	stubDeps(t)
+	shutdownFunc = func(*http.Server, context.Context) error { return errors.New("stuck") }
+	listenAndServeCalled := make(chan bool)
+	listenAndServeFunc = func(*http.Server) error {
+		listenAndServeCalled <- true
+		return http.ErrServerClosed
+	}
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	<-listenAndServeCalled
+	interruptSelf(t)
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "forced to shutdown") {
+		t.Fatalf("run() = %v", err)
+	}
+}
+
+func TestRun_ListenError(t *testing.T) {
+	stubDeps(t)
+	fatal := make(chan string, 1)
+	fatalf = func(format string, args ...any) { fatal <- fmt.Sprintf(format, args...) }
+	listenAndServeFunc = func(*http.Server) error { return errors.New("address in use") }
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	select {
+	case msg := <-fatal:
+		if !strings.Contains(msg, "address in use") {
+			t.Fatalf("fatalf message = %q", msg)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fatalf not called")
+	}
+	interruptSelf(t)
+	if err := <-done; err != nil {
+		t.Errorf("run() = %v", err)
+	}
+}
+
+func TestMain_Success(t *testing.T) {
+	stubDeps(t)
+	listenAndServeCalled := make(chan bool)
+	listenAndServeFunc = func(*http.Server) error {
+		listenAndServeCalled <- true
+		return http.ErrServerClosed
+	}
+	fatalf = func(string, ...any) { t.Error("fatalf must not be called on success") }
+	done := make(chan struct{})
+	go func() { main(); close(done) }()
+	<-listenAndServeCalled
+	interruptSelf(t)
+	<-done
+}
+
+func TestMain_ReportsRunError(t *testing.T) {
+	stubDeps(t)
+	newClientFunc = func(string) (*bffrmq.Client, error) { return nil, errors.New("down") }
+	got := ""
+	fatalf = func(format string, args ...any) { got = fmt.Sprintf(format, args...) }
+	main()
+	if !strings.Contains(got, "down") {
+		t.Fatalf("fatalf message = %q", got)
+	}
+}
+
+func TestNewAuthValidator(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	if _, err := newAuthValidator(&config.Config{Auth0Domain: "t.auth0.com", Auth0Audience: "aud"}); err != nil {
+		t.Fatalf("auth0 validator: %v", err)
+	}
+	if _, err := newAuthValidator(&config.Config{AuthIssuerMode: config.IssuerModeLocal, AuthIssuerURL: "http://issuer:9000/", Auth0Audience: "aud"}); err != nil {
+		t.Fatalf("local validator: %v", err)
 	}
 }

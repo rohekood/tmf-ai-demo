@@ -1,7 +1,10 @@
 package config
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +75,109 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg2.Port != "9090" {
 		t.Errorf("expected 9090, got %s", cfg2.Port)
+	}
+}
+
+func TestLoad_AuthIssuerDefaultsAndOverrides(t *testing.T) {
+	t.Setenv("AUTH_ISSUER_MODE", "")
+	t.Setenv("AUTH_ISSUER_URL", "")
+	cfg := Load()
+	if cfg.AuthIssuerMode != IssuerModeAuth0 || cfg.AuthIssuerURL != "" {
+		t.Errorf("defaults = %q %q", cfg.AuthIssuerMode, cfg.AuthIssuerURL)
+	}
+	t.Setenv("AUTH_ISSUER_MODE", "local")
+	t.Setenv("AUTH_ISSUER_URL", "http://token-issuer:9000/")
+	cfg = Load()
+	if cfg.AuthIssuerMode != IssuerModeLocal || cfg.AuthIssuerURL != "http://token-issuer:9000/" {
+		t.Errorf("overrides = %q %q", cfg.AuthIssuerMode, cfg.AuthIssuerURL)
+	}
+}
+
+func TestIssuerURL(t *testing.T) {
+	a := &Config{Auth0Domain: "t.auth0.com", AuthIssuerMode: IssuerModeAuth0, AuthIssuerURL: "http://ignored/"}
+	if got := a.IssuerURL(); got != "https://t.auth0.com/" {
+		t.Errorf("auth0 issuer = %q", got)
+	}
+	l := &Config{Auth0Domain: "t.auth0.com", AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: "http://token-issuer:9000/"}
+	if got := l.IssuerURL(); got != "http://token-issuer:9000/" {
+		t.Errorf("local issuer = %q", got)
+	}
+}
+
+func env(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+func TestValidate(t *testing.T) {
+	local := func(url string) *Config { return &Config{AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: url} }
+	cases := []struct {
+		name    string
+		cfg     *Config
+		env     map[string]string
+		wantErr string
+	}{
+		{"auth0 default ok", &Config{AuthIssuerMode: IssuerModeAuth0}, nil, ""},
+		{"auth0 ok even in kubernetes", &Config{AuthIssuerMode: IssuerModeAuth0}, map[string]string{"KUBERNETES_SERVICE_HOST": "10.0.0.1", "APP_ENV": "production"}, ""},
+		{"unknown mode", &Config{AuthIssuerMode: "oauth-mock"}, nil, "not supported"},
+		{"local ok", local("http://token-issuer:9000/"), nil, ""},
+		{"local ok in dev env", local("https://issuer.dev/"), map[string]string{"APP_ENV": "development"}, ""},
+		{"local refused in kubernetes", local("http://token-issuer:9000/"), map[string]string{"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, "Kubernetes"},
+		{"local refused with APP_ENV=production", local("http://token-issuer:9000/"), map[string]string{"APP_ENV": "production"}, "APP_ENV=production"},
+		{"local refused with APP_ENV=Prod padded", local("http://token-issuer:9000/"), map[string]string{"APP_ENV": " Prod "}, "APP_ENV"},
+		{"local needs a url", local(""), nil, "AUTH_ISSUER_URL"},
+		{"local rejects non-http url", local("ftp://x/"), nil, "AUTH_ISSUER_URL"},
+		{"local rejects unparsable url", local("http://\x7f"), nil, "AUTH_ISSUER_URL"},
+		{"local rejects host-less url", local("http:///path"), nil, "AUTH_ISSUER_URL"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.cfg.validate(env(tc.env))
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("error = %v, want containing %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidate_UsesProcessEnvironment(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+	cfg := &Config{AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: "http://token-issuer:9000/"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("local issuer mode must be refused when KUBERNETES_SERVICE_HOST is set")
+	}
+}
+
+// The Helm charts must never configure the local issuer: Auth0 stays the only
+// issuer outside local development.
+func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "releases", "charts")
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("charts dir not found: %v", err)
+	}
+	scanned := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		scanned++
+		for _, banned := range []string{"AUTH_ISSUER_MODE", "AUTH_ISSUER_URL", "devissuer", "token-issuer"} {
+			if strings.Contains(string(data), banned) {
+				t.Errorf("%s mentions %q: the local dev issuer must never be configured in a chart", path, banned)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanned == 0 {
+		t.Fatal("no chart files scanned")
 	}
 }
