@@ -137,3 +137,27 @@
         display: block;
     }
 }
+
+/* Skip link: off-screen until focused, then pinned top-left above the sidebar (z-index 100+). */
+.skip-link {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 1000;
+    padding: 0.5rem 1rem;
+    border-radius: var(--r-md);
+    background: var(--color-primary);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+    transform: translateY(-200%);
+}
+
+.skip-link:focus {
+    transform: translateY(0);
+}
+
+/* <main> is only a programmatic focus target (tabIndex -1); no ring around the whole page. */
+.layout-content:focus {
+    outline: none;
+}

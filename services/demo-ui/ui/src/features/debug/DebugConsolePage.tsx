@@ -4,6 +4,7 @@ import { DebugFilters } from './components/DebugFilters';
 import { MessageFeed } from './components/MessageFeed';
 import { MessageDetail } from './components/MessageDetail';
 import type { DebugFilterState } from './types';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Wifi, WifiOff } from 'lucide-react';
 import './DebugConsolePage.css';
 
@@ -52,29 +53,29 @@ export default function DebugConsolePage() {
     return (
         <div className="debug-console">
             <div className="console-header">
-                <div className="header-left">
-                    <h2>Debug Console</h2>
-                    <div className={`connection-status ${isConnected ? 'connected' : 'disconnected'}`} role="status">
-                        {isConnected ? <Wifi size={16} /> : <WifiOff size={16} />}
-                        <span>
-                            {isConnected
-                                ? 'Live'
-                                : status === 'reconnecting'
-                                    ? `Reconnecting… (${reconnectAttempt})`
-                                    : status === 'connecting'
-                                        ? 'Connecting…'
-                                        : 'Event stream offline'}
-                        </span>
-                        {status === 'offline' && (
-                            <button type="button" className="btn-link btn--sm" onClick={reconnect}>
-                                Retry
-                            </button>
-                        )}
-                    </div>
-                </div>
-                <div className="header-right">
-                    <span className="message-count">{messages.length} events captured</span>
-                </div>
+                <PageHeader
+                    title="Debug Console"
+                    badges={
+                        <div className={`connection-status ${isConnected ? 'connected' : 'disconnected'}`} role="status">
+                            {isConnected ? <Wifi size={16} /> : <WifiOff size={16} />}
+                            <span>
+                                {isConnected
+                                    ? 'Live'
+                                    : status === 'reconnecting'
+                                        ? `Reconnecting… (${reconnectAttempt})`
+                                        : status === 'connecting'
+                                            ? 'Connecting…'
+                                            : 'Event stream offline'}
+                            </span>
+                            {status === 'offline' && (
+                                <button type="button" className="btn-link btn--sm" onClick={reconnect}>
+                                    Retry
+                                </button>
+                            )}
+                        </div>
+                    }
+                    actions={<span className="message-count">{messages.length} events captured</span>}
+                />
             </div>
 
             <div className="console-layout">
