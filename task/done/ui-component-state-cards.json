@@ -112,5 +112,10 @@
       }
     ],
     "notes": "yarn lint, lint:classes, build, build-storybook pass; coverage gate ui 100%. Own stub-Auth0 smoke (hang/404/500 on catalog detail and specification list): role=status 'Loading <subject>...', role=alert 'Failed to load <subject>: ...', no page errors. Empty state is out of scope (REUSABLE_COMPONENTS C5/C10). Save banner uses explicit message, not 'Failed to load' wording. Recount grep returns 0 files. Detail-page tests retargeted, not weakened. Worker's [] crash on detail pages is a fixture artifact (real API errors give 404 -> error path). 5 follow-ups tracked."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:18:52Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, yarn lint (0), yarn build, scripts/coverage-gate.sh ui (100%); validate_tasks.py clean; grep for loading-state/error-state/loading-card/error-card outside components/state returns nothing; git merge-tree vs origin/main clean. Four retargeted detail-page tests now assert role=alert with 'Failed to load <subject>: <msg>' (stronger, not weakened). Scope (loading/error only, empty state is C5/C10) matches REUSABLE_COMPONENTS C3. Looked at the error-state smoke screenshot: renders correctly. 5 non-blocking findings are tracked in ui-component-state-cards-followups. Only CodeQL analyses were still pending at check time; no failing checks."
   }
 }
