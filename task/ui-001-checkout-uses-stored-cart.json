@@ -59,5 +59,11 @@
       "rationale": "Checklist says 'link'; a Link needs no navigate mock. ordering.extra.test.tsx asserted the buggy 'default-cart' payload, so it had to change. useCart hook is ui-018's job, so localStorage is read directly with CART_ID_KEY like CartPage."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-001-checkout-uses-stored-cart",
+    "pr_number": 284,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/284",
+    "pushed_at": "2026-12-21T10:44:46Z"
+  }
 }
