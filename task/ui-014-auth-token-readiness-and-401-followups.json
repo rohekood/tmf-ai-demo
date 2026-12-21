@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:52:30Z",
@@ -56,6 +56,12 @@
       "recorded_by": "task-worker",
       "decision": "safeReturnTo resolves the value with new URL(value, location.origin), requires a leading '/' and the same origin, and returns pathname+search+hash; Auth0 onRedirectCallback wraps replaceState in try/catch falling back to '/'.",
       "rationale": "Review found '/\\t/evil.com' (also LF/CR) passes string prefix checks but the URL parser strips them, giving an off-origin redirect. Resolving the way the browser does closes the class instead of enumerating characters. '/%2F%2Fevil.com' stays same-origin (kept as a path), so it is a keep case, not a reject case."
+    },
+    {
+      "timestamp": "2026-12-21T13:12:27Z",
+      "recorded_by": "task-worker",
+      "decision": "safeReturnTo validates the resolved OUTPUT and rejects (returns '/') rather than rewriting: candidate must start with a single '/' (second char not '/' or '\\\\'), resolve to the same origin, and be a fixed point of re-resolution. LocalAuthProvider also re-applies safeReturnTo immediately before location.assign.",
+      "rationale": "Dot segments (/.//evil.com) resolve to //evil.com, so input checks alone are insufficient. Rejecting is simpler and safer than collapsing leading slashes, which could silently change the destination; legitimate returnTo values never start with '//'. Encoded U+2028 inside a path (/%E2%80%A8//evil.com) stays same-origin and is kept."
     }
   ],
   "git": {

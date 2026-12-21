@@ -83,7 +83,8 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
     // Like the Auth0 redirect flow: a full navigation to where the user was headed.
     setRole(picked);
     setPickerOpen(false);
-    window.location.assign(returnTo.current);
+    // Re-validated right before navigating (defence in depth).
+    window.location.assign(safeReturnTo(returnTo.current));
   };
 
   return (

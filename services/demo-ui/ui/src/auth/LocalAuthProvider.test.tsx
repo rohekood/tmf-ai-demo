@@ -75,6 +75,16 @@ describe('LocalAuthProvider', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
   });
 
+  it.each(['/.//evil.com', '/a/..//evil.com', '/%2e//evil.com', '/..//evil.com', '/./\t/evil.com'])(
+    'never navigates to a protocol-relative path for %j',
+    async (bad) => {
+      renderProvider();
+      await act(async () => { await seen.auth.loginWithRedirect({ appState: { returnTo: bad } }); });
+      fireEvent.click(screen.getByRole('button', { name: 'Log in as customer' }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    },
+  );
+
   it('shows an error and stays on the picker when the issuer fails', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503 } as Response);
     renderProvider();
