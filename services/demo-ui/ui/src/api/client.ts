@@ -39,22 +39,35 @@ let gate: Gate | null = null;
 // out unauthenticated (a protected one gets a 401 and the 401 handling applies).
 export const AUTH_READY_TIMEOUT_MS = 15_000;
 
-export const markAuthReady = () => {
+// Set when the timeout above opened the gate while the session was still
+// unresolved. While set, holdRequestsUntilAuthReady is a no-op: AuthTokenSync
+// calls it from render, so without this every re-render after a timeout would
+// re-hold requests for another full timeout. Cleared by markAuthReady, i.e. when
+// the identity provider finally settles (late token or anonymous).
+let timedOut = false;
+
+const openGate = () => {
     if (!gate) return;
     clearTimeout(gate.timer);
     gate.release();
     gate = null;
 };
 
+export const markAuthReady = () => {
+    timedOut = false;
+    openGate();
+};
+
 export const holdRequestsUntilAuthReady = () => {
-    if (gate) return;
+    if (gate || timedOut) return;
     let release!: () => void;
     const promise = new Promise<void>((resolve) => {
         release = resolve;
     });
     const timer = setTimeout(() => {
         console.error(`Auth not ready after ${AUTH_READY_TIMEOUT_MS} ms; sending requests unauthenticated.`);
-        markAuthReady();
+        timedOut = true;
+        openGate();
     }, AUTH_READY_TIMEOUT_MS);
     gate = { promise, release, timer };
 };

@@ -17,6 +17,12 @@ export const safeReturnTo = (returnTo: unknown): string => {
     if (resolved.origin !== origin) return '/';
     const candidate = resolved.pathname + resolved.search + resolved.hash;
     if (!candidate.startsWith('/') || candidate[1] === '/' || candidate[1] === '\\') return '/';
+    // Defence in depth: with a conforming URL parser the checks below cannot fail (the
+    // serialised pathname/search/hash of a same-origin URL re-resolves to itself on the
+    // same origin; fuzzing found no counter-example). They stay because this is a security
+    // boundary: they cost nothing and keep the guarantee if a parser quirk or a future
+    // change to the steps above ever breaks that assumption. They are only exercisable by
+    // stubbing URL (see returnTo.test.ts); do not remove them as dead code.
     const again = new URL(candidate, origin);
     if (again.origin !== origin) return '/';
     if (again.pathname + again.search + again.hash !== candidate) return '/';

@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups review",
+  "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/321).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401-followups"
+  ],
+  "checklist": [
+    {
+      "step": "AuthTokenSync calls holdRequestsUntilAuthReady() during render (a side effect, not setState-in-render). After the 15s timeout releases, any re-render while syncedFor !== true re-arms the gate with a fresh 15s timer. Consider an explicit 'timed out' state so a late-token session is not re-held, or document the behaviour.",
+      "done": true
+    },
+    {
+      "step": "Auth0Provider onRedirectCallback: wrap replaceState in try/catch (history.replaceState throws SecurityError on off-origin input) so a rejected returnTo cannot break the login callback. (Done in ui-014 rework, PR #321.)",
+      "done": true
+    },
+    {
+      "step": "returnTo.ts: the output fixed-point and second-origin checks are unreachable for real URL parsing (covered only by URL-stub tests, 20k-input fuzz found no case). Consider dropping those branches and stubs, or keep as documented defence in depth.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:28:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep holdRequestsUntilAuthReady() in AuthTokenSync's render; add the timed-out state in api/client.ts (module flag set by the 15s timeout, cleared by markAuthReady) so hold is a no-op after a timeout.",
+      "rationale": "The render-time hold exists to close the race where a request leaves before passive effects set the token; moving it into an effect would reintroduce it (existing test 'holds requests during the render that turns authenticated' guards this). Component state was rejected: the timeout fires inside the client, and a component-level flag would need a timer/callback plumbed back. The flag resets when the provider settles (late token or anonymous), so a later session is gated again."
+    },
+    {
+      "timestamp": "2026-12-21T13:28:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the returnTo.ts output fixed-point and second-origin checks as documented defence in depth, with a code comment, and keep the URL-stub tests.",
+      "rationale": "It is a security boundary; the checks cost nothing and protect against parser quirks or future changes. Dropping them was rejected. The first check (single leading '/', second char not '/' or '\\\\') and the same-origin check are unchanged."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups-followups",
+    "pr_number": 338,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/338",
+    "pushed_at": "2026-12-21T13:28:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:31:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/338",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass; dist grep empty; merge state CLEAN. timedOut is cleared by markAuthReady, which every settled AuthTokenSync effect run calls (logout, login, refresh), so a stale flag cannot outlive the provider settling. returnTo.ts diff is comment-only. Three non-blocking follow-ups recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:34:03Z",
+    "verdict": "merge",
+    "notes": "Read client.ts and AuthTokenSync.tsx: markAuthReady (clears timedOut) runs at the end of every non-cancelled settled effect run (authenticated, anonymous, token failure); cancelled runs are followed by a rerun. returnTo.ts diff is comment-only. Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, lint, lint:classes, build pass, dist grep empty. No go.work.sum, root yarn.lock or humanMergePaths in diff. Board validator clean."
+  }
+}
