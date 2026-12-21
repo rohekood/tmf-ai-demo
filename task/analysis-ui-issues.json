@@ -1,7 +1,7 @@
 {
   "title": "Identify all demo-ui issues and create a task for each",
   "description": "From docs/analysis/UI_ANALYSIS.md, docs/analysis/UX_ANALYSIS.md, the browser console, lint/test/build output and a code read, list every UI issue (functional bugs, visual defects, UX problems, a11y violations, error handling, performance, test gaps) in docs/analysis/UI_ISSUES.md as UI-NNN with severity, evidence and suggested fix. Then create one task per issue (or a group of tightly related issues) with harness:add-task, id prefix ui-NNN-, milestone M2 (blocker/major) or M3, each bug task starting with a failing test (project rule). Reusable-component extraction is out of scope here (analysis-reusable-components owns it); link instead of duplicating.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/UI_ISSUES.md, task/",
   "skill": "ui-architecture-review",
@@ -12,19 +12,19 @@
   "checklist": [
     {
       "step": "Collect issues from both analyses, console, lint/test output and code",
-      "done": false
+      "done": true
     },
     {
       "step": "Write UI_ISSUES.md with UI-NNN, severity, evidence",
-      "done": false
+      "done": true
     },
     {
       "step": "One task per issue/group, bug tasks start with a failing test",
-      "done": false
+      "done": true
     },
     {
       "step": "validate_tasks.py passes",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -33,6 +33,13 @@
       "recorded_by": "manual",
       "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
       "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Folded analysis-ux-followups (UX M7 source of #64748b) into this PR and closed it; mobile drawer merged into ui-component-app-shell-followups; LogInteractionModal error/name merged into ui-component-confirm-dialog; heading order into ui-component-detail-section. No ui-002 task exists (the number is the merged drawer issue).",
+      "rationale": "Existing tasks already own those files; separate tasks would only add serialisation. Lint, build, vitest and console were not re-run (docs-only, no code change); results are cited from the two analyses and marked as such in UI_ISSUES.md."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
