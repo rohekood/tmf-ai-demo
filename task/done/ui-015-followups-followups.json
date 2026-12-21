@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-015-followups review",
   "description": "Non-blocking findings from the review of ui-015-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/334); parent task ui-015-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/docs/, docs/analysis/, docs/plans/",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-015-followups-followups",
     "pr_number": 354,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/354",
     "pushed_at": "2026-12-21T14:05:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:05:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/354",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only; annotations verified accurate (LoginPage and package-lock.json absent from tree). No code checks/smoke/coverage needed."
   }
 }
