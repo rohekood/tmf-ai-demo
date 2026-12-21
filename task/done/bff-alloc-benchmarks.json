@@ -1,7 +1,7 @@
 {
   "title": "Measure allocations per request on the BFF RPC path (benchmarks + baseline)",
-  "description": "Source: GitHub issue #148 (aldas, 'mõni tähelepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the []byte return itself costs nothing extra. It is the amqp091 delivery body (pkg/rabbitmq/rpc.go:266 passes d.Body through), so an io.Writer parameter would not remove that allocation, and 20 of the 34 CallRPC callers just w.Write it. The real per-request costs are elsewhere: json.Marshal of map[string]any payloads, uuid string + header maps per call (rpc.go:283-307), the debug broadcast round trips (bff-debug-broadcast-cost), and the customer enrichment that unmarshals into map[string]any and re-marshals (customer_handlers.go:139-160). Add Go benchmarks with b.ReportAllocs() so later changes are judged on numbers, not guesses. No optimisation in this task beyond trivial fixes the numbers make obvious.",
-  "status": "inprogress",
+  "description": "Source: GitHub issue #148 (aldas, 'm\u00f5ni t\u00e4helepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the []byte return itself costs nothing extra. It is the amqp091 delivery body (pkg/rabbitmq/rpc.go:266 passes d.Body through), so an io.Writer parameter would not remove that allocation, and 20 of the 34 CallRPC callers just w.Write it. The real per-request costs are elsewhere: json.Marshal of map[string]any payloads, uuid string + header maps per call (rpc.go:283-307), the debug broadcast round trips (bff-debug-broadcast-cost), and the customer enrichment that unmarshals into map[string]any and re-marshals (customer_handlers.go:139-160). Add Go benchmarks with b.ReportAllocs() so later changes are judged on numbers, not guesses. No optimisation in this task beyond trivial fixes the numbers make obvious.",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport, pkg/rabbitmq (benchmarks only)",
   "depends_on": [],
@@ -27,7 +27,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:22:07Z",
@@ -47,5 +46,12 @@
     "pr_number": 373,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/373",
     "pushed_at": "2026-12-21T14:23:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:26:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/373",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Benchmarks measure what they claim: handler benches reuse request/writer, setup precedes b.ResetTimer (b.Loop). CallRPC allocs are process-wide and include the responder; documented in the doc caveats and file header. 62 = 28 + 34 holds: 249-187=62 and broadcast benches give 28/34; the broadcaster is set unconditionally in cmd/server/main.go. Reproduced allocs/op and B/op for all 7 benchmarks (count=3) matching the doc. Benchmarks never run under go test without -bench. BFF coverage 100% (-race), gofmt/vet/golangci-lint/check-modules-standalone clean, board validator clean. Smoke: no visible surface. Non-blocking findings tracked in bff-alloc-benchmarks-followups."
   }
 }
