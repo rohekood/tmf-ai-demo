@@ -1,7 +1,13 @@
 # Design 03: Async Cart & Pricing (Reactive)
 
+> **Status: decided target, not yet built.** Owner decision Q2 (2026-12-21): pricing is a separate
+> `services/pricing` service as described here (task `gap-023-pricing-service`, tax in
+> `gap-023-tax-calculation`). Today the cart still takes prices from the qualification session and
+> customer-tier discounts still live in `services/qualification`; that is a known gap, not the
+> accepted design.
+
 ## 1. Overview
-The Shopping Cart is a **Reactive State Machine**. It does not calculate prices itself. Instead, it maintains the list of items and reacts to `evt.pricing.calculated` events from a dedicated Pricing Service. This decoupling allows complex pricing rules (tax, bundles, discounts) to evolve independently of the Cart.
+The Shopping Cart is a **Reactive State Machine**. It does not calculate prices itself. Instead, it maintains the list of items and reacts to `cmd.cart.price.update` commands sent by a dedicated Pricing Service (after it consumed `evt.cart.session.updated`). This decoupling allows complex pricing rules (tax, bundles, discounts) to evolve independently of the Cart.
 
 ## 2. The Logic Flow (Event Ping-Pong)
 This pattern is known as **Choreography**.
@@ -82,8 +88,9 @@ Since the user might add Item B while Pricing is calculating Item A:
 *   **Logic**: If Cart is now at Version 5, but Pricing sends prices for Version 4, the Cart **discards** the price update. (The Cart knows a new `evt.cart.session.updated` for V5 was already sent and a new Price is coming).
 
 ## 5. Pricing Engine Internals
-The Pricing Service is stateless.
-1.  **Catalog Lookup**: `query.catalog.offering.get` (Async RPC).
+The Pricing Service keeps no cart state; it owns a local price replica (pure EDA, no RPC, plan 3.2).
+1.  **Catalog Lookup**: query the local `price_lookup` replica, fed by `evt.catalog.offering.created|updated`.
+    Customer-tier discounts are applied here (moved out of qualification).
 2.  **Tax Calculation**: External Tax Provider or Internal Rule.
 3.  **Campaign Check**: Query `promotion-service` for active coupons.
 

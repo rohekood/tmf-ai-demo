@@ -63,6 +63,8 @@ This document is the **Canonical Roadmap** for the implementation. It incorporat
 *   [ ] **Optimistic Locking**: Enforce `version` check on price updates.
 
 ### 3.2 Pricing Service (`services/pricing`)
+**Status: decided (owner decision Q2, 2026-12-21), not yet built**: tasks `gap-023-pricing-service` (service, cart made reactive, tier discounts moved out of qualification) and `gap-023-tax-calculation`.
+
 **Architecture Update**: Pure EDA (No RPC). Pricing maintains a local replica of price data.
 *   [ ] **Persistence**: Postgres table `price_lookup` (id, amount, currency, valid_for).
 *   [ ] **Catalog Consumer**:
@@ -71,7 +73,7 @@ This document is the **Canonical Roadmap** for the implementation. It incorporat
 *   [ ] **Logic**:
     *   Receive `evt.cart.session.updated`.
     *   Query **Local** `price_lookup` table.
-    *   Calculate Total.
+    *   Calculate Total (versioned, with tax and campaigns; customer-tier discounts live here, not in qualification).
     *   Emit `cmd.cart.price.update`.
 
 ---

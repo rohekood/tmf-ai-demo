@@ -1,9 +1,9 @@
 {
   "title": "Implement tax calculation in the pricing path",
-  "description": "Major part of GAP-023. TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67); docs/design/03 requires tax in the priced cart. Implement in the service chosen by Q2 (Pricing service, or qualification if kept). Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (tax). Severity/size/dependencies as in the gap index there.",
+  "description": "Major part of GAP-023. TaxIncluded is always false with a TODO (services/qualification/internal/usecase/pricing.go:67); docs/design/03 requires tax in the priced cart. Per owner answer A to Q2 (2026-12-21) implement it in services/pricing (not qualification), as part of the cmd.cart.price.update total. Source: docs/analysis/GAP_ANALYSIS.md GAP-023 (tax).",
   "status": "open",
   "milestone": "M3",
-  "area": "services/pricing or services/qualification",
+  "area": "services/pricing",
   "skill": "harness:spec-review",
   "depends_on": [
     "gap-023-pricing-service"
@@ -36,6 +36,12 @@
       "recorded_by": "task-worker",
       "decision": "Review round 3: dependency on question-blocked tasks justified.",
       "rationale": "Genuine prerequisite: tax calculation is added to the pricing service (or qualification), so it needs gap-023-pricing-service, which itself needs the Q2 decision."
+    },
+    {
+      "timestamp": "2026-12-21T09:25:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Retargeted to services/pricing; confirmed as the work for Q2 answer A.",
+      "rationale": "Qualification no longer prices; the TODO in qualification pricing.go is removed with gap-023-tier-discounts-to-pricing."
     }
   ]
 }
