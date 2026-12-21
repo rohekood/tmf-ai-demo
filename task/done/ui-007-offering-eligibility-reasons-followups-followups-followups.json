@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups-followups review",
   "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups-followups (PR #304).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:16:02Z",
@@ -47,5 +46,12 @@
     "pr_number": 329,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/329",
     "pushed_at": "2026-12-21T13:16:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:19:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/329",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "NotificationProvider wraps RouterProvider in main.tsx (AuthProvider > NotificationProvider > QueryClientProvider > RouterProvider), so RequireAuth/LoginButton (incl. error/not-found routes) always have it; useNotification throws without one, but showToast is useCallback-stable so the effect does not re-fire. Coverage gate 100%, lint, lint:classes, build pass. PR mergeable CLEAN; PR #327 touches Sidebar.tsx/tests, expect a possible rebase."
   }
 }
