@@ -1,0 +1,23 @@
+{
+  "title": "Decide and document whether a worker may amend another open task's checklist",
+  "description": "Raised by the review of ui-004-router-error-and-not-found-followups (PR #297): a worker moved a checklist item to another open task and recorded a decision, claiming the harness allows it, but the harness rules block in CLAUDE.md is silent. CLAUDE.md is a humanMergePaths path, so the wording change must be made and merged by a human.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "CLAUDE.md (harness rules block)",
+  "skill": null,
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Owner answers the question; CLAUDE.md harness rules state the answer (suggested: 'A worker may move or add a checklist item on another open task only to hand off work out of its own scope, and must record a decisions entry on both tasks; it never edits or removes the other task's existing items.')",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-21T12:30:36Z",
+      "raised_by": "task-worker",
+      "question": "May a task worker amend (move/add items to) another open task's checklist, and under what conditions?",
+      "context": "CLAUDE.md harness rules do not say. Suggested wording is in the PR body of ui-004-router-error-and-not-found-followups-followups."
+    }
+  ]
+}

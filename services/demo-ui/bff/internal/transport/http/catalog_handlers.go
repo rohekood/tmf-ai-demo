@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"time"
 )
@@ -94,8 +93,7 @@ func (h *CatalogHandler) ListCatalogs(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{} // Add filters if needed
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, queryCatalogList, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error listing catalogs", "error", err)
-		http.Error(w, "Failed to list catalogs: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "list catalogs", err)
 		return
 	}
 
@@ -104,19 +102,19 @@ func (h *CatalogHandler) ListCatalogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CatalogHandler) CreateCatalog(w http.ResponseWriter, r *http.Request) {
-	h.handleCommand(w, r, cmdCatalogCreate, "creating catalog")
+	h.handleCommand(w, r, cmdCatalogCreate, "create catalog")
 }
 
 func (h *CatalogHandler) GetCatalog(w http.ResponseWriter, r *http.Request) {
-	h.handleQueryByID(w, r, queryCatalogGet, "getting catalog")
+	h.handleQueryByID(w, r, queryCatalogGet, "get catalog")
 }
 
 func (h *CatalogHandler) UpdateCatalog(w http.ResponseWriter, r *http.Request) {
-	h.handleCommandWithID(w, r, cmdCatalogUpdate, "updating catalog")
+	h.handleCommandWithID(w, r, cmdCatalogUpdate, "update catalog")
 }
 
 func (h *CatalogHandler) DeleteCatalog(w http.ResponseWriter, r *http.Request) {
-	h.handleDelete(w, r, cmdCatalogDelete, "deleting catalog")
+	h.handleDelete(w, r, cmdCatalogDelete, "delete catalog")
 }
 
 // --- Category Handlers ---
@@ -128,8 +126,7 @@ func (h *CatalogHandler) ListCategories(w http.ResponseWriter, r *http.Request) 
 	payload := map[string]any{}
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, queryCategoryList, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error listing categories", "error", err)
-		http.Error(w, "Failed to list categories: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "list categories", err)
 		return
 	}
 
@@ -138,19 +135,19 @@ func (h *CatalogHandler) ListCategories(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *CatalogHandler) CreateCategory(w http.ResponseWriter, r *http.Request) {
-	h.handleCommand(w, r, cmdCategoryCreate, "creating category")
+	h.handleCommand(w, r, cmdCategoryCreate, "create category")
 }
 
 func (h *CatalogHandler) GetCategory(w http.ResponseWriter, r *http.Request) {
-	h.handleQueryByID(w, r, queryCategoryGet, "getting category")
+	h.handleQueryByID(w, r, queryCategoryGet, "get category")
 }
 
 func (h *CatalogHandler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
-	h.handleCommandWithID(w, r, cmdCategoryUpdate, "updating category")
+	h.handleCommandWithID(w, r, cmdCategoryUpdate, "update category")
 }
 
 func (h *CatalogHandler) DeleteCategory(w http.ResponseWriter, r *http.Request) {
-	h.handleDelete(w, r, cmdCategoryDelete, "deleting category")
+	h.handleDelete(w, r, cmdCategoryDelete, "delete category")
 }
 
 // --- Specification Handlers ---
@@ -162,8 +159,7 @@ func (h *CatalogHandler) ListSpecifications(w http.ResponseWriter, r *http.Reque
 	payload := map[string]any{}
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, querySpecList, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error listing specifications", "error", err)
-		http.Error(w, "Failed to list specifications: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "list specifications", err)
 		return
 	}
 
@@ -172,19 +168,19 @@ func (h *CatalogHandler) ListSpecifications(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *CatalogHandler) CreateSpecification(w http.ResponseWriter, r *http.Request) {
-	h.handleCommand(w, r, cmdSpecCreate, "creating specification")
+	h.handleCommand(w, r, cmdSpecCreate, "create specification")
 }
 
 func (h *CatalogHandler) GetSpecification(w http.ResponseWriter, r *http.Request) {
-	h.handleQueryByID(w, r, querySpecGet, "getting specification")
+	h.handleQueryByID(w, r, querySpecGet, "get specification")
 }
 
 func (h *CatalogHandler) UpdateSpecification(w http.ResponseWriter, r *http.Request) {
-	h.handleCommandWithID(w, r, cmdSpecUpdate, "updating specification")
+	h.handleCommandWithID(w, r, cmdSpecUpdate, "update specification")
 }
 
 func (h *CatalogHandler) DeleteSpecification(w http.ResponseWriter, r *http.Request) {
-	h.handleDelete(w, r, cmdSpecDelete, "deleting specification")
+	h.handleDelete(w, r, cmdSpecDelete, "delete specification")
 }
 
 // --- Offering Handlers ---
@@ -196,8 +192,7 @@ func (h *CatalogHandler) ListOfferings(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{}
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, queryOfferingList, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error listing offerings", "error", err)
-		http.Error(w, "Failed to list offerings: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "list offerings", err)
 		return
 	}
 
@@ -206,19 +201,19 @@ func (h *CatalogHandler) ListOfferings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CatalogHandler) CreateOffering(w http.ResponseWriter, r *http.Request) {
-	h.handleCommand(w, r, cmdOfferingCreate, "creating offering")
+	h.handleCommand(w, r, cmdOfferingCreate, "create offering")
 }
 
 func (h *CatalogHandler) GetOffering(w http.ResponseWriter, r *http.Request) {
-	h.handleQueryByID(w, r, queryOfferingGet, "getting offering")
+	h.handleQueryByID(w, r, queryOfferingGet, "get offering")
 }
 
 func (h *CatalogHandler) UpdateOffering(w http.ResponseWriter, r *http.Request) {
-	h.handleCommandWithID(w, r, cmdOfferingUpdate, "updating offering")
+	h.handleCommandWithID(w, r, cmdOfferingUpdate, "update offering")
 }
 
 func (h *CatalogHandler) DeleteOffering(w http.ResponseWriter, r *http.Request) {
-	h.handleDelete(w, r, cmdOfferingDelete, "deleting offering")
+	h.handleDelete(w, r, cmdOfferingDelete, "delete offering")
 }
 
 // --- Helper Methods ---
@@ -244,8 +239,7 @@ func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, topic, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error "+msg, "error", err)
-		http.Error(w, "Failed to "+msg+": "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, msg, err)
 		return
 	}
 
@@ -290,8 +284,7 @@ func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Requ
 
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, topic, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error "+msg, "error", err)
-		http.Error(w, "Failed to "+msg+": "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, msg, err)
 		return
 	}
 
@@ -321,8 +314,7 @@ func (h *CatalogHandler) handleQueryByID(w http.ResponseWriter, r *http.Request,
 
 	responseBytes, err := h.rpcClient.CallRPC(ctx, catalogExchange, topic, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error "+msg, "error", err)
-		http.Error(w, "Failed to "+msg+": "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, msg, err)
 		return
 	}
 
@@ -344,8 +336,7 @@ func (h *CatalogHandler) handleDelete(w http.ResponseWriter, r *http.Request, to
 
 	_, err := h.rpcClient.CallRPC(ctx, catalogExchange, topic, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error "+msg, "error", err)
-		http.Error(w, "Failed to "+msg+": "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, msg, err)
 		return
 	}
 

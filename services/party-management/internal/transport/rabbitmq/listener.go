@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -178,9 +179,17 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case d := <-eventMsgs:
+		case d, ok := <-eventMsgs:
+			if !ok {
+				// The broker closed the channel (connection lost or queue deleted): a
+				// closed channel would otherwise yield empty deliveries forever.
+				return errors.New("event delivery channel closed")
+			}
 			go l.handleEvent(ctx, h, d)
-		case d := <-msgs:
+		case d, ok := <-msgs:
+			if !ok {
+				return errors.New("command delivery channel closed")
+			}
 			go l.handleCommand(ctx, ch, h, d)
 		}
 	}

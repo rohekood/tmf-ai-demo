@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from coverage-100-pocv review",
+  "description": "Non-blocking findings from the review of task coverage-100-pocv (PR #289, https://github.com/rohekood/tmf-ai-demo/pull/289).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "coverage-100-pocv"
+  ],
+  "checklist": [
+    {
+      "step": "Flaky TestRun_StartsAndShutdownsCleanly (services/pocv/internal/app/app_test.go:~112, predates PR 289; app.go and the test are untouched by it): the test polls for audit_trigger_saga (created by migration 2 or 3) and then reads schema_migrations once, asserting version >= 4, so it fails with version=2 or 3 while migrations are still running (reproduced 2 of 2 runs, 'schema_migrations = 2 dirty=false'). Poll until version >= 4 and not dirty before asserting.",
+      "done": true
+    },
+    {
+      "step": "services/pocv/internal/adapter/worker/outbox_worker.go:68 puts stored outbox headers into the context with plain string keys (context.WithValue(pubCtx, k, v)), but the publisher and rabbitmq.extractContextHeaders/Publish look up the typed rabbitmq.Key(...) / ContextKeyUser keys, so the user and Authorization headers stored in the outbox are never re-attached on relay. Pre-existing; use rabbitmq.Key(k) and add a test that the published message carries the user header.",
+      "done": true
+    },
+    {
+      "step": "The same dead else-if (rabbitmq.Key(rabbitmq.HeaderUser) is the same key as ContextKeyUser) remains in services/demo-ui/bff/internal/events/hub.go:66 and services/demo-ui/bff/internal/transport/http/customer_handlers.go:80; remove it in the BFF coverage task. [resolved by PR #299 (coverage-100-bff), merged; both dead else-ifs are gone on main]",
+      "done": true
+    },
+    {
+      "step": "Compose has no mock-billing service and services/pocv/Dockerfile builds only cmd/server, so the pocv saga cannot be driven end to end in compose without running mock-billing by hand; decide whether to add it (or document it).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Flaky TestRun_StartsAndShutdownsCleanly fixed in the test: poll schema_migrations until version >= 4 and not dirty, then assert the audit trigger.",
+      "rationale": "Root cause: the test waited for audit_trigger_saga (created by migration 2) and read schema_migrations once, racing migrations 3 and 4 (and the dirty flag during a migration). app.go is correct. Rejected: a fixed sleep or retrying the whole test, which would only hide the race."
+    },
+    {
+      "timestamp": "2026-12-21T12:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "outbox_worker.go now attaches stored headers with rabbitmq.Key(k); no other plain-string-key context.WithValue exists in services/pocv (the only other is the typed transactionContextKey). pkg/ untouched.",
+      "rationale": "The publisher looks up typed keys, so plain string keys were dropped on relay. Failing-first unit test added; smoke in compose showed the relayed message carrying user and Authorization. Note: in the running service the saga use case creates outbox events without headers and OutboxPublisher (which sets them) is not wired in app.go, so today only rows carrying headers benefit; wiring that is out of scope here."
+    },
+    {
+      "timestamp": "2026-12-21T12:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Mock-billing compose item is not implemented here; covered by gap-003-mock-billing-deployable.",
+      "rationale": "gap-003 already has checklist items for a CMD_PATH build arg in services/pocv/Dockerfile, a mock-billing compose service, a test proving authorize/declined paths, and a compose-only vs charted decision, so no line was added. Rejected: duplicating the compose/Dockerfile edit in a shared area owned by another task."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-pocv-followups",
+    "pr_number": 305,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/305",
+    "pushed_at": "2026-12-21T12:23:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:29:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/305",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. pocv coverage 100% in every package (race, -p 2); gofmt/vet/golangci-lint, check-modules-standalone and pkg rabbitmq tests pass; TestRun_StartsAndShutdownsCleanly passes 5/5 with -race. Header fix verified against pkg/rabbitmq/context.go: Key(k) matches ContextKeyUser (user), Key(Authorization) and Key(X-Correlation-ID). Net PR diff has no go.work.sum. Non-blocking: the test hard-codes version >= 4 (tracked in coverage-100-pocv-followups-followups). Real gap found, out of scope, filed as pocv-outbox-store-request-headers: outbox rows are written without headers (usecase leaves OutboxEvent without headers, toDAOOutbox drops Headers, OutboxPublisher is not wired in app.go), so the relay fix only helps rows that carry headers. No smoke run: no new visible surface; the worker's compose smoke was accepted."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:33:02Z",
+    "verdict": "merge",
+    "notes": "Read production diff (outbox_worker.go rabbitmq.Key(k); app_test polling). Trial-merged with origin/main in a throwaway worktree: services/pocv go test -race -count=1 -p 2 -cover ./... 100% every package; pkg rabbitmq TestDefinitions|TestConsumerScanner pass; check-modules-standalone passes; no go.work.sum in diff; board validator clean. New task pocv-outbox-store-request-headers overlapped gap-012-outbox-token-storage (gap-012 removes stored bearer tokens; the new task would add them), so cross-referenced it and added depends_on gap-012 with the checklist worded to follow its decision. The hard-coded version >= 4 is tracked in coverage-100-pocv-followups-followups."
+  }
+}

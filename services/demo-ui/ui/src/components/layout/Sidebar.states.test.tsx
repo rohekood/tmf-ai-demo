@@ -64,3 +64,25 @@ describe('Sidebar states', () => {
         expect(container.querySelector('aside')).toHaveClass('sidebar--open')
     })
 })
+
+describe('Sidebar with non-string or empty Auth0 claims', () => {
+    it.each([
+        ['a numeric name', { name: 12345 }, 'U'],
+        ['an object name', { name: { first: 'x' } }, 'U'],
+        ['an empty name', { name: '   ' }, 'U'],
+        ['a missing name', {}, 'U'],
+        ['a numeric name with an email', { name: 12345, email: 'bo@x.io' }, 'B'],
+        ['a numeric picture', { picture: 42, name: 'Zed' }, 'Z'],
+    ])('renders without throwing for %s', (_label, user, initial) => {
+        auth = { isAuthenticated: true, isLoading: false, user: user as unknown as TestUser }
+        renderSidebar()
+        expect(screen.getByText(initial)).toBeInTheDocument()
+        expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    })
+
+    it('does not render non-string name or email text', () => {
+        auth = { isAuthenticated: true, isLoading: false, user: { name: 12345, email: { a: 1 } } as unknown as TestUser }
+        renderSidebar()
+        expect(screen.queryByText('12345')).not.toBeInTheDocument()
+    })
+})

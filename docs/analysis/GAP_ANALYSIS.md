@@ -65,7 +65,7 @@ compliant; a GAP id = a gap; "n/v" = not verified.
 | Area | customer-mgmt | party-mgmt | catalog | qualification | cart | pocv | BFF |
 |---|---|---|---|---|---|---|---|
 | A. Dockerfile + go.mod | ok | ok | ok | ok | ok | ok | ok |
-| A. `cmd/server/main.go` entrypoint | ok | ok | `cmd/main.go` (GAP-024) | ok | ok | ok | ok |
+| A. `cmd/server/main.go` entrypoint | ok | ok | `cmd/server/main.go` | ok | ok | ok | ok |
 | A. Env config | ok (n/v each var) | ok | ok | ok | ok | exchange/queue names hard-coded (`internal/app/app.go:30-36`, CS s.5.6) | ok |
 | B. Domain free of gorm/amqp | gorm + `pkg/rabbitmq` imported (`internal/domain/customer.go:9,11`; GAP-018) | gorm tags (`internal/domain/party.go`; GAP-018) | ok (no `gorm:"` in domain) | ok (raw `database/sql`) | gorm tags (`internal/core/domain/cart.go`; GAP-018) | gorm tags (`internal/core/domain/saga.go`, `models.go`; GAP-018) | n/a |
 | C. RabbitMQ only, no HTTP between services | ok | ok | ok | ok | ok | ok | ok (HTTP only to SPA) |
@@ -83,7 +83,7 @@ compliant; a GAP id = a gap; "n/v" = not verified.
 Compliant and worth stating (verified): no service calls another over HTTP (`grep` for
 `http.Get|http.Post|http.NewRequest|http.Client` over `services/` finds none); every service has a
 `Dockerfile` and `go.mod`; five of six DB services use golang-migrate with `internal/.../migrations`
-(`cmd/server/main.go` of customer, party, cart, qualification; `cmd/main.go` of catalog).
+(`cmd/server/main.go` of customer, party, cart, qualification; now catalog too, GAP-024).
 
 ## 3. Gap index
 
@@ -112,7 +112,7 @@ Compliant and worth stating (verified): no service calls another over HTTP (`gre
 | GAP-021 | all | Tracing/metrics only in 2 services; documented metrics absent | minor | L | | none |
 | GAP-022 | pocv, catalog, bff | `log.*` instead of `slog` | minor | S | | none |
 | GAP-023 | pricing | No Pricing service; cart not reactive; no tax | major | XL | needs decision (Q2) | none |
-| GAP-024 | catalog | Entrypoint is `cmd/main.go` | minor | S | | none |
+| GAP-024 | catalog | Entrypoint is not `cmd/server/main.go` | minor | S | | none |
 | GAP-025 | platform | Rest of the ODA landscape not built | major | XL | needs decision (Q1) | none |
 | GAP-026 | interfaces | Contract drift vs `docs/interfaces/*.json` | minor | S | | none |
 | GAP-027 | docs | Documentation drift | minor | S | | covers CS-F10 |
@@ -311,9 +311,9 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 - **Impact:** pricing logic is in the wrong place relative to the design, no tax, no race-version protection at pricing time.
 - **Severity:** major (scope decision). **Size:** XL. **Depends:** Q2. **Status:** verified.
 
-#### GAP-024 Catalog entrypoint is `cmd/main.go`
+#### GAP-024 Catalog entrypoint is not `cmd/server/main.go`
 - **Expected:** `GENERAL_STANDARDS.md` s.2 ("MUST have a `cmd/server/main.go`").
-- **Actual:** `services/product-catalog-management/cmd/main.go`; Dockerfile builds `./cmd/main.go` (`Dockerfile:8`).
+- **Actual:** `services/product-catalog-management/cmd/server/main.go` (was `cmd/`+`main.go` when found; moved by the GAP-024 task).
 - **Impact:** convention only.
 - **Severity:** minor. **Size:** S. **Depends:** none. **Status:** verified.
 

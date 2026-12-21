@@ -177,6 +177,15 @@ func TestRun_FullStack(t *testing.T) {
 	t.Setenv("HTTP_PORT", port)
 	t.Setenv("RABBITMQ_AUTO_DECLARE", "true")
 
+	var rpc *rabbitmq.RPCClient
+	oldNew := newRPCClient
+	newRPCClient = func(u string, opts ...rabbitmq.RPCClientOption) (*rabbitmq.RPCClient, error) {
+		c, err := oldNew(u, opts...)
+		rpc = c
+		return c, err
+	}
+	defer func() { newRPCClient = oldNew }()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -205,6 +214,12 @@ func TestRun_FullStack(t *testing.T) {
 		assert.NoError(t, err)
 	case <-time.After(20 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
+	}
+	require.NotNil(t, rpc)
+	select {
+	case <-rpc.Done():
+	default:
+		t.Fatal("the party RPC client was not closed on shutdown")
 	}
 }
 
@@ -235,9 +250,60 @@ func TestRun_ListenerStartFailureStopsService(t *testing.T) {
 
 	select {
 	case err := <-done:
-		assert.NoError(t, err)
+		// The error is returned so main logs it and exits non-zero (the orchestrator
+		// then restarts the process).
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "listener stopped")
 	case <-time.After(15 * time.Second):
 		t.Fatal("service kept running after the listener failed")
+	}
+}
+
+// The broker dropping the listener's connection while the service runs (the
+// production failure) stops the service with an error as well, and the party
+// RPC client is closed on the way out.
+func TestRun_BrokerClosesListenerConnectionStopsService(t *testing.T) {
+	pg, url := stack(t)
+	setMigrations(t, migrationsDir(t))
+	conn, err := amqp.Dial(url)
+	require.NoError(t, err)
+	t.Setenv("HTTP_PORT", freePort(t))
+	t.Setenv("RABBITMQ_URL", url)
+	t.Setenv("POSTGRES_URL", pg)
+	_, rabbit, _, pub := mockDeps()
+
+	var rpc *rabbitmq.RPCClient
+	oldNew := newRPCClient
+	newRPCClient = func(u string, opts ...rabbitmq.RPCClientOption) (*rabbitmq.RPCClient, error) {
+		c, err := oldNew(u, opts...)
+		rpc = c
+		return c, err
+	}
+	defer func() { newRPCClient = oldNew }()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(context.Background(), os.Getenv, dialDB, rabbit, runMigrations, pub,
+			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
+				return rabbitTransport.NewListener(conn, true)
+			}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}()
+
+	time.Sleep(2 * time.Second) // the listener is consuming by now
+	require.NoError(t, conn.Close())
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "listener stopped")
+	case <-time.After(15 * time.Second):
+		t.Fatal("service kept running after the broker closed the listener connection")
+	}
+	require.NotNil(t, rpc)
+	select {
+	case <-rpc.Done():
+	default:
+		t.Fatal("the party RPC client was not closed on shutdown")
 	}
 }
 

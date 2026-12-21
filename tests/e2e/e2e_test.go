@@ -74,7 +74,7 @@ func (s *E2ESuite) SetupSuite() {
 
 	// 4. Build Services
 	s.buildService("customer-management", "../../services/customer-management/cmd/server", "../../services/customer-management")
-	s.buildService("product-catalog-management", "../../services/product-catalog-management/cmd", "../../services/product-catalog-management")
+	s.buildService("product-catalog-management", "../../services/product-catalog-management/cmd/server", "../../services/product-catalog-management")
 	s.buildService("shopping-cart", "../../services/shopping-cart/cmd/server", "../../services/shopping-cart")
 	s.buildService("pocv", "../../services/pocv/cmd/server", "../../services/pocv")
 	s.buildService("qualification", "../../services/qualification/cmd/server", "../../services/qualification")

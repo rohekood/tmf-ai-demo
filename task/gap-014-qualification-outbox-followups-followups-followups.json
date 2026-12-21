@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-014-qualification-outbox-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups-followups (PR #316, https://github.com/rohekood/tmf-ai-demo/pull/316).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-014-qualification-outbox-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "No test covers a pre-migration IN_FLIGHT row with NULL claim_token (deploy while rows are in flight): add a test that inserts such a row with an expired lease, runs ProcessBatch and asserts it is reclaimed, published and marked PUBLISHED. Works by inspection today.",
+      "done": false
+    },
+    {
+      "step": "outbox_worker.go publish(): a parent-context cancellation (shutdown) also lands in the pubCtx.Done branch and is reported as errPublishAbandoned; log it distinctly from a timeout (or document it) so a shutdown is not read as a stalled broker.",
+      "done": false
+    },
+    {
+      "step": "A timed-out publish may complete in the background, so the row is redelivered (at-least-once). Consumer of evt.qual.checked is the BFF hub which does not dedupe: note the duplicate-push behaviour in docs/design/02_qualification_flow.md or add a dedupe key.",
+      "done": false
+    }
+  ]
+}

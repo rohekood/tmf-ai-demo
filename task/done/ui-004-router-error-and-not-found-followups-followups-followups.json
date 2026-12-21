@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups (PR #309, https://github.com/rohekood/tmf-ai-demo/pull/309).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Sidebar crashes the whole app shell (RootErrorPage) when the Auth0 `name` claim is not a string (custom claim or misconfigured rule; reproduced with name=12345): `user?.name?.charAt(0)` at Sidebar.tsx:178 throws. Coerce safely (e.g. only use name when typeof is string, else fall back to 'U'; also check the displayed name/email) and add a unit test. components/ is a shared area.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:39:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Added src/lib/claims.ts (claimString, claimInitial) and used it in Sidebar and CompleteProfilePage; avatar initial is name, then email, then 'U'; picture is only used when a non-empty string.",
+      "rationale": "Single small helper avoids repeating typeof checks. Rejected editing src/auth to sanitise the user object at the source because PR #311 is touching src/auth."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups",
+    "pr_number": 313,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/313",
+    "pushed_at": "2026-12-21T12:39:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:43:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/313",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: picture claim accepts javascript: URLs as img src (not executed by browsers); restrict to http(s). Tracked in ui-004-router-error-and-not-found-followups-followups-followups-followups.",
+        "file": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
+        "line": 178
+      }
+    ],
+    "notes": "Failing-first verified against origin/main Sidebar/CompleteProfilePage (7 tests fail with TypeError: charAt/trim is not a function); coverage gate 100%; lint, lint:classes, build pass. Grep of src/ found no other user-claim uses; LocalAuthProvider is not on main. Smoke with stub Auth0: name=12345, name={x:1}, numeric picture, javascript: picture all render the shell with no page errors."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:45:29Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 503197c with current origin/main in a throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes and build pass; board validator clean. Skimmed full diff (claims.ts, Sidebar, CompleteProfilePage, tests): matches review. No go.work.sum, no humanMergePaths touched. Non-blocking javascript: picture note has follow-up task."
+  }
+}

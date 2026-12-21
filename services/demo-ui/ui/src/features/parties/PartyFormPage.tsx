@@ -250,7 +250,7 @@ export default function PartyFormPage() {
                     <button
                         type="submit"
                         form="party-form"
-                        className="btn btn-primary"
+                        className="btn btn-primary form-submit"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
@@ -268,7 +268,7 @@ export default function PartyFormPage() {
             <form id="party-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Party Type Selector */}
                 <div className="card form-section">
-                    <h3>Party Type</h3>
+                    <h2>Party Type</h2>
                     <div className="type-selector">
                         <label className={`type-option ${form.type === 'Individual' ? 'active' : ''}`}>
                             <input
@@ -297,7 +297,7 @@ export default function PartyFormPage() {
 
                 {/* Basic Info */}
                 <div className="card form-section">
-                    <h3>{form.type === 'Individual' ? 'Personal Information' : 'Organization Information'}</h3>
+                    <h2>{form.type === 'Individual' ? 'Personal Information' : 'Organization Information'}</h2>
 
                     {form.type === 'Individual' ? (
                         <div className="form-grid">
@@ -395,7 +395,7 @@ export default function PartyFormPage() {
                 {/* Contact Mediums */}
                 <div className="card form-section">
                     <div className="section-header">
-                        <h3>Contact Mediums</h3>
+                        <h2>Contact Mediums</h2>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={addContactMedium}>
                             <Plus size={16} />
                             <span>Add Contact</span>
@@ -410,8 +410,9 @@ export default function PartyFormPage() {
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group">
-                                            <label>Type</label>
+                                            <label htmlFor={`contact-medium-type-${index}`}>Type</label>
                                             <select
+                                                id={`contact-medium-type-${index}`}
                                                 value={contact.mediumType || 'email'}
                                                 onChange={(e) => {
                                                     const newContacts = [...form.contactMediums];
@@ -457,7 +458,7 @@ export default function PartyFormPage() {
                 {/* Identifications */}
                 <div className="card form-section">
                     <div className="section-header">
-                        <h3>Identifications</h3>
+                        <h2>Identifications</h2>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={addIdentification}>
                             <Plus size={16} />
                             <span>Add ID</span>
@@ -517,7 +518,7 @@ export default function PartyFormPage() {
                 {/* Tax Exemptions */}
                 <div className="card form-section">
                     <div className="section-header">
-                        <h3>Tax Exemptions</h3>
+                        <h2>Tax Exemptions</h2>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={addTaxExemption}>
                             <Plus size={16} />
                             <span>Add Exemption</span>
@@ -558,8 +559,9 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label>Start Date</label>
+                                            <label htmlFor={`tax-exemption-start-${index}`}>Start Date</label>
                                             <DateInput
+                                                id={`tax-exemption-start-${index}`}
                                                 value={ex.validFor?.startDateTime ? new Date(ex.validFor.startDateTime).toISOString().split('T')[0] : ''}
                                                 onChange={(e) => {
                                                     const newExemptions = [...form.taxExemptions];
@@ -592,7 +594,7 @@ export default function PartyFormPage() {
                 {/* External References */}
                 <div className="card form-section">
                     <div className="section-header">
-                        <h3>External References</h3>
+                        <h2>External References</h2>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={addExternalReference}>
                             <Plus size={16} />
                             <span>Add Reference</span>
@@ -652,7 +654,7 @@ export default function PartyFormPage() {
                 {/* Attachments */}
                 <div className="card form-section">
                     <div className="section-header">
-                        <h3>Attachments</h3>
+                        <h2>Attachments</h2>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={addAttachment}>
                             <Plus size={16} />
                             <span>Add Attachment</span>
@@ -725,7 +727,7 @@ export default function PartyFormPage() {
                 {/* Related Parties */}
                 <div className="card form-section">
                     <div className="section-header">
-                        <h3>Related Parties</h3>
+                        <h2>Related Parties</h2>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={addRelatedParty}>
                             <Plus size={16} />
                             <span>Add Relationship</span>

@@ -86,6 +86,16 @@ func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.Qual
 
 // verifySameRequest checks that the stored session for session.ID was created
 // for the same customer and address.
+//
+// The comparison is deliberately byte-exact (Address is a struct of strings, no
+// trimming or case folding): a redelivery carries the identical message, so any
+// difference means a different request reusing the session id, which is a
+// conflict (the use case dead-letters it). Normalising would silently accept a
+// re-sent command with a cosmetically different address as "the same" and drop
+// its event. The separate SELECT after the ON CONFLICT DO NOTHING no-op is kept
+// on purpose: it runs only on the redelivery path, and the single-statement
+// alternative (ON CONFLICT DO UPDATE ... RETURNING) would rewrite the row and
+// fire the audit triggers on every redelivery.
 func verifySameRequest(ctx context.Context, tx *sql.Tx, session *domain.QualificationSession) error {
 	var customerID sql.NullString
 	var addressJSON []byte

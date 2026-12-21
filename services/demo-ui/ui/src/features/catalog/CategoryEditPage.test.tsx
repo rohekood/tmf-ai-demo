@@ -94,13 +94,23 @@ describe('CategoryEditPage', () => {
         expect(mockNavigate).toHaveBeenCalledWith('/catalog/categories');
     });
 
-    it('shows the error message from a failed save', async () => {
-        const createMock = vi.fn().mockRejectedValue(new Error('boom'));
+    it('shows the server reason from the response body of a failed save', async () => {
+        const createMock = vi.fn().mockRejectedValue({ response: { status: 422, data: { error: 'Category name already exists' } } });
         setup({ createMock });
         renderNew();
         fireEvent.change(screen.getByLabelText('Category Name'), { target: { value: 'X' } });
         fireEvent.submit(document.getElementById('category-form')!);
-        expect(await screen.findByText('boom')).toBeInTheDocument();
+        expect(await screen.findByText('Category name already exists')).toBeInTheDocument();
+    });
+
+    it('shows the generic wording, not the axios status text, for an Error without a body reason', async () => {
+        const createMock = vi.fn().mockRejectedValue(new Error('Request failed with status code 500'));
+        setup({ createMock });
+        renderNew();
+        fireEvent.change(screen.getByLabelText('Category Name'), { target: { value: 'X' } });
+        fireEvent.submit(document.getElementById('category-form')!);
+        expect(await screen.findByText('Failed to save category.')).toBeInTheDocument();
+        expect(screen.queryByText(/status code/)).not.toBeInTheDocument();
     });
 
     it('shows a generic error for a non-Error rejection', async () => {

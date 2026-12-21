@@ -73,4 +73,26 @@ describe('AuthProvider', () => {
             authorizationParams: { audience: 'aud', redirect_uri: window.location.origin },
         })
     })
+
+    it('uses the dev local login, never Auth0, when the build-time flag is on', () => {
+        vi.stubEnv('VITE_DEV_LOCAL_AUTH', 'true')
+        setWindowConfig(full)
+        render(<AuthProvider><Probe /></AuthProvider>)
+        expect(screen.getByTestId('p')).toHaveTextContent('true|none|false')
+        expect(auth0.props).toBeUndefined()
+    })
+
+    it('is not switchable through the editable runtime config', () => {
+        setWindowConfig({ ...full, DEV_LOCAL_AUTH: 'true', VITE_DEV_LOCAL_AUTH: 'true' } as Record<string, string>)
+        render(<AuthProvider><Probe /></AuthProvider>)
+        expect(auth0.props).toMatchObject({ domain: 'd.auth0.com' })
+    })
+
+    it('ignores the dev flag in a production build and uses Auth0', () => {
+        vi.stubEnv('VITE_DEV_LOCAL_AUTH', 'true')
+        vi.stubEnv('MODE', 'production')
+        setWindowConfig(full)
+        render(<AuthProvider><Probe /></AuthProvider>)
+        expect(auth0.props).toMatchObject({ domain: 'd.auth0.com' })
+    })
 })

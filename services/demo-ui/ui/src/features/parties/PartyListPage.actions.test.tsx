@@ -210,3 +210,18 @@ describe('PartyListPage deletion polling', () => {
         err.mockRestore()
     })
 })
+
+describe('PartyListPage row action names', () => {
+    it('falls back to the party id when names are empty, missing or partial', () => {
+        setup([
+            { id: 'p9', '@type': 'Individual', givenName: '', familyName: '', status: 'Active', identifications: [] },
+            { id: 'p8', '@type': 'Organization', status: 'Active' },
+            { id: 'p7', '@type': 'Individual', givenName: 'Solo', status: 'Active', identifications: [] },
+        ])
+        renderPage()
+        expect(screen.getByRole('link', { name: 'Edit party p9' })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Edit party p8' })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Edit Solo' })).toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: /undefined/ })).toBeNull()
+    })
+})

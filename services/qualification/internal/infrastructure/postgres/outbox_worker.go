@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -55,15 +56,23 @@ type OutboxWorker struct {
 	publishTimeout time.Duration
 	// lease is how long a claim is valid.
 	lease time.Duration
-	// stalled is true while an abandoned publish call is still running; the
-	// worker claims nothing meanwhile so at most one such call (and goroutine)
-	// can exist.
-	stalled atomic.Bool
+	// inFlightPublishes counts publish calls still running (a call that returned is
+	// not counted; an abandoned one is until it returns). The worker
+	// claims nothing while it is non-zero, and a batch stops at its first
+	// abandoned publish, so at most one such call (and goroutine) exists.
+	inFlightPublishes atomic.Int32
 }
 
+// errPublishAbandoned marks a publish that hit its timeout while the call was
+// still running.
+var errPublishAbandoned = errors.New("publish abandoned")
+
 // claimOutboxSQL claims a batch and returns it. $1 = batch size, $2 = lease seconds.
+// Each claimed row gets a fresh claim_token: it identifies this claim, so a later
+// mark/release only applies while the row has not been reclaimed by someone else.
 const claimOutboxSQL = `
-	UPDATE outbox_events SET status = 'IN_FLIGHT', lease_until = NOW() + make_interval(secs => $2)
+	UPDATE outbox_events SET status = 'IN_FLIGHT', lease_until = NOW() + make_interval(secs => $2),
+		claim_token = gen_random_uuid()
 	WHERE id IN (
 		SELECT id FROM outbox_events
 		WHERE status = 'PENDING' OR (status = 'IN_FLIGHT' AND lease_until < NOW())
@@ -71,7 +80,7 @@ const claimOutboxSQL = `
 		LIMIT $1
 		FOR UPDATE SKIP LOCKED
 	)
-	RETURNING id, routing_key, payload, headers
+	RETURNING id, routing_key, payload, headers, claim_token
 `
 
 func NewOutboxWorker(db *sql.DB, publisher EventPublisher, exchange string, logger *slog.Logger) *OutboxWorker {
@@ -102,7 +111,7 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 // published events PUBLISHED. Events that fail to publish are released back to
 // PENDING (or, if the release fails, retried when their lease expires).
 func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
-	if w.stalled.Load() {
+	if w.inFlightPublishes.Load() > 0 {
 		w.logger.Warn("Skipping outbox batch: a previous publish is still stalled")
 		return nil
 	}
@@ -111,13 +120,21 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 		return err
 	}
 
-	for _, e := range events {
+	for i, e := range events {
 		if err := w.publish(ctx, e); err != nil {
 			w.logger.Error("Failed to publish outbox event", "id", e.ID, "error", err)
-			w.release(ctx, e.ID)
+			w.release(ctx, e)
+			if errors.Is(err, errPublishAbandoned) {
+				// The publisher is stalled: every further publish would queue behind
+				// it, each leaking a goroutine. Stop and hand the rest back.
+				for _, rest := range events[i+1:] {
+					w.release(ctx, rest)
+				}
+				return nil
+			}
 			continue
 		}
-		if err := w.markPublished(ctx, e.ID); err != nil {
+		if err := w.markPublished(ctx, e); err != nil {
 			return err
 		}
 	}
@@ -135,7 +152,7 @@ func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) 
 	var events []domain.OutboxEvent
 	for rows.Next() {
 		var e domain.OutboxEvent
-		if err := rows.Scan(&e.ID, &e.RoutingKey, &e.Payload, &e.Headers); err != nil {
+		if err := rows.Scan(&e.ID, &e.RoutingKey, &e.Payload, &e.Headers, &e.ClaimToken); err != nil {
 			return nil, fmt.Errorf("scan outbox event: %w", err)
 		}
 		events = append(events, e)
@@ -147,30 +164,49 @@ func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) 
 }
 
 // markPublished records a successful publish. It outlives ctx cancellation so a
-// shutdown does not leave a delivered event to be sent again.
-func (w *OutboxWorker) markPublished(ctx context.Context, id string) error {
+// shutdown does not leave a delivered event to be sent again. It only applies
+// while e's claim is still current: if the lease expired and another worker
+// reclaimed the row, that worker owns it (and will deliver it again), so this
+// one leaves it alone.
+func (w *OutboxWorker) markPublished(ctx context.Context, e domain.OutboxEvent) error {
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxMarkTimeout)
 	defer cancel()
-	if _, err := w.db.ExecContext(mctx,
-		`UPDATE outbox_events SET status = $1, processed_at = NOW(), lease_until = NULL WHERE id = $2`,
-		domain.OutboxStatusPublished, id,
-	); err != nil {
-		return fmt.Errorf("mark outbox event %s published: %w", id, err)
+	res, err := w.db.ExecContext(mctx,
+		`UPDATE outbox_events SET status = $1, processed_at = NOW(), lease_until = NULL, claim_token = NULL
+		 WHERE id = $2 AND claim_token = $3 AND status = $4`,
+		domain.OutboxStatusPublished, e.ID, e.ClaimToken, domain.OutboxStatusInFlight,
+	)
+	if err != nil {
+		return fmt.Errorf("mark outbox event %s published: %w", e.ID, err)
 	}
+	w.warnIfLeaseLost(res, e.ID, "mark published")
 	return nil
 }
 
 // release returns a failed event to PENDING so the next tick retries it
 // immediately instead of waiting for the lease. Best effort: on failure the
-// lease expiry reclaims the row.
-func (w *OutboxWorker) release(ctx context.Context, id string) {
+// lease expiry reclaims the row. Like markPublished it only applies to the
+// current claim, so it cannot release a row another worker now holds.
+func (w *OutboxWorker) release(ctx context.Context, e domain.OutboxEvent) {
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxMarkTimeout)
 	defer cancel()
-	if _, err := w.db.ExecContext(mctx,
-		`UPDATE outbox_events SET status = $1, lease_until = NULL WHERE id = $2 AND status = $3`,
-		domain.OutboxStatusPending, id, domain.OutboxStatusInFlight,
-	); err != nil {
-		w.logger.Error("Failed to release outbox event; it will be reclaimed when its lease expires", "id", id, "error", err)
+	res, err := w.db.ExecContext(mctx,
+		`UPDATE outbox_events SET status = $1, lease_until = NULL, claim_token = NULL
+		 WHERE id = $2 AND claim_token = $3 AND status = $4`,
+		domain.OutboxStatusPending, e.ID, e.ClaimToken, domain.OutboxStatusInFlight,
+	)
+	if err != nil {
+		w.logger.Error("Failed to release outbox event; it will be reclaimed when its lease expires", "id", e.ID, "error", err)
+		return
+	}
+	w.warnIfLeaseLost(res, e.ID, "release")
+}
+
+// warnIfLeaseLost logs when a conditional update matched no row, i.e. the claim
+// is no longer this worker's. RowsAffected cannot fail on the postgres driver.
+func (w *OutboxWorker) warnIfLeaseLost(res sql.Result, id, op string) {
+	if n, _ := res.RowsAffected(); n == 0 {
+		w.logger.Warn("Outbox lease lost; row belongs to another claim, leaving it", "id", id, "op", op)
 	}
 }
 
@@ -179,24 +215,26 @@ func (w *OutboxWorker) release(ctx context.Context, id string) {
 // context before a blocking socket write and our publisher serialises on a
 // mutex that ignores it: ctx cannot interrupt a stalled call. On timeout the
 // call is abandoned (it may still complete later; the row is then redelivered,
-// which is safe because consumers are idempotent) and stalled stays set until it
-// returns, so no further batch is claimed and at most one goroutine is leaked.
+// which is safe because consumers are idempotent) and the error wraps
+// errPublishAbandoned. The call stays counted in w.inFlightPublishes until it returns,
+// so no further batch is claimed meanwhile; ProcessBatch also stops its own
+// batch, so only this one call (and goroutine) is outstanding.
 func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error {
 	pubCtx, cancel := context.WithTimeout(publishContext(ctx, e.Headers), w.publishTimeout)
 	defer cancel()
 
 	done := make(chan error, 1)
-	w.stalled.Store(true)
+	w.inFlightPublishes.Add(1)
 	go func() {
 		err := w.publisher.Publish(pubCtx, w.exchange, e.RoutingKey, e.Payload)
-		w.stalled.Store(false)
+		w.inFlightPublishes.Add(-1)
 		done <- err
 	}()
 	select {
 	case err := <-done:
 		return err
 	case <-pubCtx.Done():
-		return fmt.Errorf("publish abandoned: %w", pubCtx.Err())
+		return fmt.Errorf("%w: %w", errPublishAbandoned, pubCtx.Err())
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -122,4 +123,56 @@ func TestOutboxWorker_ProcessBatch_StatusUpdateFailureIsLogged(t *testing.T) {
 	var stored repository.OutboxEventModel
 	require.NoError(t, sharedDB.First(&stored, "id = ?", event.ID).Error)
 	assert.Equal(t, repository.StatusPending, stored.Status, "status must stay pending so the event is retried")
+}
+
+// A shutdown that arrives while an event is being published must reach the
+// status update: it fails with the cancelled context instead of writing to
+// the database, and the event stays pending so it is retried on restart.
+func TestOutboxWorker_ProcessBatch_CancelDuringPublishStopsStatusUpdate(t *testing.T) {
+	cleanOutbox(t)
+	logs := captureLog(t)
+	mockPub := new(MockRabbitMQPublisher)
+	w := worker.NewOutboxWorker(sharedDB, publisher.NewRabbitMQPublisher(mockPub, "ex"))
+	event := &repository.OutboxEventModel{RoutingKey: "evt.z", Payload: json.RawMessage(`{}`), Status: repository.StatusPending}
+	require.NoError(t, sharedDB.Create(event).Error)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mockPub.On("Publish", mock.Anything, "ex", "evt.z", mock.Anything).
+		Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
+
+	w.ProcessBatch(ctx)
+
+	assert.Contains(t, logs.String(), "Failed to update status for outbox event")
+	assert.Contains(t, logs.String(), context.Canceled.Error())
+	var stored repository.OutboxEventModel
+	require.NoError(t, sharedDB.First(&stored, "id = ?", event.ID).Error)
+	assert.Equal(t, repository.StatusPending, stored.Status, "cancelled save must not write")
+}
+
+// Start must return promptly once its context is cancelled, even with work
+// pending, and must not touch the outbox afterwards.
+func TestOutboxWorker_Start_CancelledContextStopsPromptly(t *testing.T) {
+	cleanOutbox(t)
+	mockPub := new(MockRabbitMQPublisher) // no expectations: nothing may be published
+	w := worker.NewOutboxWorker(sharedDB, publisher.NewRabbitMQPublisher(mockPub, "ex"))
+	event := &repository.OutboxEventModel{RoutingKey: "evt.s", Payload: json.RawMessage(`{}`), Status: repository.StatusPending}
+	require.NoError(t, sharedDB.Create(event).Error)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.Start(ctx)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("Start did not return promptly after context cancellation")
+	}
+	mockPub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	var stored repository.OutboxEventModel
+	require.NoError(t, sharedDB.First(&stored, "id = ?", event.ID).Error)
+	assert.Equal(t, repository.StatusPending, stored.Status)
 }

@@ -92,7 +92,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
 
             <form id="spec-form" className="form-container" onSubmit={handleSubmit}>
                 <div className="card form-section">
-                    <h3>Basic Information</h3>
+                    <h2>Basic Information</h2>
                     <div className="form-grid">
                         <div className="form-group">
                             <label htmlFor="name">Name</label>
@@ -153,7 +153,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                 </div>
 
                 <div className="card form-section">
-                    <h3>Validity Period</h3>
+                    <h2>Validity Period</h2>
                     <div className="form-grid">
                         <div className="form-group">
                             <label htmlFor="startDate">Start Date</label>

@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from coverage-100-shopping-cart-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-shopping-cart-followups (PR #312, https://github.com/rohekood/tmf-ai-demo/pull/312).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "coverage-100-shopping-cart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Outbox headers (user/correlation) still never reach published events (OutboxEventModel.Headers is gorm:\"-\", no column; Save path carries none). Tracked as task shopping-cart-outbox-store-request-headers (depends on gap-012-outbox-token-storage, aligned with pocv-outbox-store-request-headers); nothing further to do here beyond that task. (Ticked as tracked in shopping-cart-outbox-store-request-headers; no code here.)",
+      "done": true
+    },
+    {
+      "step": "DELETE dead code (do not test or wire it): services/shopping-cart/internal/adapter/repository/cart_repo.go (CartRepository, NewLegacyCartRepository, AddItem, extractHeaders) is never constructed in production (main.go uses NewCartRepository -> postgresCartRepo); its only consumer is internal/usecase/add_item.go (AddItemUseCase, itself never constructed outside its own test). Delete cart_repo.go, cart_repo_test.go, the usecase add_item.go and its test, export_test.go's ExtractHeaders and TestExtractHeaders, keeping services/shopping-cart at 100% coverage",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:50:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Also deleted internal/adapter/repository/outbox_model.go (OutboxEventModel, NewOutboxEvent, TableName, Status* consts) and TestNewOutboxEvent, and recorded the overlap with gap-031-dead-code-cleanup-general without closing or ticking it.",
+      "rationale": "After removing the legacy repo, NewOutboxEvent had no production caller (production uses dao.go OutboxTable via postgresCartRepo.Save), and its TableName was only covered through the legacy AddItem; keeping it would need tests for dead code. gap-031-dead-code-cleanup-general lists AddItemUseCase and CartRepository.AddItem, but its step bundles other items (POCV ports, customer-management binding, artefacts) and a dead-code tool run, so it is left untouched for its own worker; its description now partly done."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-shopping-cart-followups-followups",
+    "pr_number": 320,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/320",
+    "pushed_at": "2026-12-21T12:50:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:53:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/320",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Deleted symbols have no remaining users in services/shopping-cart, tests, pkg or scripts (matches in services/pocv are that module's own separate outbox_model.go, untouched). Status strings PENDING/PUBLISHED are still literal in usecase and worker code; dao.go OutboxTable maps to outbox_events, same as the deleted model, and there is no AutoMigrate (SQL migrations). No live-code coverage lost: deleted tests only exercised deleted code. go test -race: all packages 100% incl. cmd/server TestRun; gofmt, vet, golangci-lint, check-modules-standalone, pkg rabbitmq tests pass. No visible surface for smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:55:34Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: go build, go test -race -count=1 -p 2 -cover in services/shopping-cart (all packages 100%), pkg rabbitmq TestDefinitions|TestConsumerScanner, check-modules-standalone.sh all pass. Diff skimmed: only deletions of dead cart_repo/add_item/outbox_model code and their tests; no go.work.sum, no humanMergePaths. Fixed decision wording (OutboxEventDAO -> OutboxTable) and dropped the redundant follow-up item. Board validator run."
+  }
+}

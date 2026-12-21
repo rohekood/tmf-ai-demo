@@ -47,6 +47,19 @@ sequenceDiagram
 }
 ```
 
+**Idempotency and redelivery** (at-least-once delivery):
+
+- The session id is `sessionId` from the command when present (the BFF always sets it). Otherwise it
+  is a UUIDv5 derived from `correlationId`, so a redelivered message maps to the same session and
+  the result is written once (`SaveResult` is a no-op for an existing session).
+- A redelivered command whose stored session has a different customer or address (compared
+  byte-exactly, no trimming or case folding) is a conflict and is dead-lettered, not retried.
+- **Limitation:** a command with neither `sessionId` nor `correlationId` gets a random session id,
+  so a redelivery duplicates the session and the `evt.qual.eligibility.checked` event. The use case
+  logs a warning in that case. Rejecting such commands would drop valid requests from publishers
+  that omit both, and deriving a key from the content would merge distinct checks of the same
+  address into one stale result, so publishers other than the BFF should set one of the two ids.
+
 ### 3.2 Query: `query.inventory.resource.capacity`
 **Topic**: `query.inventory.capacity` (RPC Pattern)
 **Payload**:
