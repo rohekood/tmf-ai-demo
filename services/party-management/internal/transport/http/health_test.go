@@ -164,3 +164,24 @@ func TestHealthHandler_AllUp(t *testing.T) {
 	assert.Equal(t, "OK", details["db"])
 	assert.Equal(t, "OK", details["rabbitmq"])
 }
+
+// A failed DB ping must not leak the driver's error text (host, port, user) into the
+// health response; the status code (what k8s probes read) stays 503.
+func TestHealthHandler_DBPingErrorIsNotLeaked(t *testing.T) {
+	// gorm.Open pings and returns the error alongside a usable *gorm.DB.
+	db, _ := gorm.Open(gormPostgres.Open("postgres://leakuser:leakpass@127.0.0.1:1/leakdb?sslmode=disable&connect_timeout=1"), &gorm.Config{})
+	require.NotNil(t, db)
+	rmq := rabbitmq.NewConnectionManager("amqp://guest:guest@localhost:1234/")
+
+	rr := httptest.NewRecorder()
+	apihttp.NewHealthHandler(db, rmq).ServeHTTP(rr, httptest.NewRequest("GET", "/health", nil))
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "DOWN", resp["status"])
+	assert.Equal(t, "database unreachable", resp["details"].(map[string]any)["db"])
+	for _, secret := range []string{"leakuser", "leakpass", "leakdb", "127.0.0.1", "refused"} {
+		assert.NotContains(t, rr.Body.String(), secret)
+	}
+}

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-003-form-save-errors-visible-followups-followups review",
   "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible-followups-followups (PR #384, https://github.com/rohekood/tmf-ai-demo/pull/384).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "BFF customer handlers (CreateCustomer, UpdateCustomer, and the pass-through of GetCustomer/SearchCustomers in services/demo-ui/bff/internal/transport/http/customer_handlers.go) write the customer-management reply straight through: an {\"error\",\"code\"} envelope (e.g. onboarding with a deleted or missing party, INVALID_INPUT) is returned as 201/200 with the error body. Route them through writeServiceReply (fallback 422; Get 404) like the party handlers, and add table tests.",
-      "done": false
+      "done": true
     },
     {
       "step": "party-management/internal/transport/http/health.go:33 puts err.Error() (DB driver text) into the health response details[\"db\"]; replace with a fixed message and log the detail.",
-      "done": false
+      "done": true
     },
     {
       "step": "BFF me/provision and customer paths now map customer-management/party codes to statuses (INTERNAL 502 instead of 422, ALREADY_EXISTS 409, NOT_FOUND 404); confirm the UI provisioning page (features/provisioning) shows a sensible message for 502/409, add a test row if not.",
-      "done": false
+      "done": true
     },
     {
       "step": "qualification: the BFF GetQualificationSession and the shopping-cart qualification_client pass/parse the session reply without looking at the new `code`; an expired or missing session still comes back 200 with an error body. Decide whether the BFF should map NOT_FOUND to 404 there (writeServiceReply) and the cart client should read the error envelope instead of inferring expiry from a zero ExpiresAt.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T22:48:52Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF customer handlers (Create, Update, Get, Search) run the reply through writeServiceReply: fallback 422 for Create/Update/Search, 404 for Get (same as party). GetCustomer party enrichment and CreateCustomer name derivation skip a party reply that is an error envelope.",
+      "rationale": "An envelope must never be 201/200. Rejected: a customer-specific mapping (the shared replyStatus already covers every code). The enrichment guard stops an error envelope from stamping an empty partyType/partyName."
+    },
+    {
+      "timestamp": "2026-12-21T22:48:52Z",
+      "recorded_by": "task-worker",
+      "decision": "party-management health: details.db is the fixed text 'database unreachable' when the ping fails; the driver error is logged with slog. The 503 status code and the 'failed to get sql.DB' text are unchanged.",
+      "rationale": "k8s probes (chart deployments) read only the HTTP status, and the existing tests assert status and OK/connection-closed texts, so the contract holds. Rejected: omitting the key (clients and tests expect details.db)."
+    },
+    {
+      "timestamp": "2026-12-21T22:48:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Provisioning UI: CompleteProfilePage shows status-specific toasts. 502: 'The profile service is temporarily unavailable - please try again in a moment.' (the BFF body is just 'internal error'); 409: the server reason, else 'A profile with these details already exists.'; 404: 'We could not find your account record - please reload the page and try again.'; other statuses: the server reason (saveErrorMessage) or the old generic text. ProvisioningGate unchanged (any resolve error, 404/502 included, already sends the user to the form, where the save error then shows). Test rows added for 502/409/404/422/500/network on the page and for 404/409/502 on useProvisioning.",
+      "rationale": "Before, every failure said 'Failed to save profile - try again', which is wrong for 409/404 (a retry cannot help). Rejected: showing the raw 502 text ('internal error') and an error screen in the gate (would block users who can still retry)."
+    },
+    {
+      "timestamp": "2026-12-21T22:48:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualification: BFF GetQualificationSession goes through writeServiceReply (fallback 404, so NOT_FOUND maps to 404, INTERNAL to 502; the dead POCV 'saga not found' branch is replaced by the fallback). The shopping-cart qualification_client reads the error envelope: NOT_FOUND (unknown or expired session) returns the new sentinel ErrSessionUnavailable, other envelopes a plain error, and the ExpiresAt check stays as a defence (also wrapping the sentinel).",
+      "rationale": "The qualification service already sends {error, code: NOT_FOUND} for both unknown and expired sessions, so the cart no longer has to infer it from a zero ExpiresAt. QualifyPage's SESSION_EXPIRED flow is unaffected: it keys on a 422 body from add-to-cart, which no Go code emits today (cart add is fire-and-forget) and this task does not change. Rejected: making the cart emit SESSION_EXPIRED (out of scope; needs the order handlers, which another worker is editing)."
     }
   ]
 }

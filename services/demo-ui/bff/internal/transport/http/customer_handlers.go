@@ -107,6 +107,9 @@ func (h *Handler) SearchCustomers(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "search customers", err)
 		return
 	}
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(responseBytes)
@@ -130,6 +133,9 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "get customer", err)
 		return
 	}
+	if writeServiceReply(w, responseBytes, http.StatusNotFound) {
+		return
+	}
 
 	// Enrich with Party Name if possible
 	var customer map[string]any
@@ -139,7 +145,7 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 			partyBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, queryPartyGet, partyPayload, getHeaders(r))
 			if err == nil {
 				var party map[string]any
-				if err := json.Unmarshal(partyBytes, &party); err == nil {
+				if err := json.Unmarshal(partyBytes, &party); err == nil && party["error"] == nil {
 					pType, _ := party["@type"].(string)
 					customer["partyType"] = pType
 
@@ -230,6 +236,9 @@ func (h *Handler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "create customer", err)
 		return
 	}
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -268,6 +277,9 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 	responseBytes, err := h.rpcClient.CallRPC(ctx, customerExchange, cmdCustomerUpdate, payload, getHeaders(r))
 	if err != nil {
 		writeRPCFailure(w, "update customer", err)
+		return
+	}
+	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 

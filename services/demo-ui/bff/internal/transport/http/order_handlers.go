@@ -186,12 +186,9 @@ func (h *OrderHandler) GetQualificationSession(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// POCV answers an unknown saga id with {"error":"saga not found"}.
-	var reply struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal(responseBytes, &reply) == nil && reply.Error == sagaNotFoundError {
-		http.Error(w, "Saga not found", http.StatusNotFound)
+	// The qualification service answers an unknown or expired session with
+	// {"error","code":"NOT_FOUND"}; without a code the reply is still a miss (404).
+	if writeServiceReply(w, responseBytes, http.StatusNotFound) {
 		return
 	}
 

@@ -104,6 +104,36 @@ func TestQualificationClient_GetSession(t *testing.T) {
 		mockRPC.AssertExpectations(t)
 	})
 
+	t.Run("Should surface the service error envelope", func(t *testing.T) {
+		cases := []struct {
+			name, reply string
+			wantErr     error
+			wantText    string
+		}{
+			{"not found", `{"error":"session not found","code":"NOT_FOUND"}`, rpc.ErrSessionUnavailable, "session not found"},
+			{"expired", `{"error":"session expired","code":"NOT_FOUND"}`, rpc.ErrSessionUnavailable, "session expired"},
+			{"internal", `{"error":"internal error","code":"INTERNAL"}`, nil, "internal error"},
+			{"no code", `{"error":"boom"}`, nil, "boom"},
+		}
+		for _, c := range cases {
+			mockRPC := new(MockRPCClient)
+			client := rpc.NewQualificationClientForTest(mockRPC)
+			mockRPC.On("RequestWithHeaders", ctx, "ex.domain.market", "query.qual.session.get",
+				mock.Anything, mock.Anything).Return([]byte(c.reply), nil)
+
+			session, err := client.GetSession(ctx, "session-123")
+
+			assert.Nil(t, session, c.name)
+			assert.Error(t, err, c.name)
+			assert.Contains(t, err.Error(), c.wantText, c.name)
+			if c.wantErr != nil {
+				assert.ErrorIs(t, err, c.wantErr, c.name)
+			} else {
+				assert.NotErrorIs(t, err, rpc.ErrSessionUnavailable, c.name)
+			}
+		}
+	})
+
 	t.Run("Should fail when response is invalid JSON", func(t *testing.T) {
 		mockRPC := new(MockRPCClient)
 		client := rpc.NewQualificationClientForTest(mockRPC)
