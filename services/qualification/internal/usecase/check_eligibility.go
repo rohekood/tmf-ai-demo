@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -152,13 +153,6 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 		constraint = domain.ConstraintOutsideServiceArea
 	}
 
-	status := domain.StatusQualified
-	if !isQualified {
-		status = domain.StatusUnqualified
-	}
-
-	logger.Info("Eligibility determined", "status", status, "reason", reason)
-
 	// Every catalog offer is returned: QUALIFIED when the address can take it,
 	// NOT_AVAILABLE with constraints otherwise (never silently dropped), so the
 	// UI can explain why an offer cannot be ordered.
@@ -195,6 +189,24 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 		}
 		qualifiedOffers = append(qualifiedOffers, offer)
 	}
+
+	// A session is Qualified only if at least one offer is orderable: an address
+	// that qualifies but whose every offer failed pricing (or that has no offers)
+	// is downgraded, so the cart and the UI never see a Qualified session with
+	// nothing to order.
+	if isQualified && !slices.ContainsFunc(qualifiedOffers, func(o domain.QualifiedOffer) bool {
+		return o.Eligibility == domain.EligibilityQualified
+	}) {
+		isQualified = false
+		eligible = nil
+		reason = domain.ReasonNoOrderableOffer
+	}
+
+	status := domain.StatusQualified
+	if !isQualified {
+		status = domain.StatusUnqualified
+	}
+	logger.Info("Eligibility determined", "status", status, "reason", reason)
 
 	// Always persist the session so async callers can poll for the result.
 	// Use cmd.SessionID if the caller pre-generated one (async flow).

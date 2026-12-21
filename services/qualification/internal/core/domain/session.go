@@ -31,6 +31,10 @@ const (
 	ConstraintOutsideServiceArea = "Address outside service area"
 	ConstraintNoFreePorts        = "No free ports at this address"
 	ConstraintPricingUnavailable = "Pricing unavailable"
+
+	// ReasonNoOrderableOffer is the session-level unavailability reason when the
+	// address qualifies but no offer is QUALIFIED (all failed pricing, or none exist).
+	ReasonNoOrderableOffer = "No offering could be ordered at this address"
 )
 
 // QualifiedOffer is a catalog offering evaluated for an address. Despite the

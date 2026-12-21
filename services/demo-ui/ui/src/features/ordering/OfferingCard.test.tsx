@@ -170,6 +170,38 @@ describe('OfferingCard', () => {
         expect(screen.getByText('Pricing unavailable')).toBeInTheDocument();
     });
 
+    it('hides the standard-price note when the price block is hidden', () => {
+        render(
+            <OfferingCard
+                offering={{
+                    ...qualifiedOffer,
+                    priceType: 'generic',
+                    price: { amount: 0, currency: '', taxIncluded: false },
+                    eligibility: 'NOT_AVAILABLE',
+                    constraints: ['Pricing unavailable'],
+                }}
+                onAddToCart={vi.fn()}
+                isAddingToCart={false}
+                isAuthenticated={false}
+            />
+        );
+
+        expect(screen.queryByText(/Standard price/)).not.toBeInTheDocument();
+    });
+
+    it('shows the standard-price note next to a visible generic price', () => {
+        render(
+            <OfferingCard
+                offering={{ ...qualifiedOffer, priceType: 'generic' }}
+                onAddToCart={vi.fn()}
+                isAddingToCart={false}
+                isAuthenticated={false}
+            />
+        );
+
+        expect(screen.getByText(/Standard price/)).toBeInTheDocument();
+    });
+
     it('shows no reason or description for a qualified offer', () => {
         render(<OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />);
 

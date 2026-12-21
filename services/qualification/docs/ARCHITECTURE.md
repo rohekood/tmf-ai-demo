@@ -269,7 +269,23 @@ the service area, has free ports and the offer could be priced; otherwise it is
 |:------|:-----------|:---------------|
 | Outside the GIS service area | `Address outside service area` | `Unqualified` |
 | No free ports | `No free ports at this address` | `Unqualified` |
-| Pricing failed for that offer | `Pricing unavailable` (appended; price is zero, currency empty) | unchanged (`Qualified` if the address qualifies) |
+| Pricing failed for that offer | `Pricing unavailable` (appended; price is zero, currency empty) | `Qualified` while at least one other offer is `QUALIFIED` |
+| Pricing failed for every offer, or the catalog has no offers | `Pricing unavailable` per offer | `Unqualified` (see below) |
+
+**A session is `Qualified` only if at least one offer is `QUALIFIED`.** When the address is in
+the service area with free ports but no offer is orderable, the service downgrades the session
+to `Unqualified` (session-level reason `No offering could be ordered at this address` on the
+`evt.qual.checked` result, `eligibleCategories` empty). The per-offer `NOT_AVAILABLE` entries and
+their constraints are still persisted, so the UI can explain each one; the cart and any other
+consumer can rely on the session status alone instead of re-scanning the offers.
+
+**Catalog seeding requirement.** Nothing seeds the catalog: the product-catalog migrations,
+`scripts/db-init.sql`, the compose stack and the `tmf-gitops` dev environment all start with an
+empty `product_offerings` table. Against an empty catalog every address is `Unqualified` (the
+demo shows "Service Not Available"), so a demo or environment must first create at least one
+sellable, `Active` offering in the requested category (for example `Internet`) with a price, via
+`cmd.catalog.offering.create` (or the catalog UI/API). The e2e suite seeds one with
+`seedProductOffering` before every qualification.
 
 Offers of an `Unqualified` session keep their (best-effort) price. The session-level
 `unavailabilityReason` stays on the `evt.qual.checked` event result for event consumers; it is

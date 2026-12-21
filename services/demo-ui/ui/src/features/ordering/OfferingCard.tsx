@@ -14,11 +14,13 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenti
     const reasonId = useId();
     const eligible = offering.eligibility === 'QUALIFIED';
     const constraints = offering.constraints ?? [];
+    // An unpriced NOT_AVAILABLE offer (pricing failed) has no price block, and so no price notes either.
+    const showPrice = eligible || offering.price.currency !== '';
     return (
         <div className="card card--hover offering-card">
             <div>
                 <h3 className="offering-card__name">{offering.offeringName}</h3>
-                {(eligible || offering.price.currency !== '') && (
+                {showPrice && (
                     <p className="offering-card__price">
                         {offering.price.amount}
                         <span className="offering-card__price-currency">{offering.price.currency}</span>
@@ -27,7 +29,7 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenti
                 {offering.price.taxIncluded && (
                     <p className="offering-card__tax">Tax included</p>
                 )}
-                {offering.priceType === 'generic' && (
+                {showPrice && offering.priceType === 'generic' && (
                     <p className="offering-card__price-note">Standard price — sign in for your pricing</p>
                 )}
             </div>

@@ -1,9 +1,11 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -54,6 +56,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.Require().NoError(err)
 	s.rabbitURL, err = s.rmqContainer.AmqpURL(s.ctx)
 	s.Require().NoError(err)
+	s.importRabbitDefinitions()
 
 	// 2. Start Postgres
 	s.pgContainer, err = postgres.Run(s.ctx,
@@ -256,6 +259,27 @@ func (s *E2ESuite) seedCustomer(customerID, tier string) {
 	fmt.Printf("✅ Seeded customer %s with tier %s\n", customerID, tier)
 }
 
+// importRabbitDefinitions loads the shared broker topology (scripts/rabbitmq/definitions.json) through
+// the management API. Services such as customer-management declare their queues passively and exit
+// when the topology is missing, exactly as in the compose stack where the same file is mounted.
+func (s *E2ESuite) importRabbitDefinitions() {
+	defs, err := os.ReadFile("../../scripts/rabbitmq/definitions.json")
+	s.Require().NoError(err)
+
+	endpoint, err := s.rmqContainer.PortEndpoint(s.ctx, "15672/tcp", "http")
+	s.Require().NoError(err)
+
+	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, endpoint+"/api/definitions", bytes.NewReader(defs))
+	s.Require().NoError(err)
+	req.SetBasicAuth("guest", "guest")
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	s.Require().NoError(err)
+	defer func() { _ = resp.Body.Close() }()
+	s.Require().Less(resp.StatusCode, 300, "importing RabbitMQ definitions")
+}
+
 // seedProductOffering inserts a product offering with a specific price into the catalog database
 func (s *E2ESuite) seedProductOffering(offeringID string, basePrice float64) {
 	host, _ := s.pgContainer.Host(s.ctx)
@@ -298,6 +322,10 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	s.startSnoop(ch, "ex.domain.commerce")
 	s.startSnoop(ch, "ex.domain.order")
 
+	// The catalog must hold an orderable Internet offer, or qualification is Unqualified.
+	offeringID := uuid.New().String() // Use UUID for Postgres compatibility
+	s.seedProductOffering(offeringID, 100.0)
+
 	// 1. Qualify
 	qQual, _ := ch.QueueDeclare("", false, true, true, false, nil)
 	_ = ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
@@ -319,7 +347,6 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	msgsCart, _ := ch.Consume(qCart.Name, "", true, false, false, false, nil)
 
 	cartID := uuid.New().String()
-	offeringID := uuid.New().String() // Use UUID for Postgres compatibility
 	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
 		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
 
@@ -360,6 +387,9 @@ func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {
 	_ = ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
 	msgsQual, _ := ch.Consume(qQual.Name, "", true, false, false, false, nil)
 
+	// The catalog must hold an Internet offer, or there is nothing to report as NOT_AVAILABLE.
+	s.seedProductOffering(uuid.New().String(), 100.0)
+
 	// City = "Nowhere" triggers mock failure
 	s.publish(ch, "ex.domain.market", "cmd.qual.eligibility.check",
 		`{"address": {"street": "Main St", "city": "Nowhere"}, "categoryFilter": ["Internet"]}`)
@@ -367,6 +397,22 @@ func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {
 	select {
 	case d := <-msgsQual:
 		s.Contains(string(d.Body), "Unqualified")
+
+		// Every catalog offer is still returned, NOT_AVAILABLE with the reason as a constraint.
+		var result struct {
+			Status          string `json:"status"`
+			QualifiedOffers []struct {
+				Eligibility string   `json:"eligibility"`
+				Constraints []string `json:"constraints"`
+			} `json:"qualifiedOffers"`
+		}
+		s.Require().NoError(json.Unmarshal(d.Body, &result))
+		s.Equal("Unqualified", result.Status)
+		s.Require().NotEmpty(result.QualifiedOffers, "unqualified result must still list the catalog offers")
+		for _, o := range result.QualifiedOffers {
+			s.Equal("NOT_AVAILABLE", o.Eligibility)
+			s.Contains(o.Constraints, "Address outside service area")
+		}
 	case <-time.After(60 * time.Second):
 		s.Fail("Timeout waiting for qualification failure")
 	}
