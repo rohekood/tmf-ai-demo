@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"runtime"
 	"sync"
@@ -85,6 +86,7 @@ type RPCClient struct {
 	replyQueue string
 	exchange   string
 	poolSize   int
+	logger     *slog.Logger
 
 	// connMu guards conn, pool, and consumerCh. Read-locked by publishers; write-locked during reconnect.
 	connMu     sync.RWMutex
@@ -116,6 +118,15 @@ func WithReplyQueue(name string) RPCClientOption {
 	return func(c *RPCClient) { c.replyQueue = name }
 }
 
+// WithLogger sets the logger used for connection-loss diagnostics (default: slog.Default()).
+func WithLogger(l *slog.Logger) RPCClientOption {
+	return func(c *RPCClient) {
+		if l != nil {
+			c.logger = l
+		}
+	}
+}
+
 // WithPoolSize sets the number of AMQP channels in the publish pool (default: NumCPU*2).
 func WithPoolSize(n int) RPCClientOption {
 	return func(c *RPCClient) { c.poolSize = n }
@@ -131,6 +142,9 @@ func NewRPCClient(url string, opts ...RPCClientOption) (*RPCClient, error) {
 	}
 	for _, opt := range opts {
 		opt(client)
+	}
+	if client.logger == nil {
+		client.logger = slog.Default()
 	}
 	if client.replyQueue == "" {
 		client.replyQueue = DirectReplyToQueue
@@ -226,7 +240,10 @@ func (c *RPCClient) reconnectLoop() {
 		case closeErr = <-connClose:
 		case closeErr = <-chClose:
 		}
-		_ = closeErr
+		// Log after the select so it runs whichever case fired (a nil error means a graceful close).
+		if closeErr != nil {
+			c.logger.Warn("rpc: connection or consumer channel lost, reconnecting", "error", closeErr)
+		}
 
 		// Fail all in-flight callers immediately so they don't hang until their context expires.
 		c.connMu.Lock()
@@ -400,7 +417,10 @@ func (c *RPCClient) Close() error {
 		_ = c.consumerCh.Close()
 	}
 	if c.conn != nil {
-		return c.conn.Close()
+		// A reconnect backoff leaves the stale, already-closed connection here; that is not a failure.
+		if err := c.conn.Close(); !errors.Is(err, amqp.ErrClosed) {
+			return err
+		}
 	}
 	return nil
 }

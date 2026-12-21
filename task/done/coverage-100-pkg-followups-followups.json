@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from coverage-100-pkg-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-pkg-followups (PR #314, https://github.com/rohekood/tmf-ai-demo/pull/314).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg",
+  "depends_on": [
+    "coverage-100-pkg-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq reconnectLoop: log the amqp close error (connection vs consumer channel) before reconnecting for operational visibility, instead of discarding it with _ = closeErr; keep the select coverage deterministic.",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq RPCClient.Close(): when called during reconnect backoff it returns the ErrClosed of the already-closed old connection; consider ignoring amqp.ErrClosed so a clean shutdown reports nil.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:15:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Added WithLogger option and an slog logger field (default slog.Default()); reconnectLoop logs closeErr at Warn after the select, only when non-nil.",
+      "rationale": "RPCClient had no logger. Logging after the select runs on whichever case fires, so coverage does not depend on the connection-vs-channel race. A nil error (graceful, client-initiated close) is not logged. Rejected logging inside each case (reintroduces racing-branch coverage)."
+    },
+    {
+      "timestamp": "2026-12-21T14:15:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Close() returns nil when conn.Close() yields amqp.ErrClosed (errors.Is); the former 'second Close errors' assertion became NoError.",
+      "rationale": "A second Close or a Close during backoff only hits an already-closed connection, which is a clean shutdown. Written as `if err := Close(); !errors.Is(err, ErrClosed) { return err }` so no unreachable return stays uncovered."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-pkg-followups-followups",
+    "pr_number": 361,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/361",
+    "pushed_at": "2026-12-21T14:15:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:21:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/361",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pkg rabbitmq 100% under -race; BFF and qualification tests pass; fmt/vet/lint/standalone clean; no go.work.sum in diff. Verified against origin/main in a scratch copy: the flipped Close assertion fails there and the logger test does not compile (no WithLogger). No service caller checks RPCClient.Close() errors (all discard with _ =). Merge-tree with PR #357 branch is conflict-free. ConcurrentP99 flake is pre-existing, filed as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:26:05Z",
+    "verdict": "merge",
+    "notes": "Read rpc.go diff (WithLogger, nil-guarded; warn on non-nil closeErr; Close ignores amqp.ErrClosed). Trial-merged with current origin/main in a throwaway worktree: pkg/rabbitmq -race -cover 100.0% pass; BFF and qualification go test -p 2 pass; check-modules-standalone.sh clean. Diff has no go.work.sum and no humanMergePaths; board validator clean."
+  }
+}
