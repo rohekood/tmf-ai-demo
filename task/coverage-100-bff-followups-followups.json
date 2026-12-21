@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:34:35Z",
@@ -31,5 +31,11 @@
       "decision": "debug_consumer.go logs the drop with slog.Error naming the amqp NotifyClose reason (waiting up to 2s for it after the deliveries close), and a Stop that races the loop is not reported as a loss.",
       "rationale": "Alerting can match the error-level message; a graceful Stop must not exit the process."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-bff-followups-followups",
+    "pr_number": 377,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/377",
+    "pushed_at": "2026-12-21T14:34:56Z"
+  }
 }
