@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useDebugWebSocket } from './useDebugWebSocket';
 import { DebugFilters } from './components/DebugFilters';
 import { MessageFeed } from './components/MessageFeed';
@@ -13,6 +13,18 @@ const NARROW_QUERY = '(max-width: 1024px)';
 /** At <=1024px the detail pane is a drawer (see DebugConsolePage.css); above it, a column. */
 function isNarrow(): boolean {
     return typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches;
+}
+
+function subscribeNarrow(onChange: () => void): () => void {
+    if (typeof window.matchMedia !== 'function') return () => {};
+    const mql = window.matchMedia(NARROW_QUERY);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+}
+
+/** Reactive version of isNarrow(): re-renders when the viewport crosses the breakpoint. */
+function useIsNarrow(): boolean {
+    return useSyncExternalStore(subscribeNarrow, isNarrow);
 }
 
 export default function DebugConsolePage() {
@@ -57,15 +69,19 @@ export default function DebugConsolePage() {
         [messages, selectedId]
     );
 
+    const narrow = useIsNarrow();
+    // While the drawer is open the rest of the page is inert (as Layout does for its mobile drawer).
+    const pageInert = narrow && selectedMessage !== null;
+
     const detailsRef = useRef<HTMLDivElement>(null);
     const returnIdRef = useRef<string | null>(null);
 
-    // Drawer focus management (<=1024px only): into the pane on open, back to the message on close.
+    // Focus management: on open, into the drawer (<=1024px only; the wide column must not steal focus);
+    // on close, back to the selected message at any width.
     useEffect(() => {
-        if (!isNarrow()) return;
         if (selectedId !== null) {
             returnIdRef.current = selectedId;
-            detailsRef.current?.focus();
+            if (isNarrow()) detailsRef.current?.focus();
         } else if (returnIdRef.current !== null) {
             const id = returnIdRef.current;
             returnIdRef.current = null;
@@ -84,7 +100,7 @@ export default function DebugConsolePage() {
 
     return (
         <div className="debug-console">
-            <div className="console-header">
+            <div className="console-header" inert={pageInert}>
                 <PageHeader
                     title="Debug Console"
                     badges={
@@ -112,7 +128,7 @@ export default function DebugConsolePage() {
 
             <div className="console-layout">
                 {/* Left Sidebar: Filters */}
-                <div className="console-sidebar">
+                <div className="console-sidebar" inert={pageInert}>
                     <DebugFilters
                         filter={filter}
                         onChange={setFilter}
@@ -123,7 +139,7 @@ export default function DebugConsolePage() {
                 </div>
 
                 {/* Middle: Feed */}
-                <div className="console-feed">
+                <div className="console-feed" inert={pageInert}>
                     <MessageFeed
                         messages={filteredMessages}
                         selectedId={selectedId}

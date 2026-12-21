@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import DebugConsolePage from './DebugConsolePage'
 import { useDebugWebSocket } from './useDebugWebSocket'
@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals() })
 
 const pane = () => screen.getByRole('region', { name: 'Message details' })
-const item = (topic: string) => screen.getByText(topic).closest('[role="listitem"]') as HTMLElement
+const item = (topic: string) => screen.getByText(topic).closest('[role="option"]') as HTMLElement
 
 describe('debug console detail drawer (<=1024px)', () => {
     it('is closed until a message is selected, then opens, labelled and focused', () => {
@@ -88,6 +88,39 @@ describe('debug console detail drawer (<=1024px)', () => {
     })
 })
 
+describe('debug console drawer makes the page inert (<=1024px)', () => {
+    const inertRegions = (c: HTMLElement) => Array.from(c.querySelectorAll('[inert]'))
+
+    it('inerts the header, filters and feed while open, never the drawer, and releases on close', () => {
+        setNarrow(true)
+        const { container } = render(<DebugConsolePage />)
+        expect(inertRegions(container)).toHaveLength(0)
+        fireEvent.click(item('tmf.party.created'))
+        const inert = inertRegions(container)
+        expect(inert.map((e) => e.className)).toEqual(['console-header', 'console-sidebar', 'console-feed'])
+        expect(pane().closest('[inert]')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        expect(inertRegions(container)).toHaveLength(0)
+    })
+
+    it('reacts to the viewport crossing the breakpoint', () => {
+        let listener: (() => void) | undefined
+        let narrow = false
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            get matches() { return narrow && query === '(max-width: 1024px)' },
+            media: query,
+            addEventListener: (_: string, l: () => void) => { listener = l },
+            removeEventListener: vi.fn(),
+        }))
+        const { container } = render(<DebugConsolePage />)
+        fireEvent.click(item('tmf.party.created'))
+        expect(inertRegions(container)).toHaveLength(0)
+        narrow = true
+        act(() => listener?.())
+        expect(inertRegions(container)).toHaveLength(3)
+    })
+})
+
 describe('debug console above 1024px', () => {
     it('does not steal focus on select and ignores Escape', () => {
         setNarrow(false)
@@ -97,7 +130,23 @@ describe('debug console above 1024px', () => {
         fireEvent.keyDown(document, { key: 'Escape' })
         expect(screen.getByText('tmf.party.created', { selector: '.detail-topic' })).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-        expect(item('tmf.party.created')).not.toHaveFocus()
+        expect(item('tmf.party.created')).toHaveFocus()
+    })
+
+    it('Close returns focus to the selected feed item even if focus had moved into the pane', () => {
+        setNarrow(false)
+        render(<DebugConsolePage />)
+        fireEvent.click(item('tmf.customer.onboard'))
+        screen.getByRole('button', { name: 'Close' }).focus()
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        expect(item('tmf.customer.onboard')).toHaveFocus()
+    })
+
+    it('never makes the page inert', () => {
+        setNarrow(false)
+        const { container } = render(<DebugConsolePage />)
+        fireEvent.click(item('tmf.party.created'))
+        expect(container.querySelectorAll('[inert]')).toHaveLength(0)
     })
 
     it('treats a missing matchMedia as wide', () => {
@@ -112,7 +161,7 @@ describe('MessageFeed keyboard selection', () => {
     it('selects with Enter and Space, ignores other keys', () => {
         const onSelect = vi.fn()
         render(<MessageFeed messages={messages} selectedId={null} onSelect={onSelect} />)
-        const first = screen.getAllByRole('listitem')[0]
+        const first = screen.getAllByRole('option')[0]
         expect(first).toHaveAttribute('tabindex', '0')
         fireEvent.keyDown(first, { key: 'Enter' })
         fireEvent.keyDown(first, { key: ' ' })
