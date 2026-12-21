@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../../auth/context';
-import { getReconnectDelay, getWebSocketUrl, MAX_RECONNECT_ATTEMPTS } from '../debug/useDebugWebSocket';
+import { getReconnectDelay, getWebSocketProtocols, getWebSocketUrl, MAX_RECONNECT_ATTEMPTS } from '../debug/useDebugWebSocket';
 
 export type EventsConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -10,7 +10,8 @@ export interface LiveEvent {
 
 // Live per-user events from the BFF (/ws/events). The BFF authenticates the
 // socket with the JWT sent as the Sec-WebSocket-Protocol subprotocol
-// ("access_token.<JWT>", never a query parameter) and keys the connection by
+// ("access_token.<JWT>", never a query parameter; offered next to the fixed
+// "tmf.v1", which the server selects so the JWT is not echoed back) and keys the connection by
 // the token's subject, so no client id is sent.
 export function useEventsWebSocket() {
     const { getAccessTokenSilently, isAuthenticated } = useAuth();
@@ -40,7 +41,7 @@ export function useEventsWebSocket() {
         if (!isAuthenticated) return;
         try {
             const token = await getAccessTokenSilently();
-            const ws = new WebSocket(getWebSocketUrl('/ws/events'), [`access_token.${token}`]);
+            const ws = new WebSocket(getWebSocketUrl('/ws/events'), getWebSocketProtocols(token));
             ws.onopen = () => {
                 attemptRef.current = 0;
                 setStatus('live');

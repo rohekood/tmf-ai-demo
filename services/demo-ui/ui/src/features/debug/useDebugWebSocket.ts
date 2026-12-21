@@ -12,6 +12,15 @@ export const MAX_RECONNECT_ATTEMPTS = 6;
 const BASE_RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 30000;
 
+// Fixed subprotocol the BFF selects, so the 101 response never echoes the JWT.
+// Browsers require the server to pick one of the offered subprotocols, hence
+// the offer is [WS_PROTOCOL, "access_token.<JWT>"] and only the first is chosen.
+export const WS_PROTOCOL = 'tmf.v1';
+
+export function getWebSocketProtocols(token: string): string[] {
+    return [WS_PROTOCOL, `access_token.${token}`];
+}
+
 // Capped exponential backoff: 1s, 2s, 4s, 8s, 16s, 30s (capped).
 export function getReconnectDelay(attempt: number): number {
     const delay = BASE_RECONNECT_DELAY_MS * 2 ** Math.max(0, attempt);
@@ -70,8 +79,9 @@ export function useDebugWebSocket() {
             const token = await getAccessTokenSilently();
             const url = getWebSocketUrl();
 
-            // Pass JWT via Sec-WebSocket-Protocol: "access_token.BASE64_JWT"
-            const ws = new WebSocket(url, [`access_token.${token}`]);
+            // Pass JWT via Sec-WebSocket-Protocol ("access_token.<JWT>") next to the
+            // fixed protocol the server selects.
+            const ws = new WebSocket(url, getWebSocketProtocols(token));
 
             ws.onopen = () => {
                 attemptRef.current = 0;

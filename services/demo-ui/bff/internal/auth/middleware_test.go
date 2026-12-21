@@ -227,3 +227,16 @@ func TestSubjectFromClaims(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiryFromClaims(t *testing.T) {
+	exp := time.Unix(1893456000, 0)
+	got := ExpiryFromClaims(&validator.ValidatedClaims{RegisteredClaims: validator.RegisteredClaims{Expiry: exp.Unix()}})
+	if !got.Equal(exp) {
+		t.Errorf("expiry = %v, want %v", got, exp)
+	}
+	for name, in := range map[string]any{"nil": nil, "string": "valid", "no exp": &validator.ValidatedClaims{}} {
+		if got := ExpiryFromClaims(in); !got.IsZero() {
+			t.Errorf("%s: expiry = %v, want zero", name, got)
+		}
+	}
+}

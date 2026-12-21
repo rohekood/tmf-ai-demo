@@ -58,6 +58,15 @@ func EmailFromContext(ctx context.Context) (string, bool) {
 	return email, ok && email != ""
 }
 
+// ExpiryFromClaims returns the exp claim of claims produced by ValidateToken,
+// or the zero time when claims carry no expiry (or are not validated JWT claims).
+func ExpiryFromClaims(claims any) time.Time {
+	if vc, ok := claims.(*validator.ValidatedClaims); ok && vc != nil && vc.RegisteredClaims.Expiry != 0 {
+		return time.Unix(vc.RegisteredClaims.Expiry, 0)
+	}
+	return time.Time{}
+}
+
 // ContextWithEmail returns a copy of ctx carrying the given authenticated email.
 // Exported for composition and testing.
 func ContextWithEmail(ctx context.Context, email string) context.Context {

@@ -186,8 +186,11 @@ func TestHub_ServeWs_Auth(t *testing.T) {
 
 func TestHub_ServeWs_NotAWebSocketRequest(t *testing.T) {
 	hub := newRunningHub(t)
+	hub.SetTokenValidator(&stubValidator{})
 	w := httptest.NewRecorder()
-	hub.ServeWs(w, httptest.NewRequest("GET", "/ws", nil))
+	req := httptest.NewRequest("GET", "/ws", nil)
+	req.Header.Set("Sec-WebSocket-Protocol", "tmf.v1, access_token.good")
+	hub.ServeWs(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400 from the failed upgrade", w.Code)
 	}
@@ -199,14 +202,14 @@ func TestHub_ServeWs_BroadcastAndPong(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(hub.ServeWs))
 	defer s.Close()
 
-	header := http.Header{"Sec-Websocket-Protocol": {"access_token.good"}}
+	header := http.Header{"Sec-Websocket-Protocol": {"tmf.v1, access_token.good"}}
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL(s), header)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
-	if got := resp.Header.Get("Sec-WebSocket-Protocol"); got != "access_token.good" {
-		t.Errorf("negotiated subprotocol = %q, want the client's token protocol echoed", got)
+	if got := resp.Header.Get("Sec-WebSocket-Protocol"); got != "tmf.v1" {
+		t.Errorf("negotiated subprotocol = %q, want the fixed tmf.v1 (never the JWT)", got)
 	}
 
 	// Buffered replay or live broadcast: either way the message must arrive once
@@ -239,10 +242,11 @@ func TestHub_ServeWs_BroadcastAndPong(t *testing.T) {
 
 func TestHub_ServeWs_UnexpectedCloseIsLogged(t *testing.T) {
 	hub := newRunningHub(t)
+	hub.SetTokenValidator(&stubValidator{})
 	s := httptest.NewServer(http.HandlerFunc(hub.ServeWs))
 	defer s.Close()
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL(s), nil)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL(s), http.Header{"Sec-Websocket-Protocol": {"tmf.v1, access_token.good"}})
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -256,11 +260,12 @@ func TestHub_ServeWs_UnexpectedCloseIsLogged(t *testing.T) {
 func TestHub_ServeWs_PingsPeer(t *testing.T) {
 	hub := NewHub()
 	hub.pingPeriod = 10 * time.Millisecond
+	hub.SetTokenValidator(&stubValidator{})
 	go hub.Run()
 	s := httptest.NewServer(http.HandlerFunc(hub.ServeWs))
 	defer s.Close()
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL(s), nil)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL(s), http.Header{"Sec-Websocket-Protocol": {"tmf.v1, access_token.good"}})
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -306,6 +311,7 @@ func (f *flakyConn) Write(b []byte) (int, error) {
 // whose writes fail after the budget set by the caller.
 func dialFlaky(t *testing.T, hub *Hub) (*websocket.Conn, *flakyConn) {
 	t.Helper()
+	hub.SetTokenValidator(&stubValidator{})
 	s := httptest.NewServer(http.HandlerFunc(hub.ServeWs))
 	t.Cleanup(s.Close)
 
@@ -319,7 +325,7 @@ func dialFlaky(t *testing.T, hub *Hub) (*websocket.Conn, *flakyConn) {
 		fc.budget.Store(1 << 20) // the handshake must succeed
 		return fc, nil
 	}}
-	conn, _, err := d.Dial(wsURL(s), nil)
+	conn, _, err := d.Dial(wsURL(s), http.Header{"Sec-Websocket-Protocol": {"tmf.v1, access_token.good"}})
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
