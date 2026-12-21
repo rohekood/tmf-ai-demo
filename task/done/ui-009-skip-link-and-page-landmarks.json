@@ -1,7 +1,7 @@
 {
   "title": "Add a skip-to-content link and give the Debug console a proper h1",
   "description": "Keyboard users tab through 11 sidebar controls before the first field on every page; there is no skip link (grep `skip` finds none in src; UX_ANALYSIS M5). The Debug console has only an `<h2>` (DebugConsolePage.tsx:56) so axe reports page-has-heading-one (UX M8). `<main>` is at Layout.tsx:65.\n\nSource: docs/analysis/UI_ISSUES.md (UI-009). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/components/layout/Layout.css, services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
   "skill": "ui-architecture-review",
@@ -54,7 +54,6 @@
       "rationale": "Each test builds a fresh router, so generous timeouts are the minimal robust change; preloading in beforeAll would need a hand-kept list of chunks, which is the staleness problem the derived route list removes."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-009-skip-link-and-page-landmarks",
     "pr_number": 298,
@@ -62,16 +61,10 @@
     "pushed_at": "2026-12-21T11:47:55Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T11:56:33Z",
+    "reviewed_at": "2026-12-21T12:04:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/298",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "router.headings.test.tsx is flaky under load and fails scripts/coverage-gate.sh ui (2 of 2 runs: 1 then 3 failures, all in this file, different routes each time; passes without coverage). Its waitFor uses the default 1000ms timeout while each route lazy-loads a page chunk under coverage instrumentation (failing tests took 1.2-4s). Fix: give the waitFor an explicit generous timeout (e.g. { timeout: 10_000 }) or await findAllByRole, and re-run the gate several times, also with 3 parallel runs.",
-        "file": "services/demo-ui/ui/src/router.headings.test.tsx",
-        "line": 69
-      }
-    ],
-    "notes": "Everything else checked out: new tests fail on origin/main Layout.tsx/DebugConsolePage.tsx (4 fail) and pass on the branch; full vitest passes twice without coverage (757); lint, lint:classes, build pass; trial merge with PR #297 is clean and the headings/router/errors tests still pass (RootErrorPage has one h1); smoke at 1280 and 390 (stub Auth0) on /parties and /debug: first Tab is the skip link, Enter focuses MAIN#main-content, URL unchanged, axe bypass/region/landmarks/heading rules clean, no page errors. Skip link has href=#main-content with preventDefault, so the router is not involved; middle-click opens the same page in a new tab (harmless)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at a1202bc. Flake fixed: scripts/coverage-gate.sh ui passed 3 times (25s, 29s, and 50s while a full vitest --coverage ran concurrently, which also passed 771/771; load roughly doubled wall time). Routes derived from router.routes: 32 paths incl. nested, index and the '*' 404; added routes are covered automatically; the RootErrorPage is exercised by the new Layout-throws test (one h1, one main; mocks restored in finally, ctl flag reset). Probe: all 32 paths route (none hit the 404 wrongly) but ~12 list/detail paths render the error page under the stub data (see follow-up). Layout/skip link/debug files unchanged since round 1 so no re-smoke; #296/#297 tests pass in the full run. yarn lint, lint:classes and build pass."
   }
 }
