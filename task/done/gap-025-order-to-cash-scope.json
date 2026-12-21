@@ -77,5 +77,10 @@
       }
     ],
     "notes": "Docs and board only: coverage, checks and smoke not applicable. Q1 answer D reflected faithfully; ARCHITECTURE.md untouched; all components in ANALYSIS s.2 and BROADBAND s.1.1 map to exists/existing task/new task; 19 new tasks well-formed, depends_on resolve with no cycles (DFS); validate_tasks.py passes. Follow-ups in gap-025-order-to-cash-scope-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:31:47Z",
+    "verdict": "merge",
+    "notes": "Re-ran validate_tasks.py (117 files, no violations) and a depends_on DFS (no cycles). Branch contains current origin/main; only docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md touched in docs, ARCHITECTURE.md untouched. Spot-checked s.2.6 and BROADBAND table rows against the 19 tasks. Docs/board only, so coverage/checks/smoke not applicable. Missing smoke item on the 19 service tasks accepted as follow-up: gap-025-order-to-cash-scope-followups (M2) carries it, and pr-reviewer applies smoke.when to each service PR anyway."
   }
 }
