@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Round 1 blocker fixed: seam renamed newConsumerFunc; TestDefinitionsMatchConsumerTopology passes and its scanner now sees q.cart.catalog.sync, q.cart.commands, q.cart.rpc.v2 (11 literal queues + 2 dynamic, was 9 failing). shopping-cart 100.0% on all packages; check-modules-standalone clean; vet/gofmt clean; no go.work.sum in diff; range-diff vs round 1 shows only the rename commit. Non-blocking follow-ups remain in coverage-100-shopping-cart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:06:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran on PR head merged onto origin/main: shopping-cart tests -count=1 at 100.0% on all packages (cmd/server needed one retry after a RabbitMQ startup timeout in testcontainers). Queue scan with a temporary print: origin/main and merged tree give identical 13-entry sets (11 literal + 2 dynamic) including q.cart.catalog.sync, q.cart.commands, q.cart.rpc.v2; guard test passes on both. No go.work.sum in PR diff. Board validator clean."
   }
 }
