@@ -1,0 +1,91 @@
+{
+  "title": "Give every icon-only button an accessible name",
+  "description": "axe reports `button-name` (critical) on the customer edit form (UX_ANALYSIS L3). The code has 14 icon-only buttons/links with no aria-label or title: CustomerEditForm.tsx:293,354; CustomerOnboardPage.tsx:183,297; PartyFormPage.tsx:433,492,566,625,697,784; CharacteristicEditor.tsx:87; AttachmentManager.tsx:59; CategoryPicker.tsx:164; and the download link in parties/components/AttachmentsSection.tsx:26. Good examples already exist (PaymentMethodsForm.tsx:77 `aria-label=\"Remove\"`). LogInteractionModal's close button is covered by ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-005). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/customers/CustomerEditForm.tsx, services/demo-ui/ui/src/features/customers/CustomerOnboardPage.tsx, services/demo-ui/ui/src/features/parties/PartyFormPage.tsx, services/demo-ui/ui/src/features/parties/components/AttachmentsSection.tsx, services/demo-ui/ui/src/features/catalog/components/CharacteristicEditor.tsx, services/demo-ui/ui/src/features/catalog/components/AttachmentManager.tsx, services/demo-ui/ui/src/features/catalog/components/CategoryPicker.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-003-form-save-errors-visible"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": true
+    },
+    {
+      "step": "Every listed control has a specific accessible name (for example `Remove account 2`, not just `Remove`), asserted with getByRole('button', {name}) in tests",
+      "done": true
+    },
+    {
+      "step": "A grep of `btn-icon` in non-test tsx shows no control without aria-label (or visible text)",
+      "done": true
+    },
+    {
+      "step": "Decide whether to add an eslint jsx-a11y rule or a test helper that fails on unnamed buttons and record it",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T11:24:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Names are numbered per row (Remove account 2, Remove contact medium 1) where rows have no stable label, and use the item name where one exists (Remove attachment report.pdf, Remove characteristic Color, Download report.pdf); the picker close button is Close category picker. Decorative x glyphs wrapped in aria-hidden spans; lucide icons already render aria-hidden.",
+      "rationale": "Rejected a bare 'Remove': duplicates are indistinguishable to screen-reader users. Rejected naming rows by field values (e.g. the typed contact value): they are empty or change as the user types, which would rename the button mid-edit."
+    },
+    {
+      "timestamp": "2026-12-21T11:24:32Z",
+      "recorded_by": "task-worker",
+      "decision": "No eslint-plugin-jsx-a11y rule or unnamed-button test helper added. Regression guard is getByRole('button',{name}) tests per control plus the axe button-name smoke run.",
+      "rationale": "jsx-a11y is not installed; adding it changes package.json/yarn.lock (a sharedArea) and would flag unrelated existing code, widening this task. Suggested as a follow-up task. A source-scanning test was rejected as brittle."
+    },
+    {
+      "timestamp": "2026-12-21T11:24:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Left out of scope: PaymentMethodsForm, RelatedPartiesForm and MarketSegmentsForm Remove buttons (named, but a generic 'Remove', duplicated per row); LogInteractionModal close button (ui-component-confirm-dialog); components/layout, components/auth, main.tsx, api/client.ts.",
+      "rationale": "The grep of features/ found no other unnamed icon-only buttons: debug MessageDetail buttons have title attributes (named); the others are covered above. Generic names on the three forms could be numbered in a follow-up."
+    },
+    {
+      "timestamp": "2026-12-21T11:47:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworked review round: named PriceEditor remove IconButton (Remove price N), numbered generic Remove buttons, row-specific list IconButton names, category name on Unlink, and also named LogInteractionModal close (aria-label Close).",
+      "rationale": "Reviewer found PriceEditor missed because the earlier grep covered only btn-icon; this pass audited every IconButton usage and every icon-only button. Rejected adding a jsx-a11y lint rule (follow-up item 4, shared package.json)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-005-icon-button-accessible-names",
+    "pr_number": 296,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/296",
+    "pushed_at": "2026-12-21T11:47:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:53:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/296",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at afd76c7. Round-1 blocker fixed (PriceEditor 'Remove price N'). Own broad check: axe button-name/link-name/input-button-name on 33 routes (all app routes incl. new/detail/edit, Add-clicked forms, offering with prices/attachments/categories, list pages with 3-4 rows, LogInteractionModal open): 0 violations; code search of all 33 IconButton uses found each has aria-label/title. Failing-first: 12 tests across 10 files fail with round-1 sources, 64 pass at head, tree restored. coverage-gate ui 100%, yarn lint, lint:classes, build pass. Non-blocking: empty/missing row names give 'Edit ' / 'Edit undefined' (backend always emits name, degenerate), tracked in followups. LogInteractionModal 'Close' fix accepted; followup item 5 ticked, ui-component-confirm-dialog checklist item still consistent. Remaining followups (jsx-a11y guard, pre-existing axe violations) stay open."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:55:35Z",
+    "verdict": "merge",
+    "notes": "Trial-merged head e75cddc with origin/main 42805a5 (clean) in throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff (aria-labels on icon-only buttons, aria-hidden on glyphs, PriceEditor Remove price N fixed); no go.work.sum. Board validator run. Nameless-row fallback tracked in followups, non-blocking."
+  }
+}

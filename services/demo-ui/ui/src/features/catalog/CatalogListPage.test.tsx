@@ -51,6 +51,9 @@ describe('CatalogListPage', () => {
         expect(screen.getByText('14.06.2026')).toBeInTheDocument();
         expect(screen.getAllByTitle('View')[0]).toHaveAttribute('href', '/catalog/catalogs/c1');
         expect(screen.getAllByTitle('Edit')[0]).toHaveAttribute('href', '/catalog/catalogs/c1/edit');
+        expect(screen.getByRole('link', { name: 'View Business' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Edit Consumer' })).toHaveAttribute('href', '/catalog/catalogs/c1/edit');
+        expect(screen.getByRole('button', { name: 'Delete Consumer' })).toBeInTheDocument();
     });
 
     it('filters by search term and shows a no-match empty state', () => {

@@ -53,7 +53,7 @@ describe('CustomerOnboardPage extras', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add Consent' }))
         fireEvent.change(screen.getByPlaceholderText('Consent Type'), { target: { value: 'Marketing' } })
         expect(screen.getByPlaceholderText('Consent Type')).toHaveValue('Marketing')
-        fireEvent.click(screen.getByRole('button', { name: '×' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove privacy consent 1' }))
         expect(screen.getByText('No privacy consents added')).toBeInTheDocument()
     })
 
@@ -79,7 +79,7 @@ describe('CustomerOnboardPage extras', () => {
         fireEvent.change(screen.getByPlaceholderText('Cycle'), { target: { value: 'Weekly' } })
         expect(screen.getByPlaceholderText('Bill Format')).toHaveValue('XML')
         expect(screen.getByPlaceholderText('Cycle')).toHaveValue('Weekly')
-        fireEvent.click(screen.getByRole('button', { name: '×' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove account 1' }))
         expect(screen.getByText('No accounts added')).toBeInTheDocument()
     })
 

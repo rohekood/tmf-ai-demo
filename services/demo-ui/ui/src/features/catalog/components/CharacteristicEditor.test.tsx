@@ -88,3 +88,13 @@ describe('CharacteristicEditor', () => {
         expect(mockOnChange).toHaveBeenCalledWith(expected);
     });
 });
+
+describe('CharacteristicEditor accessible names', () => {
+    it('names each remove button after its characteristic', () => {
+        const chars = { Color: { name: 'Color', valueType: 'string', configurable: true } } as Record<string, ProductSpecCharacteristic>;
+        const onChange = vi.fn();
+        render(<CharacteristicEditor characteristics={chars} onChange={onChange} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove characteristic Color' }));
+        expect(onChange).toHaveBeenCalledWith({});
+    });
+});

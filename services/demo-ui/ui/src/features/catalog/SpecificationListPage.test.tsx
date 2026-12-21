@@ -49,6 +49,9 @@ describe('SpecificationListPage', () => {
         expect(screen.getByText('2 specifications')).toBeInTheDocument()
         expect(screen.getAllByTitle('View')[0]).toHaveAttribute('href', '/catalog/specifications/' + (rows[0] as { id: string }).id)
         expect(screen.getAllByTitle('Edit')[0]).toHaveAttribute('href', '/catalog/specifications/' + (rows[0] as { id: string }).id + '/edit')
+        expect(screen.getByRole('link', { name: 'View Cable' })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Edit Router' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Delete Router' })).toBeInTheDocument()
     })
 
     it('filters by search and shows a no-match empty state without a CTA', () => {

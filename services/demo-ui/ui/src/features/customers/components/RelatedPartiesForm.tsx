@@ -81,7 +81,7 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                                         type="button"
                                         className="btn-icon btn-icon--danger"
                                         onClick={() => remove(index)}
-                                        aria-label="Remove"
+                                        aria-label={`Remove related party ${index + 1}`}
                                     >
                                         <Trash2 size={16} />
                                     </button>

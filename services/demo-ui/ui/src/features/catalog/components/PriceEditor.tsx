@@ -83,6 +83,7 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                                         size="sm"
                                         onClick={() => handleRemove(index)}
                                         icon={<Trash2 size={16} />}
+                                        aria-label={`Remove price ${index + 1}`}
                                     />
                                 </div>
                             </div>

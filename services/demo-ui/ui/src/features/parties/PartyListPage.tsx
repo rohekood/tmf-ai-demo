@@ -183,18 +183,21 @@ export default function PartyListPage() {
                                 to={`/parties/${party.id}`}
                                 icon={<Eye size={16} />}
                                 title="View"
+                                aria-label={`View ${getPartyDisplayName(party)}`}
                             />
                             {!isDeleted && (
                                 <IconButton
                                     to={`/parties/${party.id}/edit`}
                                     icon={<Edit size={16} />}
                                     title="Edit"
+                                    aria-label={`Edit ${getPartyDisplayName(party)}`}
                                 />
                             )}
                             {isDeleted ? (
                                 <IconButton
                                     variant="danger"
                                     title="Permanently Delete"
+                                    aria-label={`Permanently Delete ${getPartyDisplayName(party)}`}
                                     onClick={() => handlePurge(party.id, getPartyDisplayName(party))}
                                     disabled={purgeMutation.isPending}
                                     icon={<Trash2 size={16} />}
@@ -203,6 +206,7 @@ export default function PartyListPage() {
                                 <IconButton
                                     variant="danger"
                                     title="Delete"
+                                    aria-label={`Delete ${getPartyDisplayName(party)}`}
                                     onClick={() => handleDelete(party.id, getPartyDisplayName(party))}
                                     disabled={deleteMutation.isPending || deletingId === party.id}
                                     icon={deletingId === party.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}

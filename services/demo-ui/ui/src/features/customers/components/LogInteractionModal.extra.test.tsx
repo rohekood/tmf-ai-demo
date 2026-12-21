@@ -13,6 +13,12 @@ beforeEach(() => {
 })
 
 describe('LogInteractionModal extras', () => {
+    it('names the close icon button and closes on click', () => {
+        render(<LogInteractionModal customerId="c1" onClose={onClose} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        expect(onClose).toHaveBeenCalled()
+    })
+
     it('sends the agent id typed by the user', async () => {
         mutateAsync.mockResolvedValue(undefined)
         render(<LogInteractionModal customerId="c1" onClose={onClose} />)

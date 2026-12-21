@@ -24,6 +24,14 @@ describe('PriceEditor', () => {
         expect(screen.getByText('Add Price')).toBeInTheDocument();
     });
 
+    it('gives each price row a numbered remove button name', () => {
+        const onChange = vi.fn();
+        render(<PriceEditor prices={mockPrices} onChange={onChange} />);
+        expect(screen.getByRole('button', { name: 'Remove price 1' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Remove price 2' }));
+        expect(onChange).toHaveBeenCalledWith([mockPrices[0]]);
+    });
+
     it('renders existing prices correctly', () => {
         render(<PriceEditor prices={mockPrices} onChange={mockOnChange} />);
 

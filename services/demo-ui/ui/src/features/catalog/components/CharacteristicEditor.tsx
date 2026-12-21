@@ -86,8 +86,9 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                         type="button"
                                         className="btn-icon btn-icon--danger"
                                         onClick={() => handleRemove(name)}
+                                        aria-label={`Remove characteristic ${name}`}
                                     >
-                                        <Trash2 size={16} />
+                                        <Trash2 size={16} aria-hidden="true" />
                                     </button>
                                 </div>
                             </div>

@@ -65,7 +65,7 @@ export default function MarketSegmentsForm({ items, onChange }: MarketSegmentsFo
                                         type="button"
                                         className="btn-icon btn-icon--danger"
                                         onClick={() => remove(index)}
-                                        aria-label="Remove"
+                                        aria-label={`Remove market segment ${index + 1}`}
                                     >
                                         <Trash2 size={16} />
                                     </button>
