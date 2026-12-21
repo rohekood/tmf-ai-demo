@@ -33,7 +33,8 @@ export type AuthClient = {
   user?: AuthUser;
   loginWithRedirect: (options?: LoginOptions) => Promise<void>;
   logout: (options?: LogoutOptions) => void;
-  getAccessTokenSilently: () => Promise<string>;
+  /** `cacheMode: 'off'` forces a refresh instead of returning the cached token. */
+  getAccessTokenSilently: (options?: { cacheMode?: 'on' | 'off' | 'cache-only' }) => Promise<string>;
 };
 
 const insecureOriginMessage = 'Auth0 is disabled on insecure origins. Use HTTPS or localhost.';

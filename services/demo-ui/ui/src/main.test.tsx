@@ -15,7 +15,10 @@ describe('main entry point', () => {
     })
 
     it('mounts the app in StrictMode on #root', async () => {
+        const client = await import('./api/client')
+        const hold = vi.spyOn(client, 'holdRequestsUntilAuthReady')
         await import('./main')
+        expect(hold).toHaveBeenCalledTimes(1)
         expect(createRoot).toHaveBeenCalledWith(document.getElementById('root'))
         expect(render).toHaveBeenCalledTimes(1)
         const tree = render.mock.calls[0][0] as ReactElement
