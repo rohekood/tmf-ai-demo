@@ -79,5 +79,10 @@
       }
     ],
     "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. Contrast recomputed: text-muted 6.41:1, #64748b 3.45:1, old faint 4.23:1 on #161f33. axe color-contrast on cards: 0 violations (anon and authenticated). Disabled button is dashed/transparent, visibly distinct from filled green action. QualifyPage new status assertion fails on origin/main source (failing-first OK); required prop enforced by tsc and OfferingCard is only rendered from QualifyPage."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:10:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass; board validator clean; no go.work.sum in diff. Skimmed all diff files. Required isAuthenticated enforced by tsc; QualifyPage status test (line 221) checks the announcement. Reviewer's two non-blocking items on the redirect announcement (display:none via :empty, no catch on loginWithRedirect) judged non-blocking: the announcement is visible text that sighted users always get, the page navigates away immediately, a rejection is rare and was already unhandled before this PR, and both are tracked in follow-up task ui-007-offering-eligibility-reasons-followups-followups (in the PR)."
   }
 }
