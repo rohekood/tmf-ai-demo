@@ -1,0 +1,192 @@
+package devissuer
+
+import (
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newTest(t *testing.T) *Issuer {
+	t.Helper()
+	iss, err := New(Config{Issuer: "http://issuer.test:9000/", Audience: "http://localhost/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	iss.now = func() time.Time { return time.Unix(1_700_000_000, 0) }
+	return iss
+}
+
+func do(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return rr
+}
+
+func decodePart(t *testing.T, part string, v any) {
+	t.Helper()
+	raw, err := base64.RawURLEncoding.DecodeString(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNew_Errors(t *testing.T) {
+	old := generateKey
+	t.Cleanup(func() { generateKey = old })
+	generateKey = func() (*rsa.PrivateKey, error) { return nil, errors.New("no entropy") }
+	if _, err := New(Config{Issuer: "http://x/", Audience: "a"}); err == nil {
+		t.Error("expected key generation error")
+	}
+	generateKey = old
+	for _, cfg := range []Config{{Audience: "a"}, {Issuer: "http://x/"}} {
+		if _, err := New(cfg); err == nil {
+			t.Errorf("expected config error for %+v", cfg)
+		}
+	}
+}
+
+func TestHealthAndDiscovery(t *testing.T) {
+	h := newTest(t).Handler()
+	if rr := do(t, h, http.MethodGet, "/healthz", ""); rr.Code != http.StatusOK {
+		t.Errorf("healthz = %d", rr.Code)
+	}
+	rr := do(t, h, http.MethodGet, "/.well-known/openid-configuration", "")
+	var d map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d["issuer"] != "http://issuer.test:9000/" || d["jwks_uri"] != "http://issuer.test:9000/.well-known/jwks.json" {
+		t.Errorf("discovery = %v", d)
+	}
+}
+
+func TestMintedTokenVerifiesAgainstJWKS(t *testing.T) {
+	iss := newTest(t)
+	h := iss.Handler()
+
+	var jwks struct {
+		Keys []map[string]string `json:"keys"`
+	}
+	if err := json.Unmarshal(do(t, h, http.MethodGet, "/.well-known/jwks.json", "").Body.Bytes(), &jwks); err != nil || len(jwks.Keys) != 1 {
+		t.Fatalf("jwks = %v, %v", jwks, err)
+	}
+	k := jwks.Keys[0]
+	nRaw, _ := base64.RawURLEncoding.DecodeString(k["n"])
+	eRaw, _ := base64.RawURLEncoding.DecodeString(k["e"])
+	pub := &rsa.PublicKey{N: new(big.Int).SetBytes(nRaw), E: int(new(big.Int).SetBytes(eRaw).Int64())}
+
+	rr := do(t, h, http.MethodPost, "/token", `{"sub":"auth0|alice","email":"a@x.io","roles":["admin"],"scopes":["read:customers","delete:parties"]}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("token = %d %s", rr.Code, rr.Body)
+	}
+	var resp struct {
+		AccessToken string `json:"access_token"`
+		TokenType   string `json:"token_type"`
+		ExpiresIn   int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.TokenType != "Bearer" || resp.ExpiresIn != 3600 {
+		t.Errorf("resp = %+v", resp)
+	}
+
+	parts := strings.Split(resp.AccessToken, ".")
+	if len(parts) != 3 {
+		t.Fatalf("token parts = %d", len(parts))
+	}
+	sig, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sig); err != nil {
+		t.Fatalf("signature does not verify against the JWKS: %v", err)
+	}
+
+	var hdr map[string]string
+	decodePart(t, parts[0], &hdr)
+	if hdr["alg"] != "RS256" || hdr["kid"] != k["kid"] {
+		t.Errorf("header = %v", hdr)
+	}
+	var claims map[string]any
+	decodePart(t, parts[1], &claims)
+	if claims["iss"] != "http://issuer.test:9000/" || claims["sub"] != "auth0|alice" ||
+		claims["scope"] != "read:customers delete:parties" ||
+		claims[DefaultEmailClaimKey] != "a@x.io" ||
+		claims["exp"].(float64) != 1_700_003_600 || claims["iat"].(float64) != 1_700_000_000 {
+		t.Errorf("claims = %v", claims)
+	}
+	if roles, _ := claims[DefaultRolesClaimKey].([]any); len(roles) != 1 || roles[0] != "admin" {
+		t.Errorf("roles = %v", claims[DefaultRolesClaimKey])
+	}
+	if aud, _ := claims["aud"].([]any); len(aud) != 1 || aud[0] != "http://localhost/api" {
+		t.Errorf("aud = %v", claims["aud"])
+	}
+}
+
+func TestMint_Options(t *testing.T) {
+	iss := newTest(t)
+	iss.cfg.RolesClaimKey = "custom/roles"
+
+	tok, ttl, err := iss.Mint(TokenRequest{Sub: "u", Audience: "other", ExpiresIn: 999999999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ttl != maxTTL {
+		t.Errorf("ttl = %v, want clamp to %v", ttl, maxTTL)
+	}
+	var claims map[string]any
+	decodePart(t, strings.Split(tok, ".")[1], &claims)
+	if aud, _ := claims["aud"].([]any); aud[0] != "other" {
+		t.Errorf("aud = %v", claims["aud"])
+	}
+	if roles, ok := claims["custom/roles"].([]any); !ok || len(roles) != 0 {
+		t.Errorf("empty roles must be an empty array, got %v", claims["custom/roles"])
+	}
+	if _, ok := claims[DefaultEmailClaimKey]; ok {
+		t.Error("email claim must be absent when no email is given")
+	}
+
+	_, ttl, _ = iss.Mint(TokenRequest{Sub: "u", ExpiresIn: -60})
+	if ttl != -time.Minute {
+		t.Errorf("negative expires_in must mint an expired token, ttl = %v", ttl)
+	}
+}
+
+func TestTokenEndpoint_BadRequests(t *testing.T) {
+	h := newTest(t).Handler()
+	for name, body := range map[string]string{"not json": "{", "missing sub": `{"roles":["admin"]}`} {
+		if rr := do(t, h, http.MethodPost, "/token", body); rr.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, rr.Code)
+		}
+	}
+	if rr := do(t, h, http.MethodGet, "/token", ""); rr.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET /token = %d, want 405", rr.Code)
+	}
+}
+
+type failSigner struct{ crypto.Signer }
+
+func (failSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
+	return nil, errors.New("hsm offline")
+}
+
+func TestTokenEndpoint_SignFailure(t *testing.T) {
+	iss := newTest(t)
+	iss.signer = failSigner{iss.signer}
+	if rr := do(t, iss.Handler(), http.MethodPost, "/token", `{"sub":"u"}`); rr.Code != http.StatusInternalServerError {
+		t.Errorf("sign failure = %d, want 500", rr.Code)
+	}
+}

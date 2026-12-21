@@ -87,9 +87,30 @@ services:
       - AUTH0_DOMAIN=${AUTH0_DOMAIN}
       - AUTH0_AUDIENCE=${AUTH0_AUDIENCE}
       - EMAIL_CLAIM_KEY=https://tmf.rohekood.com/email
+      # Dev/test only: AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ (with
+      # --profile dev-auth) makes the BFF trust the local token issuer below. Unset = Auth0.
+      - AUTH_ISSUER_MODE=${AUTH_ISSUER_MODE:-}
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-}
     depends_on:
       rabbitmq:
         condition: service_healthy
+
+  # DEV/TEST ONLY (profile dev-auth): local OIDC issuer that mints tokens with any
+  # role/scope, so smoke runs and e2e tests need no Auth0 credentials. It signs tokens
+  # for anyone who can reach it: never deploy it. See services/demo-ui/docs/LOCAL_TOKEN_ISSUER.md.
+  token-issuer:
+    profiles: ["dev-auth"]
+    build:
+      context: .
+      dockerfile: services/demo-ui/bff/Dockerfile.devissuer
+    container_name: tmf-token-issuer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      - ISSUER_URL=http://token-issuer:9000/
+      - ISSUER_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      - EMAIL_CLAIM_KEY=https://tmf.rohekood.com/email
 
   customer-management:
     build:

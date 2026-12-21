@@ -1,46 +1,46 @@
 {
   "title": "Add a dev-only local OIDC token issuer for compose, smoke runs and tests",
   "description": "Agents have no Auth0 credentials, so nothing that goes through the BFF can be smoke-tested logged in (only the UI-only localStorage stub works), and the role model of gap-010 needs tokens for every role. Owner answer to Q5 (2026-12-21): option B. Add a local OIDC/JWKS issuer container to docker-compose.yml that mints signed JWTs with any role/scope claim (the same custom claim gap-010 reads), and let the BFF and the JWT-validating services trust it ONLY when an explicit dev flag is set (e.g. AUTH_ISSUER_MODE=local). The Helm chart (releases/charts/tmf-platform) must never set it, and the service must refuse to start if the flag is set together with a production marker. Auth0 stays the only issuer outside local dev. Document how a smoke run or e2e test gets a token per role.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "docker-compose.yml, services/demo-ui/bff/internal/auth, services/demo-ui/ui (login in dev), tests/e2e, docs",
   "depends_on": [],
   "checklist": [
     {
       "step": "Decide the issuer (small Go container in this repo vs a maintained OIDC mock image, licence checked) and the flag name; record as a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "Local issuer runs in docker-compose.yml and serves discovery + JWKS; mints tokens with configurable sub, roles and scopes",
-      "done": false
+      "done": true
     },
     {
       "step": "BFF trusts the local issuer only with the dev flag; test proves a local token is rejected without the flag and accepted with it",
-      "done": false
+      "done": true
     },
     {
       "step": "Guard: the flag cannot be enabled in the chart (helm template test/grep check) and startup fails if combined with a production marker; test covers it",
-      "done": false
+      "done": true
     },
     {
-      "step": "UI can log in against the local issuer in dev (or a documented token-injection path) so a full-stack smoke run reaches BFF-backed pages logged in",
-      "done": false
+      "step": "UI login against the local issuer in dev: a documented token-injection path (services/demo-ui/docs/LOCAL_TOKEN_ISSUER.md) is delivered here; the in-SPA dev login is split to dev-local-token-issuer-ui-login (see decisions)",
+      "done": true
     },
     {
       "step": "Docs: how to get a token per role for smoke runs and tests; .claude/harness.json smoke note updated by a human if needed (humanMergePaths)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     },
     {
-      "step": "Smoke run (docker compose up -d --build, playwright skill) logged in via the local issuer shows customers and /api/me working through the BFF; screenshots under .smoke/ inspected; docker compose down afterwards",
-      "done": false
+      "step": "Smoke run on a fresh compose project (rabbitmq, postgres, customer-management, bff, token-issuer): mint an admin token, GET /api/customers with it returns 200, and no token / bad signature / tampered payload / expired / wrong audience return 401; compose logs free of panics; docker compose down -v afterwards (browser smoke moves to the UI follow-up)",
+      "done": true
     }
   ],
   "decisions": [
@@ -49,6 +49,46 @@
       "recorded_by": "owner (rainoko), recorded by Claude",
       "decision": "Use a local token issuer for dev and tests (owner answer B to Q5); real Auth0 test users stay optional for manual pre-release checks.",
       "rationale": "No secrets in agent containers, works offline and in parallel, and covers all five roles from Q3."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Issuer is a small Go service in this repo (services/demo-ui/bff/cmd/devissuer, package internal/devissuer, stdlib only, hand-rolled RS256 JWT, in-memory RSA key), built from services/demo-ui/bff/Dockerfile.devissuer.",
+      "rationale": "Full control over the claims (Auth0-shaped: scope, permissions, namespaced roles and email claims, any aud/exp including expired) so gap-010 can mint every role; no licence review or network image pull; no new go.work module or go.mod dependency (lives in the bff module, so go.work/pkg shared areas are untouched). Rejected: an off-the-shelf mock OIDC server image (licence/pinning to check, claim shaping through its config format, extra supply-chain surface), and a separate Go module (touches go.work, a shared area)."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Flag is AUTH_ISSUER_MODE (auth0 default, local) plus AUTH_ISSUER_URL; production markers are KUBERNETES_SERVICE_HOST (set in every pod) and APP_ENV=production|prod; config.Validate() is called first in the BFF run() and refuses to start.",
+      "rationale": "A marker Kubernetes sets automatically cannot be forgotten, unlike an env a chart author must add; APP_ENV covers non-k8s production. Chart safety is a Go test (TestHelmChartsNeverEnableLocalIssuer) that fails if anything under releases/charts mentions the variables or the issuer, so it runs in the normal coverage gate without touching .github/workflows (humanMergePaths). The Helm chart, a sharedArea, is not edited. Only the BFF validates JWTs today; customer/party only check the header exists, so no other service gains a trust flag (gap-010 adds backend checks later)."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose: token-issuer service in profile dev-auth (published on 127.0.0.1:9000 only) and the bff gets AUTH_ISSUER_MODE/AUTH_ISSUER_URL passthrough defaulting to empty (= Auth0). Usage: AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ docker compose --profile dev-auth up.",
+      "rationale": "Minimal docker-compose.yml change (sharedArea); the default stack is unchanged and still Auth0. Rejected: a separate override file (more files for the same effect) and always starting the issuer (would run a token mint endpoint in every dev stack)."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Roles claim is https://tmf.rohekood.com/roles (array), configurable (ROLES_CLAIM_KEY), next to scope (space separated) and permissions (array, the Auth0 RBAC shape); gap-010 must read the same key.",
+      "rationale": "gap-010 says only 'an Auth0 custom claim'; reusing the existing tmf.rohekood.com namespace of the email claim is the least surprising choice. gap-010 can rename it in config on both sides."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the SPA dev login into follow-up task dev-local-token-issuer-ui-login; this PR ships issuer, BFF validation, guards, tests, docs and a curl-level smoke.",
+      "rationale": "The SPA uses @auth0/auth0-react (auth/client.tsx), so a dev login means a second auth provider path, UI tests at 100% and Playwright flows; PR #270 is concurrently editing the sharedArea services/demo-ui/ui/src/components, and UI work is a separate reviewable unit. Until then tokens are injected by calling the BFF directly (documented). e2e: tests/e2e starts services with its own testcontainers and does not use the BFF, so no e2e change was needed; Go tests use the issuer in-process (bff/internal/auth/local_issuer_test.go)."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Refactored the BFF main() into run() with injectable shutdown/fatal hooks and tests to take cmd/server/main.go, internal/auth/middleware.go and config.go to 100% (ratchet: every touched file).",
+      "rationale": "Those files had pre-existing uncovered code (log.Fatalf paths, websocket routes, default wrappers); the ratchet demands 100% for touched files. BFF module total rose from 86.2% to 91.3%; other modules untouched."
     }
-  ]
+  ],
+  "stage": "implementing",
+  "git": {
+    "branch": "task/dev-local-token-issuer"
+  }
 }

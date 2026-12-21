@@ -129,7 +129,20 @@ type TokenValidator interface {
 
 // NewAuth0Validator creates a new TokenValidator using Auth0.
 func NewAuth0Validator(domain, audience string) (TokenValidator, error) {
-	issuerURL, err := url.Parse("https://" + domain + "/")
+	return newValidator("https://"+domain+"/", audience)
+}
+
+// NewLocalValidator creates a TokenValidator that trusts the dev-only local
+// token issuer (cmd/devissuer) at issuerURL. It validates exactly like the
+// Auth0 path (RS256, issuer, audience, JWKS discovery); only the issuer
+// differs. The caller (config.Validate + main) is responsible for enabling it
+// only when AUTH_ISSUER_MODE=local outside production.
+func NewLocalValidator(issuerURL, audience string) (TokenValidator, error) {
+	return newValidator(issuerURL, audience)
+}
+
+func newValidator(issuer, audience string) (TokenValidator, error) {
+	issuerURL, err := url.Parse(issuer)
 	if err != nil {
 		return nil, err
 	}
