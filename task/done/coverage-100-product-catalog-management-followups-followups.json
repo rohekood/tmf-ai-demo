@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management-followups review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/325).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:59:34Z",
@@ -47,5 +46,12 @@
     "pr_number": 351,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/351",
     "pushed_at": "2026-12-21T13:59:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:03:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/351",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both modules 100% with -race and DB tests running; fmt/vet/golangci-lint/standalone-modules clean. classifyError: errors.As on *ValidationError (Error() is sentinel + domain-authored detail only; wrapped infra text never reachable); other paths unchanged. UI saveErrorMessage reads the body regardless of status, so 422/404/409/502 all show the service message ('internal error' for INTERNAL). Non-blocking findings tracked in the -followups-followups-followups task."
   }
 }

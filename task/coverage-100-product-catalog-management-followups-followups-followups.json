@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from coverage-100-product-catalog-management-followups-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/351).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "coverage-100-product-catalog-management-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Other BFF RPC consumers are now inconsistent with the catalog handlers: party_handlers.go (~L273) and rpc_errors.go writeRPCFailure (L35) still map every service error reply to 422 regardless of `code`. Decide whether to share catalogReplyStatus (or a common helper) so NOT_FOUND/CONFLICT/INTERNAL map the same way across handlers.",
+      "done": false
+    },
+    {
+      "step": "error_reply.go classifyError doc comment is one very long line after the edit; rewrap it. Also validateLifecycleTransition echoes caller-supplied status strings (old/new) in the ValidationError detail: consider bounding their length or quoting them.",
+      "done": false
+    },
+    {
+      "step": "Catalog handlers use http.Error (text/plain) while rpc_errors.go replies JSON {error, correlationId}; the UI handles both, but consider unifying the catalog error body format.",
+      "done": false
+    }
+  ]
+}
