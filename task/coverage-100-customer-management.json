@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:10:19Z",
@@ -58,5 +58,11 @@
       "decision": "Declared the `customer.events` and `tmf.party` exchanges in the rabbitmq integration TestMain.",
       "rationale": "The outbox worker publishes to customer.events, which the test broker never declared: the broker closed the shared publisher channel with a 404 and TestUseCase_PartyEvent_DeletionInitiated_* failed intermittently (also seen on the baseline run). Production provisions these exchanges externally, as the test setup already assumes for the others."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management",
+    "pr_number": 276,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/276",
+    "pushed_at": "2026-12-21T10:10:38Z"
+  }
 }
