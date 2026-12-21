@@ -76,5 +76,10 @@
       }
     ],
     "notes": "Accepted. Rebuilt services/pocv, services/demo-ui/bff and bff Dockerfile.devissuer on the podman socket with golang:1.26.2 (all succeeded; tags removed). All 9 go.mod and go.work say go 1.26.2, no Go code uses 1.27; no go.work/go.work.sum changes. check-modules-standalone.sh passes. Drift script passes (8 Dockerfiles) and fails with rc=1 on a mismatched ARG. All 8 Go Dockerfiles in git ls-files covered; ui and scripts/ Dockerfiles have no golang FROM. .github/dependabot.yml is outside humanMergePaths (only .github/instructions/ and .github/workflows/). No Go code changed, so coverage/go checks unaffected; no user-visible surface, smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:13:51Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head with current origin/main (clean): check-dockerfile-go-version.sh OK (8 Dockerfiles, Go 1.26.2), check-modules-standalone.sh passes, customer-management Dockerfile builds on the podman socket (tag removed). Diff has no go.work/go.work.sum and no humanMergePaths (.github/dependabot.yml is not one). Skimmed every file in the diff. Judgement on staleness: 1.26.2 vs latest 1.26.7 is not blocking in this PR. The task's goal is to align images with go.work (dev and CI compile with 1.26.x), the old 1.27.x tag was an unintended outlier, the images are demo/POC builds, and fixing it properly means bumping go.work and nine go.mod files (shared area), which belongs in its own change. The reviewer recorded the patch bump, Dependabot ignore replacement, CI wiring, stale docs and script hardening as follow-ups in task/gap-032-dockerfile-go-version-followups.json (all five covered, no unrecorded decisions). Caveat: the Dependabot 'ignore: golang' means no automatic Go patch alerts until the follow-up lands; the follow-up should be prioritised."
   }
 }
