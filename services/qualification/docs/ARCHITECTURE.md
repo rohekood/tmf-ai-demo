@@ -41,14 +41,14 @@ The service participates in a **Request-Response via Events** flow:
     *   **Inventory Service**: Verify port capacity.
     *   **Catalog Service**: Filter eligible offerings.
 3.  **Process (Gather)**: Aggregates results into a final `EligibilityResult`.
-4.  **Egress**: Publishes an `evt.qual.eligibility.checked` event with the decision.
+4.  **Egress**: Publishes an `evt.qual.checked` event with the decision.
 
 ### 2.2 Message Topology
 
 | Type | Topic / Subject | Description |
 | :--- | :--- | :--- |
 | **Input (Command)** | `cmd.qual.eligibility.check` | Request to check eligibility for an address. |
-| **Output (Event)** | `evt.qual.eligibility.checked` | Result of the check (Qualified/Unqualified). |
+| **Output (Event)** | `evt.qual.checked` | Result of the check (Qualified/Unqualified). |
 | **Dependency (Query)** | `query.gis.geography.check` | RPC to GIS Service. |
 | **Dependency (Query)** | `query.inventory.resource.capacity` | RPC to Inventory Service. |
 | **Dependency (Query)** | `query.catalog.offering.filter` | RPC to Product Catalog Service. |
@@ -73,7 +73,7 @@ The service participates in a **Request-Response via Events** flow:
 ```
 
 ### 3.2 Output: Qualification Checked Event
-**Topic**: `evt.qual.eligibility.checked`
+**Topic**: `evt.qual.checked`
 **Payload**:
 ```json
 {
@@ -391,5 +391,5 @@ graph LR
     QualSvc -- "RPC: CheckPorts" --> Broker
     Broker -- "RPC" --> InvSvc["Inventory Service"]
     
-    QualSvc -- "evt.qual.eligibility.checked" --> Broker
+    QualSvc -- "evt.qual.checked" --> Broker
 ```

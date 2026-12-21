@@ -105,7 +105,7 @@ sequenceDiagram
     BFF->>Qual: cmd.qual.eligibility.check (address, customerId)
     Qual->>Catalog: RPC — query.catalog.offering.list
     Qual->>Qual: Calculate customer-specific prices & persist session
-    Qual-->>BFF: evt.qual.eligibility.checked (sessionId, offers + prices)
+    Qual-->>BFF: evt.qual.checked (sessionId, offers + prices)
     BFF-->>User: Display eligible offers with prices
 
     User->>BFF: Add to cart (offeringId, sessionId)

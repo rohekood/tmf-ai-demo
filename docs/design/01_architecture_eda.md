@@ -25,7 +25,7 @@ Pattern: `<type>.<domain>.<entity>.<action>`
 | Topic | Type | Payload | Producer | Consumer |
 | :--- | :--- | :--- | :--- | :--- |
 | `cmd.qual.eligibility.check` | Command | `CheckEligibilityCmd` | BFF | Qualification Svc |
-| `evt.qual.eligibility.checked` | Event | `EligibilityCheckedEvt` | Qualification Svc | BFF (via socket) |
+| `evt.qual.checked` | Event | `EligibilityCheckedEvt` | Qualification Svc | BFF (via socket) |
 | `cmd.cart.item.add` | Command | `AddItemCmd` | BFF | Cart Svc |
 | `evt.cart.session.updated` | Event | `CartUpdatedEvt` | Cart Svc | Pricing Svc |
 | `cmd.cart.price.update` | Command | `UpdateCartPriceCmd` | Pricing Svc | Cart Svc |

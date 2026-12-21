@@ -44,7 +44,7 @@ This document is the **Canonical Roadmap** for the implementation. It incorporat
 
 ### 2.2 Event Wiring
 *   [ ] **Ingress**: Listen to `cmd.qual.eligibility.check`.
-*   [ ] **Egress**: Publish `evt.qual.eligibility.checked`.
+*   [ ] **Egress**: Publish `evt.qual.checked`.
 
 ### 2.3 Mocks
 *   [ ] **Implement `mock-inventory`**: Simple consumer returning static capacity.
