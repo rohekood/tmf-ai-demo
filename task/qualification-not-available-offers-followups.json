@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-not-available-offers review",
   "description": "Non-blocking findings from the review of qualification-not-available-offers (PR #344, https://github.com/rohekood/tmf-ai-demo/pull/344).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "OfferingCard shows 'Standard price - sign in for your pricing' on an unpriced NOT_AVAILABLE offer (pricing failed or ineligible); hide the note when the price block is hidden",
-      "done": false
+      "done": true
     },
     {
       "step": "A Qualified session whose every offer fails pricing renders 'Available Offerings' with only disabled cards; decide whether the session should become Unqualified or the page should show a notice, and record it in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "e2e Test2_UnhappyPath_QualificationFailed only checks 'Unqualified'; assert the session's qualifiedOffers are NOT_AVAILABLE with constraints",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:04:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: the qualification backend downgrades a session to Unqualified when no offer is QUALIFIED (all fail pricing, or the catalog is empty); session reason 'No offering could be ordered at this address', eligibleCategories empty, per-offer NOT_AVAILABLE entries kept.",
+      "rationale": "A session is Qualified only if at least one offer is QUALIFIED, so the cart and every other consumer agree without re-scanning offers. Rejected a UI-only notice: it would fix one screen and leave the status wrong for others. The existing Unqualified UI branch already renders the disabled cards with their constraints, so no UI change was needed. An empty catalog on a qualifying address is treated the same (nothing orderable), rather than special-cased."
+    },
+    {
+      "timestamp": "2026-12-21T14:04:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: Test2 seeds one Internet offering and asserts the evt.qual.checked payload's qualifiedOffers are all NOT_AVAILABLE with constraint 'Address outside service area'.",
+      "rationale": "The e2e suite starts its own testcontainers (Postgres, RabbitMQ) and builds service binaries, no docker compose, so no compose lock was used. Without a seeded offer the list could be empty and the assertion vacuous; seeding makes it deterministic. Ran Test2 for real against the stack: passed."
     }
   ]
 }

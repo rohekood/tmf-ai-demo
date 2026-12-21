@@ -359,6 +359,9 @@ func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {
 	_ = ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
 	msgsQual, _ := ch.Consume(qQual.Name, "", true, false, false, false, nil)
 
+	// The catalog must hold an Internet offer, or there is nothing to report as NOT_AVAILABLE.
+	s.seedProductOffering(uuid.New().String(), 100.0)
+
 	// City = "Nowhere" triggers mock failure
 	s.publish(ch, "ex.domain.market", "cmd.qual.eligibility.check",
 		`{"address": {"street": "Main St", "city": "Nowhere"}, "categoryFilter": ["Internet"]}`)
@@ -366,6 +369,22 @@ func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {
 	select {
 	case d := <-msgsQual:
 		s.Contains(string(d.Body), "Unqualified")
+
+		// Every catalog offer is still returned, NOT_AVAILABLE with the reason as a constraint.
+		var result struct {
+			Status          string `json:"status"`
+			QualifiedOffers []struct {
+				Eligibility string   `json:"eligibility"`
+				Constraints []string `json:"constraints"`
+			} `json:"qualifiedOffers"`
+		}
+		s.Require().NoError(json.Unmarshal(d.Body, &result))
+		s.Equal("Unqualified", result.Status)
+		s.Require().NotEmpty(result.QualifiedOffers, "unqualified result must still list the catalog offers")
+		for _, o := range result.QualifiedOffers {
+			s.Equal("NOT_AVAILABLE", o.Eligibility)
+			s.Contains(o.Constraints, "Address outside service area")
+		}
 	case <-time.After(60 * time.Second):
 		s.Fail("Timeout waiting for qualification failure")
 	}

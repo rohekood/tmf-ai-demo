@@ -239,6 +239,42 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.Equal(t, domain.Price{}, r.QualifiedOffers[0].Price)
 	})
 
+	t.Run("Qualified address but every offer fails pricing: session is Unqualified", func(t *testing.T) {
+		f := newFixture(&mockCatPricingErr{})
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{
+			{ID: "off-err", Name: "Offer Err"},
+			{ID: "off-err", Name: "Offer Err Twin"},
+		}, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Berlin"}, CustomerID: "cust-1"}))
+
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusUnqualified, r.Status)
+		assert.Equal(t, string(domain.StatusUnqualified), f.store.sessions[0].Status)
+		assert.Equal(t, "No offering could be ordered at this address", r.UnavailabilityReason)
+		assert.Empty(t, r.EligibleCategories)
+		require.Len(t, r.QualifiedOffers, 2)
+		for _, o := range r.QualifiedOffers {
+			assert.Equal(t, domain.EligibilityNotAvailable, o.Eligibility)
+			assert.Equal(t, []string{"Pricing unavailable"}, o.Constraints)
+		}
+	})
+
+	t.Run("Qualified address with an empty catalog: session is Unqualified", func(t *testing.T) {
+		f := newFixture(nil)
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return([]domain.EligibleCategory{}, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), domain.CheckEligibilityCommand{Address: domain.Address{City: "Berlin"}}))
+
+		r := f.store.result(t)
+		assert.Equal(t, domain.StatusUnqualified, r.Status)
+		assert.Equal(t, "No offering could be ordered at this address", r.UnavailabilityReason)
+	})
+
 	t.Run("Dependency failure with session id: ERROR session and event saved together", func(t *testing.T) {
 		f := newFixture(nil)
 		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(false, errors.New("GIS service down"))
