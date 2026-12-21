@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Drift test verified to fail when Sidebar.css 768->769 (restored). Layout.css and Sidebar.css are the only drawer CSS files; ordering.css 768px is an unrelated checkout grid. Coverage gate 100%, lint, lint:classes, build pass; merge state CLEAN. No smoke: no visible surface. Two non-blocking findings tracked in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:52:38Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main cleanly; coverage-gate ui 100%, yarn lint, lint:classes, build pass. No go.work.sum, root yarn.lock or humanMergePaths in diff. Drift test covers Layout.css and Sidebar.css; follow-up task filed for the two non-blocking findings. No smoke: no visible change."
   }
 }
