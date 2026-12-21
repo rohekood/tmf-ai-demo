@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:52:30Z",
@@ -65,16 +65,16 @@
     "pushed_at": "2026-12-21T12:52:45Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T12:56:00Z",
+    "reviewed_at": "2026-12-21T13:01:57Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "safeReturnTo accepts '/\\t/evil.com' (also \\n, \\r): browsers strip them so it resolves to http://evil.com. LocalAuthProvider's location.assign navigates off-origin (verified in Chromium); Auth0 replaceState throws SecurityError. Resolve with new URL(returnTo, location.origin) and compare origin; add tests for the tab/newline/CR cases.",
+        "summary": "safeReturnTo still returns a protocol-relative path for dot-segment inputs: new URL('/.//evil.com', origin).pathname is '//evil.com' (same for '/a/..//evil.com', '/%2e//evil.com', '/..//evil.com'). LocalAuthProvider location.assign lands on http://evil.com/ in Chromium; Auth0 replaceState throws and falls back to '/'. Collapse leading slashes (or return '/' if result starts with '//') and add tests.",
         "file": "services/demo-ui/ui/src/auth/returnTo.ts",
-        "line": 7
+        "line": 10
       }
     ],
-    "notes": "Coverage 100%, lint, lint:classes, build pass, dist grep empty; disabling the render-phase hold fails its test. Render hold idempotent under StrictMode; no loop; late token after timeout is applied. Other bypass probes safe."
+    "notes": "Round 2. Tab/LF/CR and backslash cases are fixed; the dot-segment bypass remains. Coverage/lint/build not re-run since verdict is already needs_work."
   }
 }
