@@ -56,5 +56,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Every gorm call in services/shopping-cart (repository, outbox worker) uses a DAO type; no domain struct reaches gorm. Characterisation tests pass unchanged on the parent commit. Coverage 100% across the module incl. cmd/server TestRun; gofmt, vet, golangci-lint, check-modules-standalone, pkg/rabbitmq tests pass. No visible surface beyond TestRun."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:05:58Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: shopping-cart go test -race -cover 100% in every package; pkg/rabbitmq tests and check-modules-standalone pass; board validator clean. Own grep: every gorm call uses DAO types (CartItemTable, OutboxTable, ProductPriceTable, cart DAO). Diff has no go.work.sum or humanMergePaths. Domain purity tests present."
   }
 }
