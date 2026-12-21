@@ -1,7 +1,7 @@
 {
   "title": "Make services/demo-ui/bff build standalone again (go mod tidy) and guard every module",
   "description": "Regression on main from the 2026-12-21 Dependabot merges: bff includes pkg via `replace tmf/pkg => ../../../pkg`. The pkg bumps (testcontainers etc.) raised its requirements, e.g. golang.org/x/crypto 0.52 -> 0.58, but Dependabot only updates the directory it bumps, so bff's go.mod/go.sum were not updated. Workspace builds (go.work, used by harness:run-checks and the coverage gate) still pass via go.work.sum, but the Docker build (GOWORK off, `go mod download` + `go build`) fails with `go: updates to go.mod needed; go mod tidy`. So `docker compose up --build` fails for bff and demo-ui, and a bff image release would too. Verified on clean exports of origin/main: only bff fails; the other 8 modules build standalone and are tidy. Fix bff with `GOWORK=off go mod tidy`, and add a guard so a module that only builds in workspace mode is caught: a script that runs `GOWORK=off go mod tidy -diff` and `GOWORK=off go build ./...` for every module in go.work, wired into harness:run-checks. The CI workflow wiring is in .github/workflows (humanMergePaths), so it goes in a separate follow-up task for a human merge, not in this PR.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M0",
   "area": "services/demo-ui/bff/go.mod, scripts/",
   "depends_on": [],
@@ -31,7 +31,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:42:52Z",
@@ -53,16 +52,10 @@
     "pushed_at": "2026-12-21T09:43:13Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T09:45:19Z",
+    "reviewed_at": "2026-12-21T09:52:59Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/263",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Script is not robust: no `set -e` and `for dir in $(go list -m ...)` ignores a go list failure, so the loop runs zero times and the script prints \"all modules tidy and build standalone\" and exits 0 (reproduced with GOFLAGS=-mod=bogus). A guard must fail closed: use set -euo pipefail, collect the module dirs first (mapfile -t dirs < <(go list -m -f ...) or dirs=$(go list ...) so failure aborts), and fail if zero modules are found.",
-        "file": "scripts/check-modules-standalone.sh",
-        "line": 5
-      }
-    ],
-    "notes": "Verified: bff go.mod/go.sum diff is a pure tidy (only x/crypto 0.52->0.58 plus go.sum refresh); bff tests pass; script passes on all 9 modules after the fix and fails (rc 1, both tidy and build messages) on main bff go.mod/go.sum. Not yet run because only the script needs changes: docker compose build, run-checks (re-run after the fix)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: script fails closed (GOFLAGS=-mod=bogus rc=1; main bff go.mod/go.sum rc=1 with both FAILs; fixed tree rc=0; git clean after each). EXIT trap restores go.work.sum and handles absence. bff go.mod/go.sum diff is a pure tidy (x/crypto bump plus sum churn). docker compose build bff demo-ui OK, run-checks and bff tests pass, validator clean."
   }
 }

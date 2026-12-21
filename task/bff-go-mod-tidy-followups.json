@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "After a failing run of scripts/check-modules-standalone.sh against the pre-fix bff go.mod/go.sum, go.work.sum was left modified in the worktree (708 lines added); not reproduced by go list -m or the bff tidy/build alone. Find which step writes it and make the script leave go.mod/go.sum/go.work.sum untouched (or restore/ document it)",
-      "done": false
+      "done": true
     }
   ]
 }
