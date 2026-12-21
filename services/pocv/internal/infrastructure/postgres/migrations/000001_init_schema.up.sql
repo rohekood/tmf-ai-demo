@@ -1,4 +1,7 @@
-CREATE TABLE saga_instances (
+-- Idempotent on purpose: databases created by the former gorm AutoMigrate
+-- already hold these tables, and golang-migrate adopts them by running this
+-- migration over them.
+CREATE TABLE IF NOT EXISTS saga_instances (
     id UUID PRIMARY KEY,
     cart_id UUID NOT NULL UNIQUE,
     customer_id UUID,
@@ -10,7 +13,7 @@ CREATE TABLE saga_instances (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE outbox_events (
+CREATE TABLE IF NOT EXISTS outbox_events (
     id UUID PRIMARY KEY,
     topic VARCHAR(255) NOT NULL,
     payload JSONB NOT NULL,
@@ -20,4 +23,4 @@ CREATE TABLE outbox_events (
     processed_at TIMESTAMP
 );
 
-CREATE INDEX idx_outbox_status ON outbox_events(status);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox_events(status);

@@ -11,15 +11,23 @@ import (
 	"tmf/services/pocv/internal/adapter/repository"
 	"tmf/services/pocv/internal/adapter/rpc"
 	"tmf/services/pocv/internal/adapter/worker"
+	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 	"tmf/services/pocv/internal/usecase"
 
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
+// Constructors of the RabbitMQ components that can fail after the publisher is
+// up; variables so tests can drive those error paths.
+var (
+	newRPCClient = rabbitmq.NewRPCClient
+	newConsumer  = rabbitmq.NewConsumer
+)
+
 // Config holds all connection configuration for the application.
 type Config struct {
-	DatabaseURL string
+	DatabaseURL string // postgres:// URL (golang-migrate needs the URL form)
 	RabbitMQURL string
 	Exchange    string
 	QueueName   string
@@ -28,7 +36,7 @@ type Config struct {
 // DefaultConfig returns a Config with default local values.
 func DefaultConfig() Config {
 	return Config{
-		DatabaseURL: "host=localhost user=postgres password=postgres dbname=postgres port=5432 sslmode=disable",
+		DatabaseURL: "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
 		RabbitMQURL: "amqp://guest:guest@localhost:5672/",
 		Exchange:    "ex.domain.order",
 		QueueName:   "q.pocv.saga",
@@ -38,14 +46,14 @@ func DefaultConfig() Config {
 // Run wires up all application components and runs until ctx is cancelled.
 // Returns an error if any component fails to initialize.
 func Run(ctx context.Context, cfg Config) error {
-	// Database
 	db, err := gorm.Open(gormPostgres.Open(cfg.DatabaseURL), &gorm.Config{})
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	if err := repository.Migrate(db); err != nil {
-		return fmt.Errorf("failed to auto migrate: %w", err)
+	// Database schema: SQL migrations (golang-migrate), never gorm AutoMigrate.
+	if err := pgmigrations.Migrate(cfg.DatabaseURL); err != nil {
+		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 
 	// RabbitMQ Publisher
@@ -56,7 +64,7 @@ func Run(ctx context.Context, cfg Config) error {
 	defer func() { _ = rmqPub.Close() }()
 
 	// RPC Client
-	rpcClient, err := rabbitmq.NewRPCClient(cfg.RabbitMQURL, rabbitmq.WithExchange("ex.domain.commerce"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	rpcClient, err := newRPCClient(cfg.RabbitMQURL, rabbitmq.WithExchange("ex.domain.commerce"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -74,7 +82,7 @@ func Run(ctx context.Context, cfg Config) error {
 	go outboxWorker.Start(ctx)
 
 	// Consumer
-	consumer, err := rabbitmq.NewConsumer(cfg.RabbitMQURL, cfg.Exchange, cfg.QueueName, rabbitmq.WithMessageTimeout(30*time.Second))
+	consumer, err := newConsumer(cfg.RabbitMQURL, cfg.Exchange, cfg.QueueName, rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create consumer: %w", err)
 	}
@@ -85,7 +93,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	// RPC Consumer for queries
-	rpcConsumer, err := rabbitmq.NewConsumer(cfg.RabbitMQURL, cfg.Exchange, "q.pocv.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
+	rpcConsumer, err := newConsumer(cfg.RabbitMQURL, cfg.Exchange, "q.pocv.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("failed to create rpc consumer: %w", err)
 	}

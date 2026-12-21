@@ -1,0 +1,73 @@
+{
+  "title": "Replace POCV gorm.AutoMigrate with golang-migrate (and ship the migrations)",
+  "description": "Major. docs/architecture/POSTGRES_STANDARDS.md s.1 forbids gorm.AutoMigrate and requires golang-migrate at startup, and s.5 requires the audit schema. services/pocv/internal/app/app.go:47 calls db.AutoMigrate; the checked-in SQL (internal/infrastructure/postgres/migrations/000001_init_schema.up.sql, 000002_add_audit.up.sql) is never run in production and the Dockerfile does not copy it. golang-migrate is in go.mod but only app_test.go:12 and postgres_repo_integration_test.go:12 import it, so tests apply the SQL while production uses AutoMigrate: the tests do not exercise the production schema path. The audit trigger never exists in tmf_pocv_db. Source: docs/analysis/GAP_ANALYSIS.md GAP-015. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "skill": "service-architecture-review",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Failing test first: starting the app against an empty database applies the SQL migrations (including audit) and creates no table via AutoMigrate",
+      "done": true
+    },
+    {
+      "step": "AutoMigrate removed; migrations embedded/copied into the image like the other services; existing databases handled (baseline/dirty-state note)",
+      "done": true
+    },
+    {
+      "step": "Schema in SQL matches the repository models",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (pocv starts in compose, saga persists)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:51:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Embed the migrations (go:embed + golang-migrate iofs source) in a new internal/infrastructure/postgres package and make migrations 000001/000003 idempotent; adopt AutoMigrate-created databases by running the migrations over them instead of a Go baseline/force step.",
+      "rationale": "Rejected file:// source copied into the image (qualification style): embedding cannot be forgotten in the Dockerfile and keeps the Dockerfile unchanged. Rejected forcing a baseline version on legacy DBs: needs extra Go branches and still requires idempotent SQL for 000003. Editing 000001/000003 in place is safe because production never ran them."
+    },
+    {
+      "timestamp": "2026-12-21T09:51:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Added migration 000004 converting timestamp columns to timestamptz (guarded, UTC) so the SQL schema matches the models/AutoMigrate schema; DATABASE_URL must now be a postgres:// URL (DefaultConfig changed; compose and the gitops secret already use URL form).",
+      "rationale": "Models use time.Time (timestamptz); 000001 created plain timestamp, so fresh and adopted databases would differ. Dirty-state recovery is documented in services/pocv/docs/ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2026-12-21T09:51:41Z",
+      "recorded_by": "task-worker",
+      "decision": "app.go gets package-level constructor variables (newRPCClient, newConsumer) swapped by tests via export_test.go.",
+      "rationale": "Needed to reach 100% on app.go: the post-publisher error paths cannot fail naturally against a live broker, and pkg/ must not change."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-015-pocv-golang-migrate",
+    "pr_number": 267,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/267",
+    "pushed_at": "2026-12-21T09:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:14:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/267",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: go.work.sum removed; diff vs origin/main is services/pocv plus the two task files only. git range-diff shows the three feature commits identical to round 1 (rebase only), so round-1 verification (AutoMigrate DB adoption, DATABASE_URL, coverage 85.0%, smoke) stands. pocv tests pass, check-modules-standalone.sh passes, board validates. Non-blocking findings remain in gap-015-pocv-golang-migrate-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:22:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests -count=1 (all packages ok, incl. postgres migrate 27s, repository, app); coverage-gate go: pocv 85.0% (matches review; touched files covered; remaining gaps are untouched main.go/outbox). Diff has no go.work.sum; go.work.sum restored after runs; mergeable with origin/main (merge-tree clean); board validator clean. Read migrations 000001-000004 (all idempotent over AutoMigrate tables; 000004 conditional timestamptz conversion) and Migrate: golang-migrate takes pg advisory lock, dirty state returns error (tested by TestMigrate_DirtyVersionIsReported), DB ahead of binary fails startup with golang-migrate no-migration error (loud, safe; not separately tested)."
+  }
+}
