@@ -67,6 +67,11 @@ type OutboxWorker struct {
 // still running.
 var errPublishAbandoned = errors.New("publish abandoned")
 
+// errPublishInterrupted marks a publish given up on because the parent context
+// was cancelled (shutdown), not because the broker was slow. The call may still
+// be running, exactly as after a timeout.
+var errPublishInterrupted = errors.New("publish interrupted by shutdown")
+
 // claimOutboxSQL claims a batch and returns it. $1 = batch size, $2 = lease seconds.
 // Each claimed row gets a fresh claim_token: it identifies this claim, so a later
 // mark/release only applies while the row has not been reclaimed by someone else.
@@ -122,11 +127,18 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 
 	for i, e := range events {
 		if err := w.publish(ctx, e); err != nil {
-			w.logger.Error("Failed to publish outbox event", "id", e.ID, "error", err)
+			interrupted := errors.Is(err, errPublishInterrupted)
+			if interrupted {
+				// Shutdown, not a stalled broker: do not alarm on it.
+				w.logger.Warn("Outbox publish interrupted by shutdown; event will be redelivered", "id", e.ID, "error", err)
+			} else {
+				w.logger.Error("Failed to publish outbox event", "id", e.ID, "error", err)
+			}
 			w.release(ctx, e)
-			if errors.Is(err, errPublishAbandoned) {
-				// The publisher is stalled: every further publish would queue behind
-				// it, each leaking a goroutine. Stop and hand the rest back.
+			if interrupted || errors.Is(err, errPublishAbandoned) {
+				// The publisher is stalled (or we are shutting down): every further
+				// publish would queue behind it, each leaking a goroutine. Stop and
+				// hand the rest back.
 				for _, rest := range events[i+1:] {
 					w.release(ctx, rest)
 				}
@@ -216,7 +228,8 @@ func (w *OutboxWorker) warnIfLeaseLost(res sql.Result, id, op string) {
 // mutex that ignores it: ctx cannot interrupt a stalled call. On timeout the
 // call is abandoned (it may still complete later; the row is then redelivered,
 // which is safe because consumers are idempotent) and the error wraps
-// errPublishAbandoned. The call stays counted in w.inFlightPublishes until it returns,
+// errPublishAbandoned; if the parent ctx was cancelled instead (shutdown) it
+// wraps errPublishInterrupted, which is logged as a shutdown, not a stall. The call stays counted in w.inFlightPublishes until it returns,
 // so no further batch is claimed meanwhile; ProcessBatch also stops its own
 // batch, so only this one call (and goroutine) is outstanding.
 func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error {
@@ -234,6 +247,9 @@ func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error 
 	case err := <-done:
 		return err
 	case <-pubCtx.Done():
+		if ctx.Err() != nil {
+			return fmt.Errorf("%w: %w", errPublishInterrupted, ctx.Err())
+		}
 		return fmt.Errorf("%w: %w", errPublishAbandoned, pubCtx.Err())
 	}
 }

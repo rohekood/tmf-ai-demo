@@ -113,6 +113,20 @@ cleanly).
 }
 ```
 
+**Delivery and duplicates** (transactional outbox, at-least-once):
+
+- The event is relayed from the `outbox_events` table. The relay abandons a publish after a timeout
+  (10 s) but cannot interrupt the underlying socket write, so a timed-out publish may still complete
+  in the background. The row is then released and published again, so the same
+  `evt.qual.checked` can reach the broker twice. A shutdown (parent context cancelled) during a
+  publish has the same effect and is logged separately from a timeout.
+- Consumers must tolerate duplicates. The BFF hub does **not** dedupe: a duplicate event is pushed
+  to the UI a second time (a harmless repeat of the same result, but visible as a duplicate push).
+- **Decision:** no dedupe key is added to the event yet. The outbox row id would be the natural
+  key, but the publisher sends the stored payload as-is and carrying the id needs a message header
+  or payload change plus BFF support to use it; that is out of scope until the BFF dedupes.
+  When it does, add the outbox event id as the AMQP message id and drop repeats in the hub.
+
 ## 4. Internal Implementation (Go)
 
 ### 4.1 Coroutine Management
