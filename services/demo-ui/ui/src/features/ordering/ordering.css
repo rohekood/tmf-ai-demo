@@ -49,8 +49,11 @@
   color: var(--text-muted);
 }
 
-.qualify-redirect-status:empty {
-  display: none;
+/* Never display:none: some screen readers ignore live regions that are hidden
+   when they mount. Reserve a line so the text appearing does not shift layout. */
+.qualify-redirect-status {
+  min-height: 1.5em;
+  margin: 0;
 }
 
 .offering-card__reason {

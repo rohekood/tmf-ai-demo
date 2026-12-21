@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups review",
   "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups (PR #301).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering",
   "depends_on": [
@@ -9,12 +9,27 @@
   ],
   "checklist": [
     {
-      "step": "Redirect status live region: replace `.qualify-redirect-status:empty{display:none}` with a visible-but-empty (min-height) or sr-only treatment so screen readers that ignore display:none regions still register it before 'Redirecting to sign in\u2026' appears",
-      "done": false
+      "step": "Redirect status live region: replace `.qualify-redirect-status:empty{display:none}` with a visible-but-empty (min-height) or sr-only treatment so screen readers that ignore display:none regions still register it before 'Redirecting to sign in…' appears",
+      "done": true
     },
     {
-      "step": "QualifyPage: loginWithRedirect is `void`-ed with no catch; if it rejects or is cancelled the status stays 'Redirecting to sign in\u2026' forever. Catch, reset redirectingToSignIn, show an error toast, and add a test",
-      "done": false
+      "step": "QualifyPage: loginWithRedirect is `void`-ed with no catch; if it rejects or is cancelled the status stays 'Redirecting to sign in…' forever. Catch, reset redirectingToSignIn, show an error toast, and add a test",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:20:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Redirect status region stays visible with min-height 1.5em (display:none rule removed) instead of using sr-only.",
+      "rationale": "The only .sr-only lives in components/layout/Sidebar.css (a shared area, not a general utility), so reusing it would couple the page to the sidebar stylesheet and hide the message from sighted users. Rejected: visible text plus sr-only duplicate (double announcements). min-height also avoids layout shift."
+    },
+    {
+      "timestamp": "2026-12-21T12:20:52Z",
+      "recorded_by": "task-worker",
+      "decision": "loginWithRedirect rejection shows toast 'Could not start sign in – try again' (error) and resets the flag; no console logging.",
+      "rationale": "Matches the existing toast wording style on this page."
     }
   ]
 }
