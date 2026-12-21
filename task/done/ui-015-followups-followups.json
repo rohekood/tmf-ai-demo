@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from ui-015-followups review",
+  "description": "Non-blocking findings from the review of ui-015-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/334); parent task ui-015-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/docs/, docs/analysis/, docs/plans/",
+  "depends_on": [
+    "ui-015-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Optionally annotate remaining historical LoginPage/package-lock.json mentions as removed by ui-015: docs/analysis/UI_ANALYSIS.md lines 134, 162, 174, 195 and docs/plans/07_anonymous_access.md lines 150-152",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/ui-015-followups-followups",
+    "pr_number": 354,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/354",
+    "pushed_at": "2026-12-21T14:05:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:05:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/354",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only; annotations verified accurate (LoginPage and package-lock.json absent from tree). No code checks/smoke/coverage needed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:06:22Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read full diff: only UI_ANALYSIS.md, 07_anonymous_access.md and the task JSON; no go.work.sum/yarn.lock/humanMergePaths. LoginPage.tsx and package-lock.json absent from tree so annotations are accurate. git merge-tree with origin/main clean. Board validator: no violations."
+  }
+}

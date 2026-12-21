@@ -131,7 +131,7 @@ Verified by grep only:
 - Tables: 6 `<table>` elements, **0** `scope=`/`<caption>`/`aria-sort`.
 - Dialogs: `LogInteractionModal` has no `role="dialog"`, `aria-modal`, focus trap or Escape handling (see its markup, `LogInteractionModal.tsx:42-`); native `confirm()` elsewhere (F7). Radix Dialog is installed but unused (F9).
 - Icon-only buttons: some have `aria-label` (`LogoutButton.tsx`, `Layout.tsx` menu toggle) and some only `title`/none (e.g. the close button in `LogInteractionModal.tsx`); not enumerated.
-- Loading/empty/error: list pages (catalog x4, customers, parties, cart) handle all three; the Debug Console, `OrderConfirmationPage` and `LoginPage` have no loading/error branch (grep counts in section 7); save errors in the edit forms are logged with `console.error` (e.g. `OfferingEditForm.tsx:69`, `SpecificationEditForm.tsx:58`, `CustomerEditForm.tsx:59`); whether each also shows the user a message was not checked (F15).
+- Loading/empty/error: list pages (catalog x4, customers, parties, cart) handle all three; the Debug Console, `OrderConfirmationPage` and `LoginPage` (removed in ui-015) have no loading/error branch (grep counts in section 7); save errors in the edit forms are logged with `console.error` (e.g. `OfferingEditForm.tsx:69`, `SpecificationEditForm.tsx:58`, `CustomerEditForm.tsx:59`); whether each also shows the user a message was not checked (F15).
 - `Storybook addon-a11y` is configured (`.storybook/main.ts`) but Storybook does not build (F2), so no automated a11y results exist.
 
 ### G. Tests and tooling (verified)
@@ -159,7 +159,7 @@ Verified by grep only:
 1. (Answered, F1) `/ws/debug` is routed to the BFF by the tmf-gitops ingress. Remaining optional question: should the compose/standalone nginx also proxy `/ws/` with `Upgrade` headers?
 2. (Open, F2) Factually, 10.x was the state before the Dependabot bump (#114, commit `bffbcd9`); nothing in the repo records which major the owners want. Recommendation: either revert `storybook` and `@storybook/addon-vitest` to 10.x, or upgrade all `@storybook/*` packages to 11 together. Owners to choose.
 3. Should `services/demo-ui/docs/ARCHITECTURE.md` be updated to the actual stack (Auth0 in the SPA, no Radix/Virtual/reducer in use) or should the code adopt the documented parts (F9)?
-4. Is `LoginPage.tsx` intended to be routed (F13)?
+4. Is `LoginPage.tsx` intended to be routed (F13)? *(`LoginPage` removed in ui-015.)*
 
 ## 5. Suggested follow-up tasks (not created here)
 
@@ -171,7 +171,7 @@ Each is a candidate for the board; they overlap shared areas where noted.
 5. Router: `errorElement`, `*` route, shared `LazyPage` wrapper - F6, section 2.A.
 6. Real BFF health indicator or remove "API online" - F8.
 7. Add UI lint, `lint:classes`, vitest and (once it works) storybook build to `demo-ui-ci.yml` (`.github/workflows/` is a humanMergePath) - F10.
-8. Remove unused dependencies / update the architecture doc - F9; remove `package-lock.json`, `LoginPage`, scaffold assets - F11, F13.
+8. Remove unused dependencies / update the architecture doc - F9; remove `package-lock.json`, `LoginPage`, scaffold assets - F11, F13. *(`package-lock.json` and `LoginPage` removed in ui-015.)*
 9. Token-ize colours and drop inline styles; table and form a11y pass; run axe in the (future) Playwright harness - section 2.E/F.
 10. Already on the board: payload-assertion tests, non-null assertion removal, Playwright smoke harness (`task/coverage-100-demo-ui-followups.json`).
 
@@ -192,7 +192,7 @@ grep -rn "@radix-ui\|react-virtual" src            # empty
 grep -rn "confirm(\|alert(" src --include=*.tsx | grep -v test
 for c in ButtonArea TopBar Footer; do grep -rlw $c src | grep -v 'test\.\|stories\|design-system'; done
 ```
-Per-page state handling counts (grep of `isLoading|isPending|PageLoader`, `isError|error`, `EmptyState|No .* found`): zero loading/error/empty matches in `DebugConsolePage.tsx`, `OrderConfirmationPage.tsx`, `LoginPage.tsx`; zero error matches in `CategoryEditPage.tsx` and `CheckoutPage.tsx` (the latter uses `alert`).
+Per-page state handling counts (grep of `isLoading|isPending|PageLoader`, `isError|error`, `EmptyState|No .* found`): zero loading/error/empty matches in `DebugConsolePage.tsx`, `OrderConfirmationPage.tsx`, `LoginPage.tsx` (removed in ui-015); zero error matches in `CategoryEditPage.tsx` and `CheckoutPage.tsx` (the latter uses `alert`).
 
 ## 8. Notes on process
 
