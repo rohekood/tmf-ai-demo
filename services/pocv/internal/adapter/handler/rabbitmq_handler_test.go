@@ -15,6 +15,7 @@ type mockSagaUseCase struct {
 	handleInventoryFailed   func(ctx context.Context, sagaID string) error
 	handlePaymentAuthorized func(ctx context.Context, sagaID string) error
 	handlePaymentDeclined   func(ctx context.Context, sagaID string) error
+	handleInventoryReleased func(ctx context.Context, sagaID string) error
 	handleOrderCreated      func(ctx context.Context, sagaID string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
 }
@@ -54,6 +55,13 @@ func (m *mockSagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID stri
 	return nil
 }
 
+func (m *mockSagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID string) error {
+	if m.handleInventoryReleased != nil {
+		return m.handleInventoryReleased(ctx, sagaID)
+	}
+	return nil
+}
+
 func (m *mockSagaUseCase) HandleOrderCreated(ctx context.Context, sagaID string) error {
 	if m.handleOrderCreated != nil {
 		return m.handleOrderCreated(ctx, sagaID)
@@ -80,6 +88,7 @@ func TestHandleSagaEvent(t *testing.T) {
 		{"OrderCheckoutSubmit", rabbitmq.CmdOrderCheckoutSubmit, []byte(`{"cartId": "c1"}`)},
 		{"InventoryReserved", rabbitmq.EvtInventoryResourceReserved, []byte(`{"orderId": "o1"}`)},
 		{"InventoryFailed", rabbitmq.EvtInventoryResourceFailed, []byte(`{"orderId": "o1"}`)},
+		{"InventoryReleased", rabbitmq.EvtInventoryResourceReleased, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentAuthorized", rabbitmq.EvtPaymentTransactionAuthorized, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentDeclined", rabbitmq.EvtPaymentTransactionDeclined, []byte(`{"sagaId": "s1"}`)},
 		{"OrderCreated", rabbitmq.EvtOrderManagementCreated, []byte(`{"orderId": "o1"}`)},
@@ -238,6 +247,42 @@ func TestHandlePaymentDeclined(t *testing.T) {
 			err := h.HandlePaymentDeclined(context.Background(), tt.payload)
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandlePaymentDeclined() error = %v, expectError %v", err, tt.expectError)
+			}
+		})
+	}
+}
+
+func TestHandleInventoryReleased(t *testing.T) {
+	tests := []struct {
+		name        string
+		payload     []byte
+		mockErr     error
+		wantSagaID  string
+		wantCalled  bool
+		expectError bool
+	}{
+		{"Success", []byte(`{"sagaId": "s1"}`), nil, "s1", true, false},
+		{"UnmarshalError", []byte(`invalid`), nil, "", false, false},
+		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), "s1", true, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotID string
+			called := false
+			uc := &mockSagaUseCase{
+				handleInventoryReleased: func(ctx context.Context, sagaID string) error {
+					called, gotID = true, sagaID
+					return tt.mockErr
+				},
+			}
+			h := NewRabbitMQHandler(uc, &mockPublisher{})
+			err := h.HandleInventoryReleased(context.Background(), tt.payload)
+			if (err != nil) != tt.expectError {
+				t.Errorf("HandleInventoryReleased() error = %v, expectError %v", err, tt.expectError)
+			}
+			if called != tt.wantCalled || gotID != tt.wantSagaID {
+				t.Errorf("called=%v sagaID=%q, want %v %q", called, gotID, tt.wantCalled, tt.wantSagaID)
 			}
 		})
 	}

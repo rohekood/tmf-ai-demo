@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"tmf/pkg/rabbitmq"
 
 	"tmf/services/pocv/internal/core/domain"
 )
@@ -358,6 +359,54 @@ func TestHandlePaymentDeclined(t *testing.T) {
 	}
 }
 
+func TestHandleInventoryReleased(t *testing.T) {
+	ctx := context.Background()
+	sagaID := "saga-123"
+
+	tests := []struct {
+		name        string
+		saga        *domain.SagaInstance
+		getErr      error
+		updateErr   error
+		wantUpdate  bool
+		wantStatus  domain.SagaStatus
+		expectError bool
+	}{
+		{name: "Compensating saga ends FAILED", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusCompensating},
+			wantUpdate: true, wantStatus: domain.SagaStatusFailed},
+		{name: "Already FAILED is a no-op (redelivery)", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusFailed}},
+		{name: "In-progress saga is left alone", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusInProgress}},
+		{name: "Unknown saga is ignored"},
+		{name: "Get Error", getErr: errors.New("db error"), expectError: true},
+		{name: "Update Error", saga: &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusCompensating},
+			updateErr: errors.New("db error"), wantUpdate: true, wantStatus: domain.SagaStatusFailed, expectError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var updated *domain.SagaInstance
+			var events []domain.OutboxEvent
+			repo := &mockSagaRepository{
+				get: func(ctx context.Context, id string) (*domain.SagaInstance, error) { return tt.saga, tt.getErr },
+				update: func(ctx context.Context, saga *domain.SagaInstance, ev []domain.OutboxEvent) error {
+					updated, events = saga, ev
+					return tt.updateErr
+				},
+			}
+			err := NewSagaUseCase(repo, nil).HandleInventoryReleased(ctx, sagaID)
+			if (err != nil) != tt.expectError {
+				t.Errorf("HandleInventoryReleased() error = %v, expectError %v", err, tt.expectError)
+			}
+			if (updated != nil) != tt.wantUpdate {
+				t.Fatalf("update called = %v, want %v", updated != nil, tt.wantUpdate)
+			}
+			if tt.wantUpdate && (updated.Status != tt.wantStatus || len(events) != 0) {
+				t.Errorf("status = %s events = %d, want %s and no events", updated.Status, len(events), tt.wantStatus)
+			}
+		})
+	}
+}
+
 func TestHandleOrderCreated(t *testing.T) {
 	ctx := context.Background()
 	sagaID := "saga-123"
@@ -631,5 +680,40 @@ func TestGetSaga_ResolvesAlias(t *testing.T) {
 	}
 	if got, err := uc.GetSaga(ctx, "none"); err != nil || got != nil {
 		t.Errorf("GetSaga(none) = %v, %v", got, err)
+	}
+}
+
+// TestDeclinedPaymentSagaEndsFailedAfterRelease walks the whole compensation:
+// a declined payment parks the saga in COMPENSATING and queues the release
+// command; only the provider's release confirmation moves it to FAILED.
+func TestDeclinedPaymentSagaEndsFailedAfterRelease(t *testing.T) {
+	ctx := context.Background()
+	stored := &domain.SagaInstance{ID: "saga-1", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment}
+	var queued []domain.OutboxEvent
+	repo := &mockSagaRepository{
+		get: func(ctx context.Context, id string) (*domain.SagaInstance, error) { return stored, nil },
+		update: func(ctx context.Context, saga *domain.SagaInstance, ev []domain.OutboxEvent) error {
+			stored = saga
+			queued = append(queued, ev...)
+			return nil
+		},
+	}
+	uc := NewSagaUseCase(repo, nil)
+
+	if err := uc.HandlePaymentDeclined(ctx, "saga-1"); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != domain.SagaStatusCompensating {
+		t.Fatalf("after decline status = %s, want COMPENSATING", stored.Status)
+	}
+	if len(queued) != 1 || queued[0].Topic != rabbitmq.CmdInventoryResourceRelease {
+		t.Fatalf("queued = %+v, want one release command", queued)
+	}
+
+	if err := uc.HandleInventoryReleased(ctx, "saga-1"); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != domain.SagaStatusFailed {
+		t.Fatalf("after release status = %s, want FAILED", stored.Status)
 	}
 }

@@ -29,6 +29,8 @@ sequenceDiagram
             Bill-->>POCV: evt.payment.transaction.declined
             Note over POCV: Compensating Transaction
             POCV->>Inv: cmd.inventory.resource.release (Undo Reserve)
+            Inv-->>POCV: evt.inventory.resource.released
+            Note over POCV: Saga FAILED
         end
         
     else Reservation Failed
@@ -90,6 +92,7 @@ If Payment fails, we must undo the Inventory reservation.
   "reason": "PaymentDeclined"
 }
 ```
+The saga stays `COMPENSATING` until Inventory confirms with **`evt.inventory.resource.released`** (`{"sagaId": "SAGA_1"}`); POCV then sets it `FAILED`. A confirmation for a saga that is not `COMPENSATING` (redelivery, unknown id) is ignored.
 
 ## 5. Idempotency
 Because RabbitMQ guarantees "At Least Once" delivery, the Orchestrator might receive `evt.inventory.resource.reserved` twice.
