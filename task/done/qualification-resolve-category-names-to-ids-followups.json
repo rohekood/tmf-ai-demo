@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from qualification-resolve-category-names-to-ids review",
+  "description": "Non-blocking findings from the review of qualification-resolve-category-names-to-ids (PR #401, https://github.com/rohekood/tmf-ai-demo/pull/401).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "depends_on": [
+    "qualification-resolve-category-names-to-ids"
+  ],
+  "checklist": [
+    {
+      "step": "CategoryResolvingCatalogClient: do not cache an empty category list (or one that lacks the requested name) for the full TTL; add a rate-limited refresh-on-miss (e.g. at most one list RPC per 2-5s) so a category created after the cache fills, or a first qualification before catalog-seed finishes (qualification does not depend_on catalog-seed in docker-compose.yml), is not invisible for 30s. Test first, keep 100% coverage",
+      "done": true
+    },
+    {
+      "step": "CategoryResolvingCatalogClient: the mutex is held across the query.catalog.category.list RPC, so concurrent qualifications queue behind a slow list call (and ctx cancellation is ignored while waiting). Consider singleflight or releasing the lock around the RPC, and add a concurrent test run under -race",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Use golang.org/x/sync/singleflight (DoChan) for the category list RPC; the list RPC runs on context.WithoutCancel(ctx) and each caller selects on its own ctx.Done().",
+      "rationale": "golang.org/x/sync is already a direct dependency of services/qualification (errgroup, BSD-3), so no new module and check-modules-standalone passes. Rejected a hand-rolled flight (more code to cover) and releasing the lock around the call (callers would each issue an RPC). Detaching cancellation keeps one caller's cancel from failing the callers sharing the flight."
+    },
+    {
+      "timestamp": "2026-12-21T23:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Miss refresh interval is a 3s constant (missRefreshInterval), measured from the last successful fetch with the injected clock; empty lists and lists lacking the name are served from cache only within that window, known names for the full TTL.",
+      "rationale": "Within the 2-5s range asked for. Rejected a separate lastAttempt timestamp: failed lists are already not cached and are shared via singleflight, so extra state was not worth it."
+    },
+    {
+      "timestamp": "2026-12-21T23:54:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Bound the detached list RPC with context.WithTimeout(context.WithoutCancel(ctx), listTimeout), created inside the singleflight function; listTimeout defaults to 5s and is injectable via the WithListTimeout option. The flight function re-checks the cache before refreshing.",
+      "rationale": "Review round 1. The timeout context is created inside the flight (not in resolve) so a returning leader caller does not cancel the RPC for the other waiters. Rejected a setter in export_test.go: a variadic option is simpler and keeps the constructor call sites unchanged. 5s matches outboxMarkTimeout, the other short RPC-style bound in qualification."
+    }
+  ],
+  "git": {
+    "branch": "task/qualification-resolve-category-names-to-ids-followups",
+    "pr_number": 403,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/403",
+    "pushed_at": "2026-12-21T23:47:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:56:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/403",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: both blockers fixed. Flight runs on WithTimeout(WithoutCancel(ctx), listTimeout) with cancel deferred inside the flight (no leak); cached() re-checked in the flight; ListTimeout and SecondFlightHitsCache tests added. Resolver tests pass 50/50 under -race -count=50 incl. original concurrent test. Qualification race tests all pass, 100% coverage; gofmt, vet, golangci-lint, check-modules-standalone clean. No visible surface (internal adapter); no new non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:59:04Z",
+    "verdict": "merge",
+    "notes": "Read the full diff (resolver + tests). Trial-merged with current origin/main in a throwaway worktree: qualification go test -race -count=1 -p 2 -cover ./... all 100%; resolver tests -race -count=30 pass; gofmt -l empty; scripts/check-modules-standalone.sh passes. Diff has no go.work.sum and no humanMergePaths files (only the two rpc files and task JSONs). Board validator: no violations. Verified the 3s miss rate limit, singleflight with 5s detached timeout and in-flight cache re-check are each covered by a dedicated test."
+  }
+}
