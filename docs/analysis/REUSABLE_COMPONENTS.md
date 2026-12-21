@@ -1,6 +1,6 @@
 # Reusable UI components: candidates and extraction plan
 
-Task: `task/analysis-reusable-components.json`. Baseline: `main` at 9e20aba. Builds on
+Task: `task/analysis-reusable-components.json`. Started from `main` at 9e20aba; the analysis commit (9d0dba4, #212) is the baseline for every count below. Builds on
 `docs/analysis/UI_ANALYSIS.md` (section 6 candidates, findings F2, F3, F4, F7). Read-only
 review of `services/demo-ui/ui/src`; no code was changed. Paths starting with `src/` mean
 `services/demo-ui/ui/src/`. Counts come from `grep` over non-test, non-story files in
@@ -9,9 +9,9 @@ lines: `grep -rn $NT -e <pattern> src [--include=*.tsx]`; files: the same with `
 distinct files. Each count says whether it covers all file types (`.tsx` plus `.css`) or `.tsx` only;
 where the two differ both are given. Everything under "Recommendation" is a recommendation of this
 analysis, not stated project intent.
-**All counts and grep commands below reproduce only at the analysis commit 9d0dba4**; later merged
+**All counts and grep commands below, in D1 to D11, reproduce only at the analysis commit 9d0dba4**; later merged
 ui-component tasks extracted several of the duplicated patterns, so the same greps return different
-(often 0) results on current `main` (see the **Status** lines under D1 to D4). Anything not checked is marked **Unverified**.
+(often 0) results on current `main` (see the **Status** lines under D1 to D4). Drift on `main` also reaches D7 (`className="btn` is 109 lines / 47 files rather than 111 / 47, and 79 / 43 rather than 80 / 42) and D8 (`title-with-badge` is 0); the remaining D5 to D11 counts spot-checked on `main` still match. Anything not checked is marked **Unverified**.
 
 ## 0. Prerequisites and constraints
 
@@ -155,6 +155,7 @@ and has an initial 500 ms delay (`PartyDetailPage.tsx:30-33`). No `setTimeout` p
 follow the same "empty text or list" shape (e.g. `MarketSegmentsList.tsx:8-10`,
 `RelatedPartiesList.tsx:8-10`), but the forms differ and were not compared field by field
 (**Unverified** that a generic editor would fit).
+On current `main` the `title-with-badge` grep returns 0 (it was absorbed by the shared `PageHeader`, #250, which replaced those four heading blocks), while `empty-text` is unchanged (33 / 22 files, 31 / 20 in `.tsx`).
 
 ### D9. Route wrapper
 `src/router.tsx` contains 31 `<Suspense fallback={<PageLoader />}>` wrappers (`src/router.tsx:61-172`;
