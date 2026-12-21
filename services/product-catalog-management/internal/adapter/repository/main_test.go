@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 	}
 
 	// 2. Connect to DB
-	// TranslateError mirrors the production gorm config in cmd/main.go.
+	// TranslateError mirrors the production gorm config in cmd/server/main.go.
 	sharedDB, err = gorm.Open(gormPostgres.Open(connStr), &gorm.Config{TranslateError: true})
 	if err != nil {
 		log.Fatalf("failed to connect to postgres: %v", err)

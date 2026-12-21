@@ -108,7 +108,7 @@ func useInfra(t *testing.T) {
 	t.Setenv("POSTGRES_URL", pgURL)
 	t.Setenv("RABBITMQ_URL", amqpURL)
 
-	migrations, err := filepath.Abs("../internal/adapter/repository/migrations")
+	migrations, err := filepath.Abs("../../internal/adapter/repository/migrations")
 	require.NoError(t, err)
 
 	origDial, origDelay, origMig := dialRabbit, rabbitRetryDelay, migrationsSource
