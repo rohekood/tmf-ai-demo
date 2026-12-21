@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Ran the documented broker-free command for ./internal/transport/http/ without TESTCONTAINERS_HOST_OVERRIDE: no container needed, ListOfferings 9, GetCustomer 105, GetCustomerNoEnrichment 29 allocs/op, ns/op ~0.9/13/3.6 us, matching the doc. The +3 allocs drift is most likely from #389 (writeServiceReply envelope check added to GetCustomer; commit 17ee007), which the doc words only as 'main having moved'; not blocking, no follow-up filed (end of chain). Validator clean. Coverage/lint not applicable (no code change)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:18:24Z",
+    "verdict": "merge",
+    "notes": "Docs-only diff read in full; no go.work.sum or humanMergePaths in diff; git merge-tree with origin/main clean; board validator clean. Re-ran broker-free http benchmarks: ListOfferings 9, GetCustomer 105, GetCustomerNoEnrichment 29 allocs/op, matching the doc. Wording note and ns/op caveat are accurate; no code change so coverage/lint n/a."
   }
 }
