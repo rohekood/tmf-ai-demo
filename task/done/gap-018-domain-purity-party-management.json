@@ -1,7 +1,7 @@
 {
   "title": "Remove gorm tags and infrastructure imports from the party-management domain",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/party-management/internal/domain/{party,outbox}.go carry gorm tags. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management",
   "skill": "service-architecture-review",
@@ -50,11 +50,17 @@
       "rationale": "Scope: refactor only, behaviour preserved. Fixing the duplicate-content update is a separate behaviour change, so it is left for a follow-up rather than hidden in this PR."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-018-domain-purity-party-management",
     "pr_number": 348,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/348",
     "pushed_at": "2026-12-21T13:53:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:58:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/348",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Characterisation tests (round trips, raw-SQL table/column pin, outbox) run green on origin/main's code in a scratch copy and on the PR, with Postgres testcontainers actually running. Party-management coverage 100% with -race; gofmt, vet, golangci-lint, build, check-modules-standalone and the pkg/rabbitmq tests pass. Child collections are still replaced inside the same withUser transaction; the fault-injection tests confirm rollback. The attachment duplicate-key on update (resending stored ContentData) reproduces identically on origin/main, so it is pre-existing; the test tweak only avoids that earlier failure and is justified. No visible surface, so no smoke run. Non-blocking findings filed in gap-018-domain-purity-party-management-followups."
   }
 }
