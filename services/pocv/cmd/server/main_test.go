@@ -1,0 +1,105 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"tmf/services/pocv/internal/app"
+)
+
+func testLogger() (*slog.Logger, *bytes.Buffer) {
+	var buf bytes.Buffer
+	return slog.New(slog.NewTextHandler(&buf, nil)), &buf
+}
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func swapRunApp(t *testing.T, fn func(context.Context, app.Config) error) {
+	t.Helper()
+	old := runApp
+	runApp = fn
+	t.Cleanup(func() { runApp = old })
+}
+
+func TestRun_UsesEnvironmentOverrides(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, buf := testLogger()
+
+	err := run(context.Background(), env(map[string]string{
+		"DATABASE_URL": "postgres://db/override",
+		"RABBITMQ_URL": "amqp://mq/override",
+	}), logger)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.DatabaseURL != "postgres://db/override" || got.RabbitMQURL != "amqp://mq/override" {
+		t.Fatalf("env overrides not applied: %+v", got)
+	}
+	if !strings.Contains(buf.String(), "POCV Service Stopped.") {
+		t.Fatalf("missing stop log: %s", buf.String())
+	}
+}
+
+func TestRun_KeepsDefaultsWithoutEnvironment(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+
+	if err := run(context.Background(), env(nil), logger); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != app.DefaultConfig() {
+		t.Fatalf("expected defaults, got %+v", got)
+	}
+}
+
+func TestRun_ReturnsAndLogsServiceError(t *testing.T) {
+	boom := errors.New("boom")
+	swapRunApp(t, func(context.Context, app.Config) error { return boom })
+	logger, buf := testLogger()
+
+	if err := run(context.Background(), env(nil), logger); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if !strings.Contains(buf.String(), "POCV Service failed") {
+		t.Fatalf("missing failure log: %s", buf.String())
+	}
+}
+
+func swapExit(t *testing.T) *[]int {
+	t.Helper()
+	var codes []int
+	old := osExit
+	osExit = func(c int) { codes = append(codes, c) }
+	t.Cleanup(func() { osExit = old })
+	return &codes
+}
+
+func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
+	codes := swapExit(t)
+	swapRunApp(t, func(context.Context, app.Config) error { return errors.New("boom") })
+
+	main()
+
+	if len(*codes) != 1 || (*codes)[0] != 1 {
+		t.Fatalf("expected exit(1), got %v", *codes)
+	}
+}
+
+func TestMain_DoesNotExitOnSuccess(t *testing.T) {
+	codes := swapExit(t)
+	swapRunApp(t, func(context.Context, app.Config) error { return nil })
+
+	main()
+
+	if len(*codes) != 0 {
+		t.Fatalf("expected no exit, got %v", *codes)
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -11,17 +12,43 @@ import (
 	"tmf/pkg/rabbitmq"
 )
 
+const (
+	defaultRabbitMQURL = "amqp://guest:guest@localhost:5672/"
+	orderExchange      = "ex.domain.order"
+	billingQueue       = "q.mock.billing"
+	// declineThreshold is the amount above which a payment is declined.
+	declineThreshold = 1000
+)
+
+// Seams for tests: the process exit and the RabbitMQ constructors.
+var (
+	osExit          = os.Exit
+	newConsumerFunc = rabbitmq.NewConsumer
+	newPublisher    = rabbitmq.NewPublisher
+)
+
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	url := os.Getenv("RABBITMQ_URL")
 	if url == "" {
-		url = "amqp://guest:guest@localhost:5672/"
+		url = defaultRabbitMQURL
 	}
 
-	consumer, err := rabbitmq.NewConsumer(url, "ex.domain.order", "q.mock.billing")
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx, url, logger)
+	stop()
 	if err != nil {
-		logger.Error("Failed to create consumer", "error", err)
-		os.Exit(1)
+		logger.Error("Mock Billing failed", "error", err)
+		osExit(1)
+	}
+}
+
+// run consumes payment authorize commands and answers with an authorized or
+// declined event until ctx is cancelled. Resources are always closed on return.
+func run(ctx context.Context, url string, logger *slog.Logger) error {
+	consumer, err := newConsumerFunc(url, orderExchange, billingQueue)
+	if err != nil {
+		return fmt.Errorf("create consumer: %w", err)
 	}
 	defer func() {
 		if err := consumer.Close(); err != nil {
@@ -29,22 +56,32 @@ func main() {
 		}
 	}()
 
-	publisher, err := rabbitmq.NewPublisher(url)
+	publisher, err := newPublisher(url)
 	if err != nil {
-		logger.Error("Failed to create publisher", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("create publisher: %w", err)
 	}
 	defer func() {
 		if err := publisher.Close(); err != nil {
 			logger.Error("Failed to close publisher", "error", err)
 		}
 	}()
-	if err := publisher.DeclareTopicExchange("ex.domain.order", true, false, false, false); err != nil {
-		logger.Error("Failed to declare exchange", "error", err)
-		os.Exit(1)
+	if err := publisher.DeclareTopicExchange(orderExchange, true, false, false, false); err != nil {
+		return fmt.Errorf("declare exchange: %w", err)
 	}
 
-	handler := func(ctx context.Context, payload []byte) error {
+	if err := consumer.Subscribe(rabbitmq.CmdPaymentTransactionAuthorize, paymentHandler(publisher, logger)); err != nil {
+		return fmt.Errorf("subscribe: %w", err)
+	}
+
+	logger.Info("Mock Billing Started")
+	<-ctx.Done()
+	return nil
+}
+
+// paymentHandler decides the payment outcome: amounts above declineThreshold
+// are declined, everything else is authorized.
+func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger) rabbitmq.ConsumerHandler {
+	return func(ctx context.Context, payload []byte) error {
 		var cmd struct {
 			SagaID string  `json:"sagaId"`
 			Amount float64 `json:"amount"`
@@ -54,24 +91,12 @@ func main() {
 		}
 
 		topic := rabbitmq.EvtPaymentTransactionAuthorized
-		if cmd.Amount > 1000 {
+		if cmd.Amount > declineThreshold {
 			topic = rabbitmq.EvtPaymentTransactionDeclined
 		}
 
-		evt := map[string]string{"sagaId": cmd.SagaID}
-
 		logger.Info("Processing Payment", "sagaId", cmd.SagaID, "amount", cmd.Amount, "outcome", topic)
 
-		return publisher.Publish(ctx, "ex.domain.order", topic, evt)
+		return publisher.Publish(ctx, orderExchange, topic, map[string]string{"sagaId": cmd.SagaID})
 	}
-
-	if err := consumer.Subscribe(rabbitmq.CmdPaymentTransactionAuthorize, handler); err != nil {
-		logger.Error("Failed to subscribe", "error", err)
-		os.Exit(1)
-	}
-
-	logger.Info("Mock Billing Started")
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
 }
