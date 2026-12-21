@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint/lint:classes/build pass. React 19 renders inert=\"\" (verified in Chromium); inert is supported in Chrome 102+/Safari 15.5+/Firefox 112+ (no browserslist; Vite default targets are newer). Global matchMedia stub is guarded by !window.matchMedia and the only other mock (Layout test) overrides and restores it. 769px matches Sidebar.css max-width 768px. Smoke at 390px: Tab cycles only within the drawer (and the document), Escape closes and returns focus to the toggle, resize to 1280 while open clears inert/overlay/aria-expanded; axe color-contrast clean on 404 and authenticated empty-state pages (/catalog/categories, /parties, /customers). 404 has no role=alert element, so the non-reproduction is credible; LocalAuthProvider p[role=alert] is #b00020 on #fff (about 7:1), not a contrast issue."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:39:21Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass. Read Layout.tsx (inert on layout-main and skip link, matchMedia 769px listener cleanup, sibling Sidebar stays interactive) and the --primary-solid token (#5a5dee, 4.96:1 vs white). Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator clean; follow-up task is on the board."
   }
 }
