@@ -58,11 +58,24 @@
       "rationale": "They delete and recreate exchanges and queues, which other tests of the package rely on. One extra container per package run, terminated in runTests."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/coverage-100-party-management",
     "pr_number": 278,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/278",
     "pushed_at": "2026-12-21T10:15:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:47:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/278",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "BLOCKING: go.work.sum is modified (+577/-1) in this PR. It is a side effect of running go commands and must not be committed. Restore it to main's version (git checkout origin/main -- go.work.sum) and push.",
+        "file": "go.work.sum",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else verified: party-management 100.0% in every package, twice (go test -count=1 x2 plus a -race run); fmt/vet/golangci-lint/build clean; payload.Validate() removal proven dead (Validate only checks ID != '' and the ID was just defaulted; smoke created Individual and Organization without ids); handleEvent/handleCommand extraction is logic-identical (ack/nack/reply order preserved); fault injector is per-instance and its connection is closed in t.Cleanup; compose smoke create/get/update/delete of Individual and Organization OK, invalid type/bad JSON/empty id answered with errors, outbox events all processed, no unexpected log errors. Other modules untouched by the diff; full coverage-gate go exceeds 600s and was not completed. scripts/check-modules-standalone.sh (from main; branch is behind main) passes for party-management; bff fails only because the branch lacks #263 (rebase onto main)."
   }
 }
