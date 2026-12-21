@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "BFF and product-catalog-management go test -race 100% (DB tests ran, 0 skips); gofmt/vet/golangci-lint, check-modules-standalone, UI coverage gate 100%, yarn lint, lint:classes, build all pass. Party delete 409 / purge 422 fallbacks unchanged (only product-catalog-management sends a code). Smoke (Playwright, mocked BFF): party delete 409 toast shows the JSON error text; spec save 422 shows the server detail. Only UI consumer of a raw response.data string was PartyListPage (fixed); all other consumers use saveErrorMessage or status only. No e2e test asserts BFF error bodies. 3 non-blocking follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:28:04Z",
+    "verdict": "merge",
+    "notes": "Read rpc_errors/handler diffs: party delete 409, purge 422, writeRPCFailure 422 fallbacks unchanged (only INVALID_INPUT/known codes remap; party-management sends none). Trial-merged with origin/main: BFF and product-catalog-management go test -race 100%, check-modules-standalone, coverage-gate ui 100%, yarn build pass; board validator ok; no go.work.sum or humanMergePaths in diff; follow-up task filed."
   }
 }
