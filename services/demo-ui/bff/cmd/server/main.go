@@ -104,8 +104,11 @@ func run() error {
 
 	// 6. Initialize Debug Consumer
 	debugConsumer := rabbitmq.NewDebugConsumer(rpcClient, hub)
+	// Read the seam before spawning: a goroutine must not race with a test
+	// restoring the package variable.
+	startDebugConsumer := startDebugConsumerFunc
 	go func() {
-		if err := startDebugConsumerFunc(debugConsumer, "tmf.events"); err != nil {
+		if err := startDebugConsumer(debugConsumer, "tmf.events"); err != nil {
 			log.Printf("Failed to start debug subscriber: %v", err)
 		}
 	}()
@@ -183,10 +186,11 @@ func run() error {
 
 	// Initializing the server in a goroutine so that
 	// it won't block the graceful shutdown handling below
+	listenAndServe, fatal := listenAndServeFunc, fatalf
 	go func() {
 		log.Printf("BFF Server listening on port %s", cfg.Port)
-		if err := listenAndServeFunc(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			fatalf("listen: %s\n", err)
+		if err := listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fatal("listen: %s\n", err)
 		}
 	}()
 

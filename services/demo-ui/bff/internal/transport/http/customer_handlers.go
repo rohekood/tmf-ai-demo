@@ -77,8 +77,6 @@ func getHeaders(r *http.Request) map[string]any {
 	// Extract user from context if available (set by Auth middleware)
 	if user, ok := r.Context().Value(rabbitmq.ContextKeyUser).(string); ok {
 		headers["user"] = user
-	} else if user, ok := r.Context().Value(rabbitmq.Key(rabbitmq.HeaderUser)).(string); ok {
-		headers["user"] = user
 	}
 	return headers
 }

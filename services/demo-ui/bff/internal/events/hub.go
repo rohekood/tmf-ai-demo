@@ -63,8 +63,6 @@ func (h *Hub) HandleEvent(ctx context.Context, payload []byte) error {
 		// Check "user" header?
 		if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok {
 			correlationID = user // Strategy: Route by UserID if CorrelationID missing
-		} else if user, ok := ctx.Value(rabbitmq.Key(rabbitmq.HeaderUser)).(string); ok {
-			correlationID = user // Strategy: Route by UserID if CorrelationID missing
 		} else {
 			return nil // Drop unroutable message
 		}

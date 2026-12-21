@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from coverage-100-bff review",
+  "description": "Non-blocking findings from the review of coverage-100-bff (PR #299, https://github.com/rohekood/tmf-ai-demo/pull/299).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "coverage-100-bff"
+  ],
+  "checklist": [
+    {
+      "step": "Pre-existing: DebugConsumer.StartSubscribing (services/demo-ui/bff/internal/transport/rabbitmq/debug_consumer.go) opens an AMQP channel and never closes it, and has no stop path; if it is ever called per reconnect it leaks a channel. Add a Stop/Close (the debugChannel seam now makes it testable) or document that it is called once",
+      "done": false
+    }
+  ]
+}

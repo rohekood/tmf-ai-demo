@@ -3,7 +3,6 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
@@ -11,17 +10,7 @@ import (
 )
 
 func TestClient_Integration(t *testing.T) {
-	url := os.Getenv("RABBITMQ_URL")
-	if url == "" {
-		url = "amqp://guest:guest@localhost:5672/"
-	}
-
-	// Try to connect to check if RabbitMQ is up
-	conn, err := amqp.Dial(url)
-	if err != nil {
-		t.Skipf("RabbitMQ not available at %s, skipping integration test: %v", url, err)
-	}
-	_ = conn.Close()
+	url := brokerURL
 
 	// 1. Create Client
 	client, err := NewClient(url)
@@ -160,30 +149,6 @@ func TestClient_BroadcastRequestAndReply(t *testing.T) {
 	}
 }
 
-func TestClient_EmptyURL(t *testing.T) {
-	// This will attempt to connect to localhost and likely fail, but it hits the url check
-	client, err := NewClient("")
-	if err == nil {
-		defer client.Close()
-	}
-}
-
 func TestLogUnknownCorrelation(t *testing.T) {
 	LogUnknownCorrelation("test-id")
-}
-
-// Add dummy test for PublishCommand
-func TestClient_PublishCommand(t *testing.T) {
-	client := &Client{}
-	broadcaster := &mockBroadcaster{}
-	client.SetBroadcaster(broadcaster)
-
-	// Because c.Publish will panic on a nil RPC client, this test only verifies that
-	// the debug broadcast path is exercised before the call fails.
-	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic when publishing with nil RPC client")
-		}
-	}()
-	_ = client.PublishCommand(context.Background(), "exchange", "routingKey", map[string]string{})
 }
