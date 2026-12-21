@@ -116,19 +116,6 @@ func fullParty(id string, typ domain.PartyType) domain.Party {
 	}
 }
 
-// dropReseededContent drops the in-memory attachment bytes of a seeded party before an update is
-// armed with a fault on the party_attachments insert. Re-sending the bytes would first collide
-// with the already stored attachment_contents row (a real duplicate key error), so the injected
-// insert fault would never be reached.
-func dropReseededContent(atts []domain.Attachment, faultName string) {
-	if faultName != "party_attachments insert" {
-		return
-	}
-	for i := range atts {
-		atts[i].ContentData = nil
-	}
-}
-
 func newInd(id string) *domain.Individual {
 	return &domain.Individual{Party: fullParty(id, domain.PartyTypeIndividual), GivenName: "Given", FamilyName: "Family"}
 }
@@ -247,7 +234,6 @@ func TestPartyRepository_UpdateFailures(t *testing.T) {
 				defer f.disarm()
 				ind := seedInd(t)
 				ind.GivenName = "Changed"
-				dropReseededContent(ind.Attachments, name)
 				f.arm(x)
 
 				require.ErrorIs(t, repo.UpdateIndividual(ctx, ind), errInjected)
@@ -293,7 +279,6 @@ func TestPartyRepository_UpdateFailures(t *testing.T) {
 				defer f.disarm()
 				org := seedOrg(t)
 				org.TradingName = "Changed"
-				dropReseededContent(org.Attachments, name)
 				f.arm(x)
 
 				require.ErrorIs(t, repo.UpdateOrganization(ctx, org), errInjected)

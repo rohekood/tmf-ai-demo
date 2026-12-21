@@ -7,6 +7,7 @@ import (
 	"tmf/services/party-management/internal/domain"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type PartyRepository struct {
@@ -457,9 +458,12 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 // Helpers
 
 func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *domain.Party) error {
-	// Each collection is replaced: delete the party's rows, then insert the current ones.
+	// Each collection is replaced: delete the party's rows, then insert the current ones. The
+	// link (PartyID) and any generated id are written back to the domain value, as the
+	// attachments' are, so the caller sees the ids that were stored.
 	for i := range p.ContactMediums {
-		p.ContactMediums[i].PartyID = partyID // Ensure link
+		p.ContactMediums[i].PartyID = partyID
+		p.ContactMediums[i].ID = newIDIfEmpty(p.ContactMediums[i].ID)
 	}
 	if err := replaceRows(tx, &contactMediumModel{}, "party_id", partyID, mapSlice(p.ContactMediums, contactMediumToModel)); err != nil {
 		return err
@@ -467,6 +471,7 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 	for i := range p.Identifications {
 		p.Identifications[i].PartyID = partyID
+		p.Identifications[i].ID = newIDIfEmpty(p.Identifications[i].ID)
 	}
 	if err := replaceRows(tx, &identificationModel{}, "party_id", partyID, mapSlice(p.Identifications, identificationToModel)); err != nil {
 		return err
@@ -474,6 +479,7 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 	for i := range p.RelatedParties {
 		p.RelatedParties[i].PartyID = partyID
+		p.RelatedParties[i].ID = newIDIfEmpty(p.RelatedParties[i].ID)
 	}
 	if err := replaceRows(tx, &relatedPartyModel{}, "party_id", partyID, mapSlice(p.RelatedParties, relatedPartyToModel)); err != nil {
 		return err
@@ -481,6 +487,7 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 	for i := range p.Characteristics {
 		p.Characteristics[i].PartyID = partyID
+		p.Characteristics[i].ID = newIDIfEmpty(p.Characteristics[i].ID)
 	}
 	if err := replaceRows(tx, &partyCharacteristicModel{}, "party_id", partyID, mapSlice(p.Characteristics, characteristicToModel)); err != nil {
 		return err
@@ -488,6 +495,7 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 	for i := range p.ExternalReferences {
 		p.ExternalReferences[i].PartyID = partyID
+		p.ExternalReferences[i].ID = newIDIfEmpty(p.ExternalReferences[i].ID)
 	}
 	if err := replaceRows(tx, &externalReferenceModel{}, "party_id", partyID, mapSlice(p.ExternalReferences, externalReferenceToModel)); err != nil {
 		return err
@@ -495,6 +503,7 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 	for i := range p.TaxExemptions {
 		p.TaxExemptions[i].PartyID = partyID
+		p.TaxExemptions[i].ID = newIDIfEmpty(p.TaxExemptions[i].ID)
 	}
 	if err := replaceRows(tx, &taxExemptionModel{}, "party_id", partyID, mapSlice(p.TaxExemptions, taxExemptionToModel)); err != nil {
 		return err
@@ -516,8 +525,14 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 				att.RefID = att.ID
 
+				// Upsert: the bytes of an attachment that is re-sent (an unchanged update) are
+				// already stored under this id, and the attachment_contents row outlives the
+				// party_attachments delete above.
 				content := attachmentContentModel{ID: att.RefID, Data: att.ContentData}
-				if err := tx.Create(&content).Error; err != nil {
+				if err := tx.Clauses(clause.OnConflict{
+					Columns:   []clause.Column{{Name: "id"}},
+					DoUpdates: clause.AssignmentColumns([]string{"data"}),
+				}).Create(&content).Error; err != nil {
 					return err
 				}
 			} else {

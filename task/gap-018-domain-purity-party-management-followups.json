@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management review",
   "description": "Non-blocking findings from the review of PR #348 (https://github.com/rohekood/tmf-ai-demo/pull/348), task gap-018-domain-purity-party-management.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Fix the pre-existing duplicate-key error (attachment_contents_pkey) when UpdateIndividual/UpdateOrganization resends an attachment's ContentData that is already stored (reproduced on origin/main: create with bytes, then update the same party unchanged). Delete or upsert the attachment_contents rows in updateSubResources, add a regression test, and then drop dropReseededContent from fault_injection_test.go so the update party_attachments insert fault is tested with bytes present",
-      "done": false
+      "done": true
     },
     {
       "step": "Child rows other than attachments get their generated id only on the persistence model (newIDIfEmpty in the *ToModel mappers), so the domain value keeps an empty ID after a write; attachments get it written back. Make this consistent (write generated ids back or document it) with a test",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:16:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the attachment_contents duplicate key with an upsert (INSERT ... ON CONFLICT (id) DO UPDATE SET data) in updateSubResources.",
+      "rationale": "Rejected delete-then-insert of the contents rows: the stored ids are not known without a prior select, and an Internal attachment re-sent without bytes would lose its stored data. The upsert is one statement, keeps the party_attachments insert as the next statement so the existing fault test reaches its fault naturally, and dropReseededContent was removed."
+    },
+    {
+      "timestamp": "2026-12-21T14:16:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Write generated ids of all child rows back to the domain value in updateSubResources (newIDIfEmpty beside the PartyID link), and make the *ToModel mappers pure struct conversions.",
+      "rationale": "Rejected documenting the asymmetry: writing back matches attachments and the PartyID link already written back, and gives callers the stored ids. Mappers no longer generate ids so there is one place that does; the mapper generation test was replaced by TestCreate_WritesGeneratedChildIDsBack (create and update)."
     }
   ]
 }

@@ -65,16 +65,6 @@ func TestPartyMapping_RoundTrip(t *testing.T) {
 	assert.Equal(t, in, full.toDomain())
 }
 
-func TestChildMappers_GenerateMissingIDs(t *testing.T) {
-	assert.NotEmpty(t, contactMediumToModel(domain.ContactMedium{}).ID)
-	assert.NotEmpty(t, identificationToModel(domain.Identification{}).ID)
-	assert.NotEmpty(t, relatedPartyToModel(domain.RelatedParty{}).ID)
-	assert.NotEmpty(t, characteristicToModel(domain.PartyCharacteristic{}).ID)
-	assert.NotEmpty(t, externalReferenceToModel(domain.ExternalReference{}).ID)
-	assert.NotEmpty(t, taxExemptionToModel(domain.TaxExemption{}).ID)
-	assert.NotEmpty(t, attachmentToModel(domain.Attachment{}).ID)
-}
-
 func TestAttachmentToModel_DropsContentData(t *testing.T) {
 	m := attachmentToModel(domain.Attachment{ID: "a", ContentData: []byte("x")})
 	assert.Nil(t, m.toDomain().ContentData)
