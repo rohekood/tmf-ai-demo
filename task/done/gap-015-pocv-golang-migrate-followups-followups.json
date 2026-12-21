@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Recovery test and doc agree (N-1 dirty -> force N); own mutations of the schema test (default, type) fail as expected; 000005 comment-only; coverage 100%, checks green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:15:18Z",
+    "verdict": "merge",
+    "notes": "On a trial merge with origin/main: go test -race -cover ./... in services/pocv 100% every package; pkg rabbitmq TestDefinitions|TestConsumerScanner ok; check-modules-standalone ok; board validator clean. Diff read: 000005 change is comment-only vs merge base; ARCHITECTURE.md force N recovery matches TestMigrate_IrreversibleDownRecovery (2/true after refused down, force 3 -> 3/false, Up ok); schema test pins exact column defs both sides. No go.work.sum, no .github paths in the PR diff."
   }
 }
