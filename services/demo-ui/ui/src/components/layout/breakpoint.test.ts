@@ -12,7 +12,7 @@ const read = (file: string) => readFileSync(resolve(__dirname, file), 'utf8')
  */
 function mediaMaxWidthsPx(css: string): number[] {
   const widths: number[] = []
-  for (const [, prelude] of css.matchAll(/@media([^{]*)\{/g)) {
+  for (const [, prelude] of css.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/@media([^{]*)\{/gi)) {
     const mentions = (prelude.match(/max-width/gi) ?? []).length
     const parsed = [...prelude.matchAll(/\(\s*max-width\s*:\s*(\d+)px\s*\)/gi)]
     if (parsed.length !== mentions) {
@@ -31,6 +31,15 @@ describe('mediaMaxWidthsPx', () => {
 
   it('ignores media queries without max-width', () => {
     expect(mediaMaxWidthsPx('@media (min-width: 769px) { a{} }')).toEqual([])
+  })
+
+  it('matches the at-rule case-insensitively', () => {
+    expect(mediaMaxWidthsPx('@MEDIA (max-width: 100px) { a{} }')).toEqual([100])
+  })
+
+  it('ignores comments, including a brace inside one', () => {
+    const css = '/* @media (max-width: 1px) { */ @media /* { */ (max-width: 100px) { a{} }'
+    expect(mediaMaxWidthsPx(css)).toEqual([100])
   })
 
   it.each([
