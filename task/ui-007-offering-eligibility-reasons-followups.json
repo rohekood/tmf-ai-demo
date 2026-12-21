@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-007-offering-eligibility-reasons review",
   "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons (PR #287). Backend counterpart is qualification-not-available-offers.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering",
   "depends_on": [
@@ -50,5 +50,12 @@
       "decision": "Redirect announcement is an always-mounted <p role=status> in QualifyPage showing 'Redirecting to sign in…' after the anonymous click, set before loginWithRedirect.",
       "rationale": "Mounted empty so assistive tech registers the live region before the text appears; visible text rather than sr-only so sighted users also get feedback. Hidden with :empty when blank."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-007-offering-eligibility-reasons-followups",
+    "pr_number": 301,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/301",
+    "pushed_at": "2026-12-21T12:05:52Z"
+  }
 }
