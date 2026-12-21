@@ -116,6 +116,19 @@ func fullParty(id string, typ domain.PartyType) domain.Party {
 	}
 }
 
+// dropReseededContent drops the in-memory attachment bytes of a seeded party before an update is
+// armed with a fault on the party_attachments insert. Re-sending the bytes would first collide
+// with the already stored attachment_contents row (a real duplicate key error), so the injected
+// insert fault would never be reached.
+func dropReseededContent(atts []domain.Attachment, faultName string) {
+	if faultName != "party_attachments insert" {
+		return
+	}
+	for i := range atts {
+		atts[i].ContentData = nil
+	}
+}
+
 func newInd(id string) *domain.Individual {
 	return &domain.Individual{Party: fullParty(id, domain.PartyTypeIndividual), GivenName: "Given", FamilyName: "Family"}
 }
@@ -234,6 +247,7 @@ func TestPartyRepository_UpdateFailures(t *testing.T) {
 				defer f.disarm()
 				ind := seedInd(t)
 				ind.GivenName = "Changed"
+				dropReseededContent(ind.Attachments, name)
 				f.arm(x)
 
 				require.ErrorIs(t, repo.UpdateIndividual(ctx, ind), errInjected)
@@ -279,6 +293,7 @@ func TestPartyRepository_UpdateFailures(t *testing.T) {
 				defer f.disarm()
 				org := seedOrg(t)
 				org.TradingName = "Changed"
+				dropReseededContent(org.Attachments, name)
 				f.arm(x)
 
 				require.ErrorIs(t, repo.UpdateOrganization(ctx, org), errInjected)
@@ -423,9 +438,9 @@ func TestOutboxWorker_ProcessEvent_MarkProcessedFailure(t *testing.T) {
 	NewOutboxWorker(NewOutboxRepository(f.DB), pub).processEvent(ctx, event)
 
 	assert.Equal(t, 1, published)
-	var stored domain.OutboxEvent
+	var stored outboxEventModel
 	require.NoError(t, db.First(&stored, "id = ?", event.ID).Error)
-	assert.Equal(t, domain.StatusPending, stored.Status)
+	assert.Equal(t, string(domain.StatusPending), stored.Status)
 }
 
 func TestSearchParties_ByStatus(t *testing.T) {
@@ -465,4 +480,13 @@ func TestSearchParties_IsLegalEntityWithoutOtherOrganizationCriteria(t *testing.
 	got, err = repo.SearchParties(ctx, map[string]any{"is_legal_entity": false, "status": org.Status})
 	require.NoError(t, err)
 	assert.Empty(t, got)
+}
+
+func TestOutboxRepository_SaveFailure(t *testing.T) {
+	f := newFaultDB(t)
+	f.arm(fault{op: "create", table: "outbox_events"})
+
+	ev := &domain.OutboxEvent{ID: uuid.NewString(), RoutingKey: "evt.fail", Payload: []byte(`{}`), Status: domain.StatusPending}
+	require.ErrorIs(t, NewOutboxRepository(f.DB).Save(context.Background(), ev), errInjected)
+	assert.True(t, ev.CreatedAt.IsZero(), "a failed save leaves the event untouched")
 }

@@ -28,31 +28,27 @@ const (
 	PartyStatusDeleted         PartyStatus = "Deleted"
 )
 
-// Party is the base entity mapping to 'parties' table
+// Party is the base party entity shared by individuals and organizations.
 type Party struct {
-	ID        string    `gorm:"primaryKey" json:"id"`
-	Type      PartyType `gorm:"not null" json:"@type"`
+	ID        string    `json:"id"`
+	Type      PartyType `json:"@type"`
 	Href      string    `json:"href,omitempty"`
 	Status    string    `json:"status,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	ContactMediums     []ContactMedium       `gorm:"foreignKey:PartyID" json:"contactMediums,omitempty"`
-	Identifications    []Identification      `gorm:"foreignKey:PartyID" json:"identifications,omitempty"`
-	RelatedParties     []RelatedParty        `gorm:"foreignKey:PartyID" json:"relatedParties,omitempty"`
-	Characteristics    []PartyCharacteristic `gorm:"foreignKey:PartyID" json:"characteristics,omitempty"`
-	ExternalReferences []ExternalReference   `gorm:"foreignKey:PartyID" json:"externalReferences,omitempty"`
-	TaxExemptions      []TaxExemption        `gorm:"foreignKey:PartyID" json:"taxExemptions,omitempty"`
-	Attachments        []Attachment          `gorm:"foreignKey:OwnerID" json:"attachments,omitempty"`
-}
-
-func (Party) TableName() string {
-	return "parties"
+	ContactMediums     []ContactMedium       `json:"contactMediums,omitempty"`
+	Identifications    []Identification      `json:"identifications,omitempty"`
+	RelatedParties     []RelatedParty        `json:"relatedParties,omitempty"`
+	Characteristics    []PartyCharacteristic `json:"characteristics,omitempty"`
+	ExternalReferences []ExternalReference   `json:"externalReferences,omitempty"`
+	TaxExemptions      []TaxExemption        `json:"taxExemptions,omitempty"`
+	Attachments        []Attachment          `json:"attachments,omitempty"`
 }
 
 type ContactMedium struct {
-	ID              string     `gorm:"primaryKey" json:"id"`
-	PartyID         string     `gorm:"not null;index" json:"partyId"`
+	ID              string     `json:"id"`
+	PartyID         string     `json:"partyId"`
 	MediumType      string     `json:"mediumType"`
 	Preferred       bool       `json:"preferred"`
 	Value           string     `json:"value"`
@@ -68,13 +64,9 @@ type ContactMedium struct {
 	UpdatedAt       time.Time  `json:"updatedAt"`
 }
 
-func (ContactMedium) TableName() string {
-	return "party_contact_mediums"
-}
-
 type Identification struct {
-	ID                 string     `gorm:"primaryKey" json:"id"`
-	PartyID            string     `gorm:"not null;index" json:"partyId"`
+	ID                 string     `json:"id"`
+	PartyID            string     `json:"partyId"`
 	IdentificationType string     `json:"identificationType"`
 	IdentificationID   string     `json:"identificationId"`
 	IssuingAuthority   string     `json:"issuingAuthority,omitempty"`
@@ -85,30 +77,22 @@ type Identification struct {
 	UpdatedAt          time.Time  `json:"updatedAt"`
 }
 
-func (Identification) TableName() string {
-	return "identifications"
-}
-
 type RelatedParty struct {
-	ID               string     `gorm:"primaryKey" json:"id"`
-	PartyID          string     `gorm:"not null;index" json:"partyId"`
+	ID               string     `json:"id"`
+	PartyID          string     `json:"partyId"`
 	RelatedPartyID   string     `json:"relatedPartyId"`
 	RelatedPartyName string     `json:"relatedPartyName"`
 	Role             string     `json:"role"`
-	Permissions      []string   `gorm:"serializer:json" json:"permissions,omitempty"` // stored as JSON array in DB
+	Permissions      []string   `json:"permissions,omitempty"` // stored as JSON array in DB
 	ValidForStart    time.Time  `json:"validForStart"`
 	ValidForEnd      *time.Time `json:"validForEnd,omitempty"`
 	CreatedAt        time.Time  `json:"createdAt"`
 	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
-func (RelatedParty) TableName() string {
-	return "related_parties"
-}
-
 type PartyCharacteristic struct {
-	ID        string    `gorm:"primaryKey" json:"id"`
-	PartyID   string    `gorm:"not null;index" json:"partyId"`
+	ID        string    `json:"id"`
+	PartyID   string    `json:"partyId"`
 	Name      string    `json:"name"`
 	Value     string    `json:"value"`
 	ValueType string    `json:"valueType,omitempty"`
@@ -116,26 +100,18 @@ type PartyCharacteristic struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-func (PartyCharacteristic) TableName() string {
-	return "party_characteristics"
-}
-
 type ExternalReference struct {
-	ID                  string    `gorm:"primaryKey" json:"id"`
-	PartyID             string    `gorm:"not null;index" json:"partyId"`
-	ExternalSystemID    string    `gorm:"index:idx_ext_ref,priority:1" json:"externalSystemId"`
-	ExternalReferenceID string    `gorm:"index:idx_ext_ref,priority:2" json:"externalReferenceId"`
+	ID                  string    `json:"id"`
+	PartyID             string    `json:"partyId"`
+	ExternalSystemID    string    `json:"externalSystemId"`
+	ExternalReferenceID string    `json:"externalReferenceId"`
 	CreatedAt           time.Time `json:"createdAt"`
 	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
-func (ExternalReference) TableName() string {
-	return "external_references"
-}
-
 type TaxExemption struct {
-	ID                  string     `gorm:"primaryKey" json:"id"`
-	PartyID             string     `gorm:"not null;index" json:"partyId"`
+	ID                  string     `json:"id"`
+	PartyID             string     `json:"partyId"`
 	CertificateNumber   string     `json:"certificateNumber"`
 	IssuingJurisdiction string     `json:"issuingJurisdiction"`
 	ValidForStart       time.Time  `json:"validForStart"`
@@ -144,13 +120,9 @@ type TaxExemption struct {
 	UpdatedAt           time.Time  `json:"updatedAt"`
 }
 
-func (TaxExemption) TableName() string {
-	return "party_tax_exemptions"
-}
-
 type Attachment struct {
-	ID             string    `gorm:"primaryKey" json:"id"`
-	OwnerID        string    `gorm:"not null;index" json:"ownerId"`
+	ID             string    `json:"id"`
+	OwnerID        string    `json:"ownerId"`
 	Name           string    `json:"name"`
 	MimeType       string    `json:"mimeType"`
 	AttachmentType string    `json:"attachmentType"`
@@ -159,39 +131,24 @@ type Attachment struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 
-	// Helper field for transport, not persisted in 'party_attachments'
-	ContentData []byte `gorm:"-" json:"-"`
-}
-
-func (Attachment) TableName() string {
-	return "party_attachments"
-}
-
-type AttachmentContent struct {
-	ID        string    `gorm:"primaryKey" json:"id"`
-	Data      []byte    `gorm:"type:bytea" json:"-"`
-	CreatedAt time.Time `json:"createdAt"`
-}
-
-func (AttachmentContent) TableName() string {
-	return "attachment_contents"
+	// Helper field for transport; the repository stores it separately from the attachment row
+	ContentData []byte `json:"-"`
 }
 
 // Individual represents a natural person.
-// For GORM, we treats this as a separate structure that might be joined manually or via composition.
-// To keep the domain model clean but usable with the repository pattern:
+// The type specific fields are persisted separately from the embedded Party by the repository.
 type Individual struct {
-	Party      `gorm:"embedded"` // Embedding might flatten fields in GORM default, but we will handle split persistence in Repo.
-	GivenName  string            `json:"givenName"`
-	FamilyName string            `json:"familyName"`
-	MiddleName string            `json:"middleName,omitempty"`
-	BirthDate  string            `json:"birthDate,omitempty"`
-	Gender     string            `json:"gender,omitempty"`
+	Party
+	GivenName  string `json:"givenName"`
+	FamilyName string `json:"familyName"`
+	MiddleName string `json:"middleName,omitempty"`
+	BirthDate  string `json:"birthDate,omitempty"`
+	Gender     string `json:"gender,omitempty"`
 }
 
 // Organization represents a company.
 type Organization struct {
-	Party            `gorm:"embedded"`
+	Party
 	TradingName      string `json:"tradingName"`
 	IsLegalEntity    bool   `json:"isLegalEntity"`
 	OrganizationType string `json:"organizationType,omitempty"`

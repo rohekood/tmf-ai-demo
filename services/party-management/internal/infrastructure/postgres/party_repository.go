@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"time"
 
 	"tmf/services/party-management/internal/domain"
 
@@ -18,22 +17,8 @@ func NewPartyRepository(db *gorm.DB) *PartyRepository {
 	return &PartyRepository{db: db}
 }
 
-// Helper structs to map strictly to database tables
-type PartyTable struct {
-	ID        string `gorm:"primaryKey"`
-	Type      string
-	Href      string
-	Status    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
-func (PartyTable) TableName() string {
-	return "parties"
-}
-
 func (r *PartyRepository) GetParty(ctx context.Context, id string) (*domain.Party, error) {
-	var p domain.Party
+	var m partyModel
 	if err := GetTx(ctx, r.db).
 		Preload("ContactMediums").
 		Preload("Identifications").
@@ -42,28 +27,21 @@ func (r *PartyRepository) GetParty(ctx context.Context, id string) (*domain.Part
 		Preload("ExternalReferences").
 		Preload("TaxExemptions").
 		Preload("Attachments").
-		First(&p, "id = ?", id).Error; err != nil {
+		First(&m, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrNotFound
 		}
 		return nil, err
 	}
 
+	p := m.toDomain()
 	return &p, nil
 }
 
 func (r *PartyRepository) CreateIndividual(ctx context.Context, ind *domain.Individual) error {
 	return r.withUser(ctx, func(tx *gorm.DB) error {
-		// 1. Create Party (base) - Use a copy to avoid GORM clearing associations
-		partyBase := ind.Party
-		// Ensure associations are nil in the copy so GORM doesn't try to save them
-		partyBase.ContactMediums = nil
-		partyBase.Identifications = nil
-		partyBase.RelatedParties = nil
-		partyBase.Characteristics = nil
-		partyBase.ExternalReferences = nil
-		partyBase.TaxExemptions = nil
-		partyBase.Attachments = nil
+		// 1. Create the base party row; the child collections are written by updateSubResources.
+		partyBase := partyToModel(ind.Party)
 
 		if err := tx.Create(&partyBase).Error; err != nil {
 			return err
@@ -100,6 +78,7 @@ func (r *PartyRepository) GetIndividual(ctx context.Context, id string) (*domain
 
 	err := GetTx(ctx, r.db).Transaction(func(tx *gorm.DB) error {
 		// Fetch Party with sub-resources
+		var base partyModel
 		if err := tx.Table("parties").
 			Preload("ContactMediums").
 			Preload("Identifications").
@@ -108,12 +87,13 @@ func (r *PartyRepository) GetIndividual(ctx context.Context, id string) (*domain
 			Preload("ExternalReferences").
 			Preload("TaxExemptions").
 			Preload("Attachments").
-			Where("id = ?", id).First(&ind.Party).Error; err != nil {
+			Where("id = ?", id).First(&base).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return domain.ErrNotFound
 			}
 			return err
 		}
+		ind.Party = base.toDomain()
 
 		// Fetch Individual specifics
 		type IndSpecifics struct {
@@ -150,15 +130,8 @@ func (r *PartyRepository) GetIndividual(ctx context.Context, id string) (*domain
 
 func (r *PartyRepository) CreateOrganization(ctx context.Context, org *domain.Organization) error {
 	return r.withUser(ctx, func(tx *gorm.DB) error {
-		// 1. Create Party (base) - Use a copy
-		partyBase := org.Party
-		partyBase.ContactMediums = nil
-		partyBase.Identifications = nil
-		partyBase.RelatedParties = nil
-		partyBase.Characteristics = nil
-		partyBase.ExternalReferences = nil
-		partyBase.TaxExemptions = nil
-		partyBase.Attachments = nil
+		// 1. Create the base party row; the child collections are written by updateSubResources.
+		partyBase := partyToModel(org.Party)
 
 		if err := tx.Create(&partyBase).Error; err != nil {
 			return err
@@ -192,6 +165,7 @@ func (r *PartyRepository) GetOrganization(ctx context.Context, id string) (*doma
 	var org domain.Organization
 
 	err := GetTx(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		var base partyModel
 		if err := tx.Table("parties").
 			Preload("ContactMediums").
 			Preload("Identifications").
@@ -200,12 +174,13 @@ func (r *PartyRepository) GetOrganization(ctx context.Context, id string) (*doma
 			Preload("ExternalReferences").
 			Preload("TaxExemptions").
 			Preload("Attachments").
-			Where("id = ?", id).First(&org.Party).Error; err != nil {
+			Where("id = ?", id).First(&base).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return domain.ErrNotFound
 			}
 			return err
 		}
+		org.Party = base.toDomain()
 
 		type OrgSpecifics struct {
 			TradingName      string
@@ -235,7 +210,8 @@ func (r *PartyRepository) GetOrganization(ctx context.Context, id string) (*doma
 func (r *PartyRepository) UpdateIndividual(ctx context.Context, ind *domain.Individual) error {
 	return r.withUser(ctx, func(tx *gorm.DB) error {
 		// 1. Update Party (base)
-		result := tx.Table("parties").Where("id = ?", ind.ID).Updates(&ind.Party)
+		base := partyToModel(ind.Party)
+		result := tx.Table("parties").Where("id = ?", ind.ID).Updates(&base)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -283,7 +259,8 @@ func (r *PartyRepository) UpdateIndividual(ctx context.Context, ind *domain.Indi
 func (r *PartyRepository) UpdateOrganization(ctx context.Context, org *domain.Organization) error {
 	return r.withUser(ctx, func(tx *gorm.DB) error {
 		// 1. Update Party (base)
-		result := tx.Table("parties").Where("id = ?", org.ID).Updates(&org.Party)
+		base := partyToModel(org.Party)
+		result := tx.Table("parties").Where("id = ?", org.ID).Updates(&base)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -333,7 +310,7 @@ func (r *PartyRepository) loadAttachmentContents(ctx context.Context, p *domain.
 	for i := range p.Attachments {
 		att := &p.Attachments[i]
 		if att.RefType == "Internal" && att.RefID != "" {
-			var content domain.AttachmentContent
+			var content attachmentContentModel
 			if err := GetTx(ctx, r.db).Table("attachment_contents").Where("id = ?", att.RefID).First(&content).Error; err != nil {
 				continue
 			}
@@ -345,7 +322,7 @@ func (r *PartyRepository) loadAttachmentContents(ctx context.Context, p *domain.
 
 func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
 	return r.withUser(ctx, func(tx *gorm.DB) error {
-		var p domain.Party
+		var p partyModel
 		if err := tx.Table("parties").Where("id = ?", id).First(&p).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return domain.ErrNotFound
@@ -353,7 +330,7 @@ func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
 			return err
 		}
 
-		switch p.Type {
+		switch domain.PartyType(p.Type) {
 		case domain.PartyTypeIndividual:
 			if err := tx.Table("individuals").Where("id = ?", id).Delete(nil).Error; err != nil {
 				return err
@@ -372,7 +349,7 @@ func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
 }
 
 func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string]any) ([]domain.Party, error) {
-	var parties []domain.Party
+	var rows []partyModel
 	query := GetTx(ctx, r.db).Table("parties")
 
 	// Apply filters
@@ -466,102 +443,72 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 		query = query.Where("parties.id IN (?)", emailSubquery)
 	}
 
-	if err := query.Find(&parties).Error; err != nil {
+	if err := query.Find(&rows).Error; err != nil {
 		return nil, err
 	}
 
+	parties := make([]domain.Party, len(rows))
+	for i, row := range rows {
+		parties[i] = row.toDomain()
+	}
 	return parties, nil
 }
 
 // Helpers
 
 func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *domain.Party) error {
-	// ContactMediums
-	if err := tx.Delete(&domain.ContactMedium{}, "party_id = ?", partyID).Error; err != nil {
-		return err
+	// Each collection is replaced: delete the party's rows, then insert the current ones.
+	for i := range p.ContactMediums {
+		p.ContactMediums[i].PartyID = partyID // Ensure link
 	}
-	if len(p.ContactMediums) > 0 {
-		for i := range p.ContactMediums {
-			p.ContactMediums[i].PartyID = partyID // Ensure link
-		}
-		if err := tx.Create(&p.ContactMediums).Error; err != nil {
-			return err
-		}
+	if err := replaceRows(tx, &contactMediumModel{}, "party_id", partyID, mapSlice(p.ContactMediums, contactMediumToModel)); err != nil {
+		return err
 	}
 
-	// Identifications
-	if err := tx.Delete(&domain.Identification{}, "party_id = ?", partyID).Error; err != nil {
-		return err
+	for i := range p.Identifications {
+		p.Identifications[i].PartyID = partyID
 	}
-	if len(p.Identifications) > 0 {
-		for i := range p.Identifications {
-			p.Identifications[i].PartyID = partyID
-		}
-		if err := tx.Create(&p.Identifications).Error; err != nil {
-			return err
-		}
+	if err := replaceRows(tx, &identificationModel{}, "party_id", partyID, mapSlice(p.Identifications, identificationToModel)); err != nil {
+		return err
 	}
 
-	// RelatedParties
-	if err := tx.Delete(&domain.RelatedParty{}, "party_id = ?", partyID).Error; err != nil {
-		return err
+	for i := range p.RelatedParties {
+		p.RelatedParties[i].PartyID = partyID
 	}
-	if len(p.RelatedParties) > 0 {
-		for i := range p.RelatedParties {
-			p.RelatedParties[i].PartyID = partyID
-		}
-		if err := tx.Create(&p.RelatedParties).Error; err != nil {
-			return err
-		}
+	if err := replaceRows(tx, &relatedPartyModel{}, "party_id", partyID, mapSlice(p.RelatedParties, relatedPartyToModel)); err != nil {
+		return err
 	}
 
-	// Characteristics
-	if err := tx.Delete(&domain.PartyCharacteristic{}, "party_id = ?", partyID).Error; err != nil {
-		return err
+	for i := range p.Characteristics {
+		p.Characteristics[i].PartyID = partyID
 	}
-	if len(p.Characteristics) > 0 {
-		for i := range p.Characteristics {
-			p.Characteristics[i].PartyID = partyID
-		}
-		if err := tx.Create(&p.Characteristics).Error; err != nil {
-			return err
-		}
+	if err := replaceRows(tx, &partyCharacteristicModel{}, "party_id", partyID, mapSlice(p.Characteristics, characteristicToModel)); err != nil {
+		return err
 	}
 
-	// ExternalReferences
-	if err := tx.Delete(&domain.ExternalReference{}, "party_id = ?", partyID).Error; err != nil {
-		return err
+	for i := range p.ExternalReferences {
+		p.ExternalReferences[i].PartyID = partyID
 	}
-	if len(p.ExternalReferences) > 0 {
-		for i := range p.ExternalReferences {
-			p.ExternalReferences[i].PartyID = partyID
-		}
-		if err := tx.Create(&p.ExternalReferences).Error; err != nil {
-			return err
-		}
+	if err := replaceRows(tx, &externalReferenceModel{}, "party_id", partyID, mapSlice(p.ExternalReferences, externalReferenceToModel)); err != nil {
+		return err
 	}
 
-	// TaxExemptions
-	if err := tx.Delete(&domain.TaxExemption{}, "party_id = ?", partyID).Error; err != nil {
-		return err
+	for i := range p.TaxExemptions {
+		p.TaxExemptions[i].PartyID = partyID
 	}
-	if len(p.TaxExemptions) > 0 {
-		for i := range p.TaxExemptions {
-			p.TaxExemptions[i].PartyID = partyID
-		}
-		if err := tx.Create(&p.TaxExemptions).Error; err != nil {
-			return err
-		}
+	if err := replaceRows(tx, &taxExemptionModel{}, "party_id", partyID, mapSlice(p.TaxExemptions, taxExemptionToModel)); err != nil {
+		return err
 	}
 
 	// Attachments (Split Storage Strategy)
-	if err := tx.Delete(&domain.Attachment{}, "owner_id = ?", partyID).Error; err != nil {
+	if err := tx.Delete(&attachmentModel{}, "owner_id = ?", partyID).Error; err != nil {
 		return err
 	}
 
 	if len(p.Attachments) > 0 {
 		for i := range p.Attachments {
 			att := &p.Attachments[i]
+			att.ID = newIDIfEmpty(att.ID)
 			att.OwnerID = partyID
 
 			if len(att.ContentData) > 0 {
@@ -569,10 +516,7 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 
 				att.RefID = att.ID
 
-				content := domain.AttachmentContent{
-					ID:   att.RefID,
-					Data: att.ContentData,
-				}
+				content := attachmentContentModel{ID: att.RefID, Data: att.ContentData}
 				if err := tx.Create(&content).Error; err != nil {
 					return err
 				}
@@ -583,12 +527,24 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 			}
 		}
 
-		if err := tx.Create(&p.Attachments).Error; err != nil {
+		rows := mapSlice(p.Attachments, attachmentToModel)
+		if err := tx.Create(&rows).Error; err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// replaceRows deletes the rows of model owned by owner and inserts rows (when there are any).
+func replaceRows[T any](tx *gorm.DB, model *T, ownerColumn, owner string, rows []T) error {
+	if err := tx.Delete(model, ownerColumn+" = ?", owner).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return tx.Create(&rows).Error
 }
 
 func (r *PartyRepository) withUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
