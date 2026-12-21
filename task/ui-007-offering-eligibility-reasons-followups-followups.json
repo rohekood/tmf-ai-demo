@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups review",
+  "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups (PR #301).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering",
+  "depends_on": [
+    "ui-007-offering-eligibility-reasons-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Redirect status live region: replace `.qualify-redirect-status:empty{display:none}` with a visible-but-empty (min-height) or sr-only treatment so screen readers that ignore display:none regions still register it before 'Redirecting to sign in\u2026' appears",
+      "done": false
+    },
+    {
+      "step": "QualifyPage: loginWithRedirect is `void`-ed with no catch; if it rejects or is cancelled the status stays 'Redirecting to sign in\u2026' forever. Catch, reset redirectingToSignIn, show an error toast, and add a test",
+      "done": false
+    }
+  ]
+}
