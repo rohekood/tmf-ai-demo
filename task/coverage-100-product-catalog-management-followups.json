@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:01:04Z",
@@ -29,5 +29,11 @@
       "decision": "RPC error replies carry a machine-readable code next to the unchanged error field: {\"error\": <safe message>, \"code\": <CODE>}. Code set: INVALID_INPUT (ErrInvalidInput), NOT_FOUND (ErrNotFound), ALREADY_EXISTS (ErrAlreadyExists), CONFLICT (ErrSpecificationUsed), INTERNAL (everything else, including ErrInternal and unknown errors). Domain errors reply with the sentinel's own text (wrapped detail dropped); INTERNAL replies use the generic text 'internal error' and the detail is logged with correlation_id. Other services should follow this code set.",
       "rationale": "Adding code (not renaming error) keeps the BFF, which shows the error text as 422, working unchanged while no longer leaking raw DB/gorm text. Rejected: replying err.Error() for wrapped domain errors (a wrapper can append SQL text); a separate CONFLICT-less mapping of ErrSpecificationUsed to INVALID_INPUT (callers cannot tell a bad payload from a state conflict); changing the reply shape to a nested object (breaks the BFF). Note: ALREADY_EXISTS is practically unreachable via create today because IDs are server-generated UUIDs, so the smoke run exercised INVALID_INPUT, NOT_FOUND and INTERNAL live instead."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-product-catalog-management-followups",
+    "pr_number": 325,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/325",
+    "pushed_at": "2026-12-21T13:01:28Z"
+  }
 }
