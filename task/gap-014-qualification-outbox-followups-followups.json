@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-014-qualification-outbox-followups review",
+  "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups (PR #277, https://github.com/rohekood/tmf-ai-demo/pull/277).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-014-qualification-outbox-followups"
+  ],
+  "checklist": [
+    {
+      "step": "verifySameRequest compares the address as a byte-exact struct and runs a separate SELECT after the ON CONFLICT no-op; document (or normalise, e.g. trim/case) that a re-sent command with a cosmetically different address is dead-lettered as a conflict, and consider a single INSERT ... ON CONFLICT DO NOTHING RETURNING plus compare to save the round trip",
+      "done": false
+    },
+    {
+      "step": "With neither sessionId nor correlationId the use case still falls back to a random uuid, so a redelivery duplicates the session and event; log a warning in that case (the BFF always sets sessionId, but other publishers may not) and note the limitation in docs/design/02_qualification_flow.md",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq/definitions_guard_test.go only catches consumer calls whose callee is named NewConsumer, NewConsumerWithConnection or newConsumerFunc; a new wrapper name is skipped silently. Either detect any call to a function taking a rabbitmq consumer config/queue (type-based) or add a test that fails when a service imports pkg/rabbitmq consumer constructors under another name",
+      "done": false
+    }
+  ]
+}
