@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:39:59Z",
@@ -47,5 +47,11 @@
       "decision": "tests/e2e Test1 now plays Order Management (replies evt.order.management.created with the command's sagaId and a new orderId) and asserts the saga ends COMPLETED with that order_id in the pocv database.",
       "rationale": "There is no order service yet (gap-002), so the test supplies the reply; this proves the real POCV binary completes the saga and persists the id."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch-followups-followups",
+    "pr_number": 388,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/388",
+    "pushed_at": "2026-12-21T22:40:20Z"
+  }
 }
