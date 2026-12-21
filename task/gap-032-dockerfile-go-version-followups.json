@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:19:00Z",
@@ -61,5 +61,11 @@
       "decision": "Script hardened: FROM matched case-insensitively with optional --flag arguments (e.g. --platform=...); tested by scripts/check-dockerfile-go-version.test.sh (12 plain-shell fixture cases).",
       "rationale": "The repo has no bats or shell-test pattern; a dependency-free shell test is the lightest option. shellcheck is not installed, so the script was not linted."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version-followups",
+    "pr_number": 372,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/372",
+    "pushed_at": "2026-12-21T14:21:00Z"
+  }
 }
