@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -85,12 +86,22 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Handle Inventory Reservation (Order Domain)
 	exchangeOrder := "ex.domain.order"
-	_ = ch.ExchangeDeclare(exchangeOrder, "topic", true, false, false, false, nil)
+	if err := ch.ExchangeDeclare(exchangeOrder, "topic", true, false, false, false, nil); err != nil {
+		return fmt.Errorf("declare order exchange: %w", err)
+	}
 
-	qOrder, _ := ch.QueueDeclare("q.mock.inventory.order", false, false, false, false, nil)
-	_ = ch.QueueBind(qOrder.Name, rabbitmq.CmdInventoryResourceReserve, exchangeOrder, false, nil)
+	qOrder, err := ch.QueueDeclare("q.mock.inventory.order", false, false, false, false, nil)
+	if err != nil {
+		return fmt.Errorf("declare order queue: %w", err)
+	}
+	if err := ch.QueueBind(qOrder.Name, rabbitmq.CmdInventoryResourceReserve, exchangeOrder, false, nil); err != nil {
+		return fmt.Errorf("bind order queue: %w", err)
+	}
 
-	msgsOrder, _ := ch.Consume(qOrder.Name, "", false, false, false, false, nil)
+	msgsOrder, err := ch.Consume(qOrder.Name, "", false, false, false, false, nil)
+	if err != nil {
+		return fmt.Errorf("consume order queue: %w", err)
+	}
 
 	go serveReservations(ch, exchangeOrder, msgsOrder, logger)
 

@@ -462,23 +462,39 @@ func TestMain_StopsOnSigterm(t *testing.T) {
 	t.Setenv("POSTGRES_URL", newDB(t))
 	t.Setenv("REDIS_ADDR", "127.0.0.1:1")
 
-	// Keep the test process alive whatever the timing of the signal.
+	// Keep the test process alive whatever the timing of the signal: the
+	// guard is registered for the whole test and the signaller below always
+	// stops (and is waited for) before the guard is released, so a SIGTERM is
+	// only ever sent while it is registered.
 	guard := make(chan os.Signal, 1)
 	signal.Notify(guard, syscall.SIGTERM)
 	defer signal.Stop(guard)
 
+	done := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	signalled := make(chan struct{})
+	defer func() { cancel(); <-signalled }() // runs before signal.Stop
+
 	go func() {
+		defer close(signalled)
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
 		for !f.ready() {
-			time.Sleep(10 * time.Millisecond)
+			select {
+			case <-ctx.Done(): // test over or timed out
+				return
+			case <-done: // main returned early, e.g. broker not ready
+				return
+			case <-tick.C:
+			}
 		}
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 	}()
 
-	done := make(chan struct{})
 	go func() { main(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(60 * time.Second):
+	case <-ctx.Done():
 		t.Fatal("main did not return after SIGTERM")
 	}
 	if len(*codes) != 0 {

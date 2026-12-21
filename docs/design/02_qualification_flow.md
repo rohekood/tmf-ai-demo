@@ -30,6 +30,22 @@ sequenceDiagram
     deactivate Q
 ```
 
+### 2.1 Services required to complete a check (docker compose)
+
+The diagram above shows the technical scatter. The check also prices the offers, which makes an
+RPC to `product-catalog-management` (catalog pricing). To drive `cmd.qual.eligibility.check` to
+`evt.qual.eligibility.checked` with `docker compose`, run at least:
+
+`qualification`, `mock-gis`, `mock-inventory`, `product-catalog-management`, plus their
+infrastructure (`postgres`, `rabbitmq`, `valkey`).
+
+Without `product-catalog-management` GIS and inventory both reply, but the check ends in
+`Catalog Check failed ... context deadline exceeded` after the 10 s RPC timeout. This is a
+runtime dependency, not a startup one: `qualification` starts and stays healthy without the
+catalog, so `docker-compose.yml` deliberately has no `depends_on` for it (it would force the
+catalog and its database on every qualification run, and the RPC timeout already degrades
+cleanly).
+
 ## 3. Topics & Payloads
 
 ### 3.1 Command: `cmd.qual.eligibility.check`
