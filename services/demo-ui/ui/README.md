@@ -33,11 +33,10 @@ Settings are read by `getRuntimeConfig()` in `src/config/runtime.ts`. For each v
 | `AUTH0_DOMAIN` | `VITE_AUTH0_DOMAIN` | Auth0 tenant domain |
 | `AUTH0_CLIENT_ID` | `VITE_AUTH0_CLIENT_ID` | Auth0 application client id |
 | `AUTH0_AUDIENCE` | `VITE_AUTH0_AUDIENCE` | Auth0 API audience |
-| `API_URL` | `VITE_API_URL` | API origin |
-| `API_BASE_URL` | `VITE_API_BASE_URL` | API base path |
+| `API_URL` | `VITE_API_URL` | API origin for HTTP and WebSocket (empty = the page's own origin, which nginx proxies to the BFF; a trailing `/` or `/api` is ignored) |
 
 `index.html` loads `/config.js` before the app. In development `public/config.js` leaves every
 key empty, so copy `.env.example` to `.env` and set the `VITE_*` variables. In the container,
 `docker-entrypoint.d/40-generate-config.sh` regenerates `config.js` at startup from the
 environment variables named like the `__APP_CONFIG__` keys (`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`,
-`AUTH0_AUDIENCE`, `API_URL`, `API_BASE_URL`), so one image serves every environment.
+`AUTH0_AUDIENCE`, `API_URL`), so one image serves every environment.

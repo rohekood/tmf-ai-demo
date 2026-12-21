@@ -44,9 +44,9 @@ describe('apiClient interceptors', () => {
         onLateAuthReady(null)
     })
 
-    it('collapses a duplicated /api/api/ prefix', async () => {
+    it('does not rewrite request urls (the base URL is an origin, so no double prefix)', async () => {
         await apiClient.get('/api/api/parties')
-        expect(seen?.url).toBe('/api/parties')
+        expect(seen?.url).toBe('/api/api/parties')
     })
 
     it('leaves normal urls untouched and sends no auth header without a token', async () => {

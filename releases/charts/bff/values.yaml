@@ -22,7 +22,9 @@ env:
     audienceKey: AUTH0_AUDIENCE
   extra: []
   # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
-  # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only.
+  # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The demo-ui
+  # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry
+  # when it is served from the BFF's host (same ingress host).
   wsAllowedOrigins: []
   # Auth0 values are non-secret; set them here or override in HelmRelease
   auth0Domain: ""
