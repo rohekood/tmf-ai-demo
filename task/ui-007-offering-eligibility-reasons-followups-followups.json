@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:20:52Z",
@@ -31,5 +31,11 @@
       "decision": "loginWithRedirect rejection shows toast 'Could not start sign in – try again' (error) and resets the flag; no console logging.",
       "rationale": "Matches the existing toast wording style on this page."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-007-offering-eligibility-reasons-followups-followups",
+    "pr_number": 304,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/304",
+    "pushed_at": "2026-12-21T12:21:03Z"
+  }
 }
