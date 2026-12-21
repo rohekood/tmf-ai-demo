@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, BookOpen, Package, ShoppingCart, FolderTree, ShoppingBag, MapPin } from 'lucide-react';
+import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, BookOpen, Package, ShoppingCart, FolderTree, ShoppingBag, MapPin } from 'lucide-react';
 import { LoginButton } from '../auth/LoginButton';
 import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
@@ -12,13 +13,15 @@ interface NavItemProps {
     label: string;
     title?: string;
     badge?: React.ReactNode;
+    onNavigate: () => void;
 }
 
-function NavItem({ to, icon, label, title, badge }: NavItemProps) {
+function NavItem({ to, icon, label, title, badge, onNavigate }: NavItemProps) {
     return (
         <NavLink
             to={to}
             title={title}
+            onClick={onNavigate}
             className={({ isActive }) =>
                 `sidebar-nav-item ${isActive ? 'sidebar-nav-item--active' : ''}`
             }
@@ -35,13 +38,32 @@ interface SidebarProps {
     collapsed: boolean;
     mobileOpen: boolean;
     onToggleCollapse: () => void;
+    /** Closes the mobile drawer; called when a nav link is activated or the close control is used. */
+    onClose: () => void;
 }
 
-export function Sidebar({ collapsed, mobileOpen, onToggleCollapse }: SidebarProps) {
+export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: SidebarProps) {
     const { user, isAuthenticated, isLoading } = useAuth();
+    const closeRef = useRef<HTMLButtonElement>(null);
+
+    // Move focus into the drawer when it opens so keyboard users land in it.
+    useEffect(() => {
+        if (mobileOpen) closeRef.current?.focus();
+    }, [mobileOpen]);
 
     return (
-        <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${mobileOpen ? 'sidebar--open' : ''}`}>
+        <aside id="app-sidebar" className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${mobileOpen ? 'sidebar--open' : ''}`}>
+            {mobileOpen && (
+                <button
+                    ref={closeRef}
+                    type="button"
+                    className="sidebar-close"
+                    onClick={onClose}
+                    aria-label="Close menu"
+                >
+                    <X size={20} aria-hidden="true" />
+                </button>
+            )}
             <div className="sidebar-brand">
                 <div className="sidebar-logo">
                     <span className="sidebar-logo-text">TMF</span>
@@ -58,12 +80,14 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse }: SidebarProp
                         <div className="sidebar-nav-section">
                             {!collapsed && <h3 className="sidebar-nav-title">Management</h3>}
                             <NavItem
+                                onNavigate={onClose}
                                 to="/parties"
                                 icon={<Users size={20} />}
                                 label={collapsed ? "" : "Parties"}
                                 title={collapsed ? "Parties" : undefined}
                             />
                             <NavItem
+                                onNavigate={onClose}
                                 to="/customers"
                                 icon={<Building2 size={20} />}
                                 label={collapsed ? "" : "Customers"}
@@ -74,24 +98,28 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse }: SidebarProp
                         <div className="sidebar-nav-section">
                             {!collapsed && <h3 className="sidebar-nav-title">Product Catalog</h3>}
                             <NavItem
+                                onNavigate={onClose}
                                 to="/catalog/catalogs"
                                 icon={<BookOpen size={20} />}
                                 label={collapsed ? "" : "Catalogs"}
                                 title={collapsed ? "Catalogs" : undefined}
                             />
                             <NavItem
+                                onNavigate={onClose}
                                 to="/catalog/categories"
                                 icon={<FolderTree size={20} />}
                                 label={collapsed ? "" : "Categories"}
                                 title={collapsed ? "Categories" : undefined}
                             />
                             <NavItem
+                                onNavigate={onClose}
                                 to="/catalog/specifications"
                                 icon={<Package size={20} />}
                                 label={collapsed ? "" : "Specifications"}
                                 title={collapsed ? "Specifications" : undefined}
                             />
                             <NavItem
+                                onNavigate={onClose}
                                 to="/catalog/offerings"
                                 icon={<ShoppingCart size={20} />}
                                 label={collapsed ? "" : "Offerings"}
@@ -104,6 +132,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse }: SidebarProp
                 <div className="sidebar-nav-section">
                     {!collapsed && <h3 className="sidebar-nav-title">Ordering</h3>}
                     <NavItem
+                                onNavigate={onClose}
                         to="/order/qualify"
                         icon={<MapPin size={20} />}
                         label={collapsed ? "" : "Check Availability"}
@@ -111,6 +140,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse }: SidebarProp
                     />
                     {isAuthenticated && (
                         <NavItem
+                                onNavigate={onClose}
                             to="/order/cart"
                             icon={<ShoppingBag size={20} />}
                             label={collapsed ? "" : "Shopping Cart"}
@@ -124,6 +154,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse }: SidebarProp
                     <div className="sidebar-nav-section">
                         {!collapsed && <h3 className="sidebar-nav-title">Developer</h3>}
                         <NavItem
+                                onNavigate={onClose}
                             to="/debug"
                             icon={<Bug size={20} />}
                             label={collapsed ? "" : "Debug Console"}

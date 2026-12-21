@@ -188,7 +188,7 @@ design-system primitives are reused, not rewritten. "Stories" assume Storybook i
 | C6 | `Modal` + `ConfirmDialog` + toast for `alert` (D5) | `<Modal open onClose title>` (Radix Dialog or equivalent; focus trap, Esc); `<ConfirmDialog open title message confirmLabel tone onConfirm onCancel />` plus `useConfirm()` returning a promise; replace the 3 `alert(` with `showToast` | Default, destructive, busy | Open/close, focus, Esc, confirm/cancel in every migrated page |
 | C7 | `useDeletionPolling` hook (D6) | `useDeletionPolling({ fetchStatus, isDone, maxAttempts, intervalMs })` on TanStack Query `refetchInterval`, modelled on `useSagaStatus` (`src/features/ordering/api.ts:94-`); lives in `src/features/parties/` or `src/hooks/` | n/a | Deleted / Active / pending / 404 / timeout with fake timers |
 | C8 | `FormField` (D7) | `<FormField label htmlFor? hint? error? required?>{control}</FormField>`, optional thin `TextInput`/`Select`/`Textarea` | Default, error, required | Label association, error `aria-describedby` |
-| C9 | `Button` (D7) | `<Button variant size loading? icon? />` over existing `.btn*`; decide fate of `ButtonArea` (C1) | Variants, loading, disabled | Variant classes, disabled/loading |
+| C9 | `Button` (D7) | `<Button variant size loading? icon? />` over existing `.btn*`; `ButtonArea` fate resolved: deleted by `ui-component-app-shell` | Variants, loading, disabled | Variant classes, disabled/loading |
 | C10 | `DetailSection` (D8) | `<DetailSection title count? actions? emptyText?>children</DetailSection>` | With list, empty | Count badge, empty text |
 | C11 | `LazyRoute` (D9) | `<LazyRoute><Page/></LazyRoute>` or a helper wrapping `Suspense` + `PageLoader` | n/a | Router test continues to pass |
 

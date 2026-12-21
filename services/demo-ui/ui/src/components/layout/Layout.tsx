@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Menu } from 'lucide-react';
@@ -9,6 +9,24 @@ export function Layout() {
     const { isLoading } = useAuth();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+    const toggleRef = useRef<HTMLButtonElement>(null);
+    const wasOpen = useRef(false);
+
+    // Return focus to the toggle when the drawer closes (not on first render).
+    useEffect(() => {
+        if (wasOpen.current && !isMobileMenuOpen) toggleRef.current?.focus();
+        wasOpen.current = isMobileMenuOpen;
+    }, [isMobileMenuOpen]);
+
+    useEffect(() => {
+        if (!isMobileMenuOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsMobileMenuOpen(false);
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [isMobileMenuOpen]);
 
     // The shell renders for both anonymous and authenticated users; per-route
     // <RequireAuth> guards protect non-public pages. We only wait here while the
@@ -42,6 +60,7 @@ export function Layout() {
                 collapsed={isSidebarCollapsed}
                 mobileOpen={isMobileMenuOpen}
                 onToggleCollapse={toggleSidebarCollapse}
+                onClose={closeMobileMenu}
             />
             <div className={`layout-main ${isSidebarCollapsed ? 'layout-main--collapsed' : ''}`}>
                 <header className="layout-header">
@@ -51,15 +70,16 @@ export function Layout() {
                             <div className="layout-header-brand">TMF Demo Dashboard</div>
                             <p className="layout-subtitle">Managed via Golang BFF & RabbitMQ</p>
                         </div>
-                        {!isMobileMenuOpen && (
-                            <button
-                                className="mobile-menu-toggle"
-                                onClick={toggleMobileMenu}
-                                aria-label="Toggle menu"
-                            >
-                                <Menu size={24} />
-                            </button>
-                        )}
+                        <button
+                            ref={toggleRef}
+                            className="mobile-menu-toggle"
+                            onClick={toggleMobileMenu}
+                            aria-label="Toggle menu"
+                            aria-expanded={isMobileMenuOpen}
+                            aria-controls="app-sidebar"
+                        >
+                            <Menu size={24} />
+                        </button>
                     </div>
                 </header>
                 <main className="layout-content">

@@ -14,8 +14,8 @@ const meta = {
     component: Sidebar,
     parameters: { layout: 'fullscreen' },
     tags: ['autodocs'],
-    args: { collapsed: false, mobileOpen: false, onToggleCollapse: () => {} },
-    argTypes: { onToggleCollapse: { action: 'toggleCollapse' } },
+    args: { collapsed: false, mobileOpen: false, onToggleCollapse: () => {}, onClose: () => {} },
+    argTypes: { onToggleCollapse: { action: 'toggleCollapse' }, onClose: { action: 'close' } },
     decorators: [
         (Story) => (
             <AuthContext.Provider value={authenticated}>
@@ -34,7 +34,11 @@ export const Expanded: Story = {};
 
 export const Collapsed: Story = { args: { collapsed: true } };
 
-export const MobileOpen: Story = { args: { mobileOpen: true } };
+export const MobileOpen: Story = {
+    args: { mobileOpen: true },
+    // The off-canvas drawer only applies below the 768px breakpoint.
+    globals: { viewport: { value: 'mobile1', isRotated: false } },
+};
 
 export const Guest: Story = {
     decorators: [

@@ -403,6 +403,25 @@
 /* Mobile Close Button Default Hidden */
 
 
+/* Close control: only meaningful for the mobile drawer */
+.sidebar-close {
+    display: none;
+    position: absolute;
+    top: 0.75rem;
+    right: 0.75rem;
+    padding: 0.5rem;
+    border: none;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.sidebar-close:hover {
+    background: var(--surface-2);
+    color: var(--text);
+}
+
 /* Responsive */
 @media (max-width: 768px) {
     .sidebar {
@@ -416,5 +435,11 @@
     .sidebar--open {
         transform: translateX(0);
         visibility: visible;
+        /* Become visible immediately so focus can move into the drawer on open. */
+        transition: transform 0.3s ease, visibility 0s;
+    }
+
+    .sidebar-close {
+        display: block;
     }
 }
