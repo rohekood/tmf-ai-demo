@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:39:40Z",
@@ -49,5 +49,11 @@
       "decision": "Flaky customer-management rabbitmq test: not reproduced, no code change.",
       "rationale": "Ran go test -race -count=1 ./internal/transport/rabbitmq/ 5 times with testcontainers: 5/5 passed (80-106s). The one-off 'channel/connection is not open' is consistent with load-induced broker connection drops when the coverage gate runs many containerised packages in parallel; cause unproven. customer-management main.go/pkg untouched because PR #357 changes them."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-followups",
+    "pr_number": 380,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/380",
+    "pushed_at": "2026-12-21T14:39:55Z"
+  }
 }
