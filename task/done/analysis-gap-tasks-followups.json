@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-gap-tasks review",
   "description": "Non-blocking findings from the review of PR #216 (analysis-gap-tasks, https://github.com/rohekood/tmf-ai-demo/pull/216).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "task/, docs/analysis/GAP_ANALYSIS.md",
   "depends_on": [
@@ -49,11 +49,17 @@
       "rationale": "Items resolved on main are marked done with this note instead of redone. gap-031 split stays warranted even with Q2 = separate pricing service: the Q2-independent dead code is unrelated to the handler and the handler task still has to verify whether the pricing service consumes it. Rejected: merging gap-031 back (re-blocks ready work)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-gap-tasks-followups",
     "pr_number": 273,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/273",
     "pushed_at": "2026-12-21T09:58:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:58:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/273",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All already-done claims verified against origin/main. gap-010 split covers the original checklist (Q3 answer, doc, tests, SPA, Go and UI coverage, run-checks, smoke) between both tasks; deps acyclic; backend-after-BFF justified because scope names and claim are defined by the BFF/UI task. tmf-gitops task ids exist on origin/task/import-tmf-ai-demo-gitops-gaps. analysis-gap-followups-followups-followups closed in done/ with a decision. Board validator: no violations. Coverage/smoke n/a (docs and task JSON only)."
   }
 }
