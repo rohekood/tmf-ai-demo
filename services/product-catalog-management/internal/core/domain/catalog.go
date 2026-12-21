@@ -15,7 +15,7 @@ type Catalog struct {
 
 func (c *Catalog) Validate() error {
 	if c.Name == "" {
-		return ErrInvalidInput
+		return NewValidationError("name is required")
 	}
 	return nil
 }

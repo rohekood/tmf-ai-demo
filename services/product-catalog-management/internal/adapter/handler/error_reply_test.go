@@ -125,3 +125,11 @@ func TestRabbitMQHandler_CreateCatalog_DuplicateRepliesAlreadyExists(t *testing.
 	assert.NoError(t, h.handleCreateCatalog(ctx, []byte(`{"name":"c"}`)))
 	pub.AssertExpectations(t)
 }
+
+func TestClassifyError_ValidationDetailReachesReply(t *testing.T) {
+	err := fmt.Errorf("create catalog: %w", domain.NewValidationError("name is required"))
+	code, message := classifyError(err)
+	assert.Equal(t, "INVALID_INPUT", code)
+	assert.Equal(t, "invalid input: name is required", message)
+	assert.Equal(t, map[string]string{"error": "invalid input: name is required", "code": "INVALID_INPUT"}, errorReply(err))
+}

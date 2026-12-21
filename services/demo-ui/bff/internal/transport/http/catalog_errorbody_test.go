@@ -120,3 +120,47 @@ func TestCatalogHandler_UpdateErrorBodyReturns422(t *testing.T) {
 		})
 	}
 }
+
+// TestCatalogHandler_ErrorCodeMapsToStatus pins the mapping of the RPC reply `code` to the HTTP status.
+func TestCatalogHandler_ErrorCodeMapsToStatus(t *testing.T) {
+	mockClient := &MockRPCClient{}
+	handler := NewCatalogHandler(mockClient)
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	codes := []struct {
+		code   string
+		status int
+	}{
+		{"INVALID_INPUT", http.StatusUnprocessableEntity},
+		{"NOT_FOUND", http.StatusNotFound},
+		{"ALREADY_EXISTS", http.StatusConflict},
+		{"CONFLICT", http.StatusConflict},
+		{"INTERNAL", http.StatusBadGateway},
+		{"", http.StatusUnprocessableEntity},
+		{"SOMETHING_NEW", http.StatusUnprocessableEntity},
+	}
+	routes := []struct{ method, path string }{
+		{"POST", "/api/catalogs"},
+		{"PUT", "/api/catalogs/1"},
+	}
+	for _, c := range codes {
+		for _, r := range routes {
+			t.Run(c.code+"_"+r.method, func(t *testing.T) {
+				body := `{"error":"invalid input: name is required","code":"` + c.code + `"}`
+				mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+					return []byte(body), nil
+				}
+				req := httptest.NewRequest(r.method, r.path, strings.NewReader(`{"name":"A"}`))
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, req)
+				if w.Code != c.status {
+					t.Errorf("code %q: expected %d, got %d", c.code, c.status, w.Code)
+				}
+				if !strings.Contains(w.Body.String(), "name is required") {
+					t.Errorf("field detail must reach the client, got %q", w.Body.String())
+				}
+			})
+		}
+	}
+}
