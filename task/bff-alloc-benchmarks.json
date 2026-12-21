@@ -1,0 +1,30 @@
+{
+  "title": "Measure allocations per request on the BFF RPC path (benchmarks + baseline)",
+  "description": "Source: GitHub issue #148 (aldas, 'mõni tähelepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the []byte return itself costs nothing extra. It is the amqp091 delivery body (pkg/rabbitmq/rpc.go:266 passes d.Body through), so an io.Writer parameter would not remove that allocation, and 20 of the 34 CallRPC callers just w.Write it. The real per-request costs are elsewhere: json.Marshal of map[string]any payloads, uuid string + header maps per call (rpc.go:283-307), the debug broadcast round trips (bff-debug-broadcast-cost), and the customer enrichment that unmarshals into map[string]any and re-marshals (customer_handlers.go:139-160). Add Go benchmarks with b.ReportAllocs() so later changes are judged on numbers, not guesses. No optimisation in this task beyond trivial fixes the numbers make obvious.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff/internal/transport, pkg/rabbitmq (benchmarks only)",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Benchmarks with b.ReportAllocs() for Client.CallRPC (with and without a broadcaster), one pass-through handler (ListOfferings) and GetCustomer with enrichment, using an in-process fake RPC client (no broker)",
+      "done": false
+    },
+    {
+      "step": "Baseline allocs/op, B/op and ns/op recorded in services/demo-ui/docs (or the BFF README) with the command to reproduce",
+      "done": false
+    },
+    {
+      "step": "Decide which hot spots are worth a follow-up task (record as a decisions entry); create those tasks with harness:add-task",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    }
+  ]
+}

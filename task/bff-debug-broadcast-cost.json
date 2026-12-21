@@ -1,0 +1,44 @@
+{
+  "title": "Stop paying for the debug stream when nobody is watching it",
+  "description": "Source: GitHub issue #148 (aldas, 'mõni tähelepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the biggest avoidable allocation on the BFF hot path is debug broadcasting, which runs on every RPC whether or not a /ws/debug client is connected (main.go:78 always sets the broadcaster). Per call, broadcastRequest does json.Marshal(payload), Unmarshal into map[string]any, then Hub.Broadcast marshals again; broadcastReply unmarshals the whole reply into a map and Broadcast re-marshals it (client.go:84-123, websocket.go:118-125). Hub.broadcast is an unbuffered channel (websocket.go:53), so every request also blocks on the hub goroutine. DebugConsumer binds '#' and decodes every message in the system the same way (debug_consumer.go:73-136). Fix: skip all debug work when no debug client is connected (cheap atomic check), carry payloads as json.RawMessage instead of decode/re-encode, make the broadcast send non-blocking (drop with a counter when full), and consume the '#' feed only while a debug client is connected (or behind a config flag). Behaviour for a connected debug client stays the same. Access control for /ws/debug is gap-010, not this task.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
+  "depends_on": [
+    "bff-alloc-benchmarks"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test first: with no debug client connected, CallRPC does no JSON work for broadcasting (fake broadcaster records zero calls / benchmark shows the drop)",
+      "done": false
+    },
+    {
+      "step": "Debug payloads carried as json.RawMessage (no Marshal->Unmarshal->Marshal round trip); a connected debug client still receives the same message shape (test)",
+      "done": false
+    },
+    {
+      "step": "Hub broadcast is non-blocking for request goroutines; dropped messages counted; test covers a full channel",
+      "done": false
+    },
+    {
+      "step": "Debug consumer of '#' runs only while a debug client is connected, or behind a config flag; decide which and record as a decisions entry",
+      "done": false
+    },
+    {
+      "step": "bff-alloc-benchmarks numbers re-run and the before/after recorded in the PR",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill): /debug page still shows requests, replies and events while open; screenshots under .smoke/ inspected; docker compose down afterwards",
+      "done": false
+    }
+  ]
+}
