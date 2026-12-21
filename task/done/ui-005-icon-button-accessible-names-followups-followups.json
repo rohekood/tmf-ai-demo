@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-005-icon-button-accessible-names-followups review",
   "description": "Non-blocking findings from the review of task ui-005-icon-button-accessible-names-followups (PR #308, https://github.com/rohekood/tmf-ai-demo/pull/308). All in services/demo-ui/ui.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/customers/components, services/demo-ui/ui/src/features/catalog, services/demo-ui/ui/src/features/parties",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:03:24Z",
@@ -69,16 +68,10 @@
     "pushed_at": "2026-12-21T13:03:48Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T13:10:18Z",
+    "reviewed_at": "2026-12-21T13:15:49Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/327",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "logFilters entry is not narrow: because it sets code: YN0060, Yarn 4.0.2 discards EVERY YN0060 peer warning (verified: without the filter 4 warnings print, with it none, including the unrelated vitest/@vitest/browser-playwright/@vitest/coverage-v8 ones). Contradicts the recorded decision. Drop `code` and use only `pattern`, e.g. pattern: \"*eslint is listed by your project*eslint-plugin-jsx-a11y*\" with level: discard (verified: only the eslint warning disappears, the 3 vitest warnings still show).",
-        "file": "services/demo-ui/ui/.yarnrc.yml",
-        "line": 9
-      }
-    ],
-    "notes": "Checked OK: coverage gate ui 100%, yarn lint, lint:classes, build, yarn install --immutable (root yarn.lock deleted). Party form ids unique after adding 3 contact rows and removing the middle (temp test, removed). Sidebar change leaves links/skip link untouched. Only the logFilters scope blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Re-resolved in a scratch copy: with the pattern-only filter only the eslint/jsx-a11y YN0060 is hidden and the 3 vitest warnings still print (without the filter all 4 print); yarn install --immutable passes, yarn.lock unchanged. Collapsed sidebar groups get aria-label (test names the group Ordering with no title rendered). PartyFormPage reindent is whitespace-only (git diff -w empty). Both deleted follow-up items are done in this PR and recorded as a decision. Coverage gate ui 100%, yarn lint, lint:classes, build green; mergeable (UNSTABLE = CI pending, not DIRTY). No non-blocking findings."
   }
 }
