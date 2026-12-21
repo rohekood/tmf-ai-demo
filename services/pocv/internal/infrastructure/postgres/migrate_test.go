@@ -11,6 +11,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -289,11 +291,33 @@ func TestMigrate_FreshAndAdoptedSchemasMatch(t *testing.T) {
 		t.Errorf("constraints/indexes differ\nfresh:\n%s\nadopted:\n%s", f, a)
 	}
 
+	// The exact definition of every column that differs between a fresh and
+	// an adopted database, as "table.column type length nullable default".
+	// Anything else differing, or these differing in any other way (a
+	// nullability change, a dropped column, another type), fails the test.
+	wantFresh := map[string]string{
+		"saga_instances.current_step": "saga_instances.current_step character varying 50 NO ",
+		"saga_instances.status":       "saga_instances.status character varying 50 NO ",
+		"saga_instances.created_at":   "saga_instances.created_at timestamp with time zone  YES CURRENT_TIMESTAMP",
+		"saga_instances.updated_at":   "saga_instances.updated_at timestamp with time zone  YES CURRENT_TIMESTAMP",
+		"outbox_events.topic":         "outbox_events.topic character varying 255 NO ",
+		"outbox_events.status":        "outbox_events.status character varying 50 YES 'PENDING'::character varying",
+		"outbox_events.created_at":    "outbox_events.created_at timestamp with time zone  YES CURRENT_TIMESTAMP",
+	}
+	wantAdopted := map[string]string{
+		"saga_instances.current_step": "saga_instances.current_step text  NO ",
+		"saga_instances.status":       "saga_instances.status text  NO ",
+		"saga_instances.created_at":   "saga_instances.created_at timestamp with time zone  YES ",
+		"saga_instances.updated_at":   "saga_instances.updated_at timestamp with time zone  YES ",
+		"outbox_events.topic":         "outbox_events.topic text  NO ",
+		"outbox_events.status":        "outbox_events.status text  YES 'PENDING'::text",
+		"outbox_events.created_at":    "outbox_events.created_at timestamp with time zone  YES ",
+	}
 	const cols = `SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || coalesce(character_maximum_length::text, '') ||
 		' ' || is_nullable || ' ' || coalesce(column_default, '')
 		FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1`
-	diff := func(db *sql.DB) map[string]bool {
-		m := map[string]bool{}
+	columns := func(db *sql.DB) map[string]string {
+		m := map[string]string{}
 		rows, err := db.Query(cols)
 		if err != nil {
 			t.Fatal(err)
@@ -304,37 +328,31 @@ func TestMigrate_FreshAndAdoptedSchemasMatch(t *testing.T) {
 			if err := rows.Scan(&s); err != nil {
 				t.Fatal(err)
 			}
-			m[s] = true
+			m[strings.SplitN(s, " ", 2)[0]] = s
 		}
 		return m
 	}
-	f, a := diff(fresh), diff(adopted)
-	var drift []string
-	for k := range f {
-		if !a[k] {
-			drift = append(drift, "fresh only: "+k)
-		}
-	}
-	for k := range a {
-		if !f[k] {
-			drift = append(drift, "adopted only: "+k)
-		}
-	}
-	for _, d := range drift {
-		// Only these table/columns may differ, and only in type/length/default.
-		ok := false
-		for _, allowed := range []string{
-			"saga_instances.current_step", "saga_instances.status",
-			"saga_instances.created_at", "saga_instances.updated_at",
-			"outbox_events.topic", "outbox_events.status",
-			"outbox_events.created_at",
-		} {
-			if strings.Contains(d, ": "+allowed+" ") {
-				ok = true
+	f, a := columns(fresh), columns(adopted)
+	for name, def := range f {
+		if want, allowed := wantFresh[name]; allowed {
+			if def != want {
+				t.Errorf("fresh %s\n got: %q\nwant: %q", name, def, want)
 			}
+			if a[name] != wantAdopted[name] {
+				t.Errorf("adopted %s\n got: %q\nwant: %q", name, a[name], wantAdopted[name])
+			}
+		} else if a[name] != def {
+			t.Errorf("unexpected column drift %s\nfresh:   %q\nadopted: %q", name, def, a[name])
 		}
-		if !ok {
-			t.Errorf("unexpected column drift: %s", d)
+	}
+	for name := range a {
+		if _, ok := f[name]; !ok {
+			t.Errorf("adopted-only column: %s", a[name])
+		}
+	}
+	for name := range wantFresh {
+		if _, ok := f[name]; !ok {
+			t.Errorf("allow-listed column %s missing from the fresh schema", name)
 		}
 	}
 }
@@ -467,4 +485,66 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	if n := scalar(t, db, "SELECT count(*)::text FROM pg_trigger WHERE tgname = 'audit_trigger_saga'"); n != "0" {
 		t.Error("000002 down must drop the audit trigger")
 	}
+}
+
+// TestMigrate_IrreversibleDownRecovery pins the documented recovery
+// (services/pocv/docs/ARCHITECTURE.md): golang-migrate records the target
+// version as dirty before it runs a down file, so a refused (irreversible)
+// down leaves schema_migrations at N-1 dirty with the schema untouched, and
+// "migrate force N" (N = the irreversible version) restores a clean state.
+func TestMigrate_IrreversibleDownRecovery(t *testing.T) {
+	url := startPG(t)
+	if err := migrateTo(t, url, 3); err != nil {
+		t.Fatal(err)
+	}
+	db := openDB(t, url)
+	src, err := iofs.New(migrationsFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", src, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.Close() }()
+
+	if err := m.Steps(-1); err == nil || !strings.Contains(err.Error(), "irreversible") {
+		t.Fatalf("down past 000003: want irreversible error, got %v", err)
+	}
+	if v := scalar(t, db, "SELECT version::text || '/' || dirty::text FROM schema_migrations"); v != "2/true" {
+		t.Fatalf("after refused down schema_migrations = %s, want 2/true", v)
+	}
+	if scalar(t, db, "SELECT to_regclass('public.saga_aliases')::text") == "" {
+		t.Fatal("refused down must leave saga_aliases in place")
+	}
+	if err := Migrate(url); err == nil || !strings.Contains(err.Error(), "Dirty database version 2") {
+		t.Fatalf("service must refuse to start while dirty, got %v", err)
+	}
+
+	// The documented recovery: force the version actually applied.
+	if err := m.Force(3); err != nil {
+		t.Fatal(err)
+	}
+	if v := scalar(t, db, "SELECT version::text || '/' || dirty::text FROM schema_migrations"); v != "3/false" {
+		t.Fatalf("after force 3 schema_migrations = %s, want 3/false", v)
+	}
+	if err := Migrate(url); err != nil {
+		t.Fatalf("Up after force 3: %v", err)
+	}
+	assertFullSchema(t, db)
+}
+
+// migrateTo applies the migrations up to and including version n.
+func migrateTo(t *testing.T, url string, n int) error {
+	t.Helper()
+	src, err := iofs.New(migrationsFS, "migrations")
+	if err != nil {
+		return err
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", src, url)
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = m.Close() }()
+	return m.Migrate(uint(n))
 }
