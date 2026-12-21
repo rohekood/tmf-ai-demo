@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:35:27Z",
@@ -51,5 +51,11 @@
       "decision": "Release notes live in the new services/party-management/docs/RELEASE_NOTES.md.",
       "rationale": "The repo has no CHANGELOG or release-notes doc; the service docs folder is within scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups",
+    "pr_number": 400,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/400",
+    "pushed_at": "2026-12-21T23:35:44Z"
+  }
 }
