@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"tmf/services/party-management/internal/infrastructure/rabbitmq"
 
@@ -30,7 +31,9 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		details["db"] = "failed to get sql.DB"
 	} else if err := sqlDB.Ping(); err != nil {
 		status = "DOWN"
-		details["db"] = err.Error()
+		// The driver text carries host/user details: log it, expose a fixed message.
+		slog.Error("health check: database ping failed", "error", err)
+		details["db"] = "database unreachable"
 	} else {
 		details["db"] = "OK"
 	}

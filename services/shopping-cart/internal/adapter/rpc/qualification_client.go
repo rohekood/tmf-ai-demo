@@ -3,11 +3,20 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"tmf/pkg/rabbitmq"
 )
+
+// ErrSessionUnavailable means the qualification session is unknown or expired: the
+// qualification service answered NOT_FOUND, or the session is past its expiry.
+var ErrSessionUnavailable = errors.New("qualification session unavailable")
+
+// errorCodeNotFound is the `code` the qualification service sends for an unknown or
+// expired session.
+const errorCodeNotFound = "NOT_FOUND"
 
 // RPCRequester interface for making RPC requests (for testing)
 type RPCRequester interface {
@@ -72,6 +81,19 @@ func (c *QualificationClient) GetSession(ctx context.Context, sessionID string) 
 		return nil, fmt.Errorf("failed to get qualification session: %w", err)
 	}
 
+	// The service answers a failed query with an {"error","code"} envelope instead of a
+	// session; read it rather than inferring the failure from a zero ExpiresAt.
+	var envelope struct {
+		Error *string `json:"error"`
+		Code  string  `json:"code"`
+	}
+	if json.Unmarshal(respBytes, &envelope) == nil && envelope.Error != nil {
+		if envelope.Code == errorCodeNotFound {
+			return nil, fmt.Errorf("%w: %s", ErrSessionUnavailable, *envelope.Error)
+		}
+		return nil, fmt.Errorf("failed to get qualification session: %s", *envelope.Error)
+	}
+
 	var session QualificationSession
 	if err := json.Unmarshal(respBytes, &session); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal session response: %w", err)
@@ -79,7 +101,7 @@ func (c *QualificationClient) GetSession(ctx context.Context, sessionID string) 
 
 	// Validate session is not expired
 	if time.Now().UTC().After(session.ExpiresAt) {
-		return nil, fmt.Errorf("qualification session has expired")
+		return nil, fmt.Errorf("%w: qualification session has expired", ErrSessionUnavailable)
 	}
 
 	return &session, nil

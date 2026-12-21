@@ -79,6 +79,28 @@ describe('CompleteProfilePage', () => {
         expect(mockNavigate).not.toHaveBeenCalled()
     })
 
+    const httpError = (status: number, data: unknown) => ({ response: { status, data } })
+    it.each([
+        ['502 (upstream failed)', httpError(502, { error: 'internal error', correlationId: 'c1' }),
+            'The profile service is temporarily unavailable – please try again in a moment.'],
+        ['502 without a body', httpError(502, '<html>Bad Gateway</html>'),
+            'The profile service is temporarily unavailable – please try again in a moment.'],
+        ['409 with the server reason', httpError(409, { error: 'a party with these details already exists' }),
+            'a party with these details already exists'],
+        ['409 without a reason', httpError(409, {}), 'A profile with these details already exists.'],
+        ['404 (party or customer gone)', httpError(404, { error: 'party not found' }),
+            'We could not find your account record – please reload the page and try again.'],
+        ['422 with the server reason', httpError(422, { error: 'invalid payload' }), 'invalid payload'],
+        ['500 with no reason', httpError(500, {}), 'Failed to save profile – try again'],
+        ['a network error', new Error('Network Error'), 'Failed to save profile – try again'],
+    ])('explains a failed save: %s', async (_name, err, message) => {
+        mutate.mockImplementation((_form, cbs) => cbs.onError(err))
+        renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+        await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'error'))
+        expect(mockNavigate).not.toHaveBeenCalled()
+    })
+
     it('disables the button while saving', () => {
         pending = true
         renderPage()

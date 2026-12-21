@@ -4,8 +4,29 @@ import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../auth/context';
 import { claimString } from '../../lib/claims';
+import { saveErrorMessage } from '../../lib/saveError';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useProvisionCustomer, meCustomerQueryKey, type ProvisionRequest } from './api';
+
+const SAVE_FAILED = 'Failed to save profile – try again';
+
+// What to tell the user when provisioning fails. The BFF maps the services' error codes
+// to statuses: 502 (a backing service failed, its text is just "internal error"), 409
+// (a conflicting party/customer already exists) and 404 (the party or customer is gone).
+// Other statuses show the server's own reason when it sent one.
+function provisionErrorMessage(err: unknown): string {
+    const status = (err as { response?: { status?: number } } | null)?.response?.status;
+    switch (status) {
+        case 502:
+            return 'The profile service is temporarily unavailable – please try again in a moment.';
+        case 409:
+            return saveErrorMessage(err, 'A profile with these details already exists.');
+        case 404:
+            return 'We could not find your account record – please reload the page and try again.';
+        default:
+            return saveErrorMessage(err, SAVE_FAILED);
+    }
+}
 
 // Best-effort split of a single display name into given/family parts.
 function splitName(raw?: unknown): { givenName: string; familyName: string } {
@@ -53,7 +74,7 @@ export default function CompleteProfilePage() {
                 showToast('Profile saved', 'success');
                 navigate(returnTo, { replace: true });
             },
-            onError: () => showToast('Failed to save profile – try again', 'error'),
+            onError: (err) => showToast(provisionErrorMessage(err), 'error'),
         });
     };
 

@@ -38,4 +38,14 @@ describe('useProvisioning', () => {
         await waitFor(() => expect(result.current.isError).toBe(true))
         expect(result.current.status).toBeUndefined()
     })
+
+    it.each([404, 409, 502])('treats a %i from the resolve call as an error with no status', async (code) => {
+        auth.isAuthenticated = true
+        vi.mocked(apiClient.get).mockRejectedValue({ response: { status: code, data: { error: 'x' } } })
+        const { wrapper } = createQueryWrapper()
+        const { result } = renderHook(() => useProvisioning(), { wrapper })
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        expect(result.current.status).toBeUndefined()
+        expect(result.current.customerId).toBeUndefined()
+    })
 })
