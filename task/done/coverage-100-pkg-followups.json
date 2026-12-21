@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-pkg review",
   "description": "Non-blocking findings from the review of coverage-100-pkg (PR #247, https://github.com/rohekood/tmf-ai-demo/pull/247).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:40:27Z",
@@ -37,5 +36,12 @@
     "pr_number": 314,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/314",
     "pushed_at": "2026-12-21T12:40:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:52:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/314",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race x5 on RPC tests clean; failing-first confirmed (test fails with close removed); PendingCount only in export_test.go; trial merge with origin/main: standalone modules, bff/customer-management/qualification tests pass; fmt/vet/lint clean. Non-blocking: coverage of reconnectLoop connClose select case is nondeterministic (one of three runs showed 99.7%); conn.Close() is called under connMu write lock."
   }
 }

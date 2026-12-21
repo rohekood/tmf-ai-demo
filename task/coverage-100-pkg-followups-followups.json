@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from coverage-100-pkg-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-pkg-followups (PR #314, https://github.com/rohekood/tmf-ai-demo/pull/314).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg",
+  "depends_on": [
+    "coverage-100-pkg-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq coverage of RPCClient.reconnectLoop is nondeterministic: when the connection closes, both connClose and chClose are ready and select picks randomly, so the `case closeErr := <-connClose` branch (rpc.go ~line 222) is sometimes uncovered (one of three `go test -race -coverprofile ./...` runs reported 99.7%). Make it deterministic (e.g. a test that closes the connection while the consumer channel notifier is already drained, or restructure the select) so the 100% gate cannot flake.",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq RPCClient.reconnectLoop now calls conn.Close() (a network round trip awaiting CloseOk) while holding the connMu write lock, blocking publishers and Connection() for its duration if the broker is unresponsive; Close() already does the same. Consider capturing the old conn under the lock and closing it after Unlock (or in a goroutine) so a stalled broker cannot stall publishers.",
+      "done": false
+    }
+  ]
+}
