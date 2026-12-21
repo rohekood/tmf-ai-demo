@@ -1,7 +1,7 @@
 {
   "title": "Extract shared LoadingState and ErrorState components",
   "description": "Loading and error blocks are re-typed in list pages (loading-card/error-card, e.g. CatalogListPage.tsx:127-135) and detail/edit pages (loading-state/error-state in 11/10 `.tsx` files (13/11 counting .css; `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e loading-state src`), e.g. CatalogDetailPage.tsx:20-36) with varying wording and duplicated CSS (PartyDetailPage.css:344, PartyFormPage.css:202). Recommendation: LoadingState and ErrorState with role=status/alert, reusing PageLoader and existing icons (REUSABLE_COMPONENTS.md D4). Per-page missing states (UI_ANALYSIS section 7 counts) are issue tasks, not this task.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D4. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -42,7 +42,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T00:13:57Z",
@@ -80,5 +79,38 @@
     "pr_number": 248,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/248",
     "pushed_at": "2026-12-21T00:14:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:17:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/248",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "ErrorState requires `subject` even when `message` overrides it (CatalogEditForm passes subject=\"catalog\" for a save-failure banner that never uses it): make subject optional when message is given (discriminated props) or split a SaveError/alert banner variant.",
+        "file": "services/demo-ui/ui/src/components/state",
+        "line": 1
+      },
+      {
+        "summary": "Two visually different spinners remain for the same purpose: PageLoader (route Suspense fallback, 'Loading...') and LoadingState (.state-spinner). Unify, e.g. PageLoader wrapping LoadingState (REUSABLE_COMPONENTS C3 'may wrap PageLoader'), as part of ui-component-lazy-route.",
+        "file": "services/demo-ui/ui/src/components/state",
+        "line": 1
+      },
+      {
+        "summary": "ErrorState puts the recovery link (children) inside the role=alert region, so screen readers announce 'Back to ...' with the message; also a not-found state (no error) is announced as an alert. Consider role=status for not-found and moving children outside the live region.",
+        "file": "services/demo-ui/ui/src/components/state",
+        "line": 1
+      },
+      {
+        "summary": "A real API 404 on a detail page renders 'Failed to load catalog: Request failed with status code 404', never '<Subject> not found' (the not-found wording is reached only when the query returns no data). Map 404 to the not-found message (pre-existing behavior, surfaced by the new convention).",
+        "file": "services/demo-ui/ui/src/components/state",
+        "line": 1
+      },
+      {
+        "summary": "Other ad hoc error banners remain outside ErrorState (CategoryEditPage `alert alert-danger`, QualifyPage `alert alert-warning`); decide whether they belong to a form-error component (ui-component-form-field).",
+        "file": "services/demo-ui/ui/src/components/state",
+        "line": 1
+      }
+    ],
+    "notes": "yarn lint, lint:classes, build, build-storybook pass; coverage gate ui 100%. Own stub-Auth0 smoke (hang/404/500 on catalog detail and specification list): role=status 'Loading <subject>...', role=alert 'Failed to load <subject>: ...', no page errors. Empty state is out of scope (REUSABLE_COMPONENTS C5/C10). Save banner uses explicit message, not 'Failed to load' wording. Recount grep returns 0 files. Detail-page tests retargeted, not weakened. Worker's [] crash on detail pages is a fixture artifact (real API errors give 404 -> error path). 5 follow-ups tracked."
   }
 }
