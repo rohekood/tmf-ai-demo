@@ -1,7 +1,7 @@
 {
   "title": "Re-verify CURRENT_STATE.md sections 4 to 9 against main",
   "description": "CURRENT_STATE.md sections 4-9 still describe baseline 45a2b9e; only the findings stale after #213, #245, #247, #249, #251 were folded in (task analysis-current-state-followups-followups). Do a real pass over the remaining file:line citations, coverage table (9.2), per-service facts and the tmf-gitops topology (4.4, 7.4) against current main so the baseline stops drifting.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/CURRENT_STATE.md",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:17:03Z",
@@ -51,5 +50,12 @@
     "pr_number": 280,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/280",
     "pushed_at": "2026-12-21T10:17:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:20:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/280",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. All 177 path:line citations resolve to existing files with in-range lines at e10b43c (spot-checked key ones: consumer.go:173-175,204, qualification outbox.go:15, SKIP LOCKED, compose:123). AUTO_DECLARE 8 true/1 false, PASSIVE_DECLARE 7 in tmf-platform.yaml at d28d0ff, DLX only on 4 customer/party queues (F7 labelled static), F1/F3/F4 stale claims and qualification outbox confirmed. pocv coverage re-run: 83.4% matches. Non-blocking: 9.2/section 11 could point at PR #276, which fixes the order-dependent TestUseCase_PartyEvent_DeletionInitiated_NoCustomer; no duplicate task filed."
   }
 }
