@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Full e2e suite (TestE2ESuite) 7/7 pass with testcontainers env. Round-1 Test1 finding fixed (offering seeded). Tests 4-7 failure on main confirmed from code: customer-management listener.go declares customer.dlq/commands/events with QueueDeclarePassive unconditionally on main (since #340), so on a bare rabbitmq container it exits; main e2e is red and this PR fixes it via importRabbitDefinitions. Qualification coverage 100% all packages; gofmt/vet/golangci-lint e2e clean; check-modules-standalone passes. K8s: broker is NOT loaded with definitions.json; topology comes from the RabbitMQ Messaging Topology Operator CRDs in tmf-gitops clusters/dev/release/rabbitmq/customer-management (customer.dlq, customer.commands, customer.events all declared, names match), so no crash-loop in steady state; only a start-order race is possible. README/ARCHITECTURE seeding docs accurate (no seed in compose, scripts, or gitops). Follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:30:44Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (5e761b2; only conflict was e2e import block, resolved by keeping net/http and net/url). Re-ran: qualification go test -race -cover 100% all packages; full TestE2ESuite 7/7 pass on merged tree; check-modules-standalone ok; coverage-gate ui 100% and yarn build ok. Read diff incl. check_eligibility downgrade and importRabbitDefinitions. No go.work.sum or humanMergePaths in diff. Board validator run."
   }
 }
