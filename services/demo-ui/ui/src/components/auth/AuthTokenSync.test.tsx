@@ -28,6 +28,7 @@ describe('AuthTokenSync', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         clientApi.markAuthReady();
+        clientApi.resetAuthTimeout();
         clientApi.setAuthToken(null);
         clientApi.configureAuthBridge(null);
         vi.clearAllMocks();
@@ -173,6 +174,49 @@ describe('AuthTokenSync', () => {
             expect(seen).toHaveLength(1);
             clientApi.markAuthReady();
             await held;
+            clientApi.apiClient.defaults.adapter = previous;
+            err.mockRestore();
+        });
+
+        it('holds a request made in the render where a login follows a gate timeout', async () => {
+            const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
+            mockUseAuth.mockReturnValue(auth({ isAuthenticated: false, isLoading: true }));
+            // Session still resolving: held, then it times out.
+            clientApi.holdRequestsUntilAuthReady();
+            const { rerender } = render(<AuthTokenSync />);
+            await vi.advanceTimersByTimeAsync(clientApi.AUTH_READY_TIMEOUT_MS);
+            expect(err).toHaveBeenCalledTimes(1);
+
+            const seen: Array<string | undefined> = [];
+            const previous = clientApi.apiClient.defaults.adapter;
+            clientApi.apiClient.defaults.adapter = async (config) => {
+                seen.push(config.headers.Authorization as string | undefined);
+                return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+            };
+            // The login render. A request made now (a sibling's render or layout effect)
+            // runs before AuthTokenSync's passive effect, so the gate must already exist
+            // when AuthTokenSync has rendered: observed as the gate's timeout timer.
+            expect(vi.getTimerCount()).toBe(0);
+            let timersDuringRender = -1;
+            const Probe = () => {
+                timersDuringRender = vi.getTimerCount();
+                return null;
+            };
+            mockUseAuth.mockReturnValue(auth());
+            rerender(
+                <>
+                    <AuthTokenSync />
+                    <Probe />
+                </>,
+            );
+            expect(timersDuringRender).toBe(1);
+            const held = clientApi.apiClient.get('/api/login-render');
+            await vi.advanceTimersByTimeAsync(10);
+            expect(seen).toEqual([]);
+            clientApi.markAuthReady();
+            await held;
+            expect(seen).toEqual([undefined]);
             clientApi.apiClient.defaults.adapter = previous;
             err.mockRestore();
         });

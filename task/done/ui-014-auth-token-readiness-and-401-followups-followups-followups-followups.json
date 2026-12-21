@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/346).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "On login after a gate timeout, AuthTokenSync's render-phase holdRequestsUntilAuthReady is a no-op because timedOut is only reset in the effect, so requests sent between that render and the effect leave without a token. Consider resetting the timeout at render time (idempotently, keyed on the auth-state change) or accept and document it; the late-auth refetch already covers recovery.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:57:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Reset the timeout at render time through a new client.ts noteAuthState(authenticated), which compares against the last-seen settled state held in client module state.",
+      "rationale": "A ref written in render is rejected by the react-hooks/refs lint rule (not weakened), and setState in render doubled the holds. A module-level last-seen state is idempotent per state, so repeated or discarded renders change nothing. Removed the effect's equivalent reset; resetAuthTimeout also clears the last-seen state so tests can start clean."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups-followups-followups-followups",
+    "pr_number": 350,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/350",
+    "pushed_at": "2026-12-21T13:57:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:00:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/350",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass; dist grep empty; new test fails on origin/main (1 failed, 11 passed) and passes on the PR. Render-phase noteAuthState is idempotent per state (StrictMode safe); logout clears timedOut without arming a hold, so #346 behaviour holds. Non-blocking findings tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:04:30Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: coverage-gate ui 100%, yarn lint, lint:classes, build pass; dist grep empty. Read client.ts and AuthTokenSync.tsx: noteAuthState is idempotent per state; a discarded render at worst arms a gate that ends at the 15s timeout, or leaves a stale timedOut that only skips a hold until markAuthReady; never a permanent hold, so no worse than main. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator clean."
+  }
+}

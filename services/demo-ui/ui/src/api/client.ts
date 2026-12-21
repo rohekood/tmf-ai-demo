@@ -62,8 +62,26 @@ export const onLateAuthReady = (listener: (() => void) | null) => {
     lateAuthReadyListener = listener;
 };
 
-/** Forget a previous timeout so the next hold is a full, fresh one. */
+// The settled authentication state last passed to noteAuthState.
+let lastAuthState: boolean | null = null;
+
+/**
+ * Forget a previous timeout so the next hold is a full, fresh one. Also forgets
+ * the state noteAuthState last saw, so the next call counts as a transition.
+ */
 export const resetAuthTimeout = () => {
+    timedOut = false;
+    lastAuthState = null;
+};
+
+/**
+ * Report the settled authentication state. A change of it starts a new session,
+ * which forgets a previous session's timeout. Idempotent per state, so it is safe
+ * to call on every render (repeated or discarded renders change nothing).
+ */
+export const noteAuthState = (authenticated: boolean) => {
+    if (lastAuthState === authenticated) return;
+    lastAuthState = authenticated;
     timedOut = false;
 };
 
