@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "outbox_events exclusion confirmed consistent with POSTGRES_STANDARDS.md section 5 and shopping-cart; table list complete at head (guard test over information_schema, stale-exclude check); tests prove user recorded for I/U/D per child table via app.current_user set_config in TransactionManager; down migration drops only the 6 added triggers; numbering follows 000010. Coverage 100%, gofmt/vet/golangci-lint, standalone modules, pkg rabbitmq tests pass. No visible surface, smoke not applicable. Followups: none."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:27:37Z",
+    "verdict": "merge",
+    "notes": "Read migration 000011 (6 child triggers, idempotent, down drops only those) and guard test (information_schema, outbox_events excluded per POSTGRES_STANDARDS s5, stale-exclusion check). Trial-merged with origin/main: customer-management go test -race -cover all packages 100%, check-modules-standalone passes, pkg rabbitmq TestDefinitions/TestConsumerScanner pass. No go.work.sum or humanMergePaths in diff; board validator clean."
   }
 }
