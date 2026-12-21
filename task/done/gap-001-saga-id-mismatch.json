@@ -104,5 +104,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Both round-1 blockers fixed. Ran: go test -count=1 with coverage for pocv (83.4%, main 81.0) and bff (87.9%, main 87.6): pass; touched POCV usecase/handler/repository/domain 100%, BFF Checkout/GetSagaStatus 100%; app.go Run 87.5% with only pre-existing RabbitMQ-construction error branches uncovered (migrate call covered): accepted under the ratchet (totals did not drop, every changed statement covered). All harness checks pass (gofmt, vet, golangci-lint, build, yarn lint, yarn build, helm lint); scripts/coverage-gate.sh ui 100% on 3 consecutive runs (earlier one-off UI failure not reproduced). Integration tests assert the partial unique index behaviourally (second active saga rejected) on SQL migrations, fresh AutoMigrate and legacy-constraint upgrade. merge-tree against origin/main dd8f63f is clean. Smoke: reviewed worker's .smoke logs (first checkout resolves, repeat resolves to first saga via alias, unknown 404, terminal then new saga with old id still resolving; db-state confirms); did not re-run compose. Compensating-holds-cart is covered by gap-004. Non-blocking findings filed in gap-001-saga-id-mismatch-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:24:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -count=1 with coverage: pocv 83.4%, bff 87.9% (both pass, >= main 81.0/87.6); yarn lint ok; coverage-gate ui 100%; validate_tasks.py clean; GitHub checks green; git merge-tree vs origin/main clean. Read full diff. Follow-up (a) Create-error aliasing: alias is only written when GetActiveByCartID actually returns an existing saga, so no dangling alias; any other error is returned and the consumer Nacks without requeue, same as every pre-existing handler error (DLQ/retry is gap-006), so not a regression. Follow-up (b) alias redelivery after terminal: GetSaga resolves a direct saga id before aliases, so the id returns the new saga status; very narrow window, not user-harmful; non-blocking. Both filed in gap-001-saga-id-mismatch-followups. Spec check: design/04 saga-id contract covered by saga_id_contract_test.go (passes)."
   }
 }
