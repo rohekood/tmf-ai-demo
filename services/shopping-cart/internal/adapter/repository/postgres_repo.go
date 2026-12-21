@@ -86,12 +86,7 @@ func (r *postgresCartRepo) Save(ctx context.Context, cart *domain.Cart, events [
 }
 
 func (r *postgresCartRepo) UpsertPrice(ctx context.Context, price *domain.ProductPrice) error {
-	dao := ProductPriceTable{
-		ID:         price.ID,
-		UnitAmount: price.UnitAmount,
-		Currency:   price.Currency,
-		UpdatedAt:  price.UpdatedAt,
-	}
+	dao := toDAOPrice(price)
 	return r.WithUser(ctx, func(tx *gorm.DB) error {
 		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&dao).Error
 	})
@@ -106,10 +101,5 @@ func (r *postgresCartRepo) GetPrice(ctx context.Context, offeringID string) (*do
 		}
 		return nil, err
 	}
-	return &domain.ProductPrice{
-		ID:         dao.ID,
-		UnitAmount: dao.UnitAmount,
-		Currency:   dao.Currency,
-		UpdatedAt:  dao.UpdatedAt,
-	}, nil
+	return toDomainPrice(&dao), nil
 }

@@ -138,3 +138,21 @@ func toDAOOutbox(events []domain.OutboxEvent) []OutboxTable {
 	}
 	return tables
 }
+
+func toDAOPrice(p *domain.ProductPrice) ProductPriceTable {
+	return ProductPriceTable{
+		ID:         p.ID,
+		UnitAmount: p.UnitAmount,
+		Currency:   p.Currency,
+		UpdatedAt:  p.UpdatedAt,
+	}
+}
+
+func toDomainPrice(t *ProductPriceTable) *domain.ProductPrice {
+	return &domain.ProductPrice{
+		ID:         t.ID,
+		UnitAmount: t.UnitAmount,
+		Currency:   t.Currency,
+		UpdatedAt:  t.UpdatedAt,
+	}
+}

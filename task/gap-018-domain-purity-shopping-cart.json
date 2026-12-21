@@ -1,7 +1,7 @@
 {
   "title": "Remove gorm tags and infrastructure imports from the shopping-cart domain",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/shopping-cart/internal/core/domain/cart.go carry gorm tags. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "skill": "service-architecture-review",
@@ -11,23 +11,23 @@
   "checklist": [
     {
       "step": "Failing/characterisation tests first pin current repository behaviour (read/write round trip) before the refactor",
-      "done": false
+      "done": true
     },
     {
       "step": "gorm tags and imports removed from the domain package; DAO structs and mappers in the adapter/infrastructure layer",
-      "done": false
+      "done": true
     },
     {
       "step": "go list -deps of the domain package contains no gorm/amqp/gin (checked by a test or script)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -36,6 +36,13 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: refactors run after the service's coverage-100 task so 100% tests guard the change.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-21T13:00:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The DAO structs and mappers already existed in repository/dao.go; the remaining violation was only the gorm struct tags on domain Cart/CartItem/ProductPrice, so tags were removed and no new model types were introduced. Price mapping was extracted into toDAOPrice/toDomainPrice for consistency with the cart/outbox mappers.",
+      "rationale": "Duplicating the DAOs into a new package would add churn with no benefit. The gorm:\"-\" fields (TotalPrice, UnitPrice) are not in the DAO, so removing the tag changes nothing persisted (pinned by characterisation tests). The purity check is a go test (go list -deps plus a reflect check for gorm tags) rather than a script, so it runs under the existing coverage gate."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
