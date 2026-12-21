@@ -1,7 +1,7 @@
 {
   "title": "Add a dev-only local OIDC token issuer for compose, smoke runs and tests",
   "description": "Agents have no Auth0 credentials, so nothing that goes through the BFF can be smoke-tested logged in (only the UI-only localStorage stub works), and the role model of gap-010 needs tokens for every role. Owner answer to Q5 (2026-12-21): option B. Add a local OIDC/JWKS issuer container to docker-compose.yml that mints signed JWTs with any role/scope claim (the same custom claim gap-010 reads), and let the BFF and the JWT-validating services trust it ONLY when an explicit dev flag is set (e.g. AUTH_ISSUER_MODE=local). The Helm chart (releases/charts/tmf-platform) must never set it, and the service must refuse to start if the flag is set together with a production marker. Auth0 stays the only issuer outside local dev. Document how a smoke run or e2e test gets a token per role.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docker-compose.yml, services/demo-ui/bff/internal/auth, services/demo-ui/ui (login in dev), tests/e2e, docs",
   "depends_on": [],
@@ -87,11 +87,21 @@
       "rationale": "Those files had pre-existing uncovered code (log.Fatalf paths, websocket routes, default wrappers); the ratchet demands 100% for touched files. BFF module total rose from 86.2% to 91.3%; other modules untouched."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/dev-local-token-issuer",
     "pr_number": 281,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/281",
     "pushed_at": "2026-12-21T10:17:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:06:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/281",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking findings tracked in dev-local-token-issuer-followups (unused Config.IssuerURL, APP_ENV-only guard outside k8s docs, doc notes, pre-existing race/flaky tests)"
+      }
+    ],
+    "notes": "Guard runs first in run() (Validate before any validator); default and empty are auth0, unknown/uppercase modes rejected; KUBERNETES_SERVICE_HOST and APP_ENV refuse local (smoke-confirmed). Validator pins issuer, audience, RS256 only; alg=none, HS256-with-JWKS-n, bad sig, tampered, missing/unknown kid, expired, wrong aud, no token all 401; admin 200; auth0 mode rejects devissuer token. Chart and prod Dockerfile contain no issuer. Touched files 100% coverage; go vet/gofmt/golangci-lint/build/helm lint/check-modules-standalone pass; no go.work.sum in diff."
   }
 }
