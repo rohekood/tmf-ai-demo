@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/332).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,19 +10,52 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq publisher (shared, affects every service's outbox): there are no publisher confirms (no Channel.Confirm / NotifyPublish), so a publish to a missing exchange or an unroutable message is silently lost and the outbox row is marked PUBLISHED; and after a channel close the publisher does not reopen the channel or reconnect, so every later publish fails with 'channel/connection is not open' until the service is restarted. Add publisher confirms (wait for ack, return an error on nack/return/mandatory) and channel/connection reconnect, with tests; no existing board task covers this (grep for confirm found none)",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go: a DEAD event is surfaced only by a log.Printf line ('Outbox event X is dead after N attempts'; the service uses the std logger, no levels). Add a metric or alert on DEAD rows (count of status='DEAD') and document or provide a way to inspect and replay dead events",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go processBatch: polling does a plain Find with no row locking (no FOR UPDATE SKIP LOCKED or claim), so multiple replicas can publish the same event concurrently (pre-existing; the code comment already notes it; consumers are idempotent). Add SKIP LOCKED claiming in a transaction if the service is scaled out",
-      "done": false
+      "done": true
     },
     {
       "step": "Migration 000006 / polling query: only idx_outbox_events_status exists; the due-FAILED predicate on next_attempt_at is not indexed. Harmless at current volume; consider a partial index on (next_attempt_at) WHERE status = 'FAILED' if the table grows",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Publisher confirms are always on and every Publish/PublishToQueue waits for the ack (5s cap, or the caller's earlier deadline); the channel is reopened after a broker close, and a publisher from NewPublisher also redials after a connection loss. A publisher from NewPublisherWithConnection only reopens the channel on the caller's connection.",
+      "rationale": "Rejected: redialling a caller-owned connection (its lifecycle belongs to the caller, e.g. party-management's connection manager). The API is unchanged, so every caller (customer-management, product-catalog-management, shopping-cart, qualification, pocv, party-management) compiles and behaves as before apart from errors now surfacing. #357's 2s CloseDeadline and #386's ErrClosed semantics are kept; Publish after Close returns amqp.ErrClosed and never redials."
+    },
+    {
+      "timestamp": "2026-12-21T23:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Mandatory publishing is opt-in via rabbitmq.WithMandatory(ctx) (ErrUnroutable on a broker return) instead of being the default; it never applies on the default exchange (RPC replies).",
+      "rationale": "Making every event mandatory was implemented first and broke the e2e suite (Test7): evt.cart.session.updated has no subscriber, was returned by the broker, retried forever and held up shopping-cart's outbox; in product-catalog only evt.catalog.offering.# has a consumer, so catalog/category/specification events would have gone DEAD and the new DEAD alert would fire permanently. A topic exchange dropping subscriber-less events is legitimate pub/sub. Rejected alternatives: fixing topology for every service (out of scope) and a new Publisher interface method (would break every mock). Nobody opts in yet; callers whose messages must have a receiver can."
+    },
+    {
+      "timestamp": "2026-12-21T23:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "DEAD outbox events are surfaced by a periodic (1 minute, and at start-up) slog error 'outbox has DEAD events' with dead_count; inspect and replay SQL is documented in services/product-catalog-management/docs/ARCHITECTURE.md.",
+      "rationale": "The service has no metrics endpoint or Prometheus dependency, so a structured error log is the alertable signal; adding a metrics stack for one gauge was rejected as out of scope. Replay is a documented UPDATE back to PENDING rather than a new admin endpoint."
+    },
+    {
+      "timestamp": "2026-12-21T23:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "processBatch claims rows with FOR UPDATE SKIP LOCKED in a transaction that is detached from the worker context (bounded by a 2 minute batchTimeout) while the fetch and publishes still observe ctx; a failed save stops the batch.",
+      "rationale": "The existing guarantee that a shutdown right after a successful publish still records PUBLISHED requires the transaction to outlive ctx. A failed save aborts the Postgres transaction, so continuing the batch is pointless; rows are rolled back and retried (at-least-once). The old test that closed the *sql.DB mid-publish no longer breaks an in-flight tx, so it now terminates the backend with pg_terminate_backend."
+    },
+    {
+      "timestamp": "2026-12-21T23:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Added migration 000007 with a partial index idx_outbox_events_failed_next_attempt ON outbox_events (next_attempt_at) WHERE status = 'FAILED' (down: drop).",
+      "rationale": "Covers only the small FAILED set; a full index on next_attempt_at would also index the ever-growing PUBLISHED history."
     }
   ]
 }

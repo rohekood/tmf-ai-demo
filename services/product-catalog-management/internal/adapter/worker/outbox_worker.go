@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"log/slog"
 	"time"
 
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
@@ -11,6 +12,7 @@ import (
 	"tmf/services/product-catalog-management/internal/core/domain"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -23,6 +25,12 @@ const (
 	// context so a shutdown right after a successful publish cannot lose the status
 	// (and cause a duplicate publish on restart).
 	saveTimeout = 3 * time.Second
+	// batchTimeout bounds one claimed batch (the transaction holding the row locks), detached
+	// from the worker's context for the same reason as saveTimeout. A batch is at most
+	// batchSize events, each bounded by the publisher's confirm timeout.
+	batchTimeout = 2 * time.Minute
+	// deadReportInterval is how often the worker reports DEAD events (see reportDead).
+	deadReportInterval = time.Minute
 )
 
 // retryBackoff is the delay before attempt number attempts+1 (attempts >= 1 failures so far).
@@ -41,7 +49,12 @@ func retryBackoff(attempts int) time.Duration {
 // consumers are idempotent upserts. A failed publish is saved as FAILED with
 // attempts+1 and a next_attempt_at from retryBackoff; FAILED events whose time has
 // come are polled together with PENDING ones. After maxAttempts failures the event
-// becomes DEAD and is never polled again (inspect and replay it by hand).
+// becomes DEAD and is never polled again: the worker reports the DEAD count periodically at
+// error level (reportDead); see docs/ARCHITECTURE.md ("Operating the outbox") for how to inspect
+// and replay them.
+//
+// Each batch is claimed in a transaction with FOR UPDATE SKIP LOCKED, so replicas polling the
+// same table take disjoint rows and an event is never published by two replicas at once.
 type OutboxWorker struct {
 	db              *gorm.DB
 	rabbitPublisher *publisher.RabbitMQPublisher
@@ -49,6 +62,8 @@ type OutboxWorker struct {
 	pollInterval    time.Duration
 	maxAttempts     int
 	backoff         func(attempts int) time.Duration
+
+	deadReportInterval time.Duration
 }
 
 func NewOutboxWorker(db *gorm.DB, rabbitPublisher *publisher.RabbitMQPublisher) *OutboxWorker {
@@ -59,6 +74,8 @@ func NewOutboxWorker(db *gorm.DB, rabbitPublisher *publisher.RabbitMQPublisher) 
 		pollInterval:    1 * time.Second, // Could be configurable
 		maxAttempts:     maxAttempts,
 		backoff:         retryBackoff,
+
+		deadReportInterval: deadReportInterval,
 	}
 }
 
@@ -66,7 +83,10 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 	log.Println("Starting Outbox Worker...")
 	ticker := time.NewTicker(w.pollInterval)
 	defer ticker.Stop()
+	deadTicker := time.NewTicker(w.deadReportInterval)
+	defer deadTicker.Stop()
 
+	w.reportDead(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -74,29 +94,58 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 			return
 		case <-ticker.C:
 			w.processBatch(ctx)
+		case <-deadTicker.C:
+			w.reportDead(ctx)
 		}
 	}
 }
 
-func (w *OutboxWorker) processBatch(ctx context.Context) {
-	var events []repository.OutboxEventModel
+// reportDead logs the number of DEAD events at error level (key=value fields, so a log-based
+// alert can match "outbox has DEAD events" and read dead_count). It stays silent while there are
+// none. DEAD events are never retried by the worker, so without this nothing would show them.
+func (w *OutboxWorker) reportDead(ctx context.Context) {
+	var n int64
+	err := w.db.WithContext(ctx).Model(&repository.OutboxEventModel{}).
+		Where("status = ?", repository.StatusDead).Count(&n).Error
+	if err != nil {
+		log.Printf("Error counting DEAD outbox events: %v", err)
+		return
+	}
+	if n > 0 {
+		slog.Error("outbox has DEAD events", "dead_count", n, "table", "outbox_events")
+	}
+}
 
-	// Fetch pending events and failed ones whose retry time has come.
-	// Use a transaction to lock rows if specific DB supports SKIP LOCKED,
-	// for now simplistic fetch
-	err := w.db.WithContext(ctx).
+// processBatch claims up to batchSize due events (PENDING, or FAILED once next_attempt_at has
+// passed) with FOR UPDATE SKIP LOCKED inside a transaction, publishes them and saves each
+// result in that same transaction. The transaction is detached from ctx so a shutdown after a
+// successful publish can still record it; only the fetch and the publishes observe ctx. If the
+// transaction cannot commit, the events stay PENDING/FAILED and are published again: delivery
+// is at-least-once.
+func (w *OutboxWorker) processBatch(ctx context.Context) {
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
+	defer cancel()
+	tx := w.db.WithContext(txCtx).Begin()
+	if tx.Error != nil {
+		log.Printf("Error processing outbox batch: %v", tx.Error)
+		return
+	}
+	defer func() {
+		if err := tx.Commit().Error; err != nil {
+			log.Printf("Error committing outbox batch: %v", err)
+		}
+	}()
+
+	var events []repository.OutboxEventModel
+	err := tx.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 		Where("status = ? OR (status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?))",
 			repository.StatusPending, repository.StatusFailed, time.Now().UTC()).
 		Order("created_at asc").
 		Limit(w.batchSize).
 		Find(&events).Error
-
 	if err != nil {
 		log.Printf("Error processing outbox batch: %v", err)
-		return
-	}
-
-	if len(events) == 0 {
 		return
 	}
 
@@ -105,11 +154,15 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		w.processEvent(ctx, &event)
+		if !w.processEvent(ctx, tx, &event) {
+			return // the transaction is unusable after a failed save; the rest is retried
+		}
 	}
 }
 
-func (w *OutboxWorker) processEvent(ctx context.Context, event *repository.OutboxEventModel) {
+// processEvent publishes one claimed event and saves its outcome in tx. It reports false when
+// the batch must stop (shutdown during the publish, or the save failed).
+func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *repository.OutboxEventModel) bool {
 	publishCtx := ctx
 	if len(event.Headers) > 0 {
 		var headers map[string]string
@@ -132,7 +185,7 @@ func (w *OutboxWorker) processEvent(ctx context.Context, event *repository.Outbo
 		if ctx.Err() != nil {
 			// The publish was cut short by shutdown, not rejected: don't burn an attempt.
 			log.Printf("Publish of outbox event %s interrupted by shutdown: %v", event.ID, err)
-			return
+			return false
 		}
 		log.Printf("Failed to publish outbox event %s: %v", event.ID, err)
 		event.Attempts++
@@ -153,7 +206,9 @@ func (w *OutboxWorker) processEvent(ctx context.Context, event *repository.Outbo
 
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
-	if err := w.db.WithContext(saveCtx).Save(event).Error; err != nil {
+	if err := tx.WithContext(saveCtx).Save(event).Error; err != nil {
 		log.Printf("Failed to update status for outbox event %s: %v", event.ID, err)
+		return false
 	}
+	return true
 }
