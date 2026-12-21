@@ -92,6 +92,6 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/352",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Race tests, 100% BFF/UI coverage (container tests ran), fmt/vet/lint/modules/yarn lint/classes/build and dist grep all pass; smoke re-run on a fresh build: tmf.v1 selected, JWT not echoed, cross-user isolation, 1008 at exp, close/ping handled, no token 401. Non-blocking findings tracked in gap-011-ws-events-auth-origin-followups-2."
+    "notes": "Race tests, 100% BFF/UI coverage (container tests ran), fmt/vet/lint/modules/yarn lint/classes/build and dist grep all pass; smoke re-run on a fresh build: tmf.v1 selected, JWT not echoed, cross-user isolation, 1008 at exp, close/ping handled, no token 401. Non-blocking findings tracked in gap-011-ws-events-auth-origin-followups-followups."
   }
 }
