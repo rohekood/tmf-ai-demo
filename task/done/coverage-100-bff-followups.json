@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff review",
   "description": "Non-blocking findings from the review of coverage-100-bff (PR #299, https://github.com/rohekood/tmf-ai-demo/pull/299).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:25:28Z",
@@ -27,5 +26,12 @@
     "pr_number": 306,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/306",
     "pushed_at": "2026-12-21T12:25:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:28:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/306",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race x10, coverage 100%, checks, standalone modules and pkg rabbitmq tests pass; removing the Close calls on failure paths makes TestDebugConsumer_StartSubscribing_FailureClosesChannel fail. Broker-drop behaviour matches the BFF event consumer (pkg Subscribe goroutine also ends silently on drop; no readiness/exit path in the BFF); debug consumer additionally logs. Smoke: worker's native smoke relied on; not re-run."
   }
 }
