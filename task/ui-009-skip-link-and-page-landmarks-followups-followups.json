@@ -1,14 +1,31 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups review",
   "description": "Non-blocking findings from the review of PR #303 (task ui-009-skip-link-and-page-landmarks-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
-  "depends_on": ["ui-009-skip-link-and-page-landmarks-followups"],
+  "depends_on": [
+    "ui-009-skip-link-and-page-landmarks-followups"
+  ],
   "checklist": [
     {
       "step": "Debug console between 769px and ~1023px: the layout keeps two columns (240px filters + 269px feed at 769px) and the detail pane is hidden, so the feed is narrow; consider raising the stacking breakpoint or giving the feed more room (reviewer saw this at 769px)",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:22:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Raise the debug console stacking breakpoint from 768px to 1024px (filters stacked above a full-width feed); keep three columns above 1024px.",
+      "rationale": "The app sidebar is docked from 769px, so content is only ~509px wide at 769px; any side-by-side filter column starves the feed. Rejected: collapsing filters into a top bar (new component/TS and more UI for a debug tool) and a smaller breakpoint (still cramped just below it). Also fixed axe findings on the page (contrast greys, focusable scrollable feed) to meet the 0-violation smoke bar."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups",
+    "pr_number": 335,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/335",
+    "pushed_at": "2026-12-21T13:22:49Z"
+  }
 }
