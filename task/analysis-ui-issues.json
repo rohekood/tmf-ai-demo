@@ -41,5 +41,11 @@
       "rationale": "Existing tasks already own those files; separate tasks would only add serialisation. Lint, build, vitest and console were not re-run (docs-only, no code change); results are cited from the two analyses and marked as such in UI_ISSUES.md."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-ui-issues",
+    "pr_number": 283,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/283",
+    "pushed_at": "2026-12-21T10:18:03Z"
+  }
 }
