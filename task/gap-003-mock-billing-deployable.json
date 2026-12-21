@@ -71,5 +71,11 @@
       "rationale": "Nothing to screenshot; the full checkout-through-PAYMENT UI run needs the whole stack and is outside this task's verifiable scope."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-003-mock-billing-deployable",
+    "pr_number": 319,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/319",
+    "pushed_at": "2026-12-21T12:49:52Z"
+  }
 }
