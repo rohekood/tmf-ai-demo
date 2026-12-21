@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #357 (https://github.com/rohekood/tmf-ai-demo/pull/357), parent task coverage-100-customer-management-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:26:28Z",
@@ -53,5 +52,12 @@
     "pr_number": 386,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/386",
     "pushed_at": "2026-12-21T22:26:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:41:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/386",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Coverage 100% (pkg/rabbitmq, customer-management, party-management; party cmd/server x5), checks clean, stall test 5/5 at ~5s, no caller relies on ErrClosed, merge-tree against ui-003 followups branch clean. Two non-blocking follow-ups filed."
   }
 }
