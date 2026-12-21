@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-ui review",
   "description": "Non-blocking findings from the review of task analysis-ui (PR #210, https://github.com/rohekood/tmf-ai-demo/pull/210).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Vitest default 5 s testTimeout caused 7 spurious test timeouts (6 files, e.g. layout.test.tsx) under machine load ~64 during the analysis run (passed on rerun). Evaluate a larger testTimeout or reduced worker concurrency in vitest.config.ts so the 100% gate is not flaky under parallel agent load (never lower coverage thresholds).",
-      "done": false
+      "done": true
     },
     {
       "step": "Section 0 of docs/analysis/UI_ANALYSIS.md says the 'All files' coverage row was not captured; coverage summary prints 100% on all four metrics (1904/1537/769/1749). Use it as evidence in the doc.",
-      "done": false
+      "done": true
     },
     {
       "step": "UI_ANALYSIS.md F1 says the value of VITE_API_URL 'is not present in the repo'; .env.example, services/demo-ui/ui/.env.example give http://localhost:8080 (BFF origin, so debug WS works locally) and .env.production.example gives https://your-production-domain. Cite these instead of 'unverified'.",
       "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:43:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Set vitest testTimeout and hookTimeout to 30000 ms; leave worker concurrency at default. Doc items 2 and 3 were already satisfied on main (UI_ANALYSIS.md section 0 has the 100% totals 1904/1537/769/1749; F1 cites .env.example files), so no doc change.",
+      "rationale": "Timeouts only affect slow tests, never coverage thresholds. Reducing worker concurrency was rejected: it slows every run and does not help when the machine is loaded by other agents."
     }
   ]
 }
