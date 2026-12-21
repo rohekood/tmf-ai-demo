@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: both blockers fixed. Flight runs on WithTimeout(WithoutCancel(ctx), listTimeout) with cancel deferred inside the flight (no leak); cached() re-checked in the flight; ListTimeout and SecondFlightHitsCache tests added. Resolver tests pass 50/50 under -race -count=50 incl. original concurrent test. Qualification race tests all pass, 100% coverage; gofmt, vet, golangci-lint, check-modules-standalone clean. No visible surface (internal adapter); no new non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:59:04Z",
+    "verdict": "merge",
+    "notes": "Read the full diff (resolver + tests). Trial-merged with current origin/main in a throwaway worktree: qualification go test -race -count=1 -p 2 -cover ./... all 100%; resolver tests -race -count=30 pass; gofmt -l empty; scripts/check-modules-standalone.sh passes. Diff has no go.work.sum and no humanMergePaths files (only the two rpc files and task JSONs). Board validator: no violations. Verified the 3s miss rate limit, singleflight with 5s detached timeout and in-flight cache re-check are each covered by a dedicated test."
   }
 }
