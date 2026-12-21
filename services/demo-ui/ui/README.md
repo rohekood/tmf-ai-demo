@@ -1,73 +1,43 @@
-# React + TypeScript + Vite
+# TMF Demo UI
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite single-page app for the TMForum demo (qualification, cart, order
+capture). It talks to the Go BFF (`services/demo-ui`) and signs users in with Auth0.
 
-Currently, two official plugins are available:
+Package manager: **Yarn 4** through corepack (`packageManager` in `package.json`). Use
+`yarn install --immutable`; do not create a `package-lock.json`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Commands
 
-## React Compiler
+Run from `services/demo-ui/ui`:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| Command | What it does |
+| --- | --- |
+| `yarn dev` | Vite dev server with HMR |
+| `yarn build` | Type-check (`tsc -b`) and production build into `dist/` |
+| `yarn preview` | Serve the production build locally |
+| `yarn test` | Vitest unit tests (watch mode; `yarn test --run` for one pass) |
+| `yarn lint` | ESLint |
+| `yarn lint:classes` | Fail on CSS classes that nothing uses (`scripts/check-dead-classes.mjs`) |
+| `yarn storybook` | Storybook on port 6006 |
+| `yarn build-storybook` | Static Storybook build into `storybook-static/` |
 
-## Expanding the ESLint configuration
+Coverage is gated at 100% by `scripts/coverage-gate.sh ui` from the repository root.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Runtime configuration
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+Settings are read by `getRuntimeConfig()` in `src/config/runtime.ts`. For each value,
+`window.__APP_CONFIG__` wins, then the Vite build-time variable, then an empty string.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+| `window.__APP_CONFIG__` key | Build-time fallback | Meaning |
+| --- | --- | --- |
+| `AUTH0_DOMAIN` | `VITE_AUTH0_DOMAIN` | Auth0 tenant domain |
+| `AUTH0_CLIENT_ID` | `VITE_AUTH0_CLIENT_ID` | Auth0 application client id |
+| `AUTH0_AUDIENCE` | `VITE_AUTH0_AUDIENCE` | Auth0 API audience |
+| `API_URL` | `VITE_API_URL` | API origin |
+| `API_BASE_URL` | `VITE_API_BASE_URL` | API base path |
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+`index.html` loads `/config.js` before the app. In development `public/config.js` leaves every
+key empty, so copy `.env.example` to `.env` and set the `VITE_*` variables. In the container,
+`docker-entrypoint.d/40-generate-config.sh` regenerates `config.js` at startup from the
+environment variables named like the `__APP_CONFIG__` keys (`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`,
+`AUTH0_AUDIENCE`, `API_URL`, `API_BASE_URL`), so one image serves every environment.
