@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-order-to-cash-scope review",
+  "description": "Non-blocking findings from the review of PR #256 (https://github.com/rohekood/tmf-ai-demo/pull/256), parent task gap-025-order-to-cash-scope.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "docs/, task/",
+  "depends_on": [
+    "gap-025-order-to-cash-scope"
+  ],
+  "checklist": [
+    {
+      "step": "Add the smoke-run checklist item (per .claude/harness.json smoke.when: new HTTP/RabbitMQ contracts) to the new service tasks gap-025-* that lack it (all 19 currently have none), or record per task why it does not apply",
+      "done": true
+    },
+    {
+      "step": "docs/ANALYSIS.md s.2.6 says 'four areas explicitly out of scope' but docs/ANALYSIS_BROADBAND.md s.1.1 lists five (Marketing Campaign UI, Assisted Sales, Civil Works, NOC screens, Dunning); fix the count",
+      "done": true
+    },
+    {
+      "step": "gap-025-order-to-cash-scope second decision says 'Rejected: milestones M4..M6' yet the 19 tasks use M4 (6), M5 (7), M6 (6); reword to say what was rejected (M2/M3 placement) and that M4..M6 are the roadmap milestones",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-to-cash-scope-followups",
+    "pr_number": 261,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/261",
+    "pushed_at": "2026-12-21T09:42:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:44:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/261",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All 19 gap-025-* service tasks got the smoke item (identical wording, matches smoke.when for HTTP/RabbitMQ contracts); ANALYSIS.md now says five areas, matching ANALYSIS_BROADBAND s.1.1 (5 rows); only the second decision's rationale changed in the done file, M4/M5/M6 counts 6/7/6 verified; validator clean. Docs/board only: coverage and smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:46:00Z",
+    "verdict": "merge",
+    "notes": "Docs/board only. Skimmed full diff; counted 19 gap-025-* tasks each gaining one identical smoke item; 'five areas' matches 5 Out of Scope rows in ANALYSIS_BROADBAND s.1.1; M4/M5/M6 counts 6/7/6 verified; board validator clean (117 files); merge-tree against origin/main clean. No code, so no coverage/smoke run."
+  }
+}

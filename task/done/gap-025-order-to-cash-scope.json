@@ -45,7 +45,7 @@
       "timestamp": "2026-12-21T09:30:08Z",
       "recorded_by": "task-worker",
       "decision": "Created 19 new tasks (gap-025-*) for the components not yet existing or covered; grouped tiny neighbours: resource catalog+pool+ROM, service activation+test, geo address+service qualification, account+payment, communication+loyalty, configurator+policy, assurance (ticket+SLA+fallout), appointment+workforce.",
-      "rationale": "More than 15 components would result without grouping (about 27 in the table). Covered elsewhere: Product Ordering (gap-002), pricing/promotion/tax (gap-023-*), mock-billing (gap-003). Dependencies follow the flow order only: catalog>decomposition>service order>inventory/activation; order(gap-002)>rating>invoicing; no cycles (validated). Rejected: one task per TMF API (about 27 tasks, many trivially small); milestones M4..M6 since M2/M3 are full of gap fixes."
+      "rationale": "More than 15 components would result without grouping (about 27 in the table). Covered elsewhere: Product Ordering (gap-002), pricing/promotion/tax (gap-023-*), mock-billing (gap-003). Dependencies follow the flow order only: catalog>decomposition>service order>inventory/activation; order(gap-002)>rating>invoicing; no cycles (validated). Rejected: one task per TMF API (about 27 tasks, many trivially small); placing the new tasks in M2/M3, since those milestones are full of gap fixes. The new tasks therefore sit in the roadmap milestones M4 (6 tasks), M5 (7) and M6 (6)."
     },
     {
       "timestamp": "2026-12-21T09:30:08Z",
