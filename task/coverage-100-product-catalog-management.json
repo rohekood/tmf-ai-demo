@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:17:00Z",
@@ -70,5 +70,11 @@
       "decision": "The consumer seam is named newConsumerFunc.",
       "rationale": "pkg/rabbitmq TestDefinitionsMatchConsumerTopology scans for NewConsumer, NewConsumerWithConnection or newConsumerFunc call names (coordinator note); verified it passes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-product-catalog-management",
+    "pr_number": 288,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/288",
+    "pushed_at": "2026-12-21T10:56:42Z"
+  }
 }
