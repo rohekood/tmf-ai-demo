@@ -103,7 +103,7 @@ func TestSaveResultAtomic(t *testing.T) {
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1 AND status='PENDING' AND routing_key='evt.qual.checked'`, e.ID))
 	})
 
-	t.Run("redelivery with the same session id is a successful no-op", func(t *testing.T) {
+	t.Run("redelivery with the same session id and payload is a successful no-op", func(t *testing.T) {
 		s, e := newSession(), newEvent("evt.qual.checked")
 		require.NoError(t, repo.SaveResult(ctx, s, e))
 
@@ -117,6 +117,46 @@ func TestSaveResultAtomic(t *testing.T) {
 
 		_, err := repo.Create(ctx, again)
 		assert.ErrorContains(t, err, "failed to create session", "plain Create still rejects duplicates")
+	})
+
+	t.Run("same session id with a different address or customer is a conflict", func(t *testing.T) {
+		s, e := newSession(), newEvent("evt.qual.checked")
+		s.CustomerID = uuid.New().String()
+		require.NoError(t, repo.SaveResult(ctx, s, e))
+
+		otherAddr, e2 := newSession(), newEvent("evt.qual.checked")
+		otherAddr.ID, otherAddr.CustomerID = s.ID, s.CustomerID
+		otherAddr.Address.Street = "Other St"
+		err := repo.SaveResult(ctx, otherAddr, e2)
+		assert.ErrorIs(t, err, domain.ErrSessionConflict)
+
+		otherCust, e3 := newSession(), newEvent("evt.qual.checked")
+		otherCust.ID = s.ID
+		otherCust.CustomerID = uuid.New().String()
+		err = repo.SaveResult(ctx, otherCust, e3)
+		assert.ErrorIs(t, err, domain.ErrSessionConflict)
+
+		anon, e4 := newSession(), newEvent("evt.qual.checked")
+		anon.ID = s.ID
+		assert.ErrorIs(t, repo.SaveResult(ctx, anon, e4), domain.ErrSessionConflict, "anonymous vs customer")
+
+		for _, id := range []string{e2.ID, e3.ID, e4.ID} {
+			assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, id), "no event for a conflicting command")
+		}
+	})
+
+	t.Run("a stored address that cannot be decoded is reported", func(t *testing.T) {
+		s := newSession()
+		_, err := db.Exec(`INSERT INTO qualification_sessions (id, address, qualified_offers, status, created_at, expires_at)
+			VALUES ($1, '"junk"', '[]', 'Qualified', now(), now())`, s.ID)
+		require.NoError(t, err)
+		err = repo.SaveResult(ctx, s, newEvent("evt.qual.checked"))
+		assert.ErrorContains(t, err, "failed to unmarshal address")
+	})
+
+	t.Run("verifying a session that does not exist fails", func(t *testing.T) {
+		err := postgres.VerifySameRequest(ctx, db, newSession())
+		assert.ErrorContains(t, err, "failed to load existing session")
 	})
 
 	t.Run("event-only save (no session) and defaults", func(t *testing.T) {
@@ -291,6 +331,14 @@ func (f *fakePublisher) snapshot() []pubCall {
 	return append([]pubCall(nil), f.calls...)
 }
 
+// blockingPublisher never returns until its context is done.
+type blockingPublisher struct{}
+
+func (blockingPublisher) Publish(ctx context.Context, _, _ string, _ any) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestOutboxWorker(t *testing.T) {
@@ -347,6 +395,19 @@ func TestOutboxWorker(t *testing.T) {
 		pub.failFor = ""
 		require.NoError(t, w.ProcessBatch(ctx))
 		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID))
+	})
+
+	t.Run("a stalled publish is cut off by the per-publish timeout", func(t *testing.T) {
+		reset()
+		e := newEvent("evt.slow")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+
+		w := postgres.NewOutboxWorker(db, blockingPublisher{}, "ex", quietLogger())
+		w.SetPublishTimeout(50 * time.Millisecond)
+		start := time.Now()
+		require.NoError(t, w.ProcessBatch(ctx))
+		assert.Less(t, time.Since(start), 5*time.Second)
+		assert.Equal(t, domain.OutboxStatusPending, status(e.ID), "row stays PENDING for retry")
 	})
 
 	t.Run("malformed headers are tolerated", func(t *testing.T) {

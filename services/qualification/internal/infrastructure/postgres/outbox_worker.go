@@ -15,6 +15,9 @@ import (
 const (
 	outboxPollInterval = 500 * time.Millisecond
 	outboxBatchSize    = 10
+	// outboxPublishTimeout bounds one publish so a stalled broker cannot keep the
+	// batch transaction (and its row locks) open indefinitely.
+	outboxPublishTimeout = 10 * time.Second
 )
 
 // EventPublisher is the part of rabbitmq.Publisher the worker needs.
@@ -32,6 +35,8 @@ type OutboxWorker struct {
 	exchange  string
 	logger    *slog.Logger
 	fetchSQL  string
+	// publishTimeout is the per-event publish deadline.
+	publishTimeout time.Duration
 }
 
 // fetchPendingSQL locks the batch it reads; SKIP LOCKED lets concurrent
@@ -46,7 +51,7 @@ const fetchPendingSQL = `
 `
 
 func NewOutboxWorker(db *sql.DB, publisher EventPublisher, exchange string, logger *slog.Logger) *OutboxWorker {
-	return &OutboxWorker{db: db, publisher: publisher, exchange: exchange, logger: logger, fetchSQL: fetchPendingSQL}
+	return &OutboxWorker{db: db, publisher: publisher, exchange: exchange, logger: logger, fetchSQL: fetchPendingSQL, publishTimeout: outboxPublishTimeout}
 }
 
 // Start polls until ctx is cancelled.
@@ -99,7 +104,7 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 	_ = rows.Close()
 
 	for _, e := range events {
-		if err := w.publisher.Publish(publishContext(ctx, e.Headers), w.exchange, e.RoutingKey, e.Payload); err != nil {
+		if err := w.publish(ctx, e); err != nil {
 			w.logger.Error("Failed to publish outbox event", "id", e.ID, "error", err)
 			continue
 		}
@@ -115,6 +120,13 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 		return fmt.Errorf("commit outbox transaction: %w", err)
 	}
 	return nil
+}
+
+// publish relays one event under the per-publish timeout.
+func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error {
+	pubCtx, cancel := context.WithTimeout(publishContext(ctx, e.Headers), w.publishTimeout)
+	defer cancel()
+	return w.publisher.Publish(pubCtx, w.exchange, e.RoutingKey, e.Payload)
 }
 
 // publishContext rebuilds the propagation context from stored headers. Only

@@ -1,6 +1,9 @@
 package domain
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 type DomainError struct {
 	Code    string
@@ -33,3 +36,8 @@ func NewInvalidInputError(msg string, err error) error {
 func NewBackendError(msg string, err error) error {
 	return &DomainError{Code: ErrCodeBackendFailure, Message: msg, Err: err}
 }
+
+// ErrSessionConflict means a session ID is already stored with a different
+// customer or address: the command reusing it is not a redelivery of the
+// original, and retrying cannot fix it.
+var ErrSessionConflict = errors.New("session id already used with a different customer or address")
