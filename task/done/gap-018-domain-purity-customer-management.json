@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Characterisation tests pass on pre-refactor commit f242db0 and on head. Coverage 100% every package (-race), gofmt/vet/golangci-lint clean, check-modules-standalone ok, pkg/rabbitmq tests ok. Ids generated in every child-insert path (CreateCustomer cascade, Patch Replace via mappers, AddInteraction); outbox had no hook. Patch wrong-type now errors before the delete (previously failed in gorm Replace after delete, rolled back by the tx); handler always supplies the matching domain slice types. Follow-ups filed in gap-018-domain-purity-customer-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:11:21Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: customer-management go test -race -cover ./... 100% every package; pkg/rabbitmq TestDefinitions|TestConsumerScanner ok; check-modules-standalone ok; board validator clean (199 files). Read mappers/repository diff: newIDIfEmpty keeps pre-set child ids and generates a UUID for empty ones, matching the removed BeforeCreate hooks for all 9 child types; outbox had no hook. Diff has no go.work.sum and touches no humanMergePaths. Purity test and wrong-type patch test confirmed present."
   }
 }
