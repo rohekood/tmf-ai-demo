@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: default and VITE_DEV_LOCAL_AUTH=true production builds (and the real production Docker image built with default args) contain no LocalAuthProvider code, issuer URL, session key, role names, Dev login strings; no source maps emitted; positive control (--mode devauth) matches. Runtime config reads only fixed AUTH0/API keys, test proves DEV flags in __APP_CONFIG__ are ignored. Issuer CORS exact-match (curl: allowed origin gets preflight 204, prefix/suffix/null origins and unset env get none), tests cover disallowed origin, devissuer 100%. Compose demo-ui-dev bound 127.0.0.1, profile dev-auth, absent from default config; Dockerfile default false; chart has no new args/env. ui coverage gate 100%, yarn lint, lint:classes, build, gofmt/vet/golangci-lint, modules-standalone pass. Non-blocking follow-ups in dev-local-token-issuer-ui-login-followups (ws re-check after ui-020, pre-existing -race failures in untouched bff packages, Vary: Origin)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:44:00Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main e073fb0 (clean, no conflicts). On merged tree: ui coverage gate 100%, yarn lint, lint:classes, build pass; grep of dist for dev-auth.session|catalog_manager|localhost:9000|Dev login empty; bff go test -race -count=1 -p 2 -cover ./... all ok at 100% (no TestHub_Run/cmd/server races); docker compose config ok with and without dev-auth profile (demo-ui-dev only in profile, bound 127.0.0.1:8088); no go.work.sum or humanMergePaths in diff; board validator clean."
   }
 }
