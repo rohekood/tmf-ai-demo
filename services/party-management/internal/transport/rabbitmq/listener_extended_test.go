@@ -97,6 +97,12 @@ func TestListener_MessageProcessing(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = ch.Close() }()
 
+	// Direct reply-to requires a consumer (auto-ack) on the same channel before a message
+	// naming it is published; without one the broker closes the channel (406) and later
+	// publishes fail intermittently.
+	replies, err := ch.Consume("amq.rabbitmq.reply-to", "", true, false, false, false, nil)
+	require.NoError(t, err)
+
 	// Setup valid user header for AuthMiddleware
 	authHeaders := amqp.Table{
 		"user": "{\"id\":\"test-user\",\"roles\":[\"admin\"]}",
@@ -118,6 +124,12 @@ func TestListener_MessageProcessing(t *testing.T) {
 		Body:          []byte(`{bad-json}`),
 	})
 	assert.NoError(t, err)
+	select {
+	case reply := <-replies:
+		assert.Equal(t, "1234", reply.CorrelationId)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no error reply received on amq.rabbitmq.reply-to")
+	}
 
 	// 3. Publish Unknown Routing Key Command (Covers nack branch)
 	err = ch.PublishWithContext(ctx, CommandExchange, "unknown.command", false, false, amqp.Publishing{

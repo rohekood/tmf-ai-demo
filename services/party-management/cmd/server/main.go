@@ -211,11 +211,14 @@ func run(
 		Handler: mux,
 	}
 
+	// A failed HTTP server (port in use) leaves the service without health and metrics
+	// endpoints, so like the listener it is reported to run, which exits non-zero.
+	httpErr := make(chan error, 1)
 	go func() {
 		logger.Info("starting health check server", "addr", ":"+cfg.HTTPPort)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("health check server failed", "error", err)
-			stop()
+			httpErr <- err
 		}
 	}()
 
@@ -226,6 +229,8 @@ func run(
 	case <-signalCtx.Done():
 	case err := <-listenerErr:
 		runErr = fmt.Errorf("listener stopped: %w", err)
+	case err := <-httpErr:
+		runErr = fmt.Errorf("http server failed: %w", err)
 	}
 	logger.Info("shutting down gracefully...")
 	stop()

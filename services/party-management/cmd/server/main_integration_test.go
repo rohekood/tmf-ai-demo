@@ -307,8 +307,8 @@ func TestRun_BrokerClosesListenerConnectionStopsService(t *testing.T) {
 	}
 }
 
-// If the HTTP port is taken the service stops rather than running without its
-// health endpoint.
+// If the HTTP port is taken the service stops with an error (so the process exits
+// non-zero and is restarted) rather than running without its health endpoint.
 func TestRun_HTTPServerFailureStopsService(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -326,7 +326,8 @@ func TestRun_HTTPServerFailureStopsService(t *testing.T) {
 
 	select {
 	case err := <-done:
-		assert.NoError(t, err)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "http server failed")
 	case <-time.After(15 * time.Second):
 		t.Fatal("service kept running after the HTTP server failed")
 	}
