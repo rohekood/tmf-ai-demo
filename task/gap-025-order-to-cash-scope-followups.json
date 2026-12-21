@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-to-cash-scope review",
   "description": "Non-blocking findings from the review of PR #256 (https://github.com/rohekood/tmf-ai-demo/pull/256), parent task gap-025-order-to-cash-scope.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "docs/, task/",
   "depends_on": [
@@ -10,15 +10,16 @@
   "checklist": [
     {
       "step": "Add the smoke-run checklist item (per .claude/harness.json smoke.when: new HTTP/RabbitMQ contracts) to the new service tasks gap-025-* that lack it (all 19 currently have none), or record per task why it does not apply",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/ANALYSIS.md s.2.6 says 'four areas explicitly out of scope' but docs/ANALYSIS_BROADBAND.md s.1.1 lists five (Marketing Campaign UI, Assisted Sales, Civil Works, NOC screens, Dunning); fix the count",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-order-to-cash-scope second decision says 'Rejected: milestones M4..M6' yet the 19 tasks use M4 (6), M5 (7), M6 (6); reword to say what was rejected (M2/M3 placement) and that M4..M6 are the roadmap milestones",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }

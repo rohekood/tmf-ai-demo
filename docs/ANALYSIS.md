@@ -93,7 +93,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Service Activation (TMF640), Service Test (TMF653) | New: `gap-025-service-activation-and-test` |
 | Resource Allocation: Resource Ordering (TMF652), Resource Pool (TMF691), Resource Catalog (TMF634) | New: `gap-025-resource-allocation` |
 
-The four areas explicitly out of scope are listed in `docs/ANALYSIS_BROADBAND.md` s.1.1.
+The five areas explicitly out of scope are listed in `docs/ANALYSIS_BROADBAND.md` s.1.1.
 
 ---
 
