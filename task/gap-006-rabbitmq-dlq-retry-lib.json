@@ -1,7 +1,7 @@
 {
   "title": "Add DLX/DLQ and bounded retry to pkg/rabbitmq consumers",
   "description": "Major, L. docs/design/01_architecture_eda.md s.5.1 (every consumer queue MUST have a DLQ via x-dead-letter-exchange) and s.5.2 (3 retries with backoff for transient errors, immediate DLQ for permanent errors); services/pocv/docs/ARCHITECTURE.md:113-115. pkg/rabbitmq/consumer.go Nack(false,false)s on any handler error (:198-201) and declares queues without arguments; only party-management declares x-dead-letter-exchange (listener.go:110); no retry/backoff exists though POCV comments say 'Retry'. A handler error silently drops the message and strands the saga (cf. GAP-005). pkg/ is a shared area, hence after coverage-100-pkg. Queue arguments in tmf-gitops are gap-006-dlq-queue-topology-gitops. Source: docs/analysis/GAP_ANALYSIS.md GAP-006 (CS-F7) library part. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "skill": "service-architecture-review",
@@ -11,27 +11,27 @@
   "checklist": [
     {
       "step": "Decide the retry mechanism (TTL retry queue vs header-count republish), transient vs permanent error classification and DLQ naming; record as decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first (testcontainers RabbitMQ): transient error retried up to 3 times with backoff then DLQ; permanent error goes to DLQ immediately; success acks",
-      "done": false
+      "done": true
     },
     {
       "step": "Services using the consumer declare queues with the DLX arguments; existing queue-declare conflicts (arguments mismatch) handled and documented",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/design/01 and pkg docs describe the behaviour",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg stays at 100% coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -40,6 +40,43 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: pkg/ is a shared area; coverage-100-pkg owns the pkg/rabbitmq test baseline (GAP-033) and must land first.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-21T00:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry mechanism: in-process retry with exponential backoff (500ms, 1s, 2s; 3 retries = 4 attempts; WithMaxRetries/WithRetryBackoff), message left unacked meanwhile; then Nack(false,false) so the broker dead-letters it. Closing the consumer during a backoff aborts the wait and leaves the message unacked (redelivered).",
+      "rationale": "Needs no extra topology and cannot lose or reorder messages, and works under RABBITMQ_PASSIVE_DECLARE where we cannot create queues. Rejected: TTL retry queues (2+ extra queues/exchanges per consumer queue, all of which would have to be mirrored in gitops) and header-count republish (publish-then-ack is not atomic: a failure in between loses or duplicates the message, and it reorders). Cost: the consumer goroutine is blocked up to 3.5s per failing message (one in-flight message per consumer already); acceptable for this demo, revisit with prefetch/concurrency."
+    },
+    {
+      "timestamp": "2026-12-21T00:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Error classification: any handler error is transient unless wrapped with rabbitmq.Permanent(err) (ErrPermanent) or it is an encoding/json SyntaxError/UnmarshalTypeError (automatically permanent). Services' handlers are not changed.",
+      "rationale": "Matches design s.5.2 (DB timeout transient, invalid JSON permanent) and is safe by default: an unclassified domain error is retried then dead-lettered, never dropped. Rejected: classifying by context.DeadlineExceeded/network errors (fragile, and handler-specific) and treating all errors as permanent (no retry, status quo). Follow-up: services should wrap their own non-retryable domain errors with rabbitmq.Permanent."
+    },
+    {
+      "timestamp": "2026-12-21T00:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "DLQ naming: queue Q declares x-dead-letter-exchange=Q.dlx (durable fanout), DLQ Q.dlq bound to it; WithDeadLetterExchange overrides the exchange.",
+      "rationale": "One pair per queue isolates poison messages. Rejected: the shared fanout tmf.dlx used by customer/party in gitops: every DLQ bound to a fanout receives every dead letter, so q.cart.* failures would also pile into party.dlq/customer.dlq; a direct exchange with routing keys would conflict with the existing fanout tmf.dlx type (PRECONDITION_FAILED). Matches the design doc's per-queue example (q.cart.DLQ)."
+    },
+    {
+      "timestamp": "2026-12-21T00:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Declaration conflicts: in non-passive mode the consumer declares DLX, DLQ, binding and the queue with the DLX argument; scripts/rabbitmq/definitions.json (compose) now provisions the 10 pkg-consumed queues with exactly those arguments plus their .dlx/.dlq/bindings (customer.commands/events and party.* keep the tmf.dlx topology, they are not pkg consumers). In passive mode (production, RABBITMQ_PASSIVE_DECLARE=true) nothing is declared or checked beyond queue existence, so production is unaffected.",
+      "rationale": "Redeclaring a queue with different arguments gives PRECONDITION_FAILED, so the pre-provisioned compose queues had to change together with the library; compose is where auto-declare runs. party-management (RABBITMQ_AUTO_DECLARE=false) does not use the pkg consumer and is untouched. Rejected: ignoring/deleting-and-recreating mismatching queues at runtime (destroys messages) and an env switch to disable DLX args (two topologies to maintain). Existing compose volumes holding old argument-less queues need docker compose down -v once (documented in README and pkg/rabbitmq/README.md)."
+    },
+    {
+      "timestamp": "2026-12-21T00:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Interim mismatch with tmf-gitops (unchanged, read-only): its Queue objects for bff, pocv, catalog, cart, customer_rpc_queue have no x-dead-letter-exchange and no <queue>.dlx/.dlq objects. gap-006-dlq-queue-topology-gitops must add, per pkg-consumed queue, Exchange <queue>.dlx (fanout, durable), Queue <queue>.dlq, Binding, and x-dead-letter-exchange: <queue>.dlx on the Queue (listed in pkg/rabbitmq/README.md). Adding an argument to an existing queue is a recreate.",
+      "rationale": "Passive declare in production ignores arguments, so services keep starting and retries work; only the dead-letter hop is missing until gitops catches up. Not changing tmf-gitops per instructions."
+    },
+    {
+      "timestamp": "2026-12-21T00:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No consumer reconnect logic added; per-attempt context is rebuilt each retry so the per-message timeout applies to each attempt.",
+      "rationale": "Reconnect is a separate follow-up; retry does not require it."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

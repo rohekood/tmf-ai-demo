@@ -1,0 +1,50 @@
+# pkg/rabbitmq
+
+Shared RabbitMQ client: `Consumer`, `Publisher`, `RPCClient`.
+
+## Consumer: dead-lettering and retry
+
+Spec: `docs/design/01_architecture_eda.md` s.5.1-5.2.
+
+| Handler outcome | Result |
+|---|---|
+| returns `nil` | ack |
+| permanent error (`rabbitmq.Permanent(err)`, `rabbitmq.ErrPermanent`, or an `encoding/json` `SyntaxError`/`UnmarshalTypeError`) | `Nack(requeue=false)` at once, the broker dead-letters it to the DLQ |
+| any other error (transient) | retried in-process after 500ms, 1s, 2s (each attempt gets a fresh `WithMessageTimeout` context); after the 3rd retry `Nack(requeue=false)` to the DLQ |
+| consumer closed while waiting to retry | left unacknowledged, the broker redelivers it |
+
+Options: `WithMaxRetries(n)` (default 3), `WithRetryBackoff(base)` (default 500ms, doubles per retry),
+`WithDeadLetterExchange(name)`, `WithMessageTimeout(d)`.
+
+Retry is in-process (the message stays unacked and the consumer is blocked for the backoff) rather
+than a TTL retry queue or a republish with an attempt header: it needs no extra topology and cannot
+lose or reorder the message. Handlers must stay idempotent (at-least-once delivery).
+
+Mark errors that retrying cannot fix with `rabbitmq.Permanent(err)`; unmarked domain errors are retried.
+
+### Queue topology and who creates it
+
+For queue `Q` the consumer declares (non-passive mode, i.e. local/dev):
+
+1. fanout exchange `Q.dlx` (durable),
+2. queue `Q.dlq` (durable) bound to `Q.dlx`,
+3. queue `Q` (durable) with argument `x-dead-letter-exchange=Q.dlx`.
+
+With `RABBITMQ_PASSIVE_DECLARE=true` (production) nothing is declared: the queue is only checked for
+existence, so the topology must be provisioned externally with exactly those names and arguments.
+
+RabbitMQ rejects redeclaring an existing queue with different arguments (`PRECONDITION_FAILED`, surfaced
+as `failed to declare queue`). Consequences:
+
+* docker compose: `scripts/rabbitmq/definitions.json` provisions the pkg-consumed queues with the DLX
+  argument (plus their `.dlx`/`.dlq`), matching what the consumer declares. A stale `rabbitmq_data` volume
+  from before this change needs `docker compose down -v`.
+* production (tmf-gitops, task `gap-006-dlq-queue-topology-gitops`): the `Queue` objects of every
+  pkg-consumed queue (bff `q.bff.events`; pocv `q.pocv.saga`, `q.pocv.rpc`; customer `customer_rpc_queue`;
+  catalog `catalog_commands`, `catalog_queries`, `catalog_rpc_queue`; cart `q.cart.commands`,
+  `q.cart.catalog.sync`, `q.cart.rpc.v2`) must gain `x-dead-letter-exchange: <queue>.dlx` and be accompanied by
+  `Exchange <queue>.dlx` (fanout, durable), `Queue <queue>.dlq` and a `Binding`. Until that lands the live
+  queues have no DLX: passive mode still starts, but failed messages are dropped as before (retry works
+  regardless). Adding the argument to an existing queue is a recreate (delete + declare), not an in-place
+  change. The older customer/party queues use the shared `tmf.dlx`/`customer.dlq`/`party.dlq`; they are not
+  pkg consumers and are unchanged.

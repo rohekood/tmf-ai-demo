@@ -2,7 +2,6 @@ package rabbitmq_test
 
 import (
 	"context"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -146,25 +145,6 @@ func TestConsumer_MessageTimeoutExpiresForSlowHandler(t *testing.T) {
 	case <-time.After(waitFor):
 		t.Fatal("handler context never expired")
 	}
-}
-
-func TestConsumer_HandlerErrorRejectsWithoutRequeue(t *testing.T) {
-	var calls atomic.Int32
-	c, ex, q := startConsumer(t, "evt.fail", func(context.Context, []byte) error {
-		calls.Add(1)
-		return assert.AnError
-	})
-	_, ch := rawChannel(t)
-
-	publishRaw(t, ch, ex, "evt.fail", amqp.Publishing{Body: []byte(`1`)})
-
-	require.Eventually(t, func() bool { return calls.Load() >= 1 }, waitFor, 20*time.Millisecond)
-	time.Sleep(300 * time.Millisecond)
-	assert.EqualValues(t, 1, calls.Load(), "a rejected message is not redelivered")
-
-	// Closing the channel would requeue anything left unacknowledged; nothing must come back.
-	require.NoError(t, c.Close())
-	assert.Equal(t, 0, readyMessages(t, ch, q), "nack(requeue=false) drops the message (no DLQ is configured)")
 }
 
 func TestConsumer_AcksMessageWithoutRegisteredHandler(t *testing.T) {
@@ -331,7 +311,7 @@ func TestConsumer_SubscribeErrors(t *testing.T) {
 	t.Run("consume fails when another consumer holds the queue exclusively", func(t *testing.T) {
 		ex, q := uniq("ex.excl"), uniq("q.excl")
 		_, ch := rawChannel(t)
-		declareBoundQueue(t, ch, ex, q, "evt.none")
+		declareBoundQueueWithDLX(t, ch, ex, q, "evt.none")
 		_, err := ch.Consume(q, "", true, true, false, false, nil)
 		require.NoError(t, err)
 

@@ -111,7 +111,7 @@ Standard Outbox table for reliable messaging.
 ## 6. Error Handling & Recovery
 
 ### 6.1 Retry Strategy
-*   **Transient Errors** (DB timeout, Broker down): The RabbitMQ Consumer will NACK and retry with exponential backoff. The Saga state remains unchanged until the message is successfully processed.
+*   **Transient Errors** (DB timeout, Broker down): The RabbitMQ Consumer (`pkg/rabbitmq`) retries in-process with exponential backoff (3 retries) and then dead-letters the message to `<queue>.dlq`; permanent errors (`rabbitmq.Permanent`, invalid JSON) are dead-lettered at once. The Saga state remains unchanged until the message is successfully processed.
 *   **Domain Errors** (Stock Out, Insufficient Funds): These result in explicit "Failed" events (`evt.inv.failed`) which trigger the **Compensation Logic**.
 
 ### 6.2 The "Stuck Saga" Problem
