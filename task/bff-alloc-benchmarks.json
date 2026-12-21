@@ -41,5 +41,11 @@
       "decision": "Follow-ups: (1) keep existing bff-debug-broadcast-cost (+62 allocs, +2.2 KB on every RPC, even with no debug client); depends_on already points at this task. (2) Create bff-customer-enrichment-allocs (GetCustomer enrichment: 102 vs 26 allocs, 4.5 vs 1.3 KB). Not worth a task: the []byte/io.Writer change (issue #148 suggestion; the body is the amqp091 delivery body, no allocation to save), the 9-alloc pass-through handlers, and the remaining ~185 allocs of a bare CallRPC (marshal, uuid, header maps, amqp091 framing), which are dwarfed by the 3-5 ms broker round trip and spread over no single hot spot.",
       "rationale": "Prioritised by absolute allocation cost per request and by whether it is avoidable inside this repository. Rejected: an io.Writer RPC API (churn across 34 callers for no measured gain) and micro-optimising uuid/header maps (small, library-bound, would trade readability for nothing visible next to broker latency)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-alloc-benchmarks",
+    "pr_number": 373,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/373",
+    "pushed_at": "2026-12-21T14:23:23Z"
+  }
 }
