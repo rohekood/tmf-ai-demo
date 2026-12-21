@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
 # Smoke: the compose-built mock-billing answers cmd.payment.transaction.authorize on both
-# paths. Needs `docker compose up -d --build rabbitmq mock-billing` and the RabbitMQ
-# management API (default http://localhost:15672, guest/guest; override with MGMT_URL).
-# Publishes one approved (amount 10) and one declined (amount 5000) command through
+# paths. Publishes one approved (amount 10) and one declined (amount 5000) command through
 # ex.domain.order, collects the events in a throwaway queue and asserts the outcomes.
+#
+# Prerequisites:
+#   - `curl` and `jq` on PATH (the script uses nothing else beyond bash and coreutils).
+#   - A running stack: `docker compose up -d --build rabbitmq mock-billing`.
+#   - A reachable RabbitMQ management API (compose publishes it on port 15672).
+#
+# Environment:
+#   MGMT_URL   management API base URL (default http://localhost:15672). From a devcontainer
+#              talking to the host's rootless Podman, published ports are not reachable on
+#              localhost: use MGMT_URL=http://host.containers.internal:15672
+#   MGMT_AUTH  user:password for the management API (default guest:guest)
+#
+# Exit status is 0 when both outcomes were seen, non-zero otherwise. The throwaway queue is
+# deleted on every exit path.
 set -euo pipefail
 
 mgmt="${MGMT_URL:-http://localhost:15672}"
