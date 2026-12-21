@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell-followups-followups-followups review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/347).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-component-app-shell-followups-followups-followups-followups",
     "pr_number": 376,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/376",
     "pushed_at": "2026-12-21T14:32:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:36:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/376",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "ui coverage 100%, lint, lint:classes, build pass. Parser handles multiple/comma max-widths, min-width only, no-space, uppercase property/unit, nested @media, @supports nesting, 'not all'; comment inside prelude throws (acceptable). Two silent-skip gaps (uppercase @MEDIA, '{' inside a prelude comment) filed as follow-ups. Test still ties Layout.css and Sidebar.css to DRAWER_MAX_WIDTH_PX. No smoke needed (test-only + whitespace)."
   }
 }
