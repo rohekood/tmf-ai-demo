@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff-followups review",
   "description": "Non-blocking findings from the review of coverage-100-bff-followups (PR #306, https://github.com/rohekood/tmf-ai-demo/pull/306).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:34:35Z",
@@ -37,5 +36,12 @@
     "pr_number": 377,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/377",
     "pushed_at": "2026-12-21T14:34:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:40:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/377",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race tests (-count=3) on debug consumer and cmd/server clean; full BFF suite 100% with broker tests run; fmt/vet/lint/standalone modules pass. Startup with a down broker already failed fatally before this PR (RPC client connect); loss exits after a 5s graceful server.Shutdown; compose has restart: unless-stopped; chart has no probes (default restartPolicy Always, backoff caps at 5min). Smoke with compose not run. Findings filed in coverage-100-bff-followups-followups-followups."
   }
 }
