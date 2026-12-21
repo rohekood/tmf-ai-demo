@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-to-cash-scope review",
   "description": "Non-blocking findings from the review of PR #256 (https://github.com/rohekood/tmf-ai-demo/pull/256), parent task gap-025-order-to-cash-scope.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docs/, task/",
   "depends_on": [
@@ -21,11 +21,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-order-to-cash-scope-followups",
     "pr_number": 261,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/261",
     "pushed_at": "2026-12-21T09:42:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:44:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/261",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All 19 gap-025-* service tasks got the smoke item (identical wording, matches smoke.when for HTTP/RabbitMQ contracts); ANALYSIS.md now says five areas, matching ANALYSIS_BROADBAND s.1.1 (5 rows); only the second decision's rationale changed in the done file, M4/M5/M6 counts 6/7/6 verified; validator clean. Docs/board only: coverage and smoke not applicable."
   }
 }
