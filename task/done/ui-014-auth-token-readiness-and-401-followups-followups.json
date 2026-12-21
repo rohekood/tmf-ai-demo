@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, lint, lint:classes, build pass; dist grep empty; merge state CLEAN. timedOut is cleared by markAuthReady, which every settled AuthTokenSync effect run calls (logout, login, refresh), so a stale flag cannot outlive the provider settling. returnTo.ts diff is comment-only. Three non-blocking follow-ups recorded."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:34:03Z",
+    "verdict": "merge",
+    "notes": "Read client.ts and AuthTokenSync.tsx: markAuthReady (clears timedOut) runs at the end of every non-cancelled settled effect run (authenticated, anonymous, token failure); cancelled runs are followed by a rerun. returnTo.ts diff is comment-only. Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, lint, lint:classes, build pass, dist grep empty. No go.work.sum, root yarn.lock or humanMergePaths in diff. Board validator clean."
   }
 }
