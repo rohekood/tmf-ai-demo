@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Probes render only with probes.enabled=true; Chart.lock valid; gitops values do not enable probes; no follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:54:15Z",
+    "verdict": "merge",
+    "notes": "Read full diff. helm dependency build + helm template on tmf-platform (scratch copy, removed): default values render no bff probes (only the 3 other deployments keep theirs); probes.enabled=true adds bff startup/liveness/readiness. helm lint bff and tmf-platform pass. git merge-tree with origin/main clean. No go.work.sum, no humanMergePaths in diff. Board validator: no violations."
   }
 }
