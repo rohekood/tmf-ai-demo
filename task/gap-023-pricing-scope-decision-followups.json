@@ -17,5 +17,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-pricing-scope-decision-followups",
+    "pr_number": 260,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/260",
+    "pushed_at": "2026-12-21T09:42:12Z"
+  }
 }
