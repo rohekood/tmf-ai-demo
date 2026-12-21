@@ -83,5 +83,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Contract traced: saga outbox publishes cmd.payment.transaction.authorize {sagaId,amount,token} to ex.domain.order; q.mock.billing is bound to that key in scripts/rabbitmq/definitions.json; mock replies evt.payment.transaction.authorized/declined {sagaId} on the same exchange; q.pocv.saga binds '#' and the handler dispatches on those keys and parses sagaId. Compose service matches mock-inventory (restart, env, depends_on rabbitmq healthy; neither has a healthcheck). Smoke script run by reviewer against a compose-built mock-billing: both paths ok, throwaway queue removed, rc 0. docker compose config ok; default pocv image entrypoint unchanged (./server). pocv 100% coverage, fmt/vet/lint, modules-standalone, pkg rabbitmq tests pass; board validator clean. shellcheck not installed (not run)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:01:33Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (clean, no conflicts; includes #311 demo-ui-dev). docker compose config ok with and without --profile dev-auth; pocv go test -race -cover 100% all packages; check-modules-standalone ok; pkg rabbitmq TestDefinitions/TestConsumerScanner ok. Skimmed full diff and smoke script (guest/guest local defaults only, EXIT cleanup trap, set -euo pipefail); compose smoke not re-run by design. No go.work.sum or humanMergePaths in diff; board validator clean."
   }
 }
