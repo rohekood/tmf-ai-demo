@@ -1,0 +1,91 @@
+{
+  "title": "Raise services/product-catalog-management test coverage to 100%",
+  "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/product-catalog-management measured 76.3% (1 failing test needs Postgres container) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "skill": "go-test-coverage-validation",
+  "depends_on": [
+    "go-format-lint-baseline"
+  ],
+  "checklist": [
+    {
+      "step": "Re-measure with a container runtime available",
+      "done": true
+    },
+    {
+      "step": "Add tests until go tool cover reports 100.0% total",
+      "done": true
+    },
+    {
+      "step": "No coverage exclusions without a recorded decision",
+      "done": true
+    },
+    {
+      "step": "Lint/vet still clean",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/main.go: main() is now a thin wrapper (signal.NotifyContext + exit(1) on error) around run(ctx, logger) error, which returns wrapped errors instead of calling os.Exit at each step. Package-level seams (exit, dialRabbit, rabbitRetryDelay, migrationsSource, newSharedPublisher, newConsumer) default to the real implementations; env defaults moved to getenvDefault. Tests drive run() against real Postgres and RabbitMQ containers and use the seams only to reach failure paths a healthy broker cannot produce (nth consumer fails, Subscribe refused, publisher creation fails, dial retries).",
+      "rationale": "Same pattern as coverage-100-pkg (injected dialer, no exclusions). Rejected: excluding cmd/main.go from coverage, or subprocess crash tests (os.Args re-exec) which cannot be counted by go tool cover. Shutdown now follows ctx.Done instead of a raw signal channel; behaviour is unchanged (SIGTERM/SIGINT still cancel and run the defers)."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "publisher.NewRabbitMQPublisher no longer returns an error (it never could); main and all test callers updated.",
+      "rationale": "The error branch in main was unreachable dead code. Removing it is preferred over a seam only to cover it."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "outbox_publisher.saveEvent: json.Marshal of the map[string]string headers no longer checks an error that cannot occur (headerBytes, _ := ...).",
+      "rationale": "A map[string]string always marshals; the branch was unreachable. The payload Marshal error path stays and is tested with a NaN price."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "gorm.Open in cmd/main.go now sets TranslateError: true (test DB in repository/main_test.go mirrors it).",
+      "rationale": "The repositories map gorm.ErrDuplicatedKey to domain.ErrAlreadyExists, but without TranslateError gorm never returns that error, so the mapping was dead in production and duplicate creates surfaced raw Postgres errors. Enabling it makes the intended contract real and testable. Rejected: leaving production as is and only testing with a translating DB (would hide that the branch is unreachable in prod). Callers only propagate the error, so no consumer depends on the raw text."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Worker tests: added export_test.go exposing ProcessBatch, and runWorkerFor so existing tests wait for Start to return; cleanOutbox truncates outbox_events around tests.",
+      "rationale": "Leftover Start goroutines from earlier tests consumed events of later tests (flaky mock failures). ProcessBatch avoids 1s ticker sleeps. No production code touched for this."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No coverage exclusions were added.",
+      "rationale": "All gaps closed with tests or by deleting dead code (see decisions above)."
+    },
+    {
+      "timestamp": "2026-12-21T10:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer seam is named newConsumerFunc.",
+      "rationale": "pkg/rabbitmq TestDefinitionsMatchConsumerTopology scans for NewConsumer, NewConsumerWithConnection or newConsumerFunc call names (coordinator note); verified it passes."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-product-catalog-management",
+    "pr_number": 288,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/288",
+    "pushed_at": "2026-12-21T10:56:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:08:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/288",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests pass, coverage 100.0% in all packages, gofmt/vet/golangci-lint clean, check-modules-standalone ok, pkg TestDefinitions passes (newConsumerFunc detected), no go.work.sum in diff. TranslateError only changes error text (no code matches raw pg errors; service is RabbitMQ-only, no HTTP/409 mapping; ErrAlreadyExists unreachable via API since IDs are server UUIDs and there are no unique constraints beyond PK). No visible surface, no smoke run. Repos ignore use-case transactions (GetTx unused): filed as catalog-repos-honour-transactions. Other findings in coverage-100-product-catalog-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:12:20Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 1e8bd5c: go test -cover ./... in services/product-catalog-management 100.0% in every package (no retries needed); pkg rabbitmq TestDefinitions passes. Skimmed full diff incl. cmd/main.go (run/main split, seams, defers preserved, exit after stop). No go.work.sum in diff. Board validator clean. Follow-up tasks catalog-repos-honour-transactions and the followups file are well formed and cover the review's non-blocking findings."
+  }
+}

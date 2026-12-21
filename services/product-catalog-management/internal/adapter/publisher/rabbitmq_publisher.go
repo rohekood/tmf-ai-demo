@@ -14,11 +14,11 @@ type RabbitMQPublisher struct {
 	exchangeName string
 }
 
-func NewRabbitMQPublisher(publisher rabbitmq.Publisher, exchangeName string) (*RabbitMQPublisher, error) {
+func NewRabbitMQPublisher(publisher rabbitmq.Publisher, exchangeName string) *RabbitMQPublisher {
 	return &RabbitMQPublisher{
 		publisher:    publisher,
 		exchangeName: exchangeName,
-	}, nil
+	}
 }
 
 func (p *RabbitMQPublisher) PublishCatalogCreated(ctx context.Context, event domain.CatalogCreatedEvent) error {

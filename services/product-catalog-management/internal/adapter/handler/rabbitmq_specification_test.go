@@ -28,7 +28,7 @@ func TestRabbitMQHandler_CreateProductSpecification(t *testing.T) {
 
 	sharedPub, err := rabbitmq.NewPublisherWithConnection(rabbitConn)
 	require.NoError(t, err)
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})

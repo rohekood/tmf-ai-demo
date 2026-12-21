@@ -30,7 +30,7 @@ func TestRabbitMQHandler_CreateCatalog(t *testing.T) {
 	err = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	require.NoError(t, err)
 
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})

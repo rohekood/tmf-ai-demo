@@ -26,7 +26,7 @@ func TestRabbitMQHandler_Spec_CRUD(t *testing.T) {
 	err = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	require.NoError(t, err)
 
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	createUC := specification.NewCreateProductSpecification(repo, pub, &repository.NoOpTransactionManager{})
@@ -114,7 +114,7 @@ func TestRabbitMQHandler_Spec_Errors(t *testing.T) {
 	repo := repository.NewProductSpecificationRepo(sharedDB)
 	sharedPub, _ := rabbitmq.NewPublisherWithConnection(rabbitConn)
 	_ = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
-	pub, _ := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 
 	createUC := specification.NewCreateProductSpecification(repo, pub, &repository.NoOpTransactionManager{})
 	updateUC := specification.NewUpdateProductSpecificationUseCase(repo, pub, &repository.NoOpTransactionManager{})

@@ -38,8 +38,9 @@ func (m *MockRabbitMQPublisher) Close() error {
 }
 
 func TestOutboxWorker_ProcessEvent(t *testing.T) {
+	cleanOutbox(t)
 	mockPub := new(MockRabbitMQPublisher)
-	rabbitPub, _ := publisher.NewRabbitMQPublisher(mockPub, "test_exchange")
+	rabbitPub := publisher.NewRabbitMQPublisher(mockPub, "test_exchange")
 
 	w := worker.NewOutboxWorker(sharedDB, rabbitPub)
 
@@ -66,8 +67,7 @@ func TestOutboxWorker_ProcessEvent(t *testing.T) {
 	ctxTimeout, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	go w.Start(ctxTimeout)
-	time.Sleep(1500 * time.Millisecond)
+	runWorkerFor(ctxTimeout, w, 1500*time.Millisecond)
 
 	// Check DB status
 	var updatedEvent repository.OutboxEventModel
@@ -79,8 +79,9 @@ func TestOutboxWorker_ProcessEvent(t *testing.T) {
 }
 
 func TestOutboxWorker_ProcessEvent_Errors(t *testing.T) {
+	cleanOutbox(t)
 	mockPub := new(MockRabbitMQPublisher)
-	rabbitPub, _ := publisher.NewRabbitMQPublisher(mockPub, "test_exchange")
+	rabbitPub := publisher.NewRabbitMQPublisher(mockPub, "test_exchange")
 
 	w := worker.NewOutboxWorker(sharedDB, rabbitPub)
 
@@ -109,8 +110,7 @@ func TestOutboxWorker_ProcessEvent_Errors(t *testing.T) {
 	ctxTimeout, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	go w.Start(ctxTimeout)
-	time.Sleep(1500 * time.Millisecond)
+	runWorkerFor(ctxTimeout, w, 1500*time.Millisecond)
 
 	var invalidHdrEvent repository.OutboxEventModel
 	sharedDB.First(&invalidHdrEvent, "id = ?", eventInvalidHeaders.ID)
@@ -121,4 +121,18 @@ func TestOutboxWorker_ProcessEvent_Errors(t *testing.T) {
 	assert.Equal(t, repository.StatusFailed, failEvent.Status)
 
 	mockPub.AssertExpectations(t)
+}
+
+// runWorkerFor runs the worker, lets it poll for d, then stops it and waits until Start has
+// returned so no background poller outlives the test and consumes another test's events.
+func runWorkerFor(ctx context.Context, w *worker.OutboxWorker, d time.Duration) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.Start(ctx)
+	}()
+	time.Sleep(d)
+	cancel()
+	<-done
 }
