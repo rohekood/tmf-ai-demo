@@ -58,6 +58,7 @@ func TestMain(m *testing.M) {
 		&repository.CategoryModel{},
 		&repository.ProductSpecificationModel{},
 		&repository.ProductOfferingModel{},
+		&repository.OutboxEventModel{},
 	)
 	if err != nil {
 		log.Fatalf("failed to migrate database: %v", err)

@@ -14,7 +14,7 @@
     },
     {
       "step": "internal/adapter/worker/main_test.go opens gorm without TranslateError while production and repository tests do; align for consistency",
-      "done": false
+      "done": true
     },
     {
       "step": "create_*.go use cases carry a duplicated '// 3. Persist' comment line",

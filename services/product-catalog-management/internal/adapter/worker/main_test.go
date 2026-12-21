@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 	sharedConn = connStr
 
 	// 2. Connect to DB
-	sharedDB, err = gorm.Open(gormPostgres.Open(connStr), &gorm.Config{})
+	sharedDB, err = gorm.Open(gormPostgres.Open(connStr), &gorm.Config{TranslateError: true})
 	if err != nil {
 		log.Fatalf("failed to connect to postgres: %v", err)
 	}

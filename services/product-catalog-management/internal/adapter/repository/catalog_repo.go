@@ -19,7 +19,7 @@ func NewCatalogRepo(db *gorm.DB) ports.CatalogRepository {
 
 func (r *CatalogRepo) Create(ctx context.Context, catalog *domain.Catalog) error {
 	model := FromDomainCatalog(catalog)
-	if err := r.db.WithContext(ctx).Create(model).Error; err != nil {
+	if err := GetTx(ctx, r.db).Create(model).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return domain.ErrAlreadyExists
 		}
@@ -30,7 +30,7 @@ func (r *CatalogRepo) Create(ctx context.Context, catalog *domain.Catalog) error
 
 func (r *CatalogRepo) Get(ctx context.Context, id string) (*domain.Catalog, error) {
 	var model CatalogModel
-	if err := r.db.WithContext(ctx).First(&model, "id = ?", id).Error; err != nil {
+	if err := GetTx(ctx, r.db).First(&model, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrNotFound
 		}
@@ -41,7 +41,7 @@ func (r *CatalogRepo) Get(ctx context.Context, id string) (*domain.Catalog, erro
 
 func (r *CatalogRepo) List(ctx context.Context, filters map[string]any) ([]*domain.Catalog, error) {
 	var models []CatalogModel
-	query := r.db.WithContext(ctx)
+	query := GetTx(ctx, r.db)
 
 	// Apply filters (basic implementation)
 	if name, ok := filters["name"]; ok {
@@ -61,7 +61,7 @@ func (r *CatalogRepo) List(ctx context.Context, filters map[string]any) ([]*doma
 
 func (r *CatalogRepo) Update(ctx context.Context, catalog *domain.Catalog) error {
 	model := FromDomainCatalog(catalog)
-	result := r.db.WithContext(ctx).Model(&CatalogModel{}).Where("id = ?", catalog.ID).Updates(model)
+	result := GetTx(ctx, r.db).Model(&CatalogModel{}).Where("id = ?", catalog.ID).Updates(model)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -72,7 +72,7 @@ func (r *CatalogRepo) Update(ctx context.Context, catalog *domain.Catalog) error
 }
 
 func (r *CatalogRepo) Delete(ctx context.Context, id string) error {
-	result := r.db.WithContext(ctx).Delete(&CatalogModel{}, "id = ?", id)
+	result := GetTx(ctx, r.db).Delete(&CatalogModel{}, "id = ?", id)
 	if result.Error != nil {
 		return result.Error
 	}

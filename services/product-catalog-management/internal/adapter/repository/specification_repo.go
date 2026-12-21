@@ -19,7 +19,7 @@ func NewProductSpecificationRepo(db *gorm.DB) ports.ProductSpecificationReposito
 
 func (r *ProductSpecificationRepo) Create(ctx context.Context, spec *domain.ProductSpecification) error {
 	model := FromDomainSpecification(spec)
-	if err := r.db.WithContext(ctx).Create(model).Error; err != nil {
+	if err := GetTx(ctx, r.db).Create(model).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return domain.ErrAlreadyExists
 		}
@@ -30,7 +30,7 @@ func (r *ProductSpecificationRepo) Create(ctx context.Context, spec *domain.Prod
 
 func (r *ProductSpecificationRepo) Get(ctx context.Context, id string) (*domain.ProductSpecification, error) {
 	var model ProductSpecificationModel
-	if err := r.db.WithContext(ctx).First(&model, "id = ?", id).Error; err != nil {
+	if err := GetTx(ctx, r.db).First(&model, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrNotFound
 		}
@@ -41,7 +41,7 @@ func (r *ProductSpecificationRepo) Get(ctx context.Context, id string) (*domain.
 
 func (r *ProductSpecificationRepo) List(ctx context.Context, filters map[string]any) ([]*domain.ProductSpecification, error) {
 	var models []ProductSpecificationModel
-	query := r.db.WithContext(ctx)
+	query := GetTx(ctx, r.db)
 
 	if name, ok := filters["name"]; ok {
 		query = query.Where("name LIKE ?", name)
@@ -60,7 +60,7 @@ func (r *ProductSpecificationRepo) List(ctx context.Context, filters map[string]
 
 func (r *ProductSpecificationRepo) Update(ctx context.Context, spec *domain.ProductSpecification) error {
 	model := FromDomainSpecification(spec)
-	result := r.db.WithContext(ctx).Model(&ProductSpecificationModel{}).Where("id = ?", spec.ID).Updates(model)
+	result := GetTx(ctx, r.db).Model(&ProductSpecificationModel{}).Where("id = ?", spec.ID).Updates(model)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -71,7 +71,7 @@ func (r *ProductSpecificationRepo) Update(ctx context.Context, spec *domain.Prod
 }
 
 func (r *ProductSpecificationRepo) Delete(ctx context.Context, id string) error {
-	result := r.db.WithContext(ctx).Delete(&ProductSpecificationModel{}, "id = ?", id)
+	result := GetTx(ctx, r.db).Delete(&ProductSpecificationModel{}, "id = ?", id)
 	if result.Error != nil {
 		return result.Error
 	}

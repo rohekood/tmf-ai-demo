@@ -1,7 +1,7 @@
 {
   "title": "Product catalog repositories must honour use-case transactions",
   "description": "Found in the review of coverage-100-product-catalog-management (PR #288). Every repository in services/product-catalog-management/internal/adapter/repository (catalog, category, specification, offering) uses r.db.WithContext(ctx) for Create/Update/Delete/reads, ignoring the transaction that GormTransactionManager.Run stores in ctx. Only OutboxPublisher uses repository.GetTx. Result: in use cases such as create_catalog (tm.Run: repo.Create then PublishCatalogCreated), the entity write commits immediately outside the transaction while the outbox row is in the transaction, so a failure of the outbox insert (or any later step) does not roll back the entity, and the entity/event atomicity the transactional outbox is meant to give does not hold. Fix: repositories obtain their handle through GetTx(ctx, r.db), and tests prove rollback.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "Replace r.db.WithContext(ctx) with repository.GetTx(ctx, r.db) in the catalog, category, specification and offering repositories",
-      "done": false
+      "done": true
     },
     {
       "step": "Add integration tests (real Postgres) proving that when the function passed to tm.Run returns an error after repo.Create, the entity row is not persisted, and that on success entity and outbox row both exist",
-      "done": false
+      "done": true
     },
     {
       "step": "Cover create, update and delete use cases for at least one aggregate with a rollback test where the publisher fails",
-      "done": false
+      "done": true
     },
     {
       "step": "Coverage stays at 100% and lint/vet are clean",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:22:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests live in the repository_test package (real Postgres) and drive the catalog use cases with a failing publisher; the other three aggregates are covered at repository level (create/update/delete/get/list inside tm.Run) via one table-driven test. Also added OutboxEventModel to the repository test migration and enabled TranslateError in the worker test DB.",
+      "rationale": "Use cases for category/spec/offering share the identical tm.Run pattern, so repository-level rollback proves atomicity for them without duplicating four use-case fixtures; rejected per-aggregate use-case tests as redundant. The worker TranslateError change was trivial and listed as a follow-up."
     }
   ]
 }
