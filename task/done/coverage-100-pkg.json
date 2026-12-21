@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg tests run with -race -count=3 against real RabbitMQ testcontainers: all pass, 100.0% of statements, no flakiness. Build, vet, golangci-lint (0 issues) clean across all 9 modules; gofmt clean. Exported API of pkg/rabbitmq unchanged (go doc -all identical vs 4b01cf4); export_test.go is _test-only. Production changes verified: dial field defaults to amqp.Dial, NewPublisher delegates, Consumer.Close joins channel and conn errors and only closes a conn when ownsConn (no double close). No coverage-ignore comments or build tags. main has no pkg/ changes since base. Non-blocking findings filed in coverage-100-pkg-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:03:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran cd pkg && go test -race with coverage against real RabbitMQ testcontainers: pass, 100.0% of statements. Built and vetted all 9 go.work modules: clean. Read production diff (Consumer.Close joins channel and conn errors and closes only an owned conn; RPCClient.dial defaults to amqp.Dial; newPublisher delegates): correct. go doc -all ./rabbitmq identical to origin/main. Spot-checked consumer tests (timeout deadline, handler-error nack, close releases owned conn): meaningful assertions. validate_tasks.py clean. GitHub checks green, merge-tree with origin/main clean. Two sleep/leak follow-ups filed and non-blocking."
   }
 }
