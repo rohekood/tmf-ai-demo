@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -24,6 +27,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormLogger "gorm.io/gorm/logger"
 
 	"tmf/pkg/rabbitmq"
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
@@ -407,6 +411,12 @@ func TestRun_StalledOutboxPublishDoesNotHangShutdown(t *testing.T) {
 	t.Cleanup(func() { outboxStopTimeout = oldTimeout })
 
 	pub := &stalledPublisher{started: make(chan struct{}), release: make(chan struct{})}
+	// Cleanups run last-in-first-out: release the stalled publish, then wait for the
+	// abandoned outbox worker to log its stop, so a worker that never exits is caught.
+	t.Cleanup(func() {
+		assert.Eventually(t, func() bool { return strings.Contains(logs.String(), "Stopping Outbox Worker") },
+			10*time.Second, 20*time.Millisecond, "the abandoned outbox worker did not exit after the publish was released")
+	})
 	t.Cleanup(func() { close(pub.release) })
 
 	d := newDeps(t)
@@ -475,4 +485,145 @@ func TestRun_ConnectionCloseFailureIsLogged(t *testing.T) {
 	defer cancel()
 	require.NoError(t, d.run(ctx))
 	assert.Contains(t, logs.String(), "Failed to close RabbitMQ connection")
+}
+
+// stallProxy forwards TCP between a client and the broker until freeze is called, after which
+// it stops reading from the client so the client's writes fill the socket buffers and block
+// like a publish stuck in a TCP write.
+type stallProxy struct {
+	ln     net.Listener
+	target string
+	frozen chan struct{}
+	once   sync.Once
+	mu     sync.Mutex
+	conns  []net.Conn
+}
+
+func newStallProxy(t *testing.T, target string) *stallProxy {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	p := &stallProxy{ln: ln, target: target, frozen: make(chan struct{})}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = c.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, c, up)
+			p.mu.Unlock()
+			go func() { _, _ = io.Copy(c, up) }()
+			go func() {
+				buf := make([]byte, 4096)
+				for {
+					select {
+					case <-p.frozen:
+						return
+					default:
+					}
+					_ = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+					n, err := c.Read(buf)
+					if n > 0 {
+						if _, werr := up.Write(buf[:n]); werr != nil {
+							return
+						}
+					}
+					if err != nil {
+						var ne net.Error
+						if errors.As(err, &ne) && ne.Timeout() {
+							continue
+						}
+						return
+					}
+				}
+			}()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for _, c := range p.conns {
+			_ = c.Close()
+		}
+	})
+	return p
+}
+
+func (p *stallProxy) freeze() { p.once.Do(func() { close(p.frozen) }) }
+
+// freezingPublisher is the real publisher; its first Publish freezes the proxy so the write
+// stalls while holding the publisher's mutex.
+type freezingPublisher struct {
+	rabbitmq.Publisher
+	proxy   *stallProxy
+	started chan struct{}
+}
+
+func (p *freezingPublisher) Publish(ctx context.Context, exchange, routingKey string, body any) error {
+	p.proxy.freeze()
+	close(p.started)
+	return p.Publisher.Publish(ctx, exchange, routingKey, body)
+}
+
+// The real publisher's Close must not deadlock behind a Publish that is stalled in a TCP
+// write while holding the publisher mutex: run still returns (the close fails on the socket
+// deadline and is logged).
+func TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex(t *testing.T) {
+	logs := captureDefaultLogs(t)
+
+	u, err := url.Parse(rabbitURL)
+	require.NoError(t, err)
+	proxy := newStallProxy(t, u.Host)
+	proxyURL := *u
+	proxyURL.Host = proxy.ln.Addr().String()
+
+	pub := &freezingPublisher{proxy: proxy, started: make(chan struct{})}
+
+	d := newDeps(t)
+	d.env["RABBITMQ_URL"] = proxyURL.String()
+	d.publisher = func(conn *amqp.Connection) (rabbitmq.Publisher, error) {
+		real, err := rabbitmq.NewPublisherWithConnection(conn)
+		pub.Publisher = real
+		return pub, err
+	}
+	// A payload far larger than the socket buffers, so the write blocks once the proxy stops reading.
+	big := strings.Repeat("x", 16<<20)
+	d.dbDial = func(dsn string) (*gorm.DB, error) {
+		// Silent: the default logger would print the whole payload.
+		db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{Logger: gormLogger.Discard})
+		if err != nil {
+			return nil, err
+		}
+		err = db.Exec(`INSERT INTO outbox_events (id, routing_key, payload) VALUES (gen_random_uuid(), 'customer.test', ?::jsonb)`,
+			`{"d":"`+big+`"}`).Error
+		return db, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- d.run(ctx) }()
+	select {
+	case <-pub.started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox worker never published")
+	}
+	time.Sleep(500 * time.Millisecond) // let the write fill the buffers and block
+	cancel()
+
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run hung closing the real publisher behind a stalled publish")
+	}
+	// The close gave up on the stalled write (socket deadline) instead of waiting for it.
+	assert.Contains(t, logs.String(), "Failed to close publisher")
 }

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups-followups review",
   "description": "Non-blocking findings from the review of PR #340 (https://github.com/rohekood/tmf-ai-demo/pull/340), parent task coverage-100-customer-management-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "customer-management TestRun_StalledOutboxPublishDoesNotHangShutdown uses a mock publisher, so it does not exercise the real rabbitPublisher.Close() path while a Publish holds its mutex and is stalled. Add a test (or a comment) confirming shutdown after the timeout also completes with the real publisher/connection close.",
-      "done": false
+      "done": true
     },
     {
       "step": "After the outbox wait times out, the abandoned worker goroutine is never confirmed to exit once the stall is released. Have the stalled-publish test wait for the goroutine to finish after close(pub.release) (cleanup ordering) so a leaked goroutine would be caught.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:10:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed rabbitPublisher.Close() in pkg/rabbitmq to call conn.CloseDeadline(2s) instead of ch.Close() then conn.Close(); tested via a TCP proxy that stops reading so a 16MB real publish stalls holding the mutex.",
+      "rationale": "A new test showed the old Close hung >30s: the graceful channel close queues behind the stalled write's connection write lock. CloseDeadline sets a socket deadline that fails the stalled write. Rejected taking p.mu in Close (would deadlock by construction) and a mock-only comment (does not prove it). The first item's test asserts the 'Failed to close publisher' i/o timeout log, since the real Publish also honours context cancel and so the outbox wait itself does not time out in that scenario."
+    },
+    {
+      "timestamp": "2026-12-21T14:10:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Abandoned-worker exit is confirmed by waiting (assert.Eventually in a cleanup registered before the release cleanup, so it runs after close(pub.release)) for the 'Stopping Outbox Worker' log line.",
+      "rationale": "The worker goroutine is local to run; its stop log is the observable exit signal. Rejected exporting a handle from run to avoid changing production code."
     }
   ]
 }
