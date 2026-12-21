@@ -46,7 +46,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T00:47:20Z",
@@ -84,5 +84,11 @@
       "decision": "CategoryListPage adopts only the relocated EmptyState; it does not adopt SearchBar, DataTable or useListSearch, and keeps its own loading/error text and h1.page-title header.",
       "rationale": "It is a tree with no search or table; its loading/error wording differs ('Error loading categories.') and aligning it is the state-cards / page-header follow-up decision, not list-scaffold scope. Rejected: LoadingState/ErrorState there (changes copy, out of scope)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-list-scaffold",
+    "pr_number": 252,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/252",
+    "pushed_at": "2026-12-21T00:47:51Z"
+  }
 }
