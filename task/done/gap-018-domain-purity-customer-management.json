@@ -1,7 +1,7 @@
 {
   "title": "Remove gorm tags and infrastructure imports from the customer-management domain",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/customer-management/internal/domain/{customer,outbox}.go carry gorm tags. customer.go also imports gorm.io/gorm and tmf/pkg/rabbitmq (:9,11); the pkg/rabbitmq import is item 1 of go-format-lint-baseline-followups and is not repeated here, so this task starts after it. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/customer-management",
   "skill": "service-architecture-review",
@@ -69,11 +69,17 @@
       "rationale": "Keeps 100% coverage without testing removed code."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-018-domain-purity-customer-management",
     "pr_number": 322,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/322",
     "pushed_at": "2026-12-21T12:57:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:03:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/322",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Characterisation tests pass on pre-refactor commit f242db0 and on head. Coverage 100% every package (-race), gofmt/vet/golangci-lint clean, check-modules-standalone ok, pkg/rabbitmq tests ok. Ids generated in every child-insert path (CreateCustomer cascade, Patch Replace via mappers, AddInteraction); outbox had no hook. Patch wrong-type now errors before the delete (previously failed in gorm Replace after delete, rolled back by the tx); handler always supplies the matching domain slice types. Follow-ups filed in gap-018-domain-purity-customer-management-followups."
   }
 }
