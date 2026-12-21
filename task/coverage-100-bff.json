@@ -70,5 +70,11 @@
       "rationale": "Fixed by driving the hub only through its channels and proving registration via an in-order broadcast. go test -race passes."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/coverage-100-bff",
+    "pr_number": 299,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/299",
+    "pushed_at": "2026-12-21T11:50:19Z"
+  }
 }
