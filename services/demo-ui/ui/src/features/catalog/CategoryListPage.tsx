@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Eye, Edit, Trash2, ChevronRight, ChevronDown, FolderTree } from 'lucide-react';
-import { EmptyState } from '../../design-system/components/common/EmptyState';
+import { EmptyState } from '../../components/state/EmptyState';
 import { useCategories, useDeleteCategory } from './api';
 import type { Category } from './types';
 import './CategoryListPage.css';

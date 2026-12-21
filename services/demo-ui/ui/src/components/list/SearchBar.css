@@ -1,0 +1,40 @@
+.search-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    /* Allow the action button / extra controls to wrap below the input on
+       narrow screens instead of squeezing the input to nothing. */
+    flex-wrap: wrap;
+}
+
+/* The form only groups the input and submit button; its children lay out in
+   the search bar's flex row. */
+.search-bar-form {
+    display: contents;
+}
+
+.search-icon {
+    color: #64748b;
+    flex-shrink: 0;
+}
+
+.search-input {
+    /* min-width: 0 lets the input shrink within the flex row; flex-basis keeps
+       it usably wide (and forces wrapping rather than collapsing on mobile). */
+    flex: 1 1 12rem;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    color: #f8fafc;
+    font-size: 0.9375rem;
+    padding: 0;
+}
+
+.search-input:focus {
+    outline: none;
+}
+
+.search-input::placeholder {
+    color: #64748b;
+}

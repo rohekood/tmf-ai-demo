@@ -1,6 +1,7 @@
 import type { DebugFilterState } from '../types';
 import { Search, Filter, Ban } from 'lucide-react';
 import './DebugFilters.css';
+import '../../../components/list/SearchBar.css'; // .search-icon
 
 interface DebugFiltersProps {
     filter: DebugFilterState;

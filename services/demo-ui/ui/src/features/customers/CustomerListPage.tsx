@@ -1,49 +1,37 @@
 import { useState, useMemo, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
     getCoreRowModel,
     getSortedRowModel,
-    flexRender,
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
-import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, ExternalLink, UserPlus } from 'lucide-react';
-import { EmptyState } from '../../design-system/components/common/EmptyState';
+import { Plus, Eye, Edit, Trash2, ExternalLink, UserPlus } from 'lucide-react';
+import { EmptyState } from '../../components/state/EmptyState';
 import { useCustomers, useDeleteCustomer } from './api';
 import type { Customer } from './types';
-import '../parties/PartyListPage.css'; // Reuse party list styles
 import './CustomerListPage.css';
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
-import { LoadingState } from '../../components/state/LoadingState';
-import { ErrorState } from '../../components/state/ErrorState';
+import { SearchBar } from '../../components/list/SearchBar';
+import { DataTable } from '../../components/list/DataTable';
+import { useListSearch } from '../../hooks/useListSearch';
 
 const columnHelper = createColumnHelper<Customer>();
 
 export default function CustomerListPage() {
-    const [searchParams, setSearchParams] = useSearchParams();
-    const [searchTerm, setSearchTerm] = useState('');
     const [sorting, setSorting] = useState<SortingState>([]);
 
-    const searchQuery = searchParams.get('q') || '';
+    const search = useListSearch({ urlParam: 'q' });
 
     const { data: customers = [], isLoading, error } = useCustomers(
-        searchQuery ? { search: searchQuery } : undefined
+        search.query ? { search: search.query } : undefined
     );
 
     const deleteMutation = useDeleteCustomer();
-
-    const handleSearch = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (searchTerm) {
-            setSearchParams({ q: searchTerm });
-        } else {
-            setSearchParams({});
-        }
-    };
 
     const handleDelete = useCallback((id: string, name: string) => {
         if (confirm(`Are you sure you want to delete customer "${name}"?`)) {
@@ -134,75 +122,31 @@ export default function CustomerListPage() {
                 }
             />
 
-            <form className="search-bar card" onSubmit={handleSearch}>
-                <Search size={20} className="search-icon" />
-                <input
-                    type="text"
-                    placeholder="Search by name, status, or party reference..."
-                    className="search-input"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                />
-                <button type="submit" className="btn btn-secondary">
-                    Search
-                </button>
-            </form>
+            <SearchBar
+                value={search.term}
+                onChange={search.setTerm}
+                onSubmit={search.onSubmit}
+                placeholder="Search by name, status, or party reference..."
+            />
 
-            {error ? (
-                <ErrorState subject="customers" error={error} variant="card" />
-            ) : isLoading ? (
-                <LoadingState subject="customers" variant="card" />
-            ) : customers.length === 0 ? (
-                <EmptyState
-                    icon={<UserPlus size={48} />}
-                    title="No customers found."
-                    description="Onboard a customer to manage their relationships."
-                    action={
-                        <Link to="/customers/new" className="btn btn-primary">
-                            Onboard your first customer
-                        </Link>
-                    }
-                />
-            ) : (
-                <div className="card table-card">
-                    <table className="data-table">
-                        <thead>
-                            {table.getHeaderGroups().map((headerGroup) => (
-                                <tr key={headerGroup.id}>
-                                    {headerGroup.headers.map((header) => (
-                                        <th
-                                            key={header.id}
-                                            onClick={header.column.getToggleSortingHandler()}
-                                            className={header.column.getCanSort() ? 'sortable' : ''}
-                                            style={{ width: header.getSize() }}
-                                        >
-                                            <div className="th-content">
-                                                {flexRender(header.column.columnDef.header, header.getContext())}
-                                                {header.column.getIsSorted() === 'asc' && <ChevronUp size={14} />}
-                                                {header.column.getIsSorted() === 'desc' && <ChevronDown size={14} />}
-                                            </div>
-                                        </th>
-                                    ))}
-                                </tr>
-                            ))}
-                        </thead>
-                        <tbody>
-                            {table.getRowModel().rows.map((row) => (
-                                <tr key={row.id}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <td key={cell.id}>
-                                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    <div className="table-footer">
-                        <span className="table-count">{customers.length} customers</span>
-                    </div>
-                </div>
-            )}
+            <DataTable
+                table={table}
+                isLoading={isLoading}
+                error={error}
+                subject="customers"
+                empty={
+                    <EmptyState
+                        icon={<UserPlus size={48} />}
+                        title="No customers found."
+                        description="Onboard a customer to manage their relationships."
+                        action={
+                            <Link to="/customers/new" className="btn btn-primary">
+                                Onboard your first customer
+                            </Link>
+                        }
+                    />
+                }
+            />
         </div>
     );
 }

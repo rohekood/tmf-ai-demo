@@ -5,44 +5,37 @@ import {
     createColumnHelper,
     getCoreRowModel,
     getSortedRowModel,
-    flexRender,
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
-import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, ShoppingCart } from 'lucide-react';
-import { EmptyState } from '../../design-system/components/common/EmptyState';
+import { Plus, Eye, Edit, Trash2, ShoppingCart } from 'lucide-react';
+import { EmptyState } from '../../components/state/EmptyState';
 import { useOfferings, useDeleteOffering } from './api';
 import type { ProductOffering } from './types';
 import './SpecificationListPage.css'; // Reuse common catalog styles
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
-import { LoadingState } from '../../components/state/LoadingState';
-import { ErrorState } from '../../components/state/ErrorState';
+import { SearchBar } from '../../components/list/SearchBar';
+import { DataTable } from '../../components/list/DataTable';
+import { useListSearch } from '../../hooks/useListSearch';
 
 const columnHelper = createColumnHelper<ProductOffering>();
 
+const searchText = (item: ProductOffering) => [item.name, item.description];
+
 export default function OfferingListPage() {
-    const [searchTerm, setSearchTerm] = useState('');
     const [sorting, setSorting] = useState<SortingState>([]);
 
     const { data: offerings = [], isLoading, error } = useOfferings();
     const deleteMutation = useDeleteOffering();
+    const search = useListSearch({ items: offerings, getSearchText: searchText });
 
     const handleDelete = useCallback((id: string, name: string) => {
         if (confirm(`Are you sure you want to delete offering "${name}"?`)) {
             deleteMutation.mutate(id);
         }
     }, [deleteMutation]);
-
-    const filteredOfferings = useMemo(() => {
-        if (!searchTerm) return offerings;
-        const lowSearch = searchTerm.toLowerCase();
-        return offerings.filter(o =>
-            o.name.toLowerCase().includes(lowSearch) ||
-            o.description?.toLowerCase().includes(lowSearch)
-        );
-    }, [offerings, searchTerm]);
 
     const columns = useMemo(
         () => [
@@ -101,7 +94,7 @@ export default function OfferingListPage() {
     );
 
     const table = useReactTable({
-        data: filteredOfferings,
+        data: search.filtered,
         columns,
         state: { sorting },
         onSortingChange: setSorting,
@@ -122,73 +115,27 @@ export default function OfferingListPage() {
                 }
             />
 
-            <div className="search-bar card">
-                <Search size={20} className="search-icon" />
-                <input
-                    type="text"
-                    placeholder="Search by name or description..."
-                    className="search-input"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                />
-            </div>
+            <SearchBar value={search.term} onChange={search.setTerm} placeholder="Search by name or description..." />
 
-            {error ? (
-                <ErrorState subject="offerings" error={error} variant="card" />
-            ) : isLoading ? (
-                <LoadingState subject="offerings" variant="card" />
-            ) : filteredOfferings.length === 0 ? (
-                <EmptyState
-                    icon={<ShoppingCart size={48} />}
-                    title={searchTerm ? 'No offerings match your search.' : 'No product offerings found.'}
-                    action={
-                        !searchTerm ? (
-                            <Link to="/catalog/offerings/new" className="btn btn-primary">
-                                Create your first offering
-                            </Link>
-                        ) : undefined
-                    }
-                />
-            ) : (
-                <div className="card table-card">
-                    <table className="data-table">
-                        <thead>
-                            {table.getHeaderGroups().map((headerGroup) => (
-                                <tr key={headerGroup.id}>
-                                    {headerGroup.headers.map((header) => (
-                                        <th
-                                            key={header.id}
-                                            onClick={header.column.getToggleSortingHandler()}
-                                            className={header.column.getCanSort() ? 'sortable' : ''}
-                                            style={{ width: header.getSize() }}
-                                        >
-                                            <div className="th-content">
-                                                {flexRender(header.column.columnDef.header, header.getContext())}
-                                                {header.column.getIsSorted() === 'asc' && <ChevronUp size={14} />}
-                                                {header.column.getIsSorted() === 'desc' && <ChevronDown size={14} />}
-                                            </div>
-                                        </th>
-                                    ))}
-                                </tr>
-                            ))}
-                        </thead>
-                        <tbody>
-                            {table.getRowModel().rows.map((row) => (
-                                <tr key={row.id}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <td key={cell.id}>
-                                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    <div className="table-footer">
-                        <span className="table-count">{filteredOfferings.length} offerings</span>
-                    </div>
-                </div>
-            )}
+            <DataTable
+                table={table}
+                isLoading={isLoading}
+                error={error}
+                subject="offerings"
+                empty={
+                    <EmptyState
+                        icon={<ShoppingCart size={48} />}
+                        title={search.term ? 'No offerings match your search.' : 'No product offerings found.'}
+                        action={
+                            !search.term ? (
+                                <Link to="/catalog/offerings/new" className="btn btn-primary">
+                                    Create your first offering
+                                </Link>
+                            ) : undefined
+                }
+            />
+                }
+            />
         </div>
     );
 }

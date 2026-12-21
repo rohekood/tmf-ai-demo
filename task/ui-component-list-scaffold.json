@@ -1,7 +1,7 @@
 {
   "title": "Extract SearchBar and DataTable for the list pages",
   "description": "Five list pages repeat the search bar card, the error/loading/empty/table ladder and a useReactTable call (CatalogListPage.tsx:94-150, OfferingListPage.tsx:101-157, SpecificationListPage.tsx:108-164, CustomerListPage.tsx:113-171, PartyListPage.tsx:235-304); the scaffold CSS lives in PartyListPage.css (.search-bar:26, .data-table:67) (REUSABLE_COMPONENTS.md D3). Recommendation: SearchBar, DataTable (state ladder using LoadingState/ErrorState/EmptyState) and a useListSearch hook; support both client-side filtering and the `q` URL-param variant. CategoryListPage is a tree and only adopts what fits.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D3. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/list, services/demo-ui/ui/src/hooks, list pages in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -11,39 +11,78 @@
   "checklist": [
     {
       "step": "SearchBar, DataTable and useListSearch created; both search variants (client filter, `q` param) covered",
-      "done": false
+      "done": true
     },
     {
       "step": "Catalog, Offering, Specification, Customer and Party list pages migrated; scaffold CSS moved out of PartyListPage.css",
-      "done": false
+      "done": true
     },
     {
       "step": "CategoryListPage adoption decided and recorded in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
-      "done": false
+      "done": true
     },
     {
       "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T00:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "EmptyState moved from design-system/components/common to components/state (git mv with its CSS and test), API unchanged; imports in the 5 list pages, CategoryListPage and CartPage updated. Added Empty stories to State.stories.",
+      "rationale": "A design-system EmptyState already existed, so adding a second one would duplicate it; the DataTable state ladder needs error/loading/empty from one folder. Rejected: a new components/state EmptyState with card/page variants (two empty states, and would change CartPage/CategoryListPage visuals)."
+    },
+    {
+      "timestamp": "2026-12-21T00:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "DataTable takes an `empty` ReactNode slot and decides emptiness from table.getRowModel().rows; the page composes its own EmptyState (icon, search-aware title, CTA). Footer reads '<n> <subject>'.",
+      "rationale": "Empty copy and CTAs differ per page and by search state; a slot keeps DataTable generic. Rejected: emptyTitle/emptyAction props (re-implements EmptyState's API)."
+    },
+    {
+      "timestamp": "2026-12-21T00:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "useListSearch({items,getSearchText}) is the client filter (case-insensitive substring over declared fields, as before); useListSearch({urlParam:'q'}) is the URL variant (term typed locally, applied to the URL on submit via setSearchParams({q}) or {} when empty; input still starts empty, unchanged behaviour). One hook with both variants, as the task asks.",
+      "rationale": "Rejected: two hooks (task names a single useListSearch) and initialising the input from the URL (behaviour change)."
+    },
+    {
+      "timestamp": "2026-12-21T00:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "SearchBar: onSubmit present renders form+Search button (URL variant); children slot hosts Party's 'Show deleted' checkbox. Visual equivalence: Customer's form-as-card became div.card>form{display:contents}, Party's inline styles moved to .show-deleted in PartyListPage.css; the input gains aria-label = placeholder (not visible). Smoke screenshots show no visual difference.",
+      "rationale": "Needed one structure for both variants. Rejected: keeping per-page inline styles."
+    },
+    {
+      "timestamp": "2026-12-21T00:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Scaffold CSS moved: search-bar/icon/input to components/list/SearchBar.css, table-card/data-table/th-content/table-footer/table-count to components/list/DataTable.css, removed from PartyListPage.css. PartySelector (own clickable-row table, loading and empty copy) and debug DebugFilters (uses .search-icon) are not migrated; they now import the shared CSS explicitly instead of relying on PartyListPage.css being loaded. Remaining non-test use of the old class 'data-table' is PartySelector only.",
+      "rationale": "PartySelector rows are role=button with selection state and different empty/loading copy, which DataTable does not model; forcing it would widen the API. Rejected: migrating it here (follow-up candidate)."
+    },
+    {
+      "timestamp": "2026-12-21T00:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryListPage adopts only the relocated EmptyState; it does not adopt SearchBar, DataTable or useListSearch, and keeps its own loading/error text and h1.page-title header.",
+      "rationale": "It is a tree with no search or table; its loading/error wording differs ('Error loading categories.') and aligning it is the state-cards / page-header follow-up decision, not list-scaffold scope. Rejected: LoadingState/ErrorState there (changes copy, out of scope)."
     }
   ]
 }
