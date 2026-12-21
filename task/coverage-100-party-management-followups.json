@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:24:00Z",
@@ -31,5 +31,11 @@
       "decision": "Beyond m.closed, handleReconnect now takes the connection as a parameter instead of reading m.conn unlocked, and Connect refuses (errManagerClosed) once closed.",
       "rationale": "The goroutine's unlocked read of m.conn races with a later Connect replacing it, and a reconnect racing with Close could install and leak a fresh connection. Rejected: only locking the closed read, which leaves those two issues."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups",
+    "pr_number": 295,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/295",
+    "pushed_at": "2026-12-21T11:25:00Z"
+  }
 }
