@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:57:21Z",
@@ -41,5 +41,11 @@
       "decision": "Close now returns focus to the selected feed item at every width; opening still only moves focus into the pane at <=1024px.",
       "rationale": "The wide detail column is non-modal so selection must not steal focus, but Close removes the focused button and focus fell to BODY."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups",
+    "pr_number": 349,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/349",
+    "pushed_at": "2026-12-21T13:57:33Z"
+  }
 }
