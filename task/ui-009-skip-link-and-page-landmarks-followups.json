@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:19:51Z",
@@ -53,5 +53,11 @@
       "decision": "Extracted the API fixtures to src/test/fixtures/api.ts (apiFixture(url)) and load them with a dynamic import inside the hoisted vi.mock factory.",
       "rationale": "It stays simple (a move plus a 3-line lazy import); src/test/** is already excluded from coverage. Keeping them inline was rejected since the task asked for a shared helper."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups",
+    "pr_number": 303,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/303",
+    "pushed_at": "2026-12-21T12:19:58Z"
+  }
 }
