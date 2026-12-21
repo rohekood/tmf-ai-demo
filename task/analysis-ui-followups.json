@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:43:22Z",
@@ -29,5 +29,11 @@
       "decision": "Set vitest testTimeout and hookTimeout to 30000 ms; leave worker concurrency at default. Doc items 2 and 3 were already satisfied on main (UI_ANALYSIS.md section 0 has the 100% totals 1904/1537/769/1749; F1 cites .env.example files), so no doc change.",
       "rationale": "Timeouts only affect slow tests, never coverage thresholds. Reducing worker concurrency was rejected: it slows every run and does not help when the machine is loaded by other agents."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/analysis-ui-followups",
+    "pr_number": 264,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/264",
+    "pushed_at": "2026-12-21T09:43:31Z"
+  }
 }
