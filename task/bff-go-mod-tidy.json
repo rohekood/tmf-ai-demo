@@ -31,13 +31,19 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:42:52Z",
       "recorded_by": "task-worker",
       "decision": "Propose (for a human, .claude/ is a humanMergePaths path) adding a harness.json check {\"name\":\"modules-standalone\",\"run\":\"scripts/check-modules-standalone.sh\",\"blocking\":true}; CI wiring goes to follow-up task ci-modules-standalone-guard.",
       "rationale": "Edits under .claude/ and .github/workflows/ need a human merge, so this PR only adds the script under scripts/ and fixes bff. Rejected: editing harness.json here, which would break the human-merge rule."
+    },
+    {
+      "timestamp": "2026-12-21T09:49:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Made check-modules-standalone.sh fail closed: set -euo pipefail, capture `go list -m` output into a variable first (so its failure aborts), mapfile from it, fail on empty list; per-module failures still collected, exit 1 at end. go.work.sum is snapshotted and restored via an EXIT trap.",
+      "rationale": "mapfile < <(...) hides the producer's exit status, so capture-then-split was chosen. Rejected GOFLAGS=-mod=mod: it would change build semantics versus the Docker builds, while a trap restore is simple and covers failing runs too."
     }
   ],
   "git": {
