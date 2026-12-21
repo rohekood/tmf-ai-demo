@@ -1,7 +1,7 @@
 {
   "title": "Decide order-to-cash scope and align the target docs",
   "description": "Major, scope decision (XL if built). docs/ANALYSIS.md s.2 lists about 40 ODA components and docs/ANALYSIS_BROADBAND.md s.1.1 lists Order Decomposition, Service Order, Resource Allocation, Credit Check, Quote and Rating/Invoicing/Payment Capture as in scope, while the implementation is a vertical slice (6 domain services plus GIS/inventory/billing mocks) and the APPROVED FINAL_IMPLEMENTATION_PLAN.md stops at Phase 5 checkout. This task records the owner's answer to Q1 and then creates one follow-up task per component that is in scope (using harness:add-task), or marks the broader landscape as vision in the docs. docs/ANALYSIS.md and docs/ARCHITECTURE.md are shared areas: edit them only after the answer, in this task only. Source: docs/analysis/GAP_ANALYSIS.md GAP-025. Severity/size/dependencies as in the gap index there. Outcome: answer D, so the landscape is a target; the new tasks are gap-025-service-catalog-management, gap-025-order-decomposition, gap-025-service-ordering-management, gap-025-service-inventory-management, gap-025-resource-allocation, gap-025-service-activation-and-test, gap-025-geo-address-and-service-qualification, gap-025-product-inventory-management, gap-025-credit-check, gap-025-quote-management, gap-025-account-and-payment-management, gap-025-rating, gap-025-invoicing, gap-025-agreement-management, gap-025-customer-engagement, gap-025-recommendation-management, gap-025-configurator-and-policy, gap-025-assurance-sla-and-fallout, gap-025-appointment-and-workforce.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docs/",
   "skill": "harness:add-task",
@@ -54,11 +54,28 @@
       "rationale": "State once that landscape=target, plan=first slice, board=roadmap."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-order-to-cash-scope",
     "pr_number": 256,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/256",
     "pushed_at": "2026-12-21T09:30:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:31:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/256",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Smoke checklist item missing from all 19 new service tasks (tracked in follow-ups)"
+      },
+      {
+        "summary": "ANALYSIS.md s.2.6 says four out-of-scope areas, BROADBAND s.1.1 lists five (tracked in follow-ups)",
+        "file": "docs/ANALYSIS.md"
+      },
+      {
+        "summary": "Decision text says milestones M4..M6 were rejected but the tasks use them (tracked in follow-ups)"
+      }
+    ],
+    "notes": "Docs and board only: coverage, checks and smoke not applicable. Q1 answer D reflected faithfully; ARCHITECTURE.md untouched; all components in ANALYSIS s.2 and BROADBAND s.1.1 map to exists/existing task/new task; 19 new tasks well-formed, depends_on resolve with no cycles (DFS); validate_tasks.py passes. Follow-ups in gap-025-order-to-cash-scope-followups."
   }
 }
