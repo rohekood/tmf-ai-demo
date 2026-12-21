@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:59:34Z",
@@ -41,5 +41,11 @@
       "decision": "ALREADY_EXISTS only documented as unreachable (service docs/ARCHITECTURE.md), no live test.",
       "rationale": "No unique business key exists (server-generated UUIDs, only the PK), so no cheap way to trigger it through the use cases; the doc notes to add a live test when a unique key is introduced."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-product-catalog-management-followups-followups",
+    "pr_number": 351,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/351",
+    "pushed_at": "2026-12-21T13:59:42Z"
+  }
 }
