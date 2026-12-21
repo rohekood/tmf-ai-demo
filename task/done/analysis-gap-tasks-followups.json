@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All already-done claims verified against origin/main. gap-010 split covers the original checklist (Q3 answer, doc, tests, SPA, Go and UI coverage, run-checks, smoke) between both tasks; deps acyclic; backend-after-BFF justified because scope names and claim are defined by the BFF/UI task. tmf-gitops task ids exist on origin/task/import-tmf-ai-demo-gitops-gaps. analysis-gap-followups-followups-followups closed in done/ with a decision. Board validator: no violations. Coverage/smoke n/a (docs and task JSON only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:59:39Z",
+    "verdict": "merge",
+    "notes": "Diffed original gap-010 checklist (8 items) against the two split files: all present (Q3, role doc, failing tests, SPA, Go coverage, UI coverage, run-checks, smoke), backend items split cleanly. Q3 answer text identical to original on gap-010-jwt-roles-scopes-authorization. Deps acyclic (backend -> BFF task). Skimmed GAP_ANALYSIS.md diff. tmf-gitops ids exist on origin/task/import-tmf-ai-demo-gitops-gaps. Board validator: 127 files, no violations. merge-tree against current origin/main is clean. Docs/task JSON only, no coverage or smoke needed."
   }
 }
