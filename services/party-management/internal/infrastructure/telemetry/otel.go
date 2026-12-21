@@ -16,25 +16,24 @@ import (
 
 // InitTracer initializes tracing and metrics, returning a shutdown function.
 func InitTracer(serviceName string) (func(context.Context) error, error) {
+	return initTelemetry(serviceName, nil, nil)
+}
+
+// initTelemetry wires tracing and metrics. The extra options let tests inject
+// exporter configuration (including invalid ones) to exercise the error paths.
+func initTelemetry(serviceName string, traceOpts []otlptracegrpc.Option, promOpts []prometheus.Option) (func(context.Context) error, error) {
 	ctx := context.Background()
 
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceName(serviceName),
-		),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create resource: %w", err)
-	}
+	res := resource.NewSchemaless(semconv.ServiceName(serviceName))
 
 	// 1. Tracing
-	stopTracing, err := initTracer(ctx, res)
+	stopTracing, err := initTracer(ctx, res, traceOpts...)
 	if err != nil {
 		return nil, err
 	}
 
 	// 2. Metrics
-	stopMetrics, err := initMetrics(ctx, res)
+	stopMetrics, err := initMetrics(ctx, res, promOpts...)
 	if err != nil {
 		_ = stopTracing(ctx)
 		return nil, err
@@ -50,8 +49,8 @@ func InitTracer(serviceName string) (func(context.Context) error, error) {
 	}, nil
 }
 
-func initTracer(ctx context.Context, res *resource.Resource) (func(context.Context) error, error) {
-	traceExporter, err := otlptracegrpc.New(ctx, otlptracegrpc.WithInsecure())
+func initTracer(ctx context.Context, res *resource.Resource, opts ...otlptracegrpc.Option) (func(context.Context) error, error) {
+	traceExporter, err := otlptracegrpc.New(ctx, append([]otlptracegrpc.Option{otlptracegrpc.WithInsecure()}, opts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create trace exporter: %w", err)
 	}
@@ -69,8 +68,8 @@ func initTracer(ctx context.Context, res *resource.Resource) (func(context.Conte
 	return tracerProvider.Shutdown, nil
 }
 
-func initMetrics(ctx context.Context, res *resource.Resource) (func(context.Context) error, error) {
-	exporter, err := prometheus.New()
+func initMetrics(_ context.Context, res *resource.Resource, opts ...prometheus.Option) (func(context.Context) error, error) {
+	exporter, err := prometheus.New(opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create prometheus exporter: %w", err)
 	}

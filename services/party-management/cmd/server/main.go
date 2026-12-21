@@ -28,13 +28,21 @@ import (
 	"gorm.io/gorm"
 )
 
+// Seams replaced by tests: process exit, tracer setup and the migrations location
+// (relative to the service's working directory, which is where the image runs it).
+var (
+	exitFn        = os.Exit
+	initTracerFn  = telemetry.InitTracer
+	migrationsURL = "file://internal/infrastructure/postgres/migrations"
+)
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
 	slog.Info("starting party management service")
 
-	shutdown, err := telemetry.InitTracer("party-management")
+	shutdown, err := initTracerFn("party-management")
 	if err != nil {
 		slog.Error("failed to initialize tracer", "error", err)
 	} else {
@@ -44,35 +52,38 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	envFn := os.Getenv
-	dbDialFn := func(dsn string) (*gorm.DB, error) {
-		return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
-	}
-	rabbitConnFn := func(url string) rmqConnManager {
-		return infraRabbit.NewConnectionManager(url)
-	}
-
-	runMigrationsFn := func(dsn string) error {
-		m, err := migrate.New("file://internal/infrastructure/postgres/migrations", dsn)
-		if err != nil {
-			return err
-		}
-		if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-			return err
-		}
-		return nil
-	}
-	newPublisherFn := func(connMgr rmqConnManager) (rabbitmq.Publisher, error) {
-		return rabbitmq.NewPublisherWithConnection(connMgr.GetConnection())
-	}
-	newListenerFn := func(connMgr rmqConnManager, autoDeclare bool) (*rabbitTransport.Listener, error) {
-		return rabbitTransport.NewListener(connMgr.GetConnection(), autoDeclare)
-	}
-
-	if err := run(ctx, envFn, dbDialFn, rabbitConnFn, runMigrationsFn, newPublisherFn, newListenerFn, logger); err != nil {
+	if err := run(ctx, os.Getenv, dialDB, newRabbitConn, runMigrations, newPublisher, newListener, logger); err != nil {
 		slog.Error("service exited with error", "error", err)
-		os.Exit(1)
+		exitFn(1)
 	}
+}
+
+func dialDB(dsn string) (*gorm.DB, error) {
+	return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+}
+
+func newRabbitConn(url string) rmqConnManager {
+	return infraRabbit.NewConnectionManager(url)
+}
+
+func runMigrations(dsn string) error {
+	m, err := migrate.New(migrationsURL, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = m.Close() }()
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		return err
+	}
+	return nil
+}
+
+func newPublisher(connMgr rmqConnManager) (rabbitmq.Publisher, error) {
+	return rabbitmq.NewPublisherWithConnection(connMgr.GetConnection())
+}
+
+func newListener(connMgr rmqConnManager, autoDeclare bool) (*rabbitTransport.Listener, error) {
+	return rabbitTransport.NewListener(connMgr.GetConnection(), autoDeclare)
 }
 
 type rmqConnManager interface {

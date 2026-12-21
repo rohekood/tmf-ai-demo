@@ -297,10 +297,6 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 			payload.ID = uuid.New().String()
 		}
 
-		if err := payload.Validate(); err != nil {
-			return err
-		}
-
 		ind := &domain.Individual{
 			Party: domain.Party{
 				ID:        payload.ID,
@@ -349,10 +345,6 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 
 		if payload.ID == "" {
 			payload.ID = uuid.New().String()
-		}
-
-		if err := payload.Validate(); err != nil {
-			return err
 		}
 
 		org := &domain.Organization{

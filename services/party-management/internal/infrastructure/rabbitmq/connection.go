@@ -10,6 +10,8 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+const defaultRetryDelay = 5 * time.Second
+
 type amqpDialFn func(url string) (*amqp.Connection, error)
 
 type ConnectionManager struct {
@@ -22,6 +24,8 @@ type ConnectionManager struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	dialFn        amqpDialFn
+	// retryDelay is the pause between reconnect attempts.
+	retryDelay time.Duration
 }
 
 func NewConnectionManager(url string, dialFn ...amqpDialFn) *ConnectionManager {
@@ -36,6 +40,7 @@ func NewConnectionManager(url string, dialFn ...amqpDialFn) *ConnectionManager {
 		ctx:           ctx,
 		cancel:        cancel,
 		dialFn:        df,
+		retryDelay:    defaultRetryDelay,
 	}
 }
 
@@ -75,8 +80,9 @@ func (m *ConnectionManager) handleReconnect() {
 				if m.closed {
 					return
 				}
-				time.Sleep(5 * time.Second)
-				if err := m.Connect(); err == nil {
+				time.Sleep(m.retryDelay)
+				connErr := m.Connect()
+				if connErr == nil {
 					slog.Info("rabbitmq reconnected successfully")
 					select {
 					case m.reconnectChan <- struct{}{}:
@@ -84,7 +90,7 @@ func (m *ConnectionManager) handleReconnect() {
 					}
 					return
 				}
-				slog.Error("rabbitmq reconnect failed, retrying...", "error", err)
+				slog.Error("rabbitmq reconnect failed, retrying...", "error", connErr)
 			}
 		}
 	}

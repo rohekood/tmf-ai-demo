@@ -103,18 +103,30 @@ func runRabbitContainer(ctx context.Context) (*rabbitContainer.RabbitMQContainer
 }
 
 func TestMain(m *testing.M) {
+	os.Exit(runTests(m))
+}
+
+// runTests starts the shared containers, runs the package tests and always
+// terminates every container it started (Ryuk is disabled, so nothing else
+// would): the deferred cleanups also run when setup fails half way.
+func runTests(m *testing.M) int {
 	ctx := context.Background()
+	defer terminateTopologyBroker(ctx)
 
 	pg, err := runPGContainer(ctx)
+	if pg != nil {
+		pgInstance = pg
+		defer func() { _ = pg.Terminate(ctx) }()
+	}
 	if err != nil {
 		fmt.Printf("Skipping testcontainers setup due to postgres error: %s\n", err)
-		os.Exit(m.Run())
+		return m.Run()
 	}
-	pgInstance = pg
 
 	pgConnStr, err := pg.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
-		log.Fatalf("failed to get postgres connection string: %s", err)
+		fmt.Printf("failed to get postgres connection string: %s\n", err)
+		return 1
 	}
 
 	_, filename, _, _ := runtime.Caller(0)
@@ -122,29 +134,36 @@ func TestMain(m *testing.M) {
 
 	mig, err := migrate.New("file://"+migrationsPath, pgConnStr)
 	if err != nil {
-		log.Fatalf("failed to create migrate: %s", err)
+		fmt.Printf("failed to create migrate: %s\n", err)
+		return 1
 	}
 	if err := mig.Up(); err != nil && err != migrate.ErrNoChange {
-		log.Fatalf("failed to run migrations: %s", err)
+		fmt.Printf("failed to run migrations: %s\n", err)
+		return 1
 	}
 
 	sharedDB, err = gorm.Open(gormPostgres.Open(pgConnStr), &gorm.Config{})
 	if err != nil {
-		log.Fatalf("failed to connect to postgres: %s", err)
+		fmt.Printf("failed to connect to postgres: %s\n", err)
+		return 1
 	}
 
 	sharedRepo = postgres.NewPartyRepository(sharedDB)
 
 	rabbit, err := runRabbitContainer(ctx)
+	if rabbit != nil {
+		rabbitInstance = rabbit
+		defer func() { _ = rabbit.Terminate(ctx) }()
+	}
 	if err != nil {
 		fmt.Printf("Skipping testcontainers setup due to rabbitmq error: %s\n", err)
-		os.Exit(m.Run())
+		return m.Run()
 	}
-	rabbitInstance = rabbit
 
 	rabbitURL, err := rabbit.AmqpURL(ctx)
 	if err != nil {
-		log.Fatalf("failed to get rabbitmq URL: %s", err)
+		fmt.Printf("failed to get rabbitmq URL: %s\n", err)
+		return 1
 	}
 
 	for range 10 {
@@ -155,19 +174,23 @@ func TestMain(m *testing.M) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	if err != nil {
-		log.Fatalf("failed to connect to rabbitmq: %s", err)
+		fmt.Printf("failed to connect to rabbitmq: %s\n", err)
+		return 1
 	}
+	defer func() { _ = sharedConn.Close() }()
 
 	sharedPublisher, err = rabbitmq.NewPublisherWithConnection(sharedConn)
 	if err != nil {
-		log.Fatalf("failed to create publisher: %s", err)
+		fmt.Printf("failed to create publisher: %s\n", err)
+		return 1
 	}
 
 	// Declare the exchanges and queues that K8s CRDs provide in production.
 	// The listener now uses QueueDeclarePassive and expects these to pre-exist.
 	ch, err := sharedConn.Channel()
 	if err != nil {
-		log.Fatalf("failed to open channel: %s", err)
+		fmt.Printf("failed to open channel: %s\n", err)
+		return 1
 	}
 	for _, exchange := range []struct{ name, kind string }{
 		{EventExchange, "topic"},
@@ -175,23 +198,19 @@ func TestMain(m *testing.M) {
 		{DeadLetterExchange, "fanout"},
 	} {
 		if err := ch.ExchangeDeclare(exchange.name, exchange.kind, true, false, false, false, nil); err != nil {
-			log.Fatalf("failed to declare exchange %s: %s", exchange.name, err)
+			fmt.Printf("failed to declare exchange %s: %s\n", exchange.name, err)
+			return 1
 		}
 	}
 	for _, queue := range []string{DeadLetterQueue, PartyQueue, "party.events"} {
 		if _, err := ch.QueueDeclare(queue, true, false, false, false, nil); err != nil {
-			log.Fatalf("failed to declare queue %s: %s", queue, err)
+			fmt.Printf("failed to declare queue %s: %s\n", queue, err)
+			return 1
 		}
 	}
 	_ = ch.Close()
 
-	code := m.Run()
-
-	_ = sharedConn.Close()
-	_ = pgInstance.Terminate(ctx)
-	_ = rabbitInstance.Terminate(ctx)
-
-	os.Exit(code)
+	return m.Run()
 }
 
 func setupTestSuite(t *testing.T) *IntegrationTestSuite {
