@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. Coverage 100% (pkg/rabbitmq, customer-management, party-management; party cmd/server x5), checks clean, stall test 5/5 at ~5s, no caller relies on ErrClosed, merge-tree against ui-003 followups branch clean. Two non-blocking follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:46:53Z",
+    "verdict": "merge",
+    "notes": "Read full diff (publisher Close ErrClosed=success, graceful-close test, party shutdown test Active conn, faster stall test). Trial-merged with origin/main (incl. #384): pkg/rabbitmq, customer-management, party-management all 100% under -race; gofmt clean; check-modules-standalone passes; board validator clean; no go.work.sum or humanMergePaths in diff; no leftover containers."
   }
 }
