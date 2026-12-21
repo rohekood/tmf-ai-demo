@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:04:14Z",
@@ -41,5 +41,11 @@
       "decision": "Comment-only change to applied migration 000005 is safe.",
       "rationale": "golang-migrate stores only version and dirty in schema_migrations and keeps no checksum of migration files, so editing a comment of an applied file changes nothing at runtime; the SQL statements are untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-015-pocv-golang-migrate-followups-followups",
+    "pr_number": 328,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/328",
+    "pushed_at": "2026-12-21T13:04:31Z"
+  }
 }
