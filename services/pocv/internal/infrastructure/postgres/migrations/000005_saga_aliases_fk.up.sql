@@ -6,6 +6,12 @@
 -- An alias whose saga no longer exists is already dead: GetByAlias resolves it
 -- to "not found". Such orphans are deleted, otherwise the constraint could not
 -- be added; the count is reported as a NOTICE.
+--
+-- Scale note: ADD CONSTRAINT validates every row under a lock that blocks
+-- writes to saga_aliases. That is fine at demo scale. If the table grows, add
+-- the constraint with NOT VALID (brief lock, no scan) and run
+-- ALTER TABLE ... VALIDATE CONSTRAINT in a separate migration (it only takes a
+-- SHARE UPDATE EXCLUSIVE lock, so writes continue while it scans).
 DO $$
 DECLARE
     orphans bigint;

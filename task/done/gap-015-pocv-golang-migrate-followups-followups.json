@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-015-pocv-golang-migrate-followups review",
+  "description": "Non-blocking findings from the review of task gap-015-pocv-golang-migrate-followups (PR #315, https://github.com/rohekood/tmf-ai-demo/pull/315).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-015-pocv-golang-migrate-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Running an irreversible down (migrate down past 000003 or 000001) leaves schema_migrations dirty (verified: Steps(-1) from 3 gives version=2 dirty=true, data untouched, because golang-migrate records the target version before running the down file), so the service then refuses to start. The documented recovery in services/pocv/docs/ARCHITECTURE.md ('migrate force N-1') is wrong for this case (after the failed down the correct fix is force 3, the version actually applied). Document the correct recovery for a refused down, and/or note that the policy leaves the DB dirty.",
+      "done": true
+    },
+    {
+      "step": "TestMigrate_FreshAndAdoptedSchemasMatch allow-list (migrate_test.go) matches any difference on the listed columns by table.column prefix: nullability, a dropped column or a wholly different type on those 7 columns would be hidden. Pin the exact expected fresh/adopted strings (or at least assert both sides still have the column) so only the known varchar(50)/text and default drift is accepted.",
+      "done": true
+    },
+    {
+      "step": "000005 adds the FK with a plain ADD CONSTRAINT (full table lock while validating). Fine for the demo-scale saga_aliases table; if the table grows, switch to ADD CONSTRAINT ... NOT VALID then VALIDATE CONSTRAINT in a separate migration. Note this in the 000005 comment.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:04:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Document the irreversible-down recovery (force N) and pin it with TestMigrate_IrreversibleDownRecovery instead of preventing the dirty state.",
+      "rationale": "golang-migrate sets the target version dirty before running a down file (runMigrations -> SetVersion(target, true)), so a failing down always leaves N-1 dirty; it is not controllable from the SQL. Rejected: making the downs no-ops, which would report a rollback that never happened and silently desync schema_migrations from the schema. Recovery is force N (e.g. force 3); the failed-up guidance (force N-1) stays for that case."
+    },
+    {
+      "timestamp": "2026-12-21T13:04:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin exact fresh and adopted definitions for the 7 allow-listed columns; any other column difference, a missing allow-listed column or an adopted-only column fails.",
+      "rationale": "Proven by temporarily flipping outbox_events.status nullability in the fixture (test failed with got/want), then restored. Rejected: only asserting column existence, which would still hide nullability/default changes."
+    },
+    {
+      "timestamp": "2026-12-21T13:04:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Comment-only change to applied migration 000005 is safe.",
+      "rationale": "golang-migrate stores only version and dirty in schema_migrations and keeps no checksum of migration files, so editing a comment of an applied file changes nothing at runtime; the SQL statements are untouched."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-015-pocv-golang-migrate-followups-followups",
+    "pr_number": 328,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/328",
+    "pushed_at": "2026-12-21T13:04:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:11:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/328",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Recovery test and doc agree (N-1 dirty -> force N); own mutations of the schema test (default, type) fail as expected; 000005 comment-only; coverage 100%, checks green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:15:18Z",
+    "verdict": "merge",
+    "notes": "On a trial merge with origin/main: go test -race -cover ./... in services/pocv 100% every package; pkg rabbitmq TestDefinitions|TestConsumerScanner ok; check-modules-standalone ok; board validator clean. Diff read: 000005 change is comment-only vs merge base; ARCHITECTURE.md force N recovery matches TestMigrate_IrreversibleDownRecovery (2/true after refused down, force 3 -> 3/false, Up ok); schema test pins exact column defs both sides. No go.work.sum, no .github paths in the PR diff."
+  }
+}
