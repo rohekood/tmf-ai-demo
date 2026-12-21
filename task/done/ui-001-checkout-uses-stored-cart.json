@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests fail on origin/main CheckoutPage.tsx (3 failures) and pass on the PR; coverage gate 100%; yarn lint, lint:classes, build pass; no default-cart in non-test src; exact payload asserted. Smoke (stub Auth0 + Playwright): with stored cart 'cart-xyz-42' GET /api/cart/cart-xyz-42 and POST /api/orders/checkout carried cartId cart-xyz-42, navigated to /order/status/saga-1; without stored id the empty state shows and only /api/me/customer is called. Non-blocking: not clearing the cart id after checkout is defensible (FAILED saga needs Modify Cart), but POCV accepts a new saga for a cart whose saga is COMPLETED (unique index is only over non-terminal sagas) and shopping-cart does not close the cart, so a completed cart can be re-ordered silently; this was already possible via the cart page and is not a regression. Tracked as a checklist item on ui-011 (OrderStatusPage clears on COMPLETED)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:51:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/coverage-gate.sh ui (100%) and yarn lint, lint:classes, build (pass) on PR head 875c0d0. Skimmed full diff: CheckoutPage reads CART_ID_KEY, empty state with no API call, tests assert exact payload; no default-cart in non-test src; ui-011 checklist item well-formed. Board validator clean (150 files). Conflict-free merge against current origin/main (merge-tree clean); no go.work.sum in diff."
   }
 }
