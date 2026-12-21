@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from party-management-listener-closed-channel review",
   "description": "Non-blocking findings from the review of PR #307 (https://github.com/rohekood/tmf-ai-demo/pull/307) for task party-management-listener-closed-channel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:25:25Z",
@@ -31,5 +30,12 @@
     "pr_number": 336,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/336",
     "pushed_at": "2026-12-21T13:25:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:31:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/336",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Flake test passed -race -count=10. Modified test fails on origin/main main.go (expected error, got nil). Coverage 100% on all packages, gofmt/vet/golangci-lint clean, standalone modules ok, pkg rabbitmq tests ok. No non-blocking findings."
   }
 }
