@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { StatusBadge } from './StatusBadge';
-import { STATUS_TONES, toneFor } from './tones';
+import { normaliseStatus, STATUS_TONES, toneFor } from './tones';
 
 describe('StatusBadge', () => {
     it('renders the status as label with the mapped tone', () => {
@@ -54,6 +54,16 @@ describe('StatusBadge', () => {
         ['FAILED', 'danger'],
         ['Error', 'danger'],
         ['Qualified', 'success'],
+        ['Unqualified', 'warning'],
+        ['In-Progress', 'info'],
+        ['IN FLIGHT', 'info'],
+        ['Inventory Reserved', 'info'],
+        ['INVENTORY_RESERVED', 'info'],
+        ['in progress', 'info'],
+        ['deletion-pending', 'warning'],
+        ['Deletion Pending', 'warning'],
+        ['PAYMENT_AUTHORIZED', 'info'],
+        ['PAYMENT_FAILED', 'danger'],
     ])('maps backend status %s to %s', (status, tone) => {
         expect(toneFor(status)).toBe(tone);
     });
@@ -61,5 +71,17 @@ describe('StatusBadge', () => {
     it('renders draft and inactive neutral (no legacy amber/red meaning)', () => {
         expect(toneFor('Draft')).toBe('neutral');
         expect(toneFor('inactive')).toBe('neutral');
+    });
+});
+
+describe('normaliseStatus', () => {
+    it('lowercases and strips spaces, underscores and hyphens', () => {
+        expect(normaliseStatus(' In-Progress__X ')).toBe('inprogressx');
+    });
+
+    it('leaves every STATUS_TONES key already normalised', () => {
+        for (const key of Object.keys(STATUS_TONES)) {
+            expect(normaliseStatus(key)).toBe(key);
+        }
     });
 });
