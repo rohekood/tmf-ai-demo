@@ -63,5 +63,10 @@
       }
     ],
     "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. 27 debug tests fail against merge-base code. Browser smoke at 769 and 1440: single tab stop, arrows/Home/End, Enter opens, Close restores focus, axe 0 violations; focus and roving stop survive new messages prepended."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:04:53Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with current origin/main (clean) in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass. Read MessageFeed.tsx and DebugConsolePage.tsx diffs: roving tabindex, inert on header/sidebar/feed only while narrow and drawer open, focus restored on Close. Follow-up 2 (app Skip link/nav reachable behind the scrim) is pre-existing: main had no inert at all, so this PR is a partial improvement, not a regression; follow-ups filed as board task. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator: no violations."
   }
 }
