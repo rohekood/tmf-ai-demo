@@ -50,9 +50,15 @@
       "recorded_by": "task-worker",
       "decision": "Ran the compose stack as project uxan with a temp override outside the repo (no container_name, remapped host ports, VITE_API_URL pointing at nginx) and reached it via a Chromium localhost host mapping.",
       "rationale": "Other agents share the host and old tmf-* containers exist; Auth0 needs a secure origin (localhost). Rejected: editing docker-compose.yml (task is analysis only, no code changes)."
+    },
+    {
+      "timestamp": "2026-12-21T10:09:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-verified every file:line citation in UX_ANALYSIS.md against origin/main and corrected 15 of them; findings and ranking unchanged.",
+      "rationale": "Review round 1 found wrong line numbers. For the checkout radios I cited the whole block :56-75 rather than the suggested :58-68, which covers only part of the two radios."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/analysis-ux",
     "pr_number": 275,

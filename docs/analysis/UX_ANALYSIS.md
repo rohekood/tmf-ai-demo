@@ -37,31 +37,31 @@ Impact scale: **High** blocks or misleads a core task, **Medium** causes frictio
 **H1. Checkout reads a different cart than the Cart page (likely empty checkout).**
 `CartPage` and `CartBadge` use the stored cart id (`features/ordering/storage.ts`, key `cartId`), but
 `CheckoutPage` hard-codes `const cartId = 'default-cart'`
-(`services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx:11`) and submits the same id to checkout (`CheckoutPage.tsx:121`). Observed: Cart page requested `GET /api/cart/cart-1`, then Checkout requested
+(`services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx:11`) and submits the same id to checkout (`CheckoutPage.tsx:28`). Observed: Cart page requested `GET /api/cart/cart-1`, then Checkout requested
 `GET /api/cart/default-cart` (both desktop and mobile run). The fixture returned the same body for both
 so the page rendered ([checkout-mobile.png](ux-screenshots/checkout-mobile.png)); against a real BFF
-the customer would see an empty summary with a disabled Place Order button (`CheckoutPage.tsx:187`) or order
-the wrong cart. Whether the real backend aliases `default-cart` is unverified.
+the customer would see an empty summary with a disabled Place Order button (`CheckoutPage.tsx:94`) or order
+the wrong cart. Verified from code: there is no `default-cart` alias. The BFF `GetCart` (`services/demo-ui/bff/internal/transport/http/order_handlers.go:248`) passes the id through unchanged, and no Go service handles `default-cart` specially.
 
 **H2. Checkout gives no payment entry and uses native dialogs for errors.**
 Only two radio buttons (Credit Card / PayPal) and a fixed token `tok_visa_demo`
-(`CheckoutPage.tsx:123-126`); no card details, billing/installation address, order terms or review of the
-qualified address. Failures use `alert()` (`CheckoutPage.tsx:23, 133`) with a raw `err.message`. For telecom
+(`CheckoutPage.tsx:32`); no card details, billing/installation address, order terms or review of the
+qualified address. Failures use `alert()` (`CheckoutPage.tsx:23, 40`) with a raw `err.message`. For telecom
 self-service the customer cannot see what address or service date they are ordering. Screenshot:
 [checkout-mobile.png](ux-screenshots/checkout-mobile.png). (Demo scope may intentionally stub payment; flagged
 as an expectation gap, not a bug.)
 
 **H3. Mobile menu stays open after navigating, and cannot be closed by its own button.**
 `Layout.tsx:41-45` passes no close callback to `Sidebar`, nav links have no `onClick` closing the drawer
-(`Sidebar.tsx` NavItem), and the toggle button is not rendered while the menu is open (`Layout.tsx:54-62`).
+(`Sidebar.tsx:17-32`, NavItem), and the toggle button is not rendered while the menu is open (`Layout.tsx:54-62`).
 Observed on 390px: after tapping "Shopping Cart" the URL changed but the drawer still covered the page
 ([mobile-after-nav-mobile.png](ux-screenshots/mobile-after-nav-mobile.png)). Only a tap on the dimmed overlay
 closes it. Every mobile navigation needs an extra, undiscoverable tap.
 
 **H4. Anonymous visitors cannot learn why "Add to Cart" is disabled, and the whole logged-in funnel is a redirect.**
-`OfferingCard.tsx:28-31` disables the button for `NOT_AVAILABLE` offers with no reason text; the
+`OfferingCard.tsx:28` disables the button when `eligibility !== 'QUALIFIED'` with no reason text; the
 `constraints` field of the type is never shown. Anonymous "Add to Cart" starts the Auth0 redirect
-(`QualifyPage.tsx:71-77`) without saying so beforehand; the only hint is the small note
+(`QualifyPage.tsx:71-78`) without saying so beforehand; the only hint is the small note
 "Standard price - sign in for your pricing". ([anon-qualify-offers-mocked-mobile.png](ux-screenshots/anon-qualify-offers-mocked-mobile.png),
 mocked offers.) A second offer in that screenshot is greyed out with no explanation.
 
@@ -72,7 +72,7 @@ mocked offers.) A second offer in that screenshot is greyed out with no explanat
 ([cust-error-desktop.png](ux-screenshots/cust-error-desktop.png); `CustomerListPage.tsx`). On the
 Qualify page there is a Retry (`QualifyPage.tsx:127-134`), so error handling is inconsistent across pages.
 Cart and order status show one-line alerts ("Failed to load cart.", "Error fetching status.",
-`CartPage.tsx:32`, `OrderStatusPage.tsx:224`) without a next step or a link back.
+`CartPage.tsx:32`, `OrderStatusPage.tsx:26`) without a next step or a link back.
 
 **M2. Unknown URLs show the React Router developer error page.** `/nonexistent` renders "Unexpected
 Application Error! 404 Not Found ... Hey developer" outside the app shell
@@ -94,9 +94,9 @@ dark theme ([prov-complete-profile-mobile.png](ux-screenshots/prov-complete-prof
 field; no skip-to-content link exists (no occurrence in `src`). On mobile the closed drawer is correctly
 skipped (toggle first, then the form).
 
-**M6. Input focus indication is low-contrast.** Buttons/links get a 2-3px outline (`index.css:127-132`),
+**M6. Input focus indication is low-contrast.** Buttons/links get a 2-3px outline (`index.css:127-134`),
 but inputs set `outline: none` and rely on a border colour change plus a soft 3px glow
-(`index.css:369-379`); see [focus-street-input-desktop.png](ux-screenshots/focus-street-input-desktop.png).
+(`index.css:369-378`); see [focus-street-input-desktop.png](ux-screenshots/focus-street-input-desktop.png).
 Visible but subtle; not measured against WCAG 2.4.11/1.4.11 ratios (unverified).
 
 **M7. Colour contrast failures (axe, "serious") on almost every page.** Examples measured by axe:
@@ -107,13 +107,13 @@ The anonymous qualify page also flagged the primary submit button and the green 
 (4 nodes in the mocked-offers state). Muted text token: `--text-muted` (`index.css:28`); which token yields `#64748b` was not traced.
 
 **M8. Status page lacks live-region semantics and a clear end state.** "Processing Order" has no
-`aria-live` region (code: `OrderStatusPage.tsx:226-246`), axe reports `page-has-heading-one` on this page
+`aria-live` region (heading at `OrderStatusPage.tsx:31`), axe reports `page-has-heading-one` on this page
 and the Debug page, and a failed saga shows only the backend `errorReason` text with a "Modify Cart" link ([status-progress-desktop.png](ux-screenshots/status-progress-desktop.png)
 shows the in-progress state with an unlabeled spinner dot). Failure copy was rendered with a fixture reason.
 
 ### Low
 
-**L1. The "API online" indicator is static.** `Sidebar.tsx:174-179` always renders a green dot and
+**L1. The "API online" indicator is static.** `Sidebar.tsx:174-180` always renders a green dot and
 "API online" regardless of health, including in the anonymous screenshot
 ([anon-qualify-result-desktop.png](ux-screenshots/anon-qualify-result-desktop.png)); it can mislead during
 outages. Debug page separately showed "Reconnecting... (2)" with the stack unreachable (fixture env).
@@ -125,11 +125,11 @@ outages. Debug page separately showed "Reconnecting... (2)" with the stack unrea
 **L3. Accessibility details.** axe: `button-name` critical on the customer edit form's icon-only remove-account
 button (`CustomerEditForm.tsx:293`, no accessible name); `empty-table-header` on tables with an action column
 (`DataTable.tsx:36`); `heading-order` on detail/form pages (h1 then h3 sections); `landmark-one-main` /
-`region` on the 404 page. Checkout radios are not grouped in a `fieldset`/`legend` (`CheckoutPage.tsx:148-169`).
+`region` on the 404 page. Checkout radios are not grouped in a `fieldset`/`legend` (`CheckoutPage.tsx:56-75`).
 
 **L4. Copy and consistency.** Header always reads "TMF Demo Dashboard / Managed via Golang BFF & RabbitMQ"
 (`Layout.tsx:51-52`), implementation detail that means nothing to customers and does not change per page;
-prices are shown as `29.9 EUR` (no currency formatting, `CartPage.tsx:64`, `OfferingCard.tsx:19-22`);
+prices are shown as `29.9 EUR` (no currency formatting, `CartPage.tsx:64`, `OfferingCard.tsx:15-18`);
 the confirmation page links to "Return to Dashboard" which for customers is the parties admin list; staff
 admin pages (parties, customers, catalog, debug) are mixed into the same navigation as customer ordering
 (`Sidebar.tsx`). The mix of customer self-service and back-office on one shell is the largest structural
