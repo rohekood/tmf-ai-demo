@@ -81,6 +81,48 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.Equal(t, "sess-123", f.store.sessions[0].ID)
 	})
 
+	t.Run("Missing session id is derived deterministically from the correlation id", func(t *testing.T) {
+		run := func(corr string) *fixture {
+			f := newFixture(nil)
+			f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+			f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+			f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+			c := cmd
+			c.CorrelationID = corr
+			require.NoError(t, f.uc.Execute(context.Background(), c))
+			return f
+		}
+		a, b, other := run("corr-A"), run("corr-A"), run("corr-B")
+		assert.Equal(t, a.store.sessions[0].ID, b.store.sessions[0].ID, "redelivery maps to the same session")
+		assert.NotEqual(t, a.store.sessions[0].ID, other.store.sessions[0].ID)
+
+		n1, n2 := run(""), run("")
+		assert.NotEqual(t, n1.store.sessions[0].ID, n2.store.sessions[0].ID, "no correlation id: nothing to derive from")
+	})
+
+	t.Run("Session conflict is permanent (dead-lettered, not retried)", func(t *testing.T) {
+		f := newFixture(nil)
+		f.store.err = domain.ErrSessionConflict
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+
+		err := f.uc.Execute(context.Background(), cmd)
+		require.Error(t, err)
+		assert.True(t, rabbitmq.IsPermanent(err))
+		assert.ErrorIs(t, err, domain.ErrSessionConflict)
+	})
+
+	t.Run("Other persistence errors stay retryable", func(t *testing.T) {
+		f := newFixture(nil)
+		f.store.err = errors.New("db down")
+		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+
+		assert.False(t, rabbitmq.IsPermanent(f.uc.Execute(context.Background(), cmd)))
+	})
+
 	t.Run("Anonymous caller gets generic-priced offers", func(t *testing.T) {
 		f := newFixture(nil)
 		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)

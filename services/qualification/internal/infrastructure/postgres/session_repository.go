@@ -54,7 +54,8 @@ func (r *sessionRepository) Create(ctx context.Context, session *domain.Qualific
 // SaveResult writes the session (when non-nil) and the outbox event in a single
 // transaction: either both are committed or neither is. It is idempotent on the
 // session ID: if the session already exists, the earlier commit also stored the
-// event, so the call succeeds without writing a duplicate.
+// event, so the call succeeds without writing a duplicate. A session ID that
+// exists with a different customer or address is domain.ErrSessionConflict.
 func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -69,8 +70,9 @@ func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.Qual
 		}
 		if !inserted {
 			// Redelivery: a previous attempt already committed this session together
-			// with its outbox event (only the ack was lost). Nothing left to write.
-			return nil
+			// with its outbox event (only the ack was lost). Nothing left to write,
+			// provided it really is the same request.
+			return verifySameRequest(ctx, tx, session)
 		}
 	}
 	if err := insertOutboxEvent(ctx, tx, event); err != nil {
@@ -78,6 +80,26 @@ func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.Qual
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
+// verifySameRequest checks that the stored session for session.ID was created
+// for the same customer and address.
+func verifySameRequest(ctx context.Context, tx *sql.Tx, session *domain.QualificationSession) error {
+	var customerID sql.NullString
+	var addressJSON []byte
+	if err := tx.QueryRowContext(ctx,
+		`SELECT customer_id, address FROM qualification_sessions WHERE id = $1`, session.ID,
+	).Scan(&customerID, &addressJSON); err != nil {
+		return fmt.Errorf("failed to load existing session %s: %w", session.ID, err)
+	}
+	var stored domain.Address
+	if err := json.Unmarshal(addressJSON, &stored); err != nil {
+		return fmt.Errorf("failed to unmarshal address: %w", err)
+	}
+	if customerID.String != session.CustomerID || stored != session.Address {
+		return fmt.Errorf("session %s: %w", session.ID, domain.ErrSessionConflict)
 	}
 	return nil
 }

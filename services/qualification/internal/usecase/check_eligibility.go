@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -189,7 +190,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 	// Use cmd.SessionID if the caller pre-generated one (async flow).
 	sessionID := cmd.SessionID
 	if sessionID == "" {
-		sessionID = uuid.New().String()
+		sessionID = deriveSessionID(cmd.CorrelationID)
 	}
 	session := &domain.QualificationSession{
 		ID:              sessionID,
@@ -239,6 +240,10 @@ func (uc *CheckEligibility) saveResult(ctx context.Context, logger *slog.Logger,
 	defer cancel()
 	if err := uc.store.SaveResult(saveCtx, session, event); err != nil {
 		logger.Error("Failed to persist eligibility result", "error", err)
+		if errors.Is(err, domain.ErrSessionConflict) {
+			// A different request reusing the session id: retrying cannot help.
+			return rabbitmq.Permanent(fmt.Errorf("persist eligibility result: %w", err))
+		}
 		return fmt.Errorf("persist eligibility result: %w", err)
 	}
 	if session != nil {
@@ -260,4 +265,18 @@ func outboxHeaders(ctx context.Context, correlationID string) json.RawMessage {
 	// Marshalling a map[string]string cannot fail.
 	b, _ := json.Marshal(headers)
 	return b
+}
+
+// sessionIDNamespace scopes the UUIDv5 session ids derived from correlation ids.
+var sessionIDNamespace = uuid.MustParse("6f1d2c3a-5b7e-4c19-9a52-3e8a0c7d4b11")
+
+// deriveSessionID returns the session id for a command that carries none. It is
+// a UUIDv5 of the correlation id, so a redelivery of the same message (same
+// correlation id) maps to the same session and SaveResult stays idempotent. Without
+// a correlation id there is nothing stable to derive from, so a random id is used.
+func deriveSessionID(correlationID string) string {
+	if correlationID == "" {
+		return uuid.New().String()
+	}
+	return uuid.NewSHA1(sessionIDNamespace, []byte(correlationID)).String()
 }

@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from gap-014-qualification-outbox-followups review",
+  "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups (PR #277, https://github.com/rohekood/tmf-ai-demo/pull/277).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-014-qualification-outbox-followups"
+  ],
+  "checklist": [
+    {
+      "step": "verifySameRequest compares the address as a byte-exact struct and runs a separate SELECT after the ON CONFLICT no-op; document (or normalise, e.g. trim/case) that a re-sent command with a cosmetically different address is dead-lettered as a conflict, and consider a single INSERT ... ON CONFLICT DO NOTHING RETURNING plus compare to save the round trip",
+      "done": false
+    },
+    {
+      "step": "With neither sessionId nor correlationId the use case still falls back to a random uuid, so a redelivery duplicates the session and event; log a warning in that case (the BFF always sets sessionId, but other publishers may not) and note the limitation in docs/design/02_qualification_flow.md",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq/definitions_guard_test.go now follows package-level vars aliasing rabbitmq.NewConsumer(WithConnection) (e.g. pocv's newConsumer seam) as well as the literal names NewConsumer, NewConsumerWithConnection and newConsumerFunc; a new wrapper func with another name that is not a plain alias is still skipped silently. Either detect any call to a function taking a rabbitmq consumer config/queue (type-based) or add a test that fails when a service imports pkg/rabbitmq consumer constructors under another name",
+      "done": false
+    },
+    {
+      "step": "outbox_worker.go publish(): after a publish times out, ProcessBatch keeps looping and launches a goroutine per remaining claimed event (each queued behind the stalled call on the publisher mutex), and each goroutine sets stalled=false on return, so the flag can clear while others are still stuck. The leak is bounded by the batch size (10), not one goroutine as the comments claim. Stop the batch on the first abandoned publish (release the remaining claimed rows) and track in-flight calls with a counter instead of a bool; fix the comments",
+      "done": false
+    },
+    {
+      "step": "outbox_worker.go markPublished/release are conditional only on id (and status for release), not on still holding the lease: a worker whose lease expired and was reclaimed can release the new holder's claim (causing a duplicate delivery). The consumer of evt.qual.checked is the BFF hub, which does not dedupe, so a duplicate delivery is a repeated UI push (not a SaveResult concern; SaveResult is on the command side). Low impact, but add AND lease_until = <claimed value> (or a claim token) to both statements and a test",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq/definitions_guard_test.go consumerSeams only sees package-level vars: a struct-field seam (s.newConsumer = rabbitmq.NewConsumer) or a var declared inside a function is not followed, so queues consumed through it go unchecked. No service uses those forms today (grep of services/ finds only package-level newConsumer/newConsumerFunc vars); extend the scanner (or add a self-test that fails on such a form) if one is introduced",
+      "done": false
+    }
+  ]
+}

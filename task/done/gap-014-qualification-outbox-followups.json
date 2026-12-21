@@ -1,0 +1,114 @@
+{
+  "title": "Follow-ups from gap-014-qualification-outbox review",
+  "description": "Non-blocking findings from the review of gap-014-qualification-outbox (PR #251, https://github.com/rohekood/tmf-ai-demo/pull/251).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-014-qualification-outbox"
+  ],
+  "checklist": [
+    {
+      "step": "Qualification outbox worker holds a DB transaction with row locks while publishing (up to 10 events, no per-publish timeout): add a per-publish timeout, or claim rows then publish outside the transaction",
+      "done": true
+    },
+    {
+      "step": "Idempotent SaveResult on consumer retry: if a commit succeeded but the ack was lost, redelivery with the same cmd.SessionID hits a duplicate primary key, retries 3 times and dead-letters although the event was already emitted; treat the unique violation as success (ON CONFLICT DO NOTHING) and add a test",
+      "done": true
+    },
+    {
+      "step": "After rebase on #249 (pkg/rabbitmq retry/DLQ), verify q.qual.command works with the DLX-declaring consumer (definitions.json q.qual.* queues have no dead-letter args) and that non-retryable Execute errors are wrapped with rabbitmq.Permanent where appropriate",
+      "done": true
+    },
+    {
+      "step": "Qualified results publish eligibleCategories: null in the smoke output; confirm consumers tolerate it or populate it",
+      "done": true
+    },
+    {
+      "step": "SaveResult idempotency (PR #257) silently drops a redelivery whose session id exists with a DIFFERENT payload (customer, address); smoke showed the second command for the same sessionId with another address returned success with no session update and no event. Compare the existing row (customer_id, address) and return an error (DLQ) on mismatch; add the test (the current redelivery test passes a different newSession() and asserts success)",
+      "done": true
+    },
+    {
+      "step": "Idempotent save only covers commands carrying a sessionId; with an empty sessionId the use case generates a new uuid per delivery (check_eligibility.go:190), so a redelivery after a lost ack creates a second session and event. Derive a deterministic id (e.g. from correlationId) or require sessionId on the command",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq/definitions_guard_test.go: dynamicConsumerQueues is a hardcoded list (q.pocv.saga, q.bff.events) that can go stale, and the scan only matches NewConsumer/NewConsumerWithConnection/newConsumerFunc calls with a string-literal 3rd arg under services/. Resolve config-driven names (e.g. fail if a call has a non-literal queue arg not in an allowlist) so a new dynamic or wrapped consumer cannot be skipped silently",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:14:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 (idempotent SaveResult, ON CONFLICT DO NOTHING) and 3 (q.qual.* DLX definitions) were already delivered by PR #257; verified on main and in the smoke run (q.qual.command declared with DLX, dead-lettered message landed in q.qual.command.dlq), not redone. Non-retryable Execute errors: the only non-retryable one is the new session conflict, wrapped with rabbitmq.Permanent; dependency failures become Error results and persistence failures stay retryable.",
+      "rationale": "Avoid duplicating merged work; Permanent only where retry cannot help."
+    },
+    {
+      "timestamp": "2026-12-21T10:14:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Session-id mismatch detected in the repository: on ON CONFLICT no-op the existing row's customer_id and address are compared (in the same transaction) and domain.ErrSessionConflict is returned; the use case wraps it with rabbitmq.Permanent so it dead-letters on the first attempt. Offers/status are not compared.",
+      "rationale": "Comparing the identifying request fields (customer, address) is what the task asks; offers legitimately differ between attempts as catalog/pricing change. Rejected: detecting in the use case, which would need an extra Get round trip outside the transaction."
+    },
+    {
+      "timestamp": "2026-12-21T10:14:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Empty sessionId now derives a UUIDv5 from the correlationId (fixed namespace), so a redelivery maps to the same session and SaveResult dedupes it. With neither sessionId nor correlationId a random uuid is still used (nothing stable to derive from). Rejected: requiring sessionId, which would break synchronous/legacy callers that send none. The Error-result path without a sessionId still saves only an event (no session), unchanged.",
+      "rationale": "Keeps existing callers working while closing the lost-ack duplicate for any message carrying a correlation id (the publisher always sets one)."
+    },
+    {
+      "timestamp": "2026-12-21T10:14:26Z",
+      "recorded_by": "task-worker",
+      "decision": "SUPERSEDED (round 2): the 10s per-publish timeout alone did not bound a stalled publish (rabbitPublisher.Publish takes p.mu, which ignores ctx, and amqp091 PublishWithContext only checks ctx before a blocking socket write), so the claimed '~100s worst case' was wrong: under broker flow control the batch transaction and its FOR UPDATE SKIP LOCKED locks stayed open indefinitely. Replaced by the claim-then-publish decision below.",
+      "rationale": "Original rationale retracted; see the round 2 decisions."
+    },
+    {
+      "timestamp": "2026-12-21T10:14:26Z",
+      "recorded_by": "task-worker",
+      "decision": "eligibleCategories: null left as is. grep across services, pkg and docs shows no consumer reads eligibleCategories from evt.qual.checked (consumers use qualifiedOffers); only the qualification service itself and design docs mention it.",
+      "rationale": "No consumer is affected, so populating a redundant field would only grow the event."
+    },
+    {
+      "timestamp": "2026-12-21T10:14:26Z",
+      "recorded_by": "task-worker",
+      "decision": "pkg/rabbitmq definitions guard: replaced the hardcoded dynamicConsumerQueues list with an allowlist keyed by call site (relative path plus the queue argument expression). Any consumer call whose queue argument is not a string literal and is not allowlisted fails the test, and an allowlist entry matching no call also fails, so it cannot go stale. Calls via a brand-new wrapper name are still only caught when the wrapper itself calls NewConsumer with a non-literal queue.",
+      "rationale": "Direct answer to the finding; a full type-based resolution of config values is disproportionate."
+    },
+    {
+      "timestamp": "2026-12-21T10:52:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox worker is now claim-then-publish. (1) One short statement (UPDATE ... WHERE id IN (SELECT ... WHERE status='PENDING' OR (status='IN_FLIGHT' AND lease_until < NOW()) ORDER BY created_at LIMIT n FOR UPDATE SKIP LOCKED) RETURNING ...) sets status IN_FLIGHT and lease_until=NOW()+2min and commits immediately; (2) events are published with no transaction or row lock held; (3) each success is marked PUBLISHED (lease cleared) in its own statement, each failure is released to PENDING (best effort; if the release fails the lease expiry reclaims it). Migration 000006_outbox_lease adds outbox_events.lease_until and replaces the partial index with one over status IN ('PENDING','IN_FLIGHT'); the down migration returns IN_FLIGHT rows to PENDING. Qualification migrates with golang-migrate from internal/infrastructure/postgres/migrations at service start (cmd/server runMigrations).",
+      "rationale": "The real requirement is that row locks are not held while publishing; claim-then-publish achieves it regardless of how the publisher blocks. Rejected: goroutine+select with rollback, because the abandoned goroutine keeps holding p.mu and a late publish after rollback would be unsynchronised with the row state; confirm mode, which does not bound a blocked socket write either. Lease 2min > 10 publishes x 10s so a live worker is not reclaimed."
+    },
+    {
+      "timestamp": "2026-12-21T10:52:43Z",
+      "recorded_by": "task-worker",
+      "decision": "At-least-once on reclaim is accepted: a row whose lease expired (crashed worker, or a publish that completed late after being abandoned) is published again. Consumers are idempotent (SaveResult dedupes by session id, conflicting payloads dead-letter), so a duplicate evt.qual.checked is harmless. Because a blocked publisher call ignores ctx and cannot be interrupted, publish() runs it in a goroutine and ProcessBatch stops waiting after the per-publish timeout (10s), releasing the row; a 'stalled' flag stays set until that call returns, and while set ProcessBatch claims nothing, so at most one goroutine is leaked and later batches do not pile up on the publisher mutex.",
+      "rationale": "Makes ProcessBatch return promptly with no DB lock held even for a publisher that never returns (tested with a publisher that ignores ctx). Rejected: leaking one goroutine per timeout (unbounded growth on a long stall)."
+    },
+    {
+      "timestamp": "2026-12-21T11:22:29Z",
+      "recorded_by": "task-worker",
+      "decision": "definitions_guard_test.go scanner now treats any package-level var initialised with <rabbitmq import>.NewConsumer or NewConsumerWithConnection as a consumer constructor for calls in the same package (directory), in addition to the literal names NewConsumer, NewConsumerWithConnection, newConsumerFunc. Fixes pocv's newConsumer seam (#267) hiding q.pocv.rpc; the dynamicConsumerCalls allowlist entry for pocv cfg.QueueName is unchanged and matches again.",
+      "rationale": "Rejected type-based detection with go/types: needs full module loading across workspace modules and is far heavier for a test. Rejected matching any var named newConsumer: aliases may be renamed. Import alias is honoured and a var bound to a non-rabbitmq package is ignored (self-test TestConsumerScannerDetectsSeams)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-014-qualification-outbox-followups",
+    "pr_number": 277,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/277",
+    "pushed_at": "2026-12-21T11:22:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:41:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/277",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Trial merge with origin/main a6cc0be: pkg go test -race ./rabbitmq/ passes. Debug-print of detected consumer queue set: main scanner 13 queues, PR scanner 14; diff is only q.pocv.rpc added (superset). Seam scanner (TestConsumerScannerDetectsSeams) covers alias import, per-package scope, non-consumer vars and a shadowing import; struct-field and in-function seams are not followed but no service uses them (only package-level newConsumer/newConsumerFunc vars exist); tracked in gap-014-qualification-outbox-followups-followups. Outbox code unchanged since round 2 (git range-diff: all outbox commits '='). services/qualification go test -race all 10 packages pass; check-modules-standalone, gofmt, vet, golangci-lint (pkg, qualification) clean; board validator clean; no go.work.sum in diff."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:44:24Z",
+    "verdict": "merge",
+    "notes": "Round 3. Trial-merged origin/main c88c964 cleanly: pkg/rabbitmq go test -race passes (guard follows package-level consumer seams; read scanner diff and its seam/shadow test), services/qualification go test ./... passes, no go.work.sum in diff, board validator ok. Outbox code unchanged since round 2; earlier findings (a),(b) non-blocking."
+  }
+}
