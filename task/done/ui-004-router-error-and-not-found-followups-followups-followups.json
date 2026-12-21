@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups (PR #309, https://github.com/rohekood/tmf-ai-demo/pull/309).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:39:31Z",
@@ -27,5 +26,18 @@
     "pr_number": 313,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/313",
     "pushed_at": "2026-12-21T12:39:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:43:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/313",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: picture claim accepts javascript: URLs as img src (not executed by browsers); restrict to http(s). Tracked in ui-004-router-error-and-not-found-followups-followups-followups-followups.",
+        "file": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
+        "line": 178
+      }
+    ],
+    "notes": "Failing-first verified against origin/main Sidebar/CompleteProfilePage (7 tests fail with TypeError: charAt/trim is not a function); coverage gate 100%; lint, lint:classes, build pass. Grep of src/ found no other user-claim uses; LocalAuthProvider is not on main. Smoke with stub Auth0: name=12345, name={x:1}, numeric picture, javascript: picture all render the shell with no page errors."
   }
 }

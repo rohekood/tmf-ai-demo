@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups (PR #313, https://github.com/rohekood/tmf-ai-demo/pull/313).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Sidebar renders any non-empty string `picture` claim as <img src>, including `javascript:alert(1)` (verified in a smoke run: the attribute is set, and modern browsers do not execute javascript: URLs in img src, so no alert fired). Defence in depth: add a claimUrl helper in src/lib/claims.ts that only accepts http(s) URLs (optionally data:image/) and use it for the picture, falling back to the initial; add unit tests. components/ is a shared area.",
+      "done": false
+    }
+  ]
+}
