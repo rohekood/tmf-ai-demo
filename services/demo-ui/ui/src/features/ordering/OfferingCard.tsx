@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import './ordering.css';
 import type { QualifiedOffer } from './types';
 
@@ -5,9 +6,14 @@ interface OfferingCardProps {
     offering: QualifiedOffer;
     onAddToCart: (offeringId: string) => void;
     isAddingToCart: boolean;
+    /** Anonymous visitors are sent to sign in when they add; label the button accordingly. */
+    isAuthenticated?: boolean;
 }
 
-export function OfferingCard({ offering, onAddToCart, isAddingToCart }: OfferingCardProps) {
+export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenticated = true }: OfferingCardProps) {
+    const reasonId = useId();
+    const eligible = offering.eligibility === 'QUALIFIED';
+    const constraints = offering.constraints ?? [];
     return (
         <div className="card card--hover offering-card">
             <div>
@@ -23,12 +29,23 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart }: Offering
                     <p className="offering-card__price-note">Standard price — sign in for your pricing</p>
                 )}
             </div>
+            {!eligible && (
+                <div id={reasonId} className="offering-card__reason">
+                    <p>Not available at this address.</p>
+                    {constraints.length > 0 && (
+                        <ul className="offering-card__constraints">
+                            {constraints.map((c) => <li key={c}>{c}</li>)}
+                        </ul>
+                    )}
+                </div>
+            )}
             <button
                 onClick={() => onAddToCart(offering.offeringId)}
-                disabled={isAddingToCart || offering.eligibility !== 'QUALIFIED'}
+                disabled={isAddingToCart || !eligible}
+                aria-describedby={eligible ? undefined : reasonId}
                 className="btn btn-success btn--block"
             >
-                Add to Cart
+                {eligible && !isAuthenticated ? 'Sign in to add to cart' : 'Add to Cart'}
             </button>
         </div>
     );

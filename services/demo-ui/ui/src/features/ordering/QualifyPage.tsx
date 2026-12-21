@@ -150,7 +150,9 @@ export default function QualifyPage() {
                 <div className="stack">
                     <h2 className="section-title">Available Offerings</h2>
                     {result.qualifiedOffers.length === 0 ? (
-                        <p className="muted">No offerings available for this address.</p>
+                        <p className="muted">
+                            No offerings available for this address. Try another address above.
+                        </p>
                     ) : (
                         <div className="grid-auto">
                             {result.qualifiedOffers.map((off) => (
@@ -159,6 +161,7 @@ export default function QualifyPage() {
                                     offering={off}
                                     onAddToCart={handleSelectOffering}
                                     isAddingToCart={isAddingToCart}
+                                    isAuthenticated={isAuthenticated}
                                 />
                             ))}
                         </div>
