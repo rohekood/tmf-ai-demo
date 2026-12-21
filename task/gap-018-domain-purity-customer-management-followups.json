@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-customer-management review",
   "description": "Non-blocking findings from the review of PR #322 (https://github.com/rohekood/tmf-ai-demo/pull/322), parent task gap-018-domain-purity-customer-management.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/customer-management",
   "depends_on": [
@@ -10,7 +10,22 @@
   "checklist": [
     {
       "step": "customer-management audit triggers: migration 000003 attaches audit_trigger only to tables existing at that point; tables created later (customer_characteristics, privacy_consents, related_parties, payment_methods, market_segments, customer_interactions, outbox_events) have no audit trigger, so changes to them are not audited. Add a migration creating the triggers (pre-existing; found while reviewing PR #322) and a test asserting every table has one.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:19:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000011 attaches audit_trigger to the six child tables (customer_characteristics, privacy_consents, related_parties, payment_methods, market_segments, customer_interactions) but NOT outbox_events; the schema test keeps an explicit exclude list with that reason.",
+      "rationale": "POSTGRES_STANDARDS.md section 5 says all public tables except outbox_events usually are audited; qualification (explicit comment), shopping-cart and pocv do not audit the outbox. The outbox is a transient high-churn queue that duplicates the audited aggregate change. Rejected: auditing it as the task text listed, since that contradicts the standard and sibling services and adds a write per outbox insert/publish/cleanup."
+    },
+    {
+      "timestamp": "2026-12-21T13:19:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Update audit is tested with a direct UPDATE in a user-carrying transaction; insert and delete go through the repository.",
+      "rationale": "The repository has no per-row child update path (patch replaces sub-resources by delete+insert), so a repository update would not exercise U on child tables."
     }
   ]
 }
