@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:53:38Z",
@@ -41,5 +41,11 @@
       "decision": "Existence-oracle note added to RELEASE_NOTES.md only; no API docs exist for attachments in party-management or docs/interfaces.",
       "rationale": "Nothing else to update."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups-followups",
+    "pr_number": 405,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/405",
+    "pushed_at": "2026-12-21T23:53:55Z"
+  }
 }
