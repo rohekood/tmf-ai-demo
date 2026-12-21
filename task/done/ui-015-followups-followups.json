@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only; annotations verified accurate (LoginPage and package-lock.json absent from tree). No code checks/smoke/coverage needed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:06:22Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read full diff: only UI_ANALYSIS.md, 07_anonymous_access.md and the task JSON; no go.work.sum/yarn.lock/humanMergePaths. LoginPage.tsx and package-lock.json absent from tree so annotations are accurate. git merge-tree with origin/main clean. Board validator: no violations."
   }
 }
