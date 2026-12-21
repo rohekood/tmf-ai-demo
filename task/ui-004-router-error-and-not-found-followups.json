@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found (PR #285, https://github.com/rohekood/tmf-ai-demo/pull/285).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found"
+  ],
+  "checklist": [
+    {
+      "step": "Top-level errorElement on the Layout route (cheap, one prop plus a shell-less fallback) so errors thrown by Layout itself no longer reach React Router's developer error page; add a test",
+      "done": false
+    },
+    {
+      "step": "router.tsx: the wrapper route's children are not re-indented (decision kept the diff small); re-indent once ui-component-lazy-route has landed",
+      "done": false
+    },
+    {
+      "step": "NotFoundPage renders inside ErrorState, so the 404 uses the red error styling and the two links stack with a stray {' '}; consider a neutral empty-state style or side-by-side actions",
+      "done": false
+    },
+    {
+      "step": "The shell header still reads 'TMF Demo Dashboard' above the 404 and error pages (pre-existing Layout behaviour); make the header title route-aware or drop it for these pages",
+      "done": false
+    }
+  ]
+}
