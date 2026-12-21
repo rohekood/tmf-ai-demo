@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:02:12Z",
@@ -35,5 +35,11 @@
       "decision": "mock-inventory order-domain setup errors are wrapped with fmt.Errorf context and returned from run (main logs and exits 1); tests inject the failure into the second declaration via an 'op#2' failOn syntax. The SIGTERM test signaller is bound to a 60s context and a done channel and is joined before the guard Notify is stopped.",
       "rationale": "Mirrors the RPC half's fail-fast behaviour; joining before signal.Stop guarantees SIGTERM is only sent while the guard is registered, so it can never kill the test binary."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-qualification-followups",
+    "pr_number": 326,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/326",
+    "pushed_at": "2026-12-21T13:02:22Z"
+  }
 }
