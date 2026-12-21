@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-resolve-category-names-to-ids review",
   "description": "Non-blocking findings from the review of qualification-resolve-category-names-to-ids (PR #401, https://github.com/rohekood/tmf-ai-demo/pull/401).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "CategoryResolvingCatalogClient: do not cache an empty category list (or one that lacks the requested name) for the full TTL; add a rate-limited refresh-on-miss (e.g. at most one list RPC per 2-5s) so a category created after the cache fills, or a first qualification before catalog-seed finishes (qualification does not depend_on catalog-seed in docker-compose.yml), is not invisible for 30s. Test first, keep 100% coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "CategoryResolvingCatalogClient: the mutex is held across the query.catalog.category.list RPC, so concurrent qualifications queue behind a slow list call (and ctx cancellation is ignored while waiting). Consider singleflight or releasing the lock around the RPC, and add a concurrent test run under -race",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Use golang.org/x/sync/singleflight (DoChan) for the category list RPC; the list RPC runs on context.WithoutCancel(ctx) and each caller selects on its own ctx.Done().",
+      "rationale": "golang.org/x/sync is already a direct dependency of services/qualification (errgroup, BSD-3), so no new module and check-modules-standalone passes. Rejected a hand-rolled flight (more code to cover) and releasing the lock around the call (callers would each issue an RPC). Detaching cancellation keeps one caller's cancel from failing the callers sharing the flight."
+    },
+    {
+      "timestamp": "2026-12-21T23:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Miss refresh interval is a 3s constant (missRefreshInterval), measured from the last successful fetch with the injected clock; empty lists and lists lacking the name are served from cache only within that window, known names for the full TTL.",
+      "rationale": "Within the 2-5s range asked for. Rejected a separate lastAttempt timestamp: failed lists are already not cached and are shared via singleflight, so extra state was not worth it."
     }
   ]
 }

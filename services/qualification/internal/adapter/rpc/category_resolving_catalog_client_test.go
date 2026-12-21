@@ -3,6 +3,7 @@ package rpc_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,7 +40,7 @@ func TestCategoryResolvingCatalogClient(t *testing.T) {
 
 	t.Run("resolves the name to its id and queries by id", func(t *testing.T) {
 		next, req, c := setup()
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
 		next.On("GetOffersByCategory", ctx, "id-fiber").Return(offers, nil).Once()
 
 		got, err := c.GetOffersByCategory(ctx, "Fiber")
@@ -50,7 +51,7 @@ func TestCategoryResolvingCatalogClient(t *testing.T) {
 
 	t.Run("caches the list within the TTL and refreshes after it", func(t *testing.T) {
 		next, req, c := setup()
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Twice()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Twice()
 		next.On("GetOffersByCategory", ctx, mock.Anything).Return(offers, nil)
 
 		for _, name := range []string{"Fiber", "Internet"} {
@@ -66,9 +67,55 @@ func TestCategoryResolvingCatalogClient(t *testing.T) {
 		next.AssertCalled(t, "GetOffersByCategory", ctx, "id-internet")
 	})
 
+	t.Run("an empty list is not cached for the TTL", func(t *testing.T) {
+		next, req, c := setup()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(`[]`), nil).Once()
+		got, err := c.GetOffersByCategory(ctx, "Fiber")
+		require.NoError(t, err)
+		assert.Empty(t, got)
+
+		now = now.Add(5 * time.Second) // past the miss rate limit, far inside the TTL
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
+		next.On("GetOffersByCategory", ctx, "id-fiber").Return(offers, nil).Once()
+		got, err = c.GetOffersByCategory(ctx, "Fiber")
+		require.NoError(t, err)
+		assert.Equal(t, offers, got)
+		req.AssertNumberOfCalls(t, "Request", 2)
+	})
+
+	t.Run("a miss refreshes the list once per rate-limit window", func(t *testing.T) {
+		next, req, c := setup()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(`[{"id":"id-internet","name":"Internet"}]`), nil).Once()
+		next.On("GetOffersByCategory", ctx, "id-internet").Return(offers, nil)
+		_, err := c.GetOffersByCategory(ctx, "Internet")
+		require.NoError(t, err)
+
+		// within the window a miss does not hit the RPC
+		for i := 0; i < 3; i++ {
+			got, err := c.GetOffersByCategory(ctx, "Fiber")
+			require.NoError(t, err)
+			assert.Empty(t, got)
+		}
+		req.AssertNumberOfCalls(t, "Request", 1)
+
+		// after the window a miss refreshes, and finds the new category
+		now = now.Add(5 * time.Second)
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
+		next.On("GetOffersByCategory", ctx, mock.Anything).Return(offers, nil)
+		got, err := c.GetOffersByCategory(ctx, "Fiber")
+		require.NoError(t, err)
+		assert.Equal(t, offers, got)
+		req.AssertNumberOfCalls(t, "Request", 2)
+
+		// a known name inside the window is still a hit
+		_, err = c.GetOffersByCategory(ctx, "Internet")
+		require.NoError(t, err)
+		req.AssertNumberOfCalls(t, "Request", 2)
+	})
+
 	t.Run("unknown name yields no offers without querying by category", func(t *testing.T) {
 		next, req, c := setup()
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
 
 		got, err := c.GetOffersByCategory(ctx, "TV")
 		require.NoError(t, err)
@@ -78,11 +125,11 @@ func TestCategoryResolvingCatalogClient(t *testing.T) {
 
 	t.Run("list failure is an error and is not cached", func(t *testing.T) {
 		next, req, c := setup()
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return(nil, errors.New("rpc down")).Once()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return(nil, errors.New("rpc down")).Once()
 		_, err := c.GetOffersByCategory(ctx, "Fiber")
 		require.ErrorContains(t, err, "rpc down")
 
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
 		next.On("GetOffersByCategory", ctx, "id-fiber").Return(offers, nil).Once()
 		_, err = c.GetOffersByCategory(ctx, "Fiber")
 		require.NoError(t, err)
@@ -90,16 +137,75 @@ func TestCategoryResolvingCatalogClient(t *testing.T) {
 
 	t.Run("an undecodable list reply is an error", func(t *testing.T) {
 		_, req, c := setup()
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return([]byte(`{"error":"x"}`), nil).Once()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(`{"error":"x"}`), nil).Once()
 		_, err := c.GetOffersByCategory(ctx, "Fiber")
 		require.ErrorContains(t, err, "decode category list")
 	})
 
 	t.Run("by_category errors pass through", func(t *testing.T) {
 		next, req, c := setup()
-		req.On("Request", ctx, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
+		req.On("Request", mock.Anything, "query.catalog.category.list", mock.Anything).Return([]byte(categoryListJSON), nil).Once()
 		next.On("GetOffersByCategory", ctx, "id-fiber").Return(nil, errors.New("boom")).Once()
 		_, err := c.GetOffersByCategory(ctx, "Fiber")
 		require.ErrorContains(t, err, "boom")
+	})
+}
+
+// blockingRequester blocks every list RPC until release is closed and counts the calls.
+type blockingRequester struct {
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (b *blockingRequester) Request(ctx context.Context, _ string, _ any) ([]byte, error) {
+	b.calls.Add(1)
+	b.started <- struct{}{}
+	<-b.release
+	return []byte(categoryListJSON), nil
+}
+
+func TestCategoryResolvingCatalogClientConcurrency(t *testing.T) {
+	ctx := context.Background()
+	offers := []domain.EligibleCategory{{ID: "o1"}}
+	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
+	setup := func() (*blockingRequester, *rpc.CategoryResolvingCatalogClient) {
+		next := new(stubCatalog)
+		next.On("GetOffersByCategory", mock.Anything, "id-fiber").Return(offers, nil)
+		req := &blockingRequester{started: make(chan struct{}, 8), release: make(chan struct{})}
+		return req, rpc.NewCategoryResolvingCatalogClient(next, req, time.Minute, clock)
+	}
+
+	t.Run("concurrent callers share one list RPC", func(t *testing.T) {
+		req, c := setup()
+		const n = 20
+		errs := make(chan error, n)
+		for i := 0; i < n; i++ {
+			go func() { _, err := c.GetOffersByCategory(ctx, "Fiber"); errs <- err }()
+		}
+		<-req.started // the single in-flight call is blocked; the other callers wait on it
+		close(req.release)
+		for i := 0; i < n; i++ {
+			require.NoError(t, <-errs)
+		}
+		assert.EqualValues(t, 1, req.calls.Load())
+	})
+
+	t.Run("a cancelled caller returns promptly while the call is in flight", func(t *testing.T) {
+		req, c := setup()
+		first := make(chan error, 1)
+		go func() { _, err := c.GetOffersByCategory(ctx, "Fiber"); first <- err }()
+		<-req.started
+
+		cctx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { _, err := c.GetOffersByCategory(cctx, "Fiber"); done <- err }()
+		cancel()
+		require.ErrorIs(t, <-done, context.Canceled)
+
+		// the in-flight call is unaffected by the cancellation and still serves the first caller
+		close(req.release)
+		require.NoError(t, <-first)
+		assert.EqualValues(t, 1, req.calls.Load())
 	})
 }
