@@ -2,6 +2,8 @@ package publisher_test
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"testing"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
@@ -127,4 +129,24 @@ func TestOutboxPublisher_Events(t *testing.T) {
 			assert.Equal(t, repository.StatusPending, ev.Status)
 		})
 	}
+}
+
+// TestOutboxPublisher_OfferingPayloadMatchesContractFixture pins the payload the catalog
+// publishes for an offering event to the fixture the shopping-cart's tests consume
+// (testdata/contracts/catalog/offering.created.json): if this payload changes, the cart's
+// test fails too.
+func TestOutboxPublisher_OfferingPayloadMatchesContractFixture(t *testing.T) {
+	fixture, err := os.ReadFile("../../../../../testdata/contracts/catalog/offering.created.json")
+	assert.NoError(t, err)
+
+	var event domain.ProductOfferingCreatedEvent
+	assert.NoError(t, json.Unmarshal(fixture, &event))
+
+	pub := publisher.NewOutboxPublisher(sharedDB)
+	assert.NoError(t, pub.PublishProductOfferingCreated(context.Background(), event))
+
+	var ev repository.OutboxEventModel
+	sharedDB.Order("created_at desc").First(&ev)
+	assert.Equal(t, "evt.catalog.offering.created", ev.RoutingKey)
+	assert.JSONEq(t, string(fixture), string(ev.Payload))
 }

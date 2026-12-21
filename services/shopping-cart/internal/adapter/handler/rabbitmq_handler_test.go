@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
@@ -260,44 +261,84 @@ func TestCartHandler_HandleUpdatePrice(t *testing.T) {
 	})
 }
 
+// offeringFixture loads the catalog-published ProductOffering event shared with the
+// catalog service's tests (testdata/contracts/catalog/offering.created.json).
+func offeringFixture(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../../../../../testdata/contracts/catalog/offering.created.json")
+	assert.NoError(t, err)
+	return b
+}
+
 func TestCartHandler_HandleCatalogEvent(t *testing.T) {
 	ctx := context.Background()
+	newHandler := func() (*handler.CartHandler, *MockSyncCatalogUseCase) {
+		syncUC := new(MockSyncCatalogUseCase)
+		return handler.NewCartHandler(new(MockManageItemsUseCase), new(MockUpdatePriceUseCase), syncUC, new(MockCartRepository), new(MockPublisher)), syncUC
+	}
+	withPrices := func(prices string) []byte {
+		return []byte(`{"productOffering":{"id":"o1","productOfferingPrice":` + prices + `}}`)
+	}
 
-	t.Run("Should handle catalog event successfully", func(t *testing.T) {
-		mockManageUC := new(MockManageItemsUseCase)
-		mockPriceUC := new(MockUpdatePriceUseCase)
-		mockSyncUC := new(MockSyncCatalogUseCase)
-		mockRepo := new(MockCartRepository)
-		mockPub := new(MockPublisher)
+	t.Run("catalog-published offering populates the price from the recurring price", func(t *testing.T) {
+		h, syncUC := newHandler()
+		syncUC.On("SyncOffering", ctx, "0b1c3a52-7e0f-4d6e-9a53-3f6f1c2d8e41", 49.9, "EUR").Return(nil)
 
-		h := handler.NewCartHandler(mockManageUC, mockPriceUC, mockSyncUC, mockRepo, mockPub)
-
-		payload := map[string]any{
-			"id":    "offering-1",
-			"price": map[string]any{"amount": 10.0, "currency": "USD"},
-		}
-		payloadBytes, _ := json.Marshal(payload)
-
-		mockSyncUC.On("SyncOffering", ctx, "offering-1", 10.0, "USD").Return(nil)
-
-		err := h.HandleCatalogEvent(ctx, payloadBytes)
-
-		assert.NoError(t, err)
-		mockSyncUC.AssertExpectations(t)
+		assert.NoError(t, h.HandleCatalogEvent(ctx, offeringFixture(t)))
+		syncUC.AssertExpectations(t)
 	})
 
-	t.Run("Should fail on invalid JSON", func(t *testing.T) {
-		mockManageUC := new(MockManageItemsUseCase)
-		mockPriceUC := new(MockUpdatePriceUseCase)
-		mockSyncUC := new(MockSyncCatalogUseCase)
-		mockRepo := new(MockCartRepository)
-		mockPub := new(MockPublisher)
+	t.Run("falls back to the one_time price and ignores usage prices", func(t *testing.T) {
+		h, syncUC := newHandler()
+		syncUC.On("SyncOffering", ctx, "o1", 5.0, "USD").Return(nil)
 
-		h := handler.NewCartHandler(mockManageUC, mockPriceUC, mockSyncUC, mockRepo, mockPub)
+		err := h.HandleCatalogEvent(ctx, withPrices(`[{"priceType":"usage","price":{"unit":"EUR","value":1}},{"priceType":"one_time","price":{"unit":"USD","value":5}}]`))
+		assert.NoError(t, err)
+		syncUC.AssertExpectations(t)
+	})
 
-		err := h.HandleCatalogEvent(ctx, []byte("invalid"))
+	t.Run("propagates a sync error as transient", func(t *testing.T) {
+		h, syncUC := newHandler()
+		syncUC.On("SyncOffering", ctx, "o1", 5.0, "USD").Return(errors.New("db down"))
 
-		assert.Error(t, err)
+		err := h.HandleCatalogEvent(ctx, withPrices(`[{"priceType":"recurring","price":{"unit":"USD","value":5}}]`))
+		assert.EqualError(t, err, "db down")
+		assert.False(t, rabbitmq.IsPermanent(err))
+	})
+
+	t.Run("permanent error when there is no usable price", func(t *testing.T) {
+		for name, p := range map[string][]byte{
+			"no prices":  []byte(`{"productOffering":{"id":"o1"}}`),
+			"usage only": withPrices(`[{"priceType":"usage","price":{"unit":"EUR","value":1}}]`),
+		} {
+			h, syncUC := newHandler()
+			err := h.HandleCatalogEvent(ctx, p)
+			assert.Error(t, err, name)
+			assert.True(t, rabbitmq.IsPermanent(err), name)
+			syncUC.AssertNotCalled(t, "SyncOffering")
+		}
+	})
+
+	t.Run("permanent error when productOffering or its id is missing", func(t *testing.T) {
+		for _, p := range []string{`{"id":"o1","price":{"amount":1}}`, `{"productOffering":{"name":"x"}}`} {
+			h, _ := newHandler()
+			err := h.HandleCatalogEvent(ctx, []byte(p))
+			assert.Error(t, err)
+			assert.True(t, rabbitmq.IsPermanent(err))
+		}
+	})
+
+	t.Run("delete events are ignored", func(t *testing.T) {
+		h, syncUC := newHandler()
+		dctx := context.WithValue(ctx, rabbitmq.ContextKeyRoutingKey, "evt.catalog.offering.deleted")
+
+		assert.NoError(t, h.HandleCatalogEvent(dctx, []byte(`{"id":"o1"}`)))
+		syncUC.AssertNotCalled(t, "SyncOffering")
+	})
+
+	t.Run("invalid JSON is an error", func(t *testing.T) {
+		h, _ := newHandler()
+		assert.Error(t, h.HandleCatalogEvent(ctx, []byte("invalid")))
 	})
 }
 
@@ -329,6 +370,18 @@ func TestCartHandler_HandleGetCart(t *testing.T) {
 		assert.NoError(t, err)
 		mockRepo.AssertExpectations(t)
 		mockPub.AssertExpectations(t)
+	})
+
+	t.Run("Should not reply when ReplyTo is missing", func(t *testing.T) {
+		mockRepo := new(MockCartRepository)
+		mockPub := new(MockPublisher)
+		h := handler.NewCartHandler(new(MockManageItemsUseCase), new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), mockRepo, mockPub)
+
+		bare := context.Background()
+		mockRepo.On("Get", bare, "cart-1").Return(&domain.Cart{ID: "cart-1"}, nil)
+
+		assert.NoError(t, h.HandleGetCart(bare, []byte(`{"cartId":"cart-1"}`)))
+		mockPub.AssertNotCalled(t, "PublishToQueue")
 	})
 
 	t.Run("Should fail on invalid JSON", func(t *testing.T) {
