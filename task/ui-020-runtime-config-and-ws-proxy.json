@@ -54,5 +54,11 @@
       "rationale": "$host drops the port, so behind DEMO_UI_PORT/8088 the browser Origin (host:port) would not equal the Host the BFF sees and the same-origin check would fail; $http_host keeps them equal, so the nginx-served origin is the BFF's same origin on any port (verified: compose run on :8088, an origin absent from the default allowlist, got 101 tmf.v1). ARCHITECTURE s.3.2 says $host; the substance (pass Host through) holds, so the doc is unchanged. Rejected: widening the allowlist per port (brittle) or a wildcard (defeats the origin check)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-020-runtime-config-and-ws-proxy",
+    "pr_number": 371,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/371",
+    "pushed_at": "2026-12-21T14:19:10Z"
+  }
 }
