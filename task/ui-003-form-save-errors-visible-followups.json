@@ -31,5 +31,11 @@
       "decision": "saveErrorMessage applied to CatalogEditForm and CategoryEditPage (the only remaining save forms showing err.message). The delete toasts (PartyDetail/PartyList) and the checkout alert still show err.message.",
       "rationale": "They are not save forms and the task scope is save errors; changing delete/checkout wording is a separate UX decision."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-003-form-save-errors-visible-followups",
+    "pr_number": 318,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/318",
+    "pushed_at": "2026-12-21T12:48:05Z"
+  }
 }
