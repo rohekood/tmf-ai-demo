@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shopping-cart 100.0% on all packages (-race); TestRun_ConsumedUserReachesAuditRow passes and fails first (audit user 'system' instead of 'alice') with the WithUser fix reverted; gofmt/vet/golangci-lint clean; check-modules-standalone clean; pkg TestDefinitions/TestConsumerScanner pass; no go.work.sum in diff. Header rename: no service reads evt.cart.updated headers (grep of services/ and pkg/; hub.go reads ctx keys only), and headers are not persisted, so no consumer expects the old 'user' key. GetTx was package-internal (customer/party GetTx are their own packages); Save atomicity unchanged. Compose smoke accepted from worker. Outbox-header gap filed as new task shopping-cart-outbox-store-request-headers (kept separate from the pocv task: different service/schema, avoids two workers in one task; depends on gap-012, cross-references pocv). Other non-blocking item in coverage-100-shopping-cart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:45:02Z",
+    "verdict": "merge",
+    "notes": "Read production diff (WithUser/extractHeaders now use typed rabbitmq keys; dead GetTx/tx branch removed). Trial-merged with origin/main: shopping-cart go test -race -cover 100.0% every package; pkg rabbitmq TestDefinitions/TestConsumerScanner pass; check-modules-standalone clean; board validator clean; no go.work.sum in diff. Board fix: legacy CartRepository follow-up item reworded to DELETE the dead code (CartRepository, NewLegacyCartRepository, AddItemUseCase are never constructed in production) rather than test/wire it."
   }
 }

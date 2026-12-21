@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "services/shopping-cart/internal/adapter/repository/cart_repo.go (CartRepository, AddItem, extractHeaders) is not constructed in production (main.go uses NewCartRepository -> postgresCartRepo), so the header fix there is only exercised by tests; delete the legacy repository or wire it, and drop ExtractHeaders test export accordingly",
+      "step": "DELETE dead code (do not test or wire it): services/shopping-cart/internal/adapter/repository/cart_repo.go (CartRepository, NewLegacyCartRepository, AddItem, extractHeaders) is never constructed in production (main.go uses NewCartRepository -> postgresCartRepo); its only consumer is internal/usecase/add_item.go (AddItemUseCase, itself never constructed outside its own test). Delete cart_repo.go, cart_repo_test.go, the usecase add_item.go and its test, export_test.go's ExtractHeaders and TestExtractHeaders, keeping services/shopping-cart at 100% coverage",
       "done": false
     }
   ]
