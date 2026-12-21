@@ -98,7 +98,7 @@ func (w *OutboxWorker) processEvent(ctx context.Context, event *repository.Outbo
 		event.ProcessedAt = &now
 	}
 
-	if err := w.db.Save(event).Error; err != nil {
+	if err := w.db.WithContext(ctx).Save(event).Error; err != nil {
 		log.Printf("Failed to update status for outbox event %s: %v", event.ID, err)
 	}
 }

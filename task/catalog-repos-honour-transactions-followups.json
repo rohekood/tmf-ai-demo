@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions (PR https://github.com/rohekood/tmf-ai-demo/pull/294).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Use-case-level rollback tests exist only for catalog; category, specification and offering are covered at repository level. Consider adding failing-publisher use-case rollback tests for them so a future change inside their tm.Run bodies is caught",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go uses w.db.Save(event) without WithContext(ctx) (and polling via w.db directly); make it context-aware so shutdown/cancel propagates",
-      "done": false
+      "done": true
     },
     {
       "step": "failingPublisher in tx_atomicity_test.go embeds a nil ports.EventPublisher, so calling any unoverridden method panics; consider a small explicit stub or fail-all helper",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:45:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Use-case rollback tests for category, specification and offering live in adapter/repository/tx_atomicity_test.go next to the catalog one (real postgres, real TransactionManager).",
+      "rationale": "Reuses the existing testcontainers DB and setupTestDB; use-case packages have no DB. Verified by temporarily replacing tm.Run with a direct call in category create, specification update and offering delete: each test failed; sources restored."
+    },
+    {
+      "timestamp": "2026-12-21T12:45:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox worker: only the status Save lacked WithContext (polling already used w.db.WithContext(ctx)); fixed that one call. A cancel during publish now fails the save, leaving the event pending for retry (at-least-once, as before for failures).",
+      "rationale": "Rejected adding a detached context for the save to 'finish' the status write on shutdown: it would defeat prompt shutdown and the pending-retry semantics already exist. Tests run against real postgres: cancel-during-publish leaves the event pending (fails with the old Save), and Start returns within 500ms of a cancelled ctx."
+    },
+    {
+      "timestamp": "2026-12-21T12:45:32Z",
+      "recorded_by": "task-worker",
+      "decision": "failingPublisher is now a plain struct implementing all 12 EventPublisher methods (errRollback), with a compile-time interface assertion.",
+      "rationale": "Rejected a generic fail-all helper/mock: explicit methods are simplest and the assertion catches interface growth at compile time."
     }
   ]
 }
