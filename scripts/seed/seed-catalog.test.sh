@@ -48,7 +48,9 @@ case "$method $url" in
     [ -z "${STUB_NOREPLY:-}" ] || { echo '[]'; exit 0; }
     key="$(cat "$STUB_DIR/key")"; entity="$(cut -d. -f3 <<<"$key")"; kind="$(cut -d. -f1 <<<"$key")"
     if [ "$kind" = query ]; then var="STUB_LISTS_$entity"; payload="${!var:-[]}"
-    else var="STUB_CREATE_$entity"; payload="${!var:-{\"id\":\"$entity-id\"\}}"; fi
+    else var="STUB_CREATE_$entity"; id="$entity-id"
+      [ "$(jq -r '.payload | fromjson | .name' <<<"$(tail -n1 "$STUB_DIR/published")")" != Fiber ] || id=fiber-id
+      payload="${!var:-{\"id\":\"$id\"\}}"; fi
     jq -nc --arg c "$(cat "$STUB_DIR/corr")" --arg p "$payload" '[{properties:{correlation_id:$c},payload:$p}]' ;;
 esac
 SHIM
@@ -78,11 +80,12 @@ grep -q "management API not reachable" <<<"$err" || fail "wrong error: $err"
 run create
 [ "$rc" = 0 ] || fail "create: rc=$rc: $out"
 expect create 'created category "Internet" (category-id)'
+expect create 'created category "Fiber" (fiber-id)'
 expect create 'created specification "Fiber Internet 1000" (specification-id)'
 expect create 'created offering "Fiber Internet 1000" (offering-id)'
-expect create 'done: category=category-id specification=specification-id offering=offering-id'
+expect create 'done: category=category-id fiber=fiber-id specification=specification-id offering=offering-id'
 offering="$(jq -c 'select(.routing_key == "cmd.catalog.offering.create") | .payload | fromjson' "$STUB_DIR/published")"
-[ "$(jq -c '.categoryIds' <<<"$offering")" = '["category-id","Internet","Fiber"]' ] || fail "categoryIds: $offering"
+[ "$(jq -c '.categoryIds' <<<"$offering")" = '["category-id","fiber-id"]' ] || fail "categoryIds: $offering"
 [ "$(jq -r '.productSpecId' <<<"$offering")" = specification-id ] || fail "productSpecId: $offering"
 grep -q '^DELETE .*seed.catalog' "$STUB_DIR/calls" || fail "reply queue not deleted on exit"
 
@@ -91,12 +94,12 @@ jq -e '.arguments["x-expires"] | type == "number" and . > 0' "$STUB_DIR/queue-ar
 
 # --- already exists: looked up by exact name, nothing created ---
 run exists \
-  STUB_LISTS_category='[{"id":"c1","name":"Other"},{"id":"c2","name":"Internet"}]' \
+  STUB_LISTS_category='[{"id":"c1","name":"Other"},{"id":"c2","name":"Internet"},{"id":"c3","name":"Fiber"}]' \
   STUB_LISTS_specification='[{"id":"s1","name":"Fiber Internet 1000"}]' \
   STUB_LISTS_offering='[{"id":"o1","name":"Fiber Internet 1000"}]'
 [ "$rc" = 0 ] || fail "exists: rc=$rc: $out"
 expect exists 'category "Internet" already exists (c2)'
-expect exists 'done: category=c2 specification=s1 offering=o1'
+expect exists 'done: category=c2 fiber=c3 specification=s1 offering=o1'
 if grep -q 'cmd.catalog' "$STUB_DIR/published"; then fail "exists: created something"; fi
 
 # --- create failed: reply without an id, then no reply at all ---
@@ -121,7 +124,7 @@ expect queuefail 'management API not reachable'
 run unrouted STUB_UNROUTED=3
 [ "$rc" = 0 ] || fail "unrouted: rc=$rc: $out"
 [ "$(wc -l <"$STUB_DIR/sleeps")" -ge 3 ] || fail "unrouted: expected a sleep per failed publish, got: $(cat "$STUB_DIR/sleeps")"
-[ "$(cat "$STUB_DIR/publishes")" -le 9 ] || fail "unrouted: busy-looped: $(cat "$STUB_DIR/publishes") publishes"
+[ "$(cat "$STUB_DIR/publishes")" -le 11 ] || fail "unrouted: busy-looped: $(cat "$STUB_DIR/publishes") publishes"
 
 # --- TERM and INT clean up the reply queue and exit with the conventional status ---
 set -m

@@ -284,11 +284,14 @@ with an empty `product_offerings` table, and against an empty catalog every addr
 `Unqualified` (the demo shows "Service Not Available"), so an environment must hold at least one
 sellable, `Active`, priced offering in the requested category (for example `Internet`).
 The docker compose stack seeds one: the one-shot `catalog-seed` service
-(`scripts/seed/seed-catalog.sh`) creates the `Internet` category, a specification and the offering
+(`scripts/seed/seed-catalog.sh`) creates the `Internet` and `Fiber` categories, a specification and the offering
 `Fiber Internet 1000` through the catalog RPC commands (`cmd.catalog.category.create`,
 `cmd.catalog.specification.create`, `cmd.catalog.offering.create`), so the domain rules and outbox
-events run. Qualification matches offerings by the literal category string, so the offering lists
-`Internet` and `Fiber` (the default category) next to the category id. The seed is idempotent
+events run. Qualification resolves the category name it is given (`Fiber` by default, or the first
+`categoryFilter` entry) to the category id through `query.catalog.category.list` (cached for 30
+seconds, `CategoryResolvingCatalogClient`) and queries `query.catalog.offering.by_category` with the
+id; an unknown name yields no offers (Service Not Available) and a failing list is an error. The
+offering therefore lists the ids of both categories, never their names. The seed is idempotent
 (lookup by name first) and opt-out with `SEED_CATALOG=false`. The `tmf-gitops` dev environment is
 not seeded yet (tracked on that repository's board). The e2e suite seeds its own offering with
 `seedProductOffering` before every qualification.

@@ -5,9 +5,9 @@
 # (publish with reply_to, read the reply from a throwaway queue), the same technique as
 # scripts/smoke-mock-billing.sh.
 #
-# Seeds: category "Internet", specification "Fiber Internet 1000" and one Active, sellable,
-# priced offering "Fiber Internet 1000" in the categories Internet and Fiber (qualification
-# matches offerings by the literal category string; "Fiber" is its default).
+# Seeds: categories "Internet" and "Fiber", specification "Fiber Internet 1000" and one Active,
+# sellable, priced offering "Fiber Internet 1000" in both categories, referenced by id
+# (qualification resolves the category name it is given, "Fiber" by default, to that id).
 #
 # Idempotent: every entity is looked up by exact name first and created only when missing.
 # Opt out with SEED_CATALOG=false (the compose service then exits 0 at once).
@@ -108,19 +108,22 @@ ensure() {
 category_id="$(ensure category query.catalog.category.list cmd.catalog.category.create Internet \
   '{"name":"Internet","description":"Internet access offerings","isRoot":true,"lifecycleStatus":"Active"}')"
 
+fiber_id="$(ensure category query.catalog.category.list cmd.catalog.category.create Fiber \
+  '{"name":"Fiber","description":"Fiber access offerings","isRoot":true,"lifecycleStatus":"Active"}')"
+
 spec_id="$(ensure specification query.catalog.specification.list cmd.catalog.specification.create "Fiber Internet 1000" \
   '{"name":"Fiber Internet 1000","productNumber":"FIBER-1000","description":"1 Gbit/s symmetric fiber access","lifecycleStatus":"Active"}')"
 
-offering_body="$(jq -nc --arg spec "$spec_id" --arg cat "$category_id" '{
+offering_body="$(jq -nc --arg spec "$spec_id" --arg cat "$category_id" --arg fiber "$fiber_id" '{
   name: "Fiber Internet 1000",
   description: "1 Gbit/s symmetric fiber internet",
   isBundle: false,
   isSellable: true,
   lifecycleStatus: "Active",
   productSpecId: $spec,
-  categoryIds: [$cat, "Internet", "Fiber"],
+  categoryIds: [$cat, $fiber],
   productOfferingPrice: [{id: "fiber-1000-monthly", priceType: "recurring", unitOfMeasure: "month", price: {value: 49.9, unit: "EUR"}}]
 }')"
 offering_id="$(ensure offering query.catalog.offering.list cmd.catalog.offering.create "Fiber Internet 1000" "$offering_body")"
 
-log "done: category=$category_id specification=$spec_id offering=$offering_id"
+log "done: category=$category_id fiber=$fiber_id specification=$spec_id offering=$offering_id"
