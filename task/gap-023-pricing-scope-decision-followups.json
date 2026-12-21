@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-pricing-scope-decision review",
   "description": "Non-blocking findings from the review of gap-023-pricing-scope-decision (PR https://github.com/rohekood/tmf-ai-demo/pull/255).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "docs/design/03_cart_pricing_flow.md, docs/design/01_architecture_eda.md",
   "depends_on": [
@@ -10,11 +10,12 @@
   "checklist": [
     {
       "step": "docs/design/03 s.2 sequence diagram note still says 'Look up Price in Catalog'; align with the local price_lookup replica (s.5) when the Pricing service lands",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/design/01 s.2.2 target note sits above the Market Domain table only; check the other Pricing Svc rows (e.g. the cart session rows) are covered or flagged the same way",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
