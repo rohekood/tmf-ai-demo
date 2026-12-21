@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:19:18Z",
@@ -53,5 +53,11 @@
       "decision": "UI not changed: PartyFormPage already renders saveErrorMessage(err, ...) from the response body's `error`; verified with a Playwright smoke against a mocked BFF (409 {error: 'a party with these details already exists'}) showing the clean message in the form alert.",
       "rationale": "Existing PartyFormPage tests already cover the {error} body path."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-003-form-save-errors-visible-followups-followups",
+    "pr_number": 384,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/384",
+    "pushed_at": "2026-12-21T22:19:37Z"
+  }
 }
