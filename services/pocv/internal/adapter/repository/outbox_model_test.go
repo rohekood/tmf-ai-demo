@@ -52,5 +52,12 @@ func TestNewOutboxEvent(t *testing.T) {
 		t.Error("expected error for invalid payload")
 	}
 
-	// Test invalid headers - not possible with map[string]string unless it's nil which still marshals to "null"
+	// Nil headers marshal to JSON null rather than failing.
+	evt, err = NewOutboxEvent(topic, payload, nil)
+	if err != nil {
+		t.Fatalf("unexpected error for nil headers: %v", err)
+	}
+	if string(evt.Headers) != "null" {
+		t.Errorf("expected null headers, got %s", evt.Headers)
+	}
 }

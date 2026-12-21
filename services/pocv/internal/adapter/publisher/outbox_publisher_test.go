@@ -3,6 +3,7 @@ package publisher
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
@@ -132,7 +133,7 @@ func TestOutboxPublisher_PublishEvents(t *testing.T) {
 		}
 	})
 
-	t.Run("HeaderUserFallback", func(t *testing.T) {
+	t.Run("HeaderUserKeySpelling", func(t *testing.T) {
 		ctxHeaderUser := context.WithValue(context.Background(), rabbitmq.Key(rabbitmq.HeaderUser), "header-user")
 		err := pub.PublishOrderCreated(ctxHeaderUser, domain.OrderCreatedEvent{OrderID: "order-6"})
 		if err != nil {
@@ -172,4 +173,18 @@ func TestOutboxPublisher_PublishEvents(t *testing.T) {
 			t.Fatalf("expected no headers, got %v", headers)
 		}
 	})
+}
+
+func TestOutboxPublisher_ReturnsDatabaseError(t *testing.T) {
+	// A database without the outbox table makes the insert fail.
+	db, err := gorm.Open(sqlite.Open("file:no_outbox_table?mode=memory"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	pub := NewOutboxPublisher(db)
+
+	err = pub.PublishOrderCreated(context.Background(), domain.OrderCreatedEvent{OrderID: "order-x"})
+	if err == nil || !strings.Contains(err.Error(), "outbox_events") {
+		t.Fatalf("expected an outbox_events insert error, got %v", err)
+	}
 }

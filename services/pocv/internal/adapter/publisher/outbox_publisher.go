@@ -26,11 +26,10 @@ func (p *OutboxPublisher) getDB(ctx context.Context) *gorm.DB {
 }
 
 func (p *OutboxPublisher) saveEvent(ctx context.Context, routingKey string, payload any) error {
-	// Add Standard Headers if needed (e.g., from context)
+	// Add standard headers from the context. rabbitmq.Key(rabbitmq.HeaderUser) is the same
+	// key as rabbitmq.ContextKeyUser, so one lookup covers both spellings.
 	headers := make(map[string]string)
 	if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok {
-		headers["user"] = user
-	} else if user, ok := ctx.Value(rabbitmq.Key(rabbitmq.HeaderUser)).(string); ok {
 		headers["user"] = user
 	}
 	if auth, ok := ctx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)).(string); ok {
