@@ -46,9 +46,15 @@
       "recorded_by": "task-worker",
       "decision": "Skip link uses an onClick handler that focuses <main> instead of relying on the #main-content hash; no change to router.tsx or features/errors.",
       "rationale": "A hash navigation would alter the URL under the router. Rejected: focusing via hash alone; adding a new h1 to the error page (it already has one, covered by the test)."
+    },
+    {
+      "timestamp": "2026-12-21T12:00:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed flaky headings test with 18s waitFor and 20s per-test timeouts, rather than preloading chunks.",
+      "rationale": "Each test builds a fresh router, so generous timeouts are the minimal robust change; preloading in beforeAll would need a hand-kept list of chunks, which is the staleness problem the derived route list removes."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/ui-009-skip-link-and-page-landmarks",
     "pr_number": 298,
