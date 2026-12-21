@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-005-icon-button-accessible-names review",
   "description": "Non-blocking findings from the review of task ui-005-icon-button-accessible-names (PR #296, https://github.com/rohekood/tmf-ai-demo/pull/296). All in services/demo-ui/ui.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/customers/components, services/demo-ui/ui/src/features/catalog, services/demo-ui/ui/src/features/parties",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:30:17Z",
@@ -63,5 +62,12 @@
     "pr_number": 308,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/308",
     "pushed_at": "2026-12-21T12:30:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:34:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/308",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, yarn lint exit 0, lint:classes, build, yarn install --immutable all pass. Guard proven on eslint 10 with a temp file (unnamed IconButton and empty <a> flagged, aria-label IconButton passes). axe 0 violations on party-new, party-edit (2 tax exemptions) and offering-edit (main had 6-8 per page). router.headings passes. Non-blocking findings tracked in ui-005-icon-button-accessible-names-followups-followups."
   }
 }
