@@ -20,7 +20,7 @@ func NewProductOfferingRepo(db *gorm.DB) ports.ProductOfferingRepository {
 
 func (r *ProductOfferingRepo) Create(ctx context.Context, offering *domain.ProductOffering) error {
 	model := FromDomainOffering(offering)
-	if err := r.db.WithContext(ctx).Create(model).Error; err != nil {
+	if err := GetTx(ctx, r.db).Create(model).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return domain.ErrAlreadyExists
 		}
@@ -32,7 +32,7 @@ func (r *ProductOfferingRepo) Create(ctx context.Context, offering *domain.Produ
 func (r *ProductOfferingRepo) Get(ctx context.Context, id string) (*domain.ProductOffering, error) {
 	// fmt.Printf("DEBUG: ProductOfferingRepo.Get called with id='%s'\n", id)
 	var model ProductOfferingModel
-	if err := r.db.WithContext(ctx).First(&model, "id = ?", id).Error; err != nil {
+	if err := GetTx(ctx, r.db).First(&model, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrNotFound
 		}
@@ -43,7 +43,7 @@ func (r *ProductOfferingRepo) Get(ctx context.Context, id string) (*domain.Produ
 
 func (r *ProductOfferingRepo) List(ctx context.Context, filters map[string]any) ([]*domain.ProductOffering, error) {
 	var models []ProductOfferingModel
-	query := r.db.WithContext(ctx)
+	query := GetTx(ctx, r.db)
 
 	if name, ok := filters["name"]; ok {
 		query = query.Where("name LIKE ?", name)
@@ -81,7 +81,7 @@ func (r *ProductOfferingRepo) List(ctx context.Context, filters map[string]any) 
 
 func (r *ProductOfferingRepo) Update(ctx context.Context, offering *domain.ProductOffering) error {
 	model := FromDomainOffering(offering)
-	result := r.db.WithContext(ctx).Model(&ProductOfferingModel{}).Where("id = ?", offering.ID).Updates(model)
+	result := GetTx(ctx, r.db).Model(&ProductOfferingModel{}).Where("id = ?", offering.ID).Updates(model)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -92,7 +92,7 @@ func (r *ProductOfferingRepo) Update(ctx context.Context, offering *domain.Produ
 }
 
 func (r *ProductOfferingRepo) Delete(ctx context.Context, id string) error {
-	result := r.db.WithContext(ctx).Delete(&ProductOfferingModel{}, "id = ?", id)
+	result := GetTx(ctx, r.db).Delete(&ProductOfferingModel{}, "id = ?", id)
 	if result.Error != nil {
 		return result.Error
 	}

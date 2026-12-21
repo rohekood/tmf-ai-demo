@@ -19,7 +19,7 @@ func NewCategoryRepo(db *gorm.DB) ports.CategoryRepository {
 
 func (r *CategoryRepo) Create(ctx context.Context, category *domain.Category) error {
 	model := FromDomainCategory(category)
-	if err := r.db.WithContext(ctx).Create(model).Error; err != nil {
+	if err := GetTx(ctx, r.db).Create(model).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return domain.ErrAlreadyExists
 		}
@@ -30,7 +30,7 @@ func (r *CategoryRepo) Create(ctx context.Context, category *domain.Category) er
 
 func (r *CategoryRepo) Get(ctx context.Context, id string) (*domain.Category, error) {
 	var model CategoryModel
-	if err := r.db.WithContext(ctx).First(&model, "id = ?", id).Error; err != nil {
+	if err := GetTx(ctx, r.db).First(&model, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrNotFound
 		}
@@ -41,7 +41,7 @@ func (r *CategoryRepo) Get(ctx context.Context, id string) (*domain.Category, er
 
 func (r *CategoryRepo) List(ctx context.Context, filters map[string]any) ([]*domain.Category, error) {
 	var models []CategoryModel
-	query := r.db.WithContext(ctx)
+	query := GetTx(ctx, r.db)
 
 	if name, ok := filters["name"]; ok {
 		query = query.Where("name LIKE ?", name)
@@ -63,7 +63,7 @@ func (r *CategoryRepo) List(ctx context.Context, filters map[string]any) ([]*dom
 
 func (r *CategoryRepo) Update(ctx context.Context, category *domain.Category) error {
 	model := FromDomainCategory(category)
-	result := r.db.WithContext(ctx).Model(&CategoryModel{}).Where("id = ?", category.ID).Updates(model)
+	result := GetTx(ctx, r.db).Model(&CategoryModel{}).Where("id = ?", category.ID).Updates(model)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -74,7 +74,7 @@ func (r *CategoryRepo) Update(ctx context.Context, category *domain.Category) er
 }
 
 func (r *CategoryRepo) Delete(ctx context.Context, id string) error {
-	result := r.db.WithContext(ctx).Delete(&CategoryModel{}, "id = ?", id)
+	result := GetTx(ctx, r.db).Delete(&CategoryModel{}, "id = ?", id)
 	if result.Error != nil {
 		return result.Error
 	}

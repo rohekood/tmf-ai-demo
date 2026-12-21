@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions (PR https://github.com/rohekood/tmf-ai-demo/pull/294).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "catalog-repos-honour-transactions"
+  ],
+  "checklist": [
+    {
+      "step": "Use-case-level rollback tests exist only for catalog; category, specification and offering are covered at repository level. Consider adding failing-publisher use-case rollback tests for them so a future change inside their tm.Run bodies is caught",
+      "done": false
+    },
+    {
+      "step": "outbox_worker.go uses w.db.Save(event) without WithContext(ctx) (and polling via w.db directly); make it context-aware so shutdown/cancel propagates",
+      "done": false
+    },
+    {
+      "step": "failingPublisher in tx_atomicity_test.go embeds a nil ports.EventPublisher, so calling any unoverridden method panics; consider a small explicit stub or fail-all helper",
+      "done": false
+    }
+  ]
+}
