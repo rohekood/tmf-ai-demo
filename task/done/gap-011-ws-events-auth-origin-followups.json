@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-011-ws-events-auth-origin review",
   "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin (PR https://github.com/rohekood/tmf-ai-demo/pull/330).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:00:23Z",
@@ -87,5 +86,12 @@
     "pr_number": 352,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/352",
     "pushed_at": "2026-12-21T14:00:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:05:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/352",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race tests, 100% BFF/UI coverage (container tests ran), fmt/vet/lint/modules/yarn lint/classes/build and dist grep all pass; smoke re-run on a fresh build: tmf.v1 selected, JWT not echoed, cross-user isolation, 1008 at exp, close/ping handled, no token 401. Non-blocking findings tracked in gap-011-ws-events-auth-origin-followups-2."
   }
 }
