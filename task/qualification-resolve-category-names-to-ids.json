@@ -1,0 +1,28 @@
+{
+  "title": "Resolve category names to ids in qualification and drop the seed's literal-name workaround",
+  "description": "Qualification passes the literal category string (default Fiber, UI filter names) to query.catalog.offering.by_category, so scripts/seed/seed-catalog.sh must put the names Internet and Fiber into the offering's categoryIds next to the category id. Decided in qualification-not-available-offers-followups-followups-followups: resolve names to ids inside services/qualification via the existing query.catalog.category.list RPC (short TTL cache), then query by id.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "depends_on": [
+    "qualification-not-available-offers-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Test first: qualification resolves a category name to its id through query.catalog.category.list and queries by_category with the id; unknown name yields Service Not Available; list failure is an error",
+      "done": false
+    },
+    {
+      "step": "Implement the resolver with a TTL cache in services/qualification (no product-catalog-management or pkg/rabbitmq change), keeping 100% coverage",
+      "done": false
+    },
+    {
+      "step": "Drop the literal Internet/Fiber names from categoryIds in scripts/seed/seed-catalog.sh (and its test) and update docs",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: an address qualifies against the seeded offering by category name",
+      "done": false
+    }
+  ]
+}

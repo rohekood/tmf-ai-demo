@@ -209,6 +209,7 @@ services:
     environment:
       - SEED_CATALOG=${SEED_CATALOG:-true}
       - MGMT_URL=http://rabbitmq:15672
+      - MGMT_AUTH=${MGMT_AUTH:-guest:guest}
     depends_on:
       rabbitmq:
         condition: service_healthy
