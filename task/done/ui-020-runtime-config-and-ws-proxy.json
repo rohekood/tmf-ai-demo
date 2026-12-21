@@ -66,5 +66,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, yarn lint/lint:classes/build pass, dist grep empty, helm lint/template ok. tmf-gitops sets apiUrl \"\" and apiBaseUrl \"\" (unused now, harmless); ingress routes /ws to the BFF. $http_host only sets a header to a fixed upstream. Non-blocking findings tracked in ui-020-runtime-config-and-ws-proxy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:24:32Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass; dist grep empty; helm lint and template ok (API_URL \"\", no API_BASE_URL). Read runtime.ts, client.ts, nginx.conf, entrypoint, chart diff: apiUrl is normalised to an origin (trailing / and /api stripped), no remaining apiBaseUrl consumers, getWebSocketUrl gives ws/wss by page scheme and falls back to window.location.origin when empty. No go.work.sum, root yarn.lock or humanMergePaths in the diff. Board validator clean."
   }
 }
