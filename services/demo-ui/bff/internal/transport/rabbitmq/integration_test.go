@@ -268,6 +268,12 @@ type fakeChannel struct {
 	deliveries                      chan amqp.Delivery
 	bound                           []string
 	closes                          atomic.Int32
+	notify                          chan *amqp.Error
+}
+
+func (f *fakeChannel) NotifyClose(c chan *amqp.Error) chan *amqp.Error {
+	f.notify = c
+	return c
 }
 
 func (f *fakeChannel) Close() error {

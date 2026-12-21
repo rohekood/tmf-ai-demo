@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff-followups review",
   "description": "Non-blocking findings from the review of coverage-100-bff-followups (PR #306, https://github.com/rohekood/tmf-ai-demo/pull/306).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "BFF has no broker-loss handling: the debug consumer (debug_consumer.go) and the /ws events consumer (pkg/rabbitmq Subscribe goroutine, hub.StartConsumer) both end silently on a closed delivery channel while the BFF keeps serving. Surface it: log at error level, and return the error to run() (as customer-management's listener does) or flip a readiness probe so the orchestrator restarts the pod",
-      "done": false
+      "done": true
     },
     {
       "step": "debug_consumer.go logs the broker drop with plain log.Println; use an error-level message that names the cause (amqp NotifyClose reason) so alerting can match it",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:34:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Fail fast: on a broker drop of the events consumer or the debug subscription, run() logs at error level and returns the error so the process exits non-zero and the orchestrator restarts the BFF. No in-process reconnect. Implemented BFF-locally; pkg/rabbitmq is untouched.",
+      "rationale": "Rejected reconnect-with-backoff: the pkg Consumer has no resubscribe support, so it would need new machinery in three places (events consumer, debug channel, handler state) in a shared package that PR #357 is also changing, while the BFF is stateless and /ws clients already reconnect. Rejected a readiness probe flip alone: a pod that stays up with dead consumers is only restarted by liveness, and exiting is simpler and equivalent. The RPC client keeps its own pkg-level reconnect. The events consumer gets a dedicated connection (amqp.Dial + NewConsumerWithConnection) whose NotifyClose is the loss signal because Subscribe returns immediately and the shared Consumer interface exposes no close notification; the debug consumer uses its channel's NotifyClose."
+    },
+    {
+      "timestamp": "2026-12-21T14:34:35Z",
+      "recorded_by": "task-worker",
+      "decision": "debug_consumer.go logs the drop with slog.Error naming the amqp NotifyClose reason (waiting up to 2s for it after the deliveries close), and a Stop that races the loop is not reported as a loss.",
+      "rationale": "Alerting can match the error-level message; a graceful Stop must not exit the process."
     }
   ]
 }

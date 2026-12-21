@@ -15,7 +15,7 @@ import (
 
 func TestDefaultWrappers(t *testing.T) {
 	// Consumer: the broker is unreachable, so the real constructor fails fast.
-	if _, err := newConsumerFunc("amqp://guest:guest@127.0.0.1:1/", "x", "q"); err == nil {
+	if _, _, err := newConsumerFunc("amqp://guest:guest@127.0.0.1:1/", "x", "q"); err == nil {
 		t.Error("expected a connection error from the default consumer constructor")
 	}
 

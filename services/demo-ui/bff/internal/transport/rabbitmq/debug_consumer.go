@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -36,16 +36,22 @@ type debugChannel interface {
 	QueueDeclare(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
 	QueueBind(name, key, exchange string, noWait bool, args amqp.Table) error
 	Consume(queue, consumer string, autoAck, exclusive, noLocal, noWait bool, args amqp.Table) (<-chan amqp.Delivery, error)
+	NotifyClose(c chan *amqp.Error) chan *amqp.Error
 	Close() error
 }
+
+// closeReasonWait bounds how long a dropped delivery channel waits for the
+// NotifyClose reason, which the amqp library delivers just after it closes the
+// deliveries.
+var closeReasonWait = 2 * time.Second
 
 // DebugConsumer consumes all messages for debugging purposes
 //
 // It subscribes once: StartSubscribing opens one AMQP channel, and Stop (or the
 // broker dropping the delivery channel) ends the consume loop and closes that
-// channel exactly once. The BFF has no broker reconnect anywhere (its RPC client
-// and event consumer do not reconnect either), so a broker drop ends the debug
-// stream rather than resubscribing on a dead connection.
+// channel exactly once. A broker drop is not retried here: it ends the debug
+// stream, is logged at error level with the NotifyClose reason, and is reported
+// on Lost so the process can exit and be restarted by the orchestrator.
 type DebugConsumer struct {
 	broadcaster Broadcaster
 	openChannel func() (debugChannel, error)
@@ -55,6 +61,23 @@ type DebugConsumer struct {
 	stop      chan struct{}
 	stopped   bool
 	closeOnce sync.Once
+	lost      chan error
+}
+
+// Lost receives one error when the broker drops the debug subscription (not on
+// Stop). The channel is never closed.
+func (dc *DebugConsumer) Lost() <-chan error {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	return dc.lostLocked()
+}
+
+// lostLocked returns the lost channel, creating it on first use; dc.mu is held.
+func (dc *DebugConsumer) lostLocked() chan error {
+	if dc.lost == nil {
+		dc.lost = make(chan error, 1)
+	}
+	return dc.lost
 }
 
 func NewDebugConsumer(client *Client, broadcaster Broadcaster) *DebugConsumer {
@@ -131,6 +154,7 @@ func (dc *DebugConsumer) StartSubscribing(exchangeName string) error {
 		}
 	}
 
+	closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 	msgs, err := ch.Consume(
 		q.Name, // queue
 		"",     // consumer
@@ -146,8 +170,17 @@ func (dc *DebugConsumer) StartSubscribing(exchangeName string) error {
 
 	dc.ch = ch
 	dc.stop = make(chan struct{})
+	lost := dc.lostLocked()
 	go func(stop <-chan struct{}) {
-		dc.handleMessages(stop, msgs)
+		// A Stop that closed the channel can race the loop's select; that is
+		// not a broker drop.
+		if err := dc.handleMessages(stop, msgs, closed); err != nil && !dc.isStopped() {
+			slog.Error("debug consumer: broker dropped the debug subscription", "error", err)
+			select {
+			case lost <- err:
+			default:
+			}
+		}
 		dc.closeChannel(ch)
 	}(dc.stop)
 
@@ -169,6 +202,12 @@ func (dc *DebugConsumer) Stop() {
 	dc.closeChannel(ch)
 }
 
+func (dc *DebugConsumer) isStopped() bool {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	return dc.stopped
+}
+
 // closeChannel closes the channel at most once, whichever of Stop or a broker
 // drop gets here first.
 func (dc *DebugConsumer) closeChannel(ch debugChannel) {
@@ -178,18 +217,18 @@ func (dc *DebugConsumer) closeChannel(ch debugChannel) {
 	dc.closeOnce.Do(func() { _ = ch.Close() })
 }
 
-// handleMessages broadcasts deliveries until stop closes or the broker closes
-// the delivery channel (connection lost). A nil stop never fires.
-func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.Delivery) {
+// handleMessages broadcasts deliveries until stop closes (nil error) or the
+// broker closes the delivery channel (connection lost): then it returns an error
+// naming the NotifyClose reason read from closed. A nil stop never fires.
+func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.Delivery, closed <-chan *amqp.Error) error {
 	for {
 		var d amqp.Delivery
 		select {
 		case <-stop:
-			return
+			return nil
 		case delivery, ok := <-msgs:
 			if !ok {
-				log.Println("debug consumer: delivery channel closed by the broker, debug stream ended")
-				return
+				return closeReason(closed)
 			}
 			d = delivery
 		}
@@ -241,5 +280,19 @@ func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.D
 		}
 
 		dc.broadcaster.Broadcast(debugMsg)
+	}
+}
+
+// closeReason builds the error for a dropped delivery channel from the amqp
+// NotifyClose reason, waiting briefly for it to arrive.
+func closeReason(closed <-chan *amqp.Error) error {
+	select {
+	case reason := <-closed:
+		if reason != nil {
+			return fmt.Errorf("debug consumer: broker closed the channel: %w", reason)
+		}
+		return errors.New("debug consumer: broker closed the channel without a reason")
+	case <-time.After(closeReasonWait):
+		return errors.New("debug consumer: delivery channel closed, no NotifyClose reason received")
 	}
 }
