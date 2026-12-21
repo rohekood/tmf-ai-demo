@@ -59,5 +59,11 @@
       "rationale": "Only commands present in package.json are listed; runtime config documented from src/config/runtime.ts (__APP_CONFIG__ over VITE_* over empty) and the entrypoint script."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-015-remove-scaffold-leftovers",
+    "pr_number": 290,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/290",
+    "pushed_at": "2026-12-21T11:13:38Z"
+  }
 }
