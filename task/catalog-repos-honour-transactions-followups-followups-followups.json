@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:10:18Z",
@@ -57,5 +57,11 @@
       "decision": "Added migration 000007 with a partial index idx_outbox_events_failed_next_attempt ON outbox_events (next_attempt_at) WHERE status = 'FAILED' (down: drop).",
       "rationale": "Covers only the small FAILED set; a full index on next_attempt_at would also index the ever-growing PUBLISHED history."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups",
+    "pr_number": 393,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/393",
+    "pushed_at": "2026-12-21T23:13:10Z"
+  }
 }
