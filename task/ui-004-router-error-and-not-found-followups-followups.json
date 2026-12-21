@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups (PR #297, https://github.com/rohekood/tmf-ai-demo/pull/297).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups"
+  ],
+  "checklist": [
+    {
+      "step": "ui-004-layout-header-route-aware overlaps ui-017-copy-and-number-formatting, whose checklist already has 'Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none)'. Both edit the same Layout header line; reconcile (merge or cross-reference) before either is worked.",
+      "done": false
+    },
+    {
+      "step": "On the 404 there is no vertical gap between the PageHeader subtitle and the EmptyState card (visible in the desktop and mobile screenshots); add spacing in NotFoundPage.css.",
+      "done": false
+    },
+    {
+      "step": "Forced Layout-level error was only covered by the unit test (useAuth mocked to throw); no real-browser smoke. Consider a Playwright/e2e check.",
+      "done": false
+    },
+    {
+      "step": "Nit: the useAuth mock body in router.test.tsx has a misindented return object after the layoutFail edit.",
+      "done": false
+    },
+    {
+      "step": "The decision claims the harness lets a worker amend another open task's checklist with a recorded decision, but CLAUDE.md harness rules do not say so. Moved item is well formed and the decision is recorded; consider documenting the rule.",
+      "done": false
+    }
+  ]
+}
