@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% (party-management, customer-management, qualification, bff), e2e 7/7, gofmt/vet/golangci-lint/check-modules-standalone clean. Red-first verified on main code (BFF ServiceErrorEnvelope: 11/11 fail; party-management classifier/leak tests fail). Non-blocking findings filed in ui-003-form-save-errors-visible-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:37:13Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in throwaway worktree: party-management, customer-management, qualification, bff go test -race -cover all 100%; gofmt clean; check-modules-standalone ok; ui coverage-gate 100%; board validator clean. git merge-tree vs PR #386 branch (coverage-100-customer-management-followups-followups-followups-followups) clean. Diff has no go.work.sum or humanMergePaths files. UI check: useProvisioning/CompleteProfilePage handle any non-2xx generically (onError toast, no 422 special-casing), so 502/409/404 are not a regression. Residual BFF customer handler envelope-as-201 is tracked in the filed follow-up."
   }
 }
