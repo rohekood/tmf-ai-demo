@@ -7,7 +7,7 @@ WORKDIR /workspace/services/pocv
 RUN go mod download
 RUN CGO_ENABLED=0 GOOS=linux go build -o /workspace/server ./cmd/server/main.go
 
-# Run Stage
+# Run Stage (the SQL migrations are embedded in the binary via go:embed)
 FROM gcr.io/distroless/static-debian12
 WORKDIR /app
 COPY --from=builder --chown=nonroot:nonroot /workspace/server .

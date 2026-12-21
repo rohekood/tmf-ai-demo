@@ -2,23 +2,23 @@ package app_test
 
 import (
 	"context"
-	"path/filepath"
-	"runtime"
+	"database/sql"
+	"errors"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/app"
+	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
+	_ "github.com/lib/pq"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
-	gormPostgres "gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 func TestRun_StartsAndShutdownsCleanly(t *testing.T) {
@@ -53,19 +53,7 @@ func TestRun_StartsAndShutdownsCleanly(t *testing.T) {
 		return
 	}
 
-	// Run migrations
-	// From internal/app/ → up 1 dir → internal/ → infrastructure/postgres/migrations
-	_, filename, _, _ := runtime.Caller(0)
-	migrationsPath := filepath.Join(filepath.Dir(filename), "..", "infrastructure", "postgres", "migrations")
-	m, err := migrate.New("file://"+migrationsPath, pgConnStr)
-	if err != nil {
-		t.Skipf("cannot create migrator: %v", err)
-		return
-	}
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		t.Skipf("migration failed: %v", err)
-		return
-	}
+	// No migrations are applied here: app.Run must create the schema itself.
 
 	// 2. Start RabbitMQ container
 	rabbitContainer, err := tcrabbit.Run(ctx,
@@ -101,8 +89,32 @@ func TestRun_StartsAndShutdownsCleanly(t *testing.T) {
 		done <- app.Run(runCtx, cfg)
 	}()
 
-	// Give the app a moment to start up
-	time.Sleep(500 * time.Millisecond)
+	// Wait until Run has migrated the empty database (golang-migrate, audit included).
+	db, err := sql.Open("postgres", pgConnStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	deadline := time.Now().Add(20 * time.Second)
+	var triggers, stepLen int
+	for time.Now().Before(deadline) {
+		if err := db.QueryRow("SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_saga'").Scan(&triggers); err == nil && triggers == 1 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if triggers != 1 {
+		t.Error("audit trigger was not created by the startup migrations")
+	}
+	var version int
+	var dirty bool
+	if err := db.QueryRow("SELECT version, dirty FROM schema_migrations").Scan(&version, &dirty); err != nil || version < 4 || dirty {
+		t.Errorf("schema_migrations = %d dirty=%v err=%v", version, dirty, err)
+	}
+	// varchar(50) comes from the SQL migration; gorm AutoMigrate would create text.
+	if err := db.QueryRow("SELECT character_maximum_length FROM information_schema.columns WHERE table_name = 'saga_instances' AND column_name = 'current_step'").Scan(&stepLen); err != nil || stepLen != 50 {
+		t.Errorf("current_step length = %d err=%v, want 50 from SQL migration", stepLen, err)
+	}
 
 	// Cancel context to trigger graceful shutdown
 	cancel()
@@ -150,7 +162,7 @@ func TestRun_DBConnectionFails(t *testing.T) {
 	}
 }
 
-// setupPGForApp starts a PostgreSQL container, runs migrations and returns the DSN.
+// setupPGForApp starts an empty PostgreSQL container and returns its URL.
 func setupPGForApp(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
@@ -180,19 +192,6 @@ func setupPGForApp(t *testing.T) string {
 	pgConnStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		t.Skipf("cannot get postgres connection string: %v", err)
-		return ""
-	}
-
-	// From internal/app/ → up 1 dir → internal/ → infrastructure/postgres/migrations
-	_, filename, _, _ := runtime.Caller(0)
-	migrationsPath := filepath.Join(filepath.Dir(filename), "..", "infrastructure", "postgres", "migrations")
-	m, err := migrate.New("file://"+migrationsPath, pgConnStr)
-	if err != nil {
-		t.Skipf("cannot create migrator: %v", err)
-		return ""
-	}
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		t.Skipf("migration failed: %v", err)
 		return ""
 	}
 
@@ -249,31 +248,118 @@ func TestRun_AnotherRabbitError(t *testing.T) {
 	}
 }
 
-// TestRun_MigrateFails covers the schema-migration error path: saga_instances
-// is a view, so the legacy-constraint drop cannot run.
+// TestRun_MigrateFails covers the migration error path: a dirty schema_migrations
+// row (a half-applied earlier run) makes golang-migrate refuse to continue.
 func TestRun_MigrateFails(t *testing.T) {
 	pgConnStr := setupPGForApp(t)
 	if pgConnStr == "" {
 		return
 	}
-	db, err := gorm.Open(gormPostgres.Open(pgConnStr), &gorm.Config{})
+	if err := pgmigrations.Migrate(pgConnStr); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	db, err := sql.Open("postgres", pgConnStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	for _, stmt := range []string{
-		"DROP TABLE saga_aliases, saga_instances CASCADE",
-		"CREATE VIEW saga_instances AS SELECT 1 AS id",
-	} {
-		if err := db.Exec(stmt).Error; err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("UPDATE schema_migrations SET dirty = true"); err != nil {
+		t.Fatal(err)
 	}
 
 	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: "amqp://guest:guest@127.0.0.1:65504/", Exchange: "ex", QueueName: "q"}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = app.Run(ctx, cfg)
-	if err == nil || !strings.Contains(err.Error(), "auto migrate") {
+	if err == nil || !strings.Contains(err.Error(), "failed to run migrations") {
 		t.Errorf("expected a migrate error, got %v", err)
+	}
+}
+
+var (
+	sharedRabbitOnce sync.Once
+	sharedRabbitURL  string
+	sharedRabbit     *tcrabbit.RabbitMQContainer
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if sharedRabbit != nil {
+		_ = sharedRabbit.Terminate(context.Background())
+	}
+	os.Exit(code)
+}
+
+// rabbitURL lazily starts one RabbitMQ for the tests that need a live broker.
+func rabbitURL(t *testing.T) string {
+	t.Helper()
+	sharedRabbitOnce.Do(func() {
+		defer func() { _ = recover() }()
+		ctx := context.Background()
+		c, err := tcrabbit.Run(ctx, "rabbitmq:3-management",
+			testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(60*time.Second)))
+		if err != nil {
+			return
+		}
+		sharedRabbit = c
+		sharedRabbitURL, _ = c.AmqpURL(ctx)
+	})
+	if sharedRabbitURL == "" {
+		t.Skip("cannot start rabbitmq")
+	}
+	return sharedRabbitURL
+}
+
+type fakeConsumer struct{ subscribeErr error }
+
+func (f fakeConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error { return f.subscribeErr }
+func (f fakeConsumer) Close() error                                     { return nil }
+
+var errInjected = errors.New("injected")
+
+// TestRun_RabbitComponentFailures drives each post-publisher initialisation
+// error path of Run.
+func TestRun_RabbitComponentFailures(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	amqpURL := rabbitURL(t)
+	ok := fakeConsumer{}
+	failRPC := func(string, ...rabbitmq.RPCClientOption) (*rabbitmq.RPCClient, error) { return nil, errInjected }
+	consumers := func(results ...rabbitmq.Consumer) func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+		i := 0
+		return func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+			r := results[i]
+			i++
+			if r == nil {
+				return nil, errInjected
+			}
+			return r, nil
+		}
+	}
+	cases := []struct {
+		name string
+		rpc  func(string, ...rabbitmq.RPCClientOption) (*rabbitmq.RPCClient, error)
+		cons func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error)
+		want string
+	}{
+		{"rpc client", failRPC, nil, "failed to create RPC client"},
+		{"consumer", nil, consumers(nil), "failed to create consumer"},
+		{"subscribe", nil, consumers(fakeConsumer{errInjected}), "failed to subscribe"},
+		{"rpc consumer", nil, consumers(ok, nil), "failed to create rpc consumer"},
+		{"bind", nil, consumers(ok, fakeConsumer{errInjected}), "failed to bind rpc handlers"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer app.SetConstructors(tc.rpc, tc.cons)()
+			cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.fail"}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			err := app.Run(ctx, cfg)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want error containing %q", err, tc.want)
+			}
+		})
 	}
 }

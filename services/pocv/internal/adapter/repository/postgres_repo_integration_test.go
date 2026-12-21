@@ -2,22 +2,20 @@ package repository
 
 import (
 	"context"
-	"path/filepath"
-	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"tmf/services/pocv/internal/core/domain"
+	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/postgres"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/google/uuid"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 // setupIntegrationDB starts a real PostgreSQL container and runs migrations.
@@ -57,17 +55,8 @@ func setupIntegrationDB(t *testing.T) *gorm.DB {
 		return nil
 	}
 
-	// Run migrations
-	// From internal/adapter/repository/ → up 3 dirs → services/pocv/ → internal/infrastructure/postgres/migrations
-	_, filename, _, _ := runtime.Caller(0)
-	migrationsPath := filepath.Join(filepath.Dir(filename), "..", "..", "..", "internal", "infrastructure", "postgres", "migrations")
-
-	m, err := migrate.New("file://"+migrationsPath, connStr)
-	if err != nil {
-		t.Skipf("Skipping integration test (cannot create migrator): %v", err)
-		return nil
-	}
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+	// Apply the production migrations (the embedded SQL golang-migrate runs at startup).
+	if err := pgmigrations.Migrate(connStr); err != nil {
 		t.Skipf("Skipping integration test (migration failed): %v", err)
 		return nil
 	}
@@ -398,52 +387,48 @@ func TestMigrations_RepeatCheckoutSchema(t *testing.T) {
 	assertRepeatCheckoutSchema(t, db)
 }
 
-// TestMigrate_FreshDatabase covers what the service does on first start: no
-// SQL migrations, only Migrate (GORM AutoMigrate).
-func TestMigrate_FreshDatabase(t *testing.T) {
+// TestSchemaMatchesModels proves the SQL migrations create every column the
+// repository models map to, with the type the model needs.
+func TestSchemaMatchesModels(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
 		return
 	}
-	if err := db.Exec("DROP TABLE saga_aliases, saga_instances, outbox_events CASCADE").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := Migrate(db); err != nil {
-		t.Fatalf("Migrate: %v", err)
-	}
-	assertRepeatCheckoutSchema(t, db)
-}
-
-// TestMigrate_UpgradesLegacySchema covers an existing deployment whose
-// saga_instances still carries the old one-saga-per-cart unique constraint.
-func TestMigrate_UpgradesLegacySchema(t *testing.T) {
-	db := setupIntegrationDB(t)
-	if db == nil {
-		return
-	}
-	for _, stmt := range []string{
-		"DROP TABLE saga_aliases",
-		"DROP INDEX uq_saga_instances_active_cart",
-		"ALTER TABLE saga_instances ADD CONSTRAINT uni_saga_instances_cart_id UNIQUE (cart_id)",
-	} {
-		if err := db.Exec(stmt).Error; err != nil {
-			t.Fatalf("%s: %v", stmt, err)
+	for _, model := range []any{&SagaTable{}, &SagaAliasTable{}, &OutboxTable{}} {
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(model); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := Migrate(db); err != nil {
-		t.Fatalf("Migrate: %v", err)
-	}
-	assertRepeatCheckoutSchema(t, db)
-}
-
-func TestMigrate_DBError(t *testing.T) {
-	db := setupIntegrationDB(t)
-	if db == nil {
-		return
-	}
-	sqlDB, _ := db.DB()
-	_ = sqlDB.Close()
-	if err := Migrate(db); err == nil {
-		t.Error("expected error when DB is closed")
+		if !db.Migrator().HasTable(model) {
+			t.Errorf("table %s missing", stmt.Schema.Table)
+			continue
+		}
+		types, err := db.Migrator().ColumnTypes(model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		have := map[string]string{}
+		for _, c := range types {
+			have[c.Name()] = strings.ToLower(c.DatabaseTypeName())
+		}
+		for _, f := range stmt.Schema.Fields {
+			if f.DBName == "" {
+				continue
+			}
+			got, ok := have[f.DBName]
+			if !ok {
+				t.Errorf("%s.%s: column missing in SQL schema", stmt.Schema.Table, f.DBName)
+				continue
+			}
+			if f.GORMDataType == schema.Time && got != "timestamptz" {
+				t.Errorf("%s.%s: type %s, want timestamptz", stmt.Schema.Table, f.DBName, got)
+			}
+			if f.DataType == "uuid" && got != "uuid" {
+				t.Errorf("%s.%s: type %s, want uuid", stmt.Schema.Table, f.DBName, got)
+			}
+			if f.DataType == "jsonb" && got != "jsonb" {
+				t.Errorf("%s.%s: type %s, want jsonb", stmt.Schema.Table, f.DBName, got)
+			}
+		}
 	}
 }
