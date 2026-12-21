@@ -31,7 +31,7 @@ Knowledge base for the gap analysis. Task: `task/analysis-current-state.json`.
 > - #251: qualification events published through a transactional outbox with `FOR UPDATE SKIP LOCKED` (F8, 5.4, 8).
 > - #258: the cart's catalog price sync now reads the catalog's `{"productOffering": ...}` payload (F4 and 5.5 no longer hold); contract fixture `testdata/contracts/catalog/offering.created.json`.
 > - #263: every Go module builds standalone again (`scripts/check-modules-standalone.sh`, bff `go mod tidy`).
-> - Dependabot bumps (#217 to #243): Dockerfile builders are `golang:1.27.4` now, plus library bumps.
+> - Dependabot bumps (#217 to #243): Dockerfile builders were `golang:1.27.4` then (now `golang:1.26.7`, see GAP-032), plus library bumps.
 > - #244, #246, #248, #250, #252: shared demo-ui components extracted (app shell moved from `src/design-system/components/layout` to `src/components/layout`, `StatusBadge`, `LoadingState`/`ErrorState`, `PageHeader`, `SearchBar`/`DataTable`); 5.8 and 9.3 are re-measured.
 > - #212, #214, #216, #253 to #256, #259 to #262, #264 to #266, #268, #269, #271: analysis, gap and decision docs, harness settings and board tasks (no application code).
 > - Not changed by this pass: the per-service `docs/*.md` and `docs/design/*.md` claims (section 11, item 8).
@@ -110,8 +110,8 @@ Notes:
 - No Inventory, GIS, Billing, Order-Management or Pricing service exists; they are mocked or absent
   (see 6.4 and `docs/design/01_architecture_eda.md`, `docs/interfaces/{gis,inventory,billing}.json`).
 - All Go modules declare `go 1.26.2` (`go.work:1`, each `go.mod`). Dockerfiles build with
-  `golang:1.27.4` (e.g. `services/customer-management/Dockerfile:2`, bumped from 1.27.0 by Dependabot); the devcontainer has go1.26.3
-  (`go version`). Whether the `golang:1.27.4` tag exists is **[unverified]** (not pulled).
+  `golang:1.26.7` (`ARG GO_VERSION` in e.g. `services/customer-management/Dockerfile:3`, same major.minor as go.work, patch >= it); the devcontainer has go1.26.3
+  (`go version`). `golang:1.26.7` exists (`docker manifest inspect`).
 - Approximate Go size including tests (`find <dir> -name '*.go' | xargs cat | wc -l`): pkg 3.5k; services 3.4k (cart) to 10.0k (party) each.
 
 ### 2.1 Service transport model
@@ -449,7 +449,7 @@ Known environment issues on the remote Podman host (BuildKit, init-script bind m
 ### 7.2 Dockerfiles
 
 Multi-stage Go builds into `gcr.io/distroless/static-debian12`, non-root (`services/*/Dockerfile`); UI is node:26-slim -> nginx:stable (`services/demo-ui/ui/Dockerfile:2,19`).
-Go builder tag `golang:1.27.4` is newer than the workspace `go 1.26.2`.
+Go builder tag `golang:1.26.7` has the same major.minor as the workspace `go 1.26.2` (patch >= it, enforced by `scripts/check-dockerfile-go-version.sh`).
 
 ### 7.3 Helm (`releases/charts/`)
 
@@ -576,7 +576,7 @@ Not verified (static reading only, or not done):
 
 1. Compose stack behaviour, RabbitMQ topology at startup (F3), any browser flow; compose was not run in the `e10b43c` re-verification.
 2. F2 and F5 (and the F7 gitops side) are conclusions from code and manifests; none was reproduced on a running stack.
-3. `golang:1.27.4` image availability; Flux rendering of tmf-gitops (`flux build` not run, no cluster credentials); the state of the live dev cluster.
+3. `golang:1.26.7` image build; Flux rendering of tmf-gitops (`flux build` not run, no cluster credentials); the state of the live dev cluster.
 4. Whether duplicate replies occur on `query.catalog.offering.get` (5.3).
 5. (Resolved) The e2e Test3 failure no longer occurs (9.4). Open instead: why `TestUseCase_PartyEvent_DeletionInitiated_NoCustomer` fails in the full customer-management package run (9.2); not investigated, it is test-order dependent.
 6. (Resolved) The sidebar `/debug` link is conditional only on `isAuthenticated`, not on a role (`Sidebar.tsx:123-131`); no role exists in the BFF, so the API side is open to any authenticated user.

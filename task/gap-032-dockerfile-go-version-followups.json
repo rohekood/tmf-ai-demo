@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-032-dockerfile-go-version review",
   "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version (PR https://github.com/rohekood/tmf-ai-demo/pull/355).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/*/Dockerfile, go.work",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "go.work, all 9 go.mod and the 8 Dockerfiles should move to the latest Go 1.26 patch (golang:1.26.7 exists; 1.26.2 is five patches behind and misses stdlib security fixes). Bump go.work, go.mod 'go' lines and every ARG GO_VERSION together; scripts/check-dockerfile-go-version.sh keeps them in sync.",
-      "done": false
+      "done": true
     },
     {
       "step": "Dependabot 'ignore: golang' stops automatic Go patch notifications for images. Recommend replacing it with ignore update-types version-update:semver-minor and version-update:semver-major (patches keep flowing), or note that Dependabot cannot update an ARG default behind FROM golang:${GO_VERSION}, so add a periodic manual Go patch bump task or a CI job that checks golang tag freshness. Today nothing alerts on Go patch releases.",
-      "done": false
+      "done": true
     },
     {
       "step": "Wire scripts/check-dockerfile-go-version.sh into CI / .claude/harness.json checks (humanMergePaths, so a human change) e.g. via the ci-modules-standalone-guard task; it is currently run by hand only.",
@@ -22,11 +22,44 @@
     },
     {
       "step": "Update .claude/harness.json 'setup' text (Go 1.26.3 devcontainer) and docs/analysis/CURRENT_STATE.md / GAP_ANALYSIS.md mentions of golang:1.27.x, which are now stale after this change.",
-      "done": false
+      "done": true
     },
     {
       "step": "check-dockerfile-go-version.sh: shellcheck not installed here so not linted; the script counts only files with a '^FROM golang:' line, so a Dockerfile written as 'FROM --platform=... golang:' or lowercase 'from' would be silently skipped. Consider matching '^FROM( --[^ ]+)* golang:' case-insensitively.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:19:00Z",
+      "recorded_by": "task-worker",
+      "decision": "go.work/go.mod stay at go 1.26.2 (the minimum); Dockerfile ARG GO_VERSION moves to 1.26.7 in all 8 Go Dockerfiles; check-dockerfile-go-version.sh now requires same major.minor and Dockerfile patch >= go.work patch.",
+      "rationale": "The devcontainer toolchain is go1.26.3 and many agents build in it; raising the go directive above it would force GOTOOLCHAIN downloads or failures for every developer. Images get the stdlib security fixes of 1.26.7 (golang:1.26.7 verified with docker manifest inspect; two images built). Rejected: bumping go.work/go.mod to 1.26.7 (breaks the devcontainer) and keeping an exact match (blocks patch bumps in images)."
+    },
+    {
+      "timestamp": "2026-12-21T14:19:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependabot ignore for golang now only ignores version-update:semver-minor and semver-major in the 7 Go docker entries, so patch releases are proposed. Dependabot cannot update an ARG default behind FROM golang:${GO_VERSION}, so the manual patch bump procedure is documented in README.md (Go toolchain patch bumps).",
+      "rationale": "Dependabot's docker updater reads FROM image tags and does not resolve ARG defaults, so the PR it opens will at best signal a new patch; a human bumps the ARG. Rejected: a CI freshness job (.github/workflows is a human-merge path)."
+    },
+    {
+      "timestamp": "2026-12-21T14:19:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 3 (wire check-dockerfile-go-version.sh into CI and .claude/harness.json checks) left unchecked and not edited.",
+      "rationale": "Both are humanMergePaths (.github/workflows/, .claude/), so a human must make that change. The script has a root argument and a fixture test (scripts/check-dockerfile-go-version.test.sh) ready to wire in."
+    },
+    {
+      "timestamp": "2026-12-21T14:19:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: updated stale golang:1.27.x mentions in docs/analysis/CURRENT_STATE.md and GAP_ANALYSIS.md; the .claude/harness.json setup text (Go 1.26.3 devcontainer) was not edited.",
+      "rationale": "It is under humanMergePaths and is still accurate for the devcontainer toolchain, so nothing is stale there."
+    },
+    {
+      "timestamp": "2026-12-21T14:19:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Script hardened: FROM matched case-insensitively with optional --flag arguments (e.g. --platform=...); tested by scripts/check-dockerfile-go-version.test.sh (12 plain-shell fixture cases).",
+      "rationale": "The repo has no bats or shell-test pattern; a dependency-free shell test is the lightest option. shellcheck is not installed, so the script was not linted."
     }
   ]
 }
