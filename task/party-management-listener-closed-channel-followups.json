@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:25:25Z",
@@ -25,5 +25,11 @@
       "decision": "Fixed the flake by consuming amq.rabbitmq.reply-to (auto-ack) on the publisher channel before publishing and asserting the error reply arrives; fixed run() by sending ListenAndServe errors on a channel selected alongside the listener error.",
       "rationale": "Consuming direct reply-to keeps one channel and also proves the reply branch; a separate channel would hide the 406 rather than fix it. The existing integration test TestRun_HTTPServerFailureStopsService (occupied port) asserted NoError, so it was updated to require the error instead of adding a duplicate unit test."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/party-management-listener-closed-channel-followups",
+    "pr_number": 336,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/336",
+    "pushed_at": "2026-12-21T13:25:37Z"
+  }
 }
