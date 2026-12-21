@@ -29,13 +29,13 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:03:24Z",
       "recorded_by": "task-worker",
-      "decision": "Item 3: silence the eslint-plugin-jsx-a11y peer warning with a yarn logFilters entry (YN0060, matched on the exact text) plus a comment in .yarnrc.yml; no packageExtensions entry, yarn.lock unchanged.",
-      "rationale": "packageExtensions can only add missing peerDependencies, not widen the ^9 range the plugin already declares, so it cannot fix the warning. Bumping is impossible (6.10.2 is the latest). Filtering only this message keeps the other peer warnings visible. Remove it when upstream supports eslint 10."
+      "decision": "Item 3: silence the eslint-plugin-jsx-a11y peer warning with a yarn logFilters entry that uses only `pattern` (\"*eslint is listed by your project*eslint-plugin-jsx-a11y*\", level discard) plus a comment in .yarnrc.yml; no packageExtensions entry, yarn.lock unchanged.",
+      "rationale": "packageExtensions can only add missing peerDependencies, not widen the ^9 range the plugin already declares. Bumping is impossible (6.10.2 is the latest). Round 1 review found that a `code: YN0060` key makes Yarn discard every YN0060 warning (hiding three unrelated vitest ones); `code` was dropped. Verified by forced re-resolution: only the eslint warning disappears, the 3 vitest warnings still print. Remove when upstream supports eslint 10."
     },
     {
       "timestamp": "2026-12-21T13:03:24Z",
@@ -54,6 +54,12 @@
       "recorded_by": "task-worker",
       "decision": "Items 1 and 2: h3 became h2 in CatalogEditForm and CategoryEditPage; no CSS change was needed because .form-section h2 already shares the h3 rule in PartyFormPage.css (both pages import it). CategoryPicker keeps its h3, which now sits under h2 sections in all parents.",
       "rationale": "Verified by a unit test with the real picker (h1,h2,h2,h3) and by axe in the browser."
+    },
+    {
+      "timestamp": "2026-12-21T13:11:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 1 rework also fixed the two filed follow-ups (collapsed sidebar groups now get aria-label from the section name; PartyPicker group wrapper reindented) in this PR, and the now-empty follow-ups task file was deleted.",
+      "rationale": "Both were tiny and in files already touched; avoids another PR. Chose aria-label when collapsed over dropping role=group, to keep group semantics. Deleted instead of closed: a closed task cannot depend on this still-open task, and both items are recorded here and in the PR."
     }
   ],
   "git": {

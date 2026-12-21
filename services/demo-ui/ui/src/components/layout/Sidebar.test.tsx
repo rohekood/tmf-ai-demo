@@ -104,13 +104,13 @@ describe('Sidebar section titles', () => {
         expect(screen.getByRole('group', { name: 'Ordering' })).toContainElement(screen.getByRole('link', { name: /Check Availability/i }));
     });
 
-    it('leaves the groups unnamed when collapsed (no title is rendered)', () => {
+    it('names the groups with aria-label when collapsed (no title is rendered)', () => {
         render(
             <MemoryRouter>
                 <Sidebar collapsed mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
             </MemoryRouter>
         );
         expect(screen.queryByText('Ordering')).not.toBeInTheDocument();
-        expect(screen.getAllByRole('group').length).toBeGreaterThan(0);
+        expect(screen.getByRole('group', { name: 'Ordering' })).toContainElement(screen.getByRole('link', { name: /Check Availability/i }));
     });
 });

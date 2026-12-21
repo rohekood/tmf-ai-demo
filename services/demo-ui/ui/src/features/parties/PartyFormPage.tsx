@@ -754,30 +754,30 @@ export default function PartyFormPage() {
                                         <div className="form-group form-group--full">
                                             <label id={`related-party-label-${index}`}>Party</label>
                                             <div role="group" aria-labelledby={`related-party-label-${index}`}>
-                                            <PartyPicker
-                                                value={rel.relatedPartyId ? {
-                                                    id: rel.relatedPartyId,
-                                                    name: rel.relatedPartyName
-                                                } : null}
-                                                onChange={(party) => {
-                                                    const newRels = [...form.relatedParties];
-                                                    if (party) {
-                                                        newRels[index] = {
-                                                            ...newRels[index],
-                                                            relatedPartyId: party.id,
-                                                            relatedPartyName: getPartyDisplayName(party)
-                                                        };
-                                                    } else {
-                                                        newRels[index] = {
-                                                            ...newRels[index],
-                                                            relatedPartyId: '',
-                                                            relatedPartyName: ''
-                                                        };
-                                                    }
-                                                    setForm((prev) => ({ ...prev, relatedParties: newRels }));
-                                                }}
-                                                placeholder="Select related party..."
-                                            />
+                                                <PartyPicker
+                                                    value={rel.relatedPartyId ? {
+                                                        id: rel.relatedPartyId,
+                                                        name: rel.relatedPartyName
+                                                    } : null}
+                                                    onChange={(party) => {
+                                                        const newRels = [...form.relatedParties];
+                                                        if (party) {
+                                                            newRels[index] = {
+                                                                ...newRels[index],
+                                                                relatedPartyId: party.id,
+                                                                relatedPartyName: getPartyDisplayName(party)
+                                                            };
+                                                        } else {
+                                                            newRels[index] = {
+                                                                ...newRels[index],
+                                                                relatedPartyId: '',
+                                                                relatedPartyName: ''
+                                                            };
+                                                        }
+                                                        setForm((prev) => ({ ...prev, relatedParties: newRels }));
+                                                    }}
+                                                    placeholder="Select related party..."
+                                                />
                                             </div>
                                         </div>
                                         <div className="form-group">
