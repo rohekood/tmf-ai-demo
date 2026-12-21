@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:10:34Z",
@@ -31,5 +31,11 @@
       "decision": "Abandoned-worker exit is confirmed by waiting (assert.Eventually in a cleanup registered before the release cleanup, so it runs after close(pub.release)) for the 'Stopping Outbox Worker' log line.",
       "rationale": "The worker goroutine is local to run; its stop log is the observable exit signal. Rejected exporting a handle from run to avoid changing production code."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups-followups-followups",
+    "pr_number": 357,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/357",
+    "pushed_at": "2026-12-21T14:10:43Z"
+  }
 }
