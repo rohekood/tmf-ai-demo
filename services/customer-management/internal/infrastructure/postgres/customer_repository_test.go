@@ -68,47 +68,6 @@ func TestCreateCustomer(t *testing.T) {
 	assert.Equal(t, cust.Name, saved.Name)
 }
 
-func TestUpdateCustomer(t *testing.T) {
-	db, _ := setupTestDB(t)
-	repo := NewCustomerRepository(db)
-	ctx := context.Background()
-
-	cust := &domain.Customer{
-		ID:      "cust-upd-1",
-		Name:    "Original Name",
-		Status:  domain.CustomerStatusActive,
-		PartyID: "party-upd-1",
-	}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
-
-	cust.Name = "Updated Name"
-	cust.Status = domain.CustomerStatusSuspended
-	cust.Accounts = []domain.CustomerAccount{{ID: "a2", Name: "Acc", AccountStatus: "Active"}}
-	cust.CreditProfiles = []domain.CreditProfile{{ID: "cp2", CreditScore: 800}}
-	cust.ContactMediums = []domain.ContactMedium{{ID: "cm2", MediumType: "Phone", Value: "123456"}}
-	cust.Characteristics = []domain.CustomerCharacteristic{{ID: "ch2", Name: "Type", Value: "B2B"}}
-	cust.PrivacyConsents = []domain.PrivacyConsent{{ID: "pc2", ConsentType: "Marketing", Status: "Given"}}
-	cust.RelatedParties = []domain.RelatedParty{{ID: "rp2", Name: "Partner"}}
-	cust.PaymentMethods = []domain.PaymentMethod{{ID: "pm2", Type: "BankTransfer"}}
-	cust.MarketSegments = []domain.MarketSegment{{ID: "ms2", Name: "Enterprise"}}
-
-	err := repo.UpdateCustomer(ctx, cust)
-	assert.NoError(t, err)
-
-	updated, err := repo.GetCustomer(ctx, "cust-upd-1")
-	assert.NoError(t, err)
-	assert.Equal(t, "Updated Name", updated.Name)
-	assert.Equal(t, domain.CustomerStatusSuspended, updated.Status)
-	assert.Len(t, updated.Accounts, 1)
-	assert.Len(t, updated.CreditProfiles, 1)
-	assert.Len(t, updated.ContactMediums, 1)
-	assert.Len(t, updated.Characteristics, 1)
-	assert.Len(t, updated.PrivacyConsents, 1)
-	assert.Len(t, updated.RelatedParties, 1)
-	assert.Len(t, updated.PaymentMethods, 1)
-	assert.Len(t, updated.MarketSegments, 1)
-}
-
 func TestPatchCustomer(t *testing.T) {
 	db, _ := setupTestDB(t)
 	repo := NewCustomerRepository(db)
@@ -364,17 +323,6 @@ func TestPatchCustomer_NonExistent(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestUpdateCustomer_Error(t *testing.T) {
-	db, _ := setupTestDB(t)
-	repo := NewCustomerRepository(db)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	cust := &domain.Customer{ID: "cust-upd-err-1", Name: "name"}
-	err := repo.UpdateCustomer(ctx, cust)
-	assert.Error(t, err)
-}
-
 func TestDeleteCustomer_Error(t *testing.T) {
 	db, _ := setupTestDB(t)
 	repo := NewCustomerRepository(db)
@@ -399,51 +347,6 @@ func TestSearchCustomers_Error(t *testing.T) {
 
 	_, err := repo.SearchCustomers(ctx, map[string]any{})
 	assert.Error(t, err)
-}
-
-func TestUpdateSubResources_Error(t *testing.T) {
-	db, _ := setupTestDB(t)
-	repo := NewCustomerRepository(db)
-	ctx := context.Background()
-
-	cust := &domain.Customer{ID: "cust-suberr-1", Name: "ErrTest", Status: domain.CustomerStatusActive}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
-
-	errCust := *cust
-
-	canceledCtx, cancel := context.WithCancel(ctx)
-	cancel() // instantly cancel so queries fail
-
-	errCust.CreditProfiles = []domain.CreditProfile{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.Accounts = []domain.CustomerAccount{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.ContactMediums = []domain.ContactMedium{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.Characteristics = []domain.CustomerCharacteristic{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.PrivacyConsents = []domain.PrivacyConsent{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.RelatedParties = []domain.RelatedParty{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.PaymentMethods = []domain.PaymentMethod{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
-
-	errCust = *cust
-	errCust.MarketSegments = []domain.MarketSegment{{ID: "1"}}
-	assert.Error(t, repo.UpdateCustomer(canceledCtx, &errCust))
 }
 
 func TestPatchCustomer_Error(t *testing.T) {

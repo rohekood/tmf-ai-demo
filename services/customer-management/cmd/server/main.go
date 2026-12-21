@@ -160,14 +160,30 @@ func run(ctx context.Context,
 	workerCtx, workerCancel := context.WithCancel(ctx)
 	defer workerCancel()
 
-	go outboxWorker.Start(workerCtx)
+	// run must not return before the outbox worker goroutine has logged its stop and
+	// exited: main exits right after run, which would cut the goroutine (and its log
+	// line) off.
+	outboxDone := make(chan struct{})
+	go func() {
+		defer close(outboxDone)
+		outboxWorker.Start(workerCtx)
+	}()
+	defer func() {
+		workerCancel()
+		<-outboxDone
+	}()
 	defer outboxWorker.Stop()
 
+	// A listener that stops with an error (broker closed its connection or channel) leaves
+	// the service unable to serve commands while /health may still be UP (a channel-only
+	// closure keeps the connection open), so it is reported to run, which then exits with
+	// the error and lets the orchestrator restart the process.
+	listenerErr := make(chan error, 1)
 	go func() {
 		if conn != nil && listener != nil {
 			if err := listener.Start(workerCtx, handlers); err != nil {
 				slog.Error("listener stopped", "error", err)
-				workerCancel()
+				listenerErr <- err
 			}
 		}
 	}()
@@ -196,8 +212,13 @@ func run(ctx context.Context,
 		}
 	}()
 
-	// Wait for termination signal
-	<-ctx.Done()
+	// Wait for a termination signal or for the listener to fail.
+	var runErr error
+	select {
+	case <-ctx.Done():
+	case err := <-listenerErr:
+		runErr = fmt.Errorf("listener stopped: %w", err)
+	}
 
 	slog.Info("Shutting down Customer Management service...")
 	if workerCancel != nil {
@@ -212,7 +233,7 @@ func run(ctx context.Context,
 	}
 
 	time.Sleep(1 * time.Second)
-	return nil
+	return runErr
 }
 
 func runMigrations(dbURL string) error {

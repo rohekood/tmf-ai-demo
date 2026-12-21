@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -248,9 +250,12 @@ func TestRun_CleanupFailuresAreLoggedNotReturned(t *testing.T) {
 	d.publisher = func(*amqp.Connection) (rabbitmq.Publisher, error) {
 		return &mockPublisher{closeErr: fmt.Errorf("publisher close failed")}, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	assert.NoError(t, d.run(ctx))
+	// The closed connection also stops the listener, so run returns that error; the failing
+	// connection and publisher closes are only logged and never replace it.
+	err := d.run(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "listener stopped")
+	assert.NotContains(t, err.Error(), "close failed")
 }
 
 func TestRun_BindRPCHandlersError(t *testing.T) {
@@ -263,14 +268,79 @@ func TestRun_BindRPCHandlersError(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to bind RPC handlers")
 }
 
-// A listener that cannot start (its connection is gone) must not take the process down
-// silently: it is logged and the workers are cancelled, and run still shuts down cleanly.
-func TestRun_ListenerStartFailureIsLogged(t *testing.T) {
+// lockedBuffer is a log sink safe for slog handlers writing from several goroutines.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureDefaultLogs routes the default slog logger (used by run and the outbox worker) to a buffer.
+func captureDefaultLogs(t *testing.T) *lockedBuffer {
+	t.Helper()
+	buf := &lockedBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return buf
+}
+
+// A listener that cannot start (its connection is gone) must take the process down: run
+// returns the error (main exits non-zero) after logging that the listener stopped, and the
+// outbox worker's stop is logged before run returns so main's exit cannot cut it off.
+func TestRun_ListenerStartFailureIsReturnedAndLogged(t *testing.T) {
+	logs := captureDefaultLogs(t)
 	d := newDeps(t)
 	d.rabbit = func(string) (*amqp.Connection, error) { return closedConn(t), nil }
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	assert.NoError(t, d.run(ctx))
+
+	err := d.run(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "listener stopped")
+	assert.Contains(t, logs.String(), `"msg":"listener stopped"`)
+	assert.Contains(t, logs.String(), "Stopping Outbox Worker")
+}
+
+// A broker-side loss of the command delivery channel while the process is healthy (the
+// connection is closed under the listener) ends run with an error instead of leaving a
+// dead listener behind a healthy-looking process.
+func TestRun_ListenerStopsWhileRunning(t *testing.T) {
+	logs := captureDefaultLogs(t)
+	d := newDeps(t)
+	connCh := make(chan *amqp.Connection, 1)
+	d.rabbit = func(url string) (*amqp.Connection, error) {
+		conn, err := amqp.Dial(url)
+		connCh <- conn
+		return conn, err
+	}
+	port := d.env["HTTP_PORT"]
+
+	done := make(chan error, 1)
+	go func() { done <- d.run(context.Background()) }()
+	waitHealthy(t, port)
+	// Let the listener finish consuming, then drop the connection under it.
+	time.Sleep(500 * time.Millisecond)
+	_ = (<-connCh).Close()
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "command delivery channel closed")
+	case <-time.After(30 * time.Second):
+		t.Fatal("run kept running after the listener stopped")
+	}
+	assert.Contains(t, logs.String(), `"msg":"listener stopped"`)
+	assert.Contains(t, logs.String(), "Stopping Outbox Worker")
 }
 
 func TestRun_HealthServerCannotListen(t *testing.T) {
