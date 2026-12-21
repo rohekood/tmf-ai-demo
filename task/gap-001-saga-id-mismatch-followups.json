@@ -45,7 +45,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:38:23Z",
@@ -89,5 +89,11 @@
       "decision": "Flaky UI test: not identified. 9 consecutive runs of src/features/ordering plus the full coverage gate passed. Left unchanged; the most likely candidates remain timing-sensitive hook tests in api.test.tsx.",
       "rationale": "See decision text; verified by tests and checks recorded in the PR."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch-followups",
+    "pr_number": 379,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/379",
+    "pushed_at": "2026-12-21T14:38:46Z"
+  }
 }
