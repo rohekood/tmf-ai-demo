@@ -18,6 +18,7 @@ describe('OfferingCard', () => {
                 offering={qualifiedOffer}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -32,6 +33,7 @@ describe('OfferingCard', () => {
                 offering={qualifiedOffer}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -49,6 +51,7 @@ describe('OfferingCard', () => {
                 offering={withTax}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -64,6 +67,7 @@ describe('OfferingCard', () => {
                 offering={qualifiedOffer}
                 onAddToCart={mockAddToCart}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -77,6 +81,7 @@ describe('OfferingCard', () => {
                 offering={qualifiedOffer}
                 onAddToCart={vi.fn()}
                 isAddingToCart={true}
+                isAuthenticated
             />
         );
 
@@ -94,6 +99,7 @@ describe('OfferingCard', () => {
                 offering={notAvailable}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -106,6 +112,7 @@ describe('OfferingCard', () => {
                 offering={qualifiedOffer}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -118,6 +125,7 @@ describe('OfferingCard', () => {
                 offering={{ ...qualifiedOffer, eligibility: 'NOT_AVAILABLE' }}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -133,6 +141,7 @@ describe('OfferingCard', () => {
                 offering={{ ...qualifiedOffer, eligibility: 'NOT_AVAILABLE', constraints: ['No free port', 'Out of area'] }}
                 onAddToCart={vi.fn()}
                 isAddingToCart={false}
+                isAuthenticated
             />
         );
 
@@ -143,7 +152,7 @@ describe('OfferingCard', () => {
     });
 
     it('shows no reason or description for a qualified offer', () => {
-        render(<OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} />);
+        render(<OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />);
 
         expect(screen.queryByText(/Not available/)).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Add to Cart/i })).not.toHaveAttribute('aria-describedby');
@@ -155,6 +164,16 @@ describe('OfferingCard', () => {
         );
 
         expect(screen.getByRole('button', { name: 'Sign in to add to cart' })).toBeEnabled();
+    });
+
+    it('shows the authenticated label only when the visitor is authenticated', () => {
+        const { rerender } = render(
+            <OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated={false} />
+        );
+        expect(screen.getByRole('button', { name: 'Sign in to add to cart' })).toBeInTheDocument();
+
+        rerender(<OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />);
+        expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeInTheDocument();
     });
 
     it('keeps the Add to Cart label for anonymous visitors on a non-qualified offer', () => {

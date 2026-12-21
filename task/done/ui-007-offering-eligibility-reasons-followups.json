@@ -1,0 +1,88 @@
+{
+  "title": "Follow-ups from ui-007-offering-eligibility-reasons review",
+  "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons (PR #287). Backend counterpart is qualification-not-available-offers.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering",
+  "depends_on": [
+    "ui-007-offering-eligibility-reasons"
+  ],
+  "checklist": [
+    {
+      "step": "OfferingCard `isAuthenticated` defaults to true, so a call site that forgets the prop shows the authenticated label to anonymous visitors (only QualifyPage uses it today and passes it). Make the prop required, or have OfferingCard call useAuth() itself; update tests",
+      "done": true
+    },
+    {
+      "step": "axe reports color-contrast (serious) on .offering-card__tax and .offering-card__price-note (#74829a on #161f33, 4.22:1, pre-existing muted text); raise the muted token contrast to 4.5:1",
+      "done": true
+    },
+    {
+      "step": "The disabled Add to Cart button keeps the label 'Add to Cart' with low-contrast disabled styling; consider an explicit disabled style that meets 3:1 or a 'Not available' label",
+      "done": true
+    },
+    {
+      "step": "The anonymous label 'Sign in to add to cart' redirects to Auth0 with no announcement before navigation; consider a short status message or aria-live note when the redirect starts (UX_ANALYSIS L5 remainder)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "OfferingCard's isAuthenticated prop is now required (no default); OfferingCard does not call useAuth itself.",
+      "rationale": "A required prop makes a forgotten call site a TypeScript error and keeps the card presentational and trivially testable. Rejected useAuth() inside the card: it would couple a presentational component to the auth context and force every card test to mock it. Test proves anonymous sees 'Sign in to add to cart'."
+    },
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Contrast fixed locally in ordering.css: .offering-card__tax and __price-note use var(--text-muted) (6.4:1 on the card surface). The --text-faint token is unchanged.",
+      "rationale": "--text-faint (#74829a) is used in index.css, CatalogDetail.css, EmptyState.css and as .faint/.field-hint, on several surfaces; raising it changes other pages, and the 4.22:1 only fails on the --surface card colour. Rejected changing the token."
+    },
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Disabled Add to Cart gets an explicit style scoped to .offering-card .btn:disabled (transparent, dashed #64748b border at 3.45:1, text 6.4:1, opacity 1); the label stays 'Add to Cart'.",
+      "rationale": "The visible 'Not available at this address' reason and aria-describedby already explain the state; renaming the label would change the accessible name and the existing contract/tests. The outlined style is also clearly different from the filled green action. Rejected a 'Not available' label."
+    },
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Redirect announcement is an always-mounted <p role=status> in QualifyPage showing 'Redirecting to sign in…' after the anonymous click, set before loginWithRedirect.",
+      "rationale": "Mounted empty so assistive tech registers the live region before the text appears; visible text rather than sr-only so sighted users also get feedback. Hidden with :empty when blank."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-007-offering-eligibility-reasons-followups",
+    "pr_number": 301,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/301",
+    "pushed_at": "2026-12-21T12:05:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:09:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/301",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: .qualify-redirect-status:empty{display:none} toggles the live region between display:none and visible as the text is set, which some screen readers (NVDA/JAWS) do not announce. Keep it rendered (min-height, or visually hidden/sr-only while empty) so it is registered before the text arrives.",
+        "file": "services/demo-ui/ui/src/features/ordering/ordering.css",
+        "line": 52
+      },
+      {
+        "summary": "Non-blocking: redirectingToSignIn is never reset; loginWithRedirect is called with `void` and no catch, so if it rejects the page keeps saying 'Redirecting to sign in…' (and the rejection is unhandled). Catch, clear the flag and show an error toast.",
+        "file": "services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
+        "line": 75
+      },
+      {
+        "summary": "Non-blocking: no test covers the failure/cancel path of loginWithRedirect (status should clear).",
+        "file": "services/demo-ui/ui/src/features/ordering/QualifyPage.test.tsx",
+        "line": 221
+      }
+    ],
+    "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. Contrast recomputed: text-muted 6.41:1, #64748b 3.45:1, old faint 4.23:1 on #161f33. axe color-contrast on cards: 0 violations (anon and authenticated). Disabled button is dashed/transparent, visibly distinct from filled green action. QualifyPage new status assertion fails on origin/main source (failing-first OK); required prop enforced by tsc and OfferingCard is only rendered from QualifyPage."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:10:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass; board validator clean; no go.work.sum in diff. Skimmed all diff files. Required isAuthenticated enforced by tsc; QualifyPage status test (line 221) checks the announcement. Reviewer's two non-blocking items on the redirect announcement (display:none via :empty, no catch on loginWithRedirect) judged non-blocking: the announcement is visible text that sighted users always get, the page navigates away immediately, a rejection is rare and was already unhandled before this PR, and both are tracked in follow-up task ui-007-offering-eligibility-reasons-followups-followups (in the PR)."
+  }
+}

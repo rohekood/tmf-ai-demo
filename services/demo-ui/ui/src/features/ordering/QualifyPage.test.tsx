@@ -218,6 +218,7 @@ describe('QualifyPage', () => {
 
         await user.click(screen.getByRole('button', { name: 'Sign in to add to cart' }));
 
+        expect(screen.getByRole('status')).toHaveTextContent('Redirecting to sign in…');
         expect(mockAddToCart).not.toHaveBeenCalled();
         expect(mockNavigate).not.toHaveBeenCalled();
         expect(mockLoginWithRedirect).toHaveBeenCalledWith(
