@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-customer-management review",
   "description": "Non-blocking findings from the review of PR #322 (https://github.com/rohekood/tmf-ai-demo/pull/322), parent task gap-018-domain-purity-customer-management.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/customer-management",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:19:17Z",
@@ -33,5 +32,12 @@
     "pr_number": 333,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/333",
     "pushed_at": "2026-12-21T13:19:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:23:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/333",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "outbox_events exclusion confirmed consistent with POSTGRES_STANDARDS.md section 5 and shopping-cart; table list complete at head (guard test over information_schema, stale-exclude check); tests prove user recorded for I/U/D per child table via app.current_user set_config in TransactionManager; down migration drops only the 6 added triggers; numbering follows 000010. Coverage 100%, gofmt/vet/golangci-lint, standalone modules, pkg rabbitmq tests pass. No visible surface, smoke not applicable. Followups: none."
   }
 }
