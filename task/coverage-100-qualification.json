@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:07:24Z",
@@ -58,5 +58,11 @@
       "decision": "No compose smoke run.",
       "rationale": "Production changes are seams and unchanged extractions. They are exercised by tests against a real Postgres, RabbitMQ and cache (server) and real brokers (mocks, via RPC and events), which cover the same wiring as a compose start of qualification. No coverage exclusions were added."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-qualification",
+    "pr_number": 302,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/302",
+    "pushed_at": "2026-12-21T12:07:41Z"
+  }
 }
