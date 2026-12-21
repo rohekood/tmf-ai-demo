@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-status-badge-followups-followups review",
   "description": "Non-blocking findings from the review of ui-component-status-badge-followups-followups (PR #341, https://github.com/rohekood/tmf-ai-demo/pull/341).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:45:29Z",
@@ -31,5 +30,12 @@
     "pr_number": 345,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/345",
     "pushed_at": "2026-12-21T13:45:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:49:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/345",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff verified: dead->danger in STATUS_TONES with test, comment rewrap. UI coverage gate 100%, lint, lint:classes, build pass; merge state CLEAN. No visible surface beyond unit-tested class; smoke skipped. No non-blocking findings."
   }
 }
