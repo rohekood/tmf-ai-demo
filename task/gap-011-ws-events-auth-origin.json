@@ -36,7 +36,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:16:30Z",
@@ -62,5 +62,11 @@
       "decision": "The SPA had no /ws/events client; added useEventsWebSocket (features/events) that sends the token as the subprotocol and no id, reusing getWebSocketUrl/backoff from the debug hook (token via useAuth, no change to src/auth). nginx.conf and vite config have no WebSocket proxy so nothing to break; ui-020 must keep Host ($host) and the Sec-WebSocket-Protocol header and Origin when proxying.",
       "rationale": "The task asks that the SPA client sends the token; none existed, so a minimal hook is provided and not yet mounted on a page (no UI spec for live events)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin",
+    "pr_number": 330,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/330",
+    "pushed_at": "2026-12-21T13:16:41Z"
+  }
 }
