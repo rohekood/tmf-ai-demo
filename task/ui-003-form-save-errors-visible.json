@@ -61,8 +61,11 @@
       "rationale": "The message is now the user-visible signal and no lint rule needs console.error; keeping it would only add noise to test and browser consoles."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/ui-003-form-save-errors-visible"
+    "branch": "task/ui-003-form-save-errors-visible",
+    "pr_number": 286,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/286",
+    "pushed_at": "2026-12-21T10:54:26Z"
   }
 }
