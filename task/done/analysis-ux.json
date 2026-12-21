@@ -1,7 +1,7 @@
 {
   "title": "UX analysis of demo-ui flows (real browser walkthrough)",
   "description": "Walk every user flow in a real browser with the playwright skill (docker compose up -d --build, http://localhost; Auth0 demo login as the skill describes; anonymous Check Availability flow too): landing, check availability/qualification, catalog browse, cart and pricing, checkout/order capture, login and customer provisioning, account pages. For each flow: steps, friction, unclear copy, missing feedback (loading, errors, empty states, confirmations), navigation dead ends, consistency, responsiveness (desktop + mobile viewport), accessibility (keyboard, focus, contrast, labels), against telecom self-service expectations. Screenshots saved under docs/analysis/ux-screenshots/. Output docs/analysis/UX_ANALYSIS.md with findings ranked by user impact. If the stack can't start (no container runtime), record a question instead of guessing. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/UX_ANALYSIS.md",
   "skill": "playwright",
@@ -58,7 +58,6 @@
       "rationale": "Review round 1 found wrong line numbers. For the checkout radios I cited the whole block :56-75 rather than the suggested :58-68, which covers only part of the two radios."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-ux",
     "pr_number": 275,
@@ -66,31 +65,10 @@
     "pushed_at": "2026-12-21T10:07:33Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T10:08:55Z",
+    "reviewed_at": "2026-12-21T10:11:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/275",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Stale line numbers in H1/H2: CheckoutPage.tsx:121 is really :28 (cartId submitted), :123-126 is :32 (tok_visa_demo), :133 is :40 (alert on failure), :187 is :94 (disabled Place Order). File is 105 lines.",
-        "file": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
-        "line": 28
-      },
-      {
-        "summary": "L3 cites CheckoutPage.tsx:148-169 for radios; they are at :58-68 (no fieldset/legend claim is correct).",
-        "file": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
-        "line": 58
-      },
-      {
-        "summary": "M1 cites OrderStatusPage.tsx:224 and M8 cites :226-246; the file is 50 lines. Error alert is :26, Processing Order heading :31.",
-        "file": "services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx",
-        "line": 26
-      },
-      {
-        "summary": "H4 says NOT_AVAILABLE disables the button; code is `offering.eligibility !== 'QUALIFIED'` (OfferingCard.tsx:28). Also H1 says backend aliasing of default-cart is unverified, but it can be settled from code: BFF GetCart (order_handlers.go:248) passes cartId through and no 'default-cart' exists in any Go service, so the real Checkout would query a non-existent cart. State that.",
-        "file": "services/demo-ui/ui/src/features/ordering/OfferingCard.tsx",
-        "line": 28
-      }
-    ],
-    "notes": "Substance verified (H1-H4, M2, M4, M7 ratios 3.45 and 4.47 recomputed, CustomerEditForm:293, no errorElement, screenshots match, 1.2M, all 12 referenced, fixture labelling adequate, ranking sensible). Blocking only because the task requires accurate file:line citations and several are wrong."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: all path:line citations re-checked against origin/main and correct (including 56-75 radios, OrderStatusPage:26/:31, OfferingCard:28/15-18, Sidebar:17-32/174-180, index.css ranges). H1 now states the no-default-cart-alias finding as verified from code (BFF GetCart passes id through; only CheckoutPage and a test mention default-cart); H4 now states eligibility !== 'QUALIFIED'. Diff vs round-1 head touches only 15 citations and those two statements; findings and ranking unchanged. Non-blocking: M7 says the provenance of #64748b was not traced; it is hardcoded in PartyDetailPage.css:94-95 (.detail-item dt) and per-feature CSS, not --text-muted (#94a3b8). The contrast claim itself remains valid; tracked in analysis-ux-followups."
   }
 }
