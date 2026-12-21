@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-reusable-components-followups-2 review",
   "description": "Non-blocking findings from the review of PR #269 (https://github.com/rohekood/tmf-ai-demo/pull/269, task analysis-reusable-components-followups-2).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
   "depends_on": [
@@ -21,11 +21,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/analysis-reusable-components-followups-2-followups",
     "pr_number": 272,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/272",
     "pushed_at": "2026-12-21T09:57:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:57:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/272",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Greps re-run at 9d0dba4 and origin/main; all doc numbers match; #250 attribution confirmed. Docs only."
   }
 }
