@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race x5, 100% coverage (pkg/rabbitmq, product-catalog), five other services, e2e 7/7, lint/vet/fmt/standalone clean. Non-blocking findings filed in -followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:28:33Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main e1ec35b in a throwaway worktree. Re-ran with race: pkg/rabbitmq 100%, product-catalog-management all packages 100%, services/demo-ui/bff (imports pkg/rabbitmq; the review skipped it) all packages 100%, e2e TestE2ESuite 7/7; gofmt clean; check-modules-standalone clean; board validator clean. Read publisher.go diff (mutex through confirm wait, 5s cap, discardChannel on unknown state, closing flag, opt-in mandatory). Diff has no go.work.sum and no humanMergePaths."
   }
 }
