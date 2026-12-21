@@ -52,11 +52,39 @@
       "rationale": "Other agents share the host and old tmf-* containers exist; Auth0 needs a secure origin (localhost). Rejected: editing docker-compose.yml (task is analysis only, no code changes)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/analysis-ux",
     "pr_number": 275,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/275",
     "pushed_at": "2026-12-21T10:07:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:08:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/275",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stale line numbers in H1/H2: CheckoutPage.tsx:121 is really :28 (cartId submitted), :123-126 is :32 (tok_visa_demo), :133 is :40 (alert on failure), :187 is :94 (disabled Place Order). File is 105 lines.",
+        "file": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
+        "line": 28
+      },
+      {
+        "summary": "L3 cites CheckoutPage.tsx:148-169 for radios; they are at :58-68 (no fieldset/legend claim is correct).",
+        "file": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
+        "line": 58
+      },
+      {
+        "summary": "M1 cites OrderStatusPage.tsx:224 and M8 cites :226-246; the file is 50 lines. Error alert is :26, Processing Order heading :31.",
+        "file": "services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx",
+        "line": 26
+      },
+      {
+        "summary": "H4 says NOT_AVAILABLE disables the button; code is `offering.eligibility !== 'QUALIFIED'` (OfferingCard.tsx:28). Also H1 says backend aliasing of default-cart is unverified, but it can be settled from code: BFF GetCart (order_handlers.go:248) passes cartId through and no 'default-cart' exists in any Go service, so the real Checkout would query a non-existent cart. State that.",
+        "file": "services/demo-ui/ui/src/features/ordering/OfferingCard.tsx",
+        "line": 28
+      }
+    ],
+    "notes": "Substance verified (H1-H4, M2, M4, M7 ratios 3.45 and 4.47 recomputed, CustomerEditForm:293, no errorElement, screenshots match, 1.2M, all 12 referenced, fixture labelling adequate, ranking sensible). Blocking only because the task requires accurate file:line citations and several are wrong."
   }
 }
