@@ -6,11 +6,11 @@ import (
 )
 
 type Cart struct {
-	ID                 string     `json:"id" gorm:"primaryKey"`
+	ID                 string     `json:"id"`
 	CustomerID         string     `json:"customerId"`
-	Items              []CartItem `json:"items" gorm:"foreignKey:CartID"`
+	Items              []CartItem `json:"items"`
 	Status             string     `json:"status"` // Active, Closed
-	TotalPrice         float64    `json:"totalPrice" gorm:"-"`
+	TotalPrice         float64    `json:"totalPrice"`
 	TotalPriceAmount   float64    `json:"totalPriceAmount"`
 	TotalPriceCurrency string     `json:"totalPriceCurrency"`
 	Version            int        `json:"version"`
@@ -26,14 +26,14 @@ const (
 )
 
 type CartItem struct {
-	ID            string            `json:"id" gorm:"primaryKey"`
+	ID            string            `json:"id"`
 	CartID        string            `json:"cartId"`
 	OfferingID    string            `json:"offeringId"`
 	Quantity      int               `json:"quantity"`
-	UnitPrice     float64           `json:"unitPrice" gorm:"-"`
+	UnitPrice     float64           `json:"unitPrice"`
 	UnitAmount    float64           `json:"unitAmount"`
 	Currency      string            `json:"currency"`
-	ProductConfig map[string]string `json:"productConfig" gorm:"serializer:json"`
+	ProductConfig map[string]string `json:"productConfig"`
 }
 
 func (c CartItem) MarshalJSON() ([]byte, error) {
@@ -58,7 +58,7 @@ type CartUpdatedEvent struct {
 }
 
 type ProductPrice struct {
-	ID         string    `json:"id" gorm:"primaryKey"` // This is the OfferingID
+	ID         string    `json:"id"` // This is the OfferingID
 	UnitAmount float64   `json:"unitAmount"`
 	Currency   string    `json:"currency"`
 	UpdatedAt  time.Time `json:"updatedAt"`

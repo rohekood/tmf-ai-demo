@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-shopping-cart review",
+  "description": "Non-blocking findings from the review of gap-018-domain-purity-shopping-cart (PR #323, https://github.com/rohekood/tmf-ai-demo/pull/323).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-018-domain-purity-shopping-cart"
+  ],
+  "checklist": [
+    {
+      "step": "Make the domain purity test recursive (go list -deps ./internal/core/domain/... ) so future subpackages are covered; today it checks only the single domain package",
+      "done": false
+    },
+    {
+      "step": "Fix the stale comment in internal/adapter/worker/outbox_worker.go ('Use the Table struct (DAO) which has GORM tags') or leave as is; also the purity test's gorm-tag check lists types by hand, so derive it from the package or add a note to extend it when types are added",
+      "done": false
+    }
+  ]
+}
