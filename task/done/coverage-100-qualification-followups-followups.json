@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Qualification 100% (-race -count=1 -p 2), gofmt/vet/golangci-lint clean, standalone modules ok, e2e Test1/2 pass. Early-return test and signaller tests stable at -count=10 -race. Reorder only moves Consume/log later; queues/bindings unchanged; e2e waits on the log line which now means fully set up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:14:03Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main (already up to date) in a throwaway worktree. Per-module qualification go test -race -count=1 -p 2 -cover: all 100% (no failures, e2e passed), gofmt -l empty, check-modules-standalone.sh ok. mock-inventory reorder: both Consume calls and goroutine starts come after all setup, new early-return test covers each failure step; signalWhenReady tests cover ready/done/ctx exits. No go.work.sum or humanMergePaths in diff."
   }
 }
