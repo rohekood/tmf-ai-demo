@@ -253,15 +253,15 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	for _, tc := range creates {
 		t.Run(tc.name, func(t *testing.T) {
 			n := 0
-			orig := newConsumer
-			newConsumer = func(string, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			orig := newConsumerFunc
+			newConsumerFunc = func(string, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 				n++
 				if n == tc.n {
 					return nil, errors.New("channel refused")
 				}
 				return fakeConsumer{calls: new(int), failOn: new(int)}, nil
 			}
-			defer func() { newConsumer = orig }()
+			defer func() { newConsumerFunc = orig }()
 
 			err := run(context.Background(), testEnv)
 
@@ -284,11 +284,11 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	for _, tc := range subs {
 		t.Run("subscribe "+tc.name, func(t *testing.T) {
 			calls, failOn := 0, tc.n
-			orig := newConsumer
-			newConsumer = func(string, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			orig := newConsumerFunc
+			newConsumerFunc = func(string, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 				return fakeConsumer{calls: &calls, failOn: &failOn}, nil
 			}
-			defer func() { newConsumer = orig }()
+			defer func() { newConsumerFunc = orig }()
 
 			err := run(context.Background(), testEnv)
 

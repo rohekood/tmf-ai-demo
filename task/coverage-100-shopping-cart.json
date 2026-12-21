@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:09:07Z",
@@ -51,6 +51,12 @@
       "recorded_by": "task-worker",
       "decision": "Existing repository tests used a custom ctxKey type so the production string keys (tx, user, X-Correlation-ID) never matched; the new tests use plain string keys with //nolint:staticcheck.",
       "rationale": "Production reads plain string keys, so only those exercise the branches. Changing production to typed keys is out of scope."
+    },
+    {
+      "timestamp": "2026-12-21T10:51:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Renamed the cmd/server consumer seam var from newConsumer to newConsumerFunc.",
+      "rationale": "pkg/rabbitmq TestDefinitionsMatchConsumerTopology only recognises NewConsumer, NewConsumerWithConnection and newConsumerFunc; the old name dropped the three cart queues from the check. Rejected editing the pkg guard test because PR #277 rewrites it."
     }
   ],
   "git": {
