@@ -1,7 +1,7 @@
 {
   "title": "Qualification returns NOT_AVAILABLE offers with constraints",
   "description": "services/qualification/internal/usecase/check_eligibility.go only emits QualifiedOffer entries with Eligibility \"QUALIFIED\" (line ~183) and never sets `Constraints` (domain/session.go:34, omitempty). Offers that fail pricing are silently dropped (`continue` after the CalculatePrice warning). A non-qualified address returns an empty qualifiedOffers plus a session-level unavailabilityReason. So the demo-ui's per-offer 'Not available at this address.' + constraints list and disabled Add to Cart (ui-007, PR #287) is unreachable against the real stack and was only exercised with fixtures. Return catalog offers with eligibility NOT_AVAILABLE and a constraints reason (e.g. outside service area, no network capacity, pricing unavailable) when the address cannot take them; keep the BFF pass-through and update the qualification contract docs.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "skill": "go-test-coverage-validation",
@@ -30,7 +30,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:41:36Z",
@@ -56,5 +55,12 @@
     "pr_number": 344,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/344",
     "pushed_at": "2026-12-21T13:42:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:50:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/344",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification coverage 100%, gofmt/vet/golangci-lint, modules-standalone, pkg rabbitmq tests, UI coverage gate 100%, yarn lint/lint:classes/build all pass. Consumers checked: shopping-cart only accepts eligibility QUALIFIED (manage_items.go:128), BFF passes raw JSON, UI cart flow disables Add to Cart for NOT_AVAILABLE, e2e tests assert only status/first offer on Qualified sessions. Pricing failure leaves Price{} so currency is empty and the UI hides it; no totals use it. unavailabilityReason decision matches ARCHITECTURE.md 5.3. Smoke (mocked BFF, Playwright): Unqualified+NOT_AVAILABLE and Qualified+mixed render correctly, axe shows only pre-existing contrast on the primary buttons. No conflict with main; PR #342 does not touch the same files."
   }
 }
