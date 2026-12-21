@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from coverage-100-shopping-cart review",
+  "description": "Non-blocking findings from the review of coverage-100-shopping-cart (PR #279, https://github.com/rohekood/tmf-ai-demo/pull/279).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "coverage-100-shopping-cart"
+  ],
+  "checklist": [
+    {
+      "step": "BUG (pre-existing): context keys never match in production. pkg/rabbitmq consumer stores typed keys (ContextKeyUser, ContextKeyCorrelationID, ContextKeyUserID), but shopping-cart repository reads plain strings (\"tx\", \"X-User-ID\", \"user\", \"X-Correlation-ID\"; postgres_repo.go:25,33,45, cart_repo.go:55,58), and nothing sets them. Result: app.current_user is always \"system\" (audit trigger never records the real user), outbox headers never carry user/correlation, and the \"tx\" propagation branch is dead. Introduce typed keys (shared with pkg/rabbitmq, fixes staticcheck SA1029) and read ContextKeyUserID/ContextKeyCorrelationID; add an end-to-end test that a consumed message's user reaches the audit row and outbox headers; drop the //nolint:staticcheck string-key tests",
+      "done": false
+    },
+    {
+      "step": "cmd/server TestMain panics before terminating an already started Postgres/RabbitMQ container if the other fails to start; terminate in a defer or on the failure path",
+      "done": false
+    },
+    {
+      "step": "error_paths_test: the 'item insert fails' subtest does not assert nothing was persisted (name claims it); add the count check as in the outbox case",
+      "done": false
+    }
+  ]
+}

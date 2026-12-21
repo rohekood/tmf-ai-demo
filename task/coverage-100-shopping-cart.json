@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:09:07Z",
@@ -58,5 +58,18 @@
     "pr_number": 279,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/279",
     "pushed_at": "2026-12-21T10:16:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:46:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/279",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The cmd/server seam rename (rabbitmq.NewConsumer -> newConsumer) hides the q.cart.commands, q.cart.catalog.sync and q.cart.rpc.v2 consumers from pkg/rabbitmq TestDefinitionsMatchConsumerTopology. Its AST scanner only matches NewConsumer, NewConsumerWithConnection and newConsumerFunc, so it now finds 9 queues instead of 12 and fails (\"source scan found only 9 consumer queues; scanner is broken\") and no longer checks shopping-cart's queues against scripts/rabbitmq/definitions.json. This is a regression from the PR, not load flakiness (deterministic, reproduced in isolation). Fix: add \"newConsumer\" to the scanner name list in pkg/rabbitmq/definitions_guard_test.go (pkg is a shared area, note it), or name the seam so the scanner still matches. Then pkg's full test run must pass again.",
+        "file": "services/shopping-cart/cmd/server/main.go",
+        "line": 33
+      }
+    ],
+    "notes": "shopping-cart is 100.0% on every package (run alone; full gate go run exceeds 600s). gofmt, go vet, golangci-lint (shopping-cart), check-modules-standalone clean; no go.work.sum in diff. Blocking: pkg/rabbitmq guard test regressed (see comment). Non-blocking follow-ups filed in coverage-100-shopping-cart-followups."
   }
 }
