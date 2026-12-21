@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #400 (https://github.com/rohekood/tmf-ai-demo/pull/400), task gap-018-domain-purity-party-management-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:53:38Z",
@@ -47,5 +46,18 @@
     "pr_number": 405,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/405",
     "pushed_at": "2026-12-21T23:53:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:57:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/405",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Other child tables (contact mediums, identifications, related parties, characteristics, external references, tax exemptions) still insert client-chosen primary-key ids in caller order via replaceRows; two parties sending the same ids in opposite order can deadlock (40P01) the same way. Non-blocking, tracked as follow-up.",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 659
+      }
+    ],
+    "notes": "Sort order verified: content upsert sorts by RefID (== ID for content-bearing attachments), attachment insert by ID, both Go byte order; all transactions use phase order contents then attachments, so lock graph is acyclic (A content X then attachment X vs B attachment Y then content Y cannot occur, B also locks contents first). Concurrency tests pass -race -count=20. Full suite 100% coverage, gofmt/vet/golangci-lint/standalone-modules clean. Fixed query c.id::text = ref_id is correct; cast on the uuid column prevents PK index use so it is a hash anti-join full scan, fine for a one-off. No visible surface, no smoke run."
   }
 }
