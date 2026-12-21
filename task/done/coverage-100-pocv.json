@@ -1,7 +1,7 @@
 {
   "title": "Raise services/pocv test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/pocv measured 71.2% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:56:36Z",
@@ -58,5 +57,12 @@
     "pr_number": 289,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/289",
     "pushed_at": "2026-12-21T11:08:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:18:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/289",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Removed publisher branch proven dead (Key and ContextKeyUser are both contextKey(\"user\"); no producer uses another type). Coverage 100% every package; vet/lint/gofmt/modules-standalone clean; pkg TestDefinitions passes. Compose smoke: pocv and mock-billing start, bind queues and consume; SIGTERM exits 0 gracefully. internal/app flake (pre-existing, untouched by this PR) tracked in coverage-100-pocv-followups."
   }
 }
