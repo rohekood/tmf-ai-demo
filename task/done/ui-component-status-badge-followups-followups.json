@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from ui-component-status-badge-followups review",
+  "description": "Non-blocking findings from the review of ui-component-status-badge-followups (PR #337).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-status-badge-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Normalise the StatusBadge lookup in tones.ts (lowercase, strip spaces, underscores and hyphens) and drop the hand-written spaced/underscore/hyphen variant keys; today 'In-Progress', 'IN FLIGHT' and 'Inventory Reserved' still fall back to neutral while 'in progress' and 'deletion-pending' work",
+      "done": true
+    },
+    {
+      "step": "Decide whether 'unqualified' should be warning rather than neutral once the qualify page renders it through StatusBadge (the page does not use StatusBadge today, so the choice is unused); record in decisions",
+      "done": true
+    },
+    {
+      "step": "Decide tones for the saga states PAYMENT_AUTHORIZED and PAYMENT_FAILED used in features/ordering/OrderStepTracker.tsx (not in the Go domain constants) if they are ever shown as a badge; add them to STATUS_TONES with tests",
+      "done": true
+    },
+    {
+      "step": "ui-006-contrast-tokens: add the .table-count label in components/list/DataTable.css (#64748b, 3.68:1 on the table footer) to its contrast scope if not already covered by the #64748b grep; axe flags it on every list page",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:36:46Z",
+      "recorded_by": "task-worker",
+      "decision": "'unqualified' maps to warning (was neutral).",
+      "rationale": "The qualify page shows Unqualified as a result the user must act on (address not serviceable), so it should not look inert like draft/closed; danger rejected because it is not a system failure (that is 'error'). Unused by the page today, so no visible change."
+    },
+    {
+      "timestamp": "2026-12-21T13:36:46Z",
+      "recorded_by": "task-worker",
+      "decision": "PAYMENT_AUTHORIZED -> info, PAYMENT_FAILED -> danger (keys paymentauthorized, paymentfailed).",
+      "rationale": "OrderStepTracker treats PAYMENT_AUTHORIZED as mid-saga (order step current), matching the info of other in-flight states; success rejected because the order is not complete. PAYMENT_FAILED is terminal failure like failed."
+    },
+    {
+      "timestamp": "2026-12-21T13:36:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Lookup uses normaliseStatus (lowercase, strip whitespace/underscore/hyphen); variant keys removed and inflight/inventoryreserved added as canonical keys.",
+      "rationale": "A test asserts every STATUS_TONES key is already normalised, so the keys cannot drift."
+    },
+    {
+      "timestamp": "2026-12-21T13:36:46Z",
+      "recorded_by": "task-worker",
+      "decision": "No change to ui-006-contrast-tokens: .table-count is already in scope.",
+      "rationale": "It lives in components/list/DataTable.css, which ui-006's area lists (components/{layout,list,state}/*.css) and which contains #64748b, so the checklist grep (#64748b in src finds nothing) covers it."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge-followups-followups",
+    "pr_number": 341,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/341",
+    "pushed_at": "2026-12-21T13:36:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:39:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/341",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint/lint:classes/build pass, no key collisions, change not visible (StatusBadge unused on qualify/order pages), decisions reasonable. Non-blocking: DEAD outbox status unmapped; doc comment wrap."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:42:50Z",
+    "verdict": "merge",
+    "notes": "Read tones.ts; trial-merged with origin/main (clean); coverage-gate ui 100%; yarn lint, lint:classes, build pass; diff has no go.work.sum, root yarn.lock or humanMergePaths; non-blocking DEAD-outbox and comment wrap have a follow-up task; board validator run."
+  }
+}

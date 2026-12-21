@@ -1,8 +1,10 @@
 export type BadgeTone = 'neutral' | 'primary' | 'info' | 'success' | 'warning' | 'danger';
 
 /**
- * Central status/type -> tone map. Keys are lowercase; lookup lowercases the
- * status once, so callers never need their own toLowerCase(). Anything not
+ * Central status/type -> tone map. Keys are normalised (see normaliseStatus):
+ * lowercase with spaces, underscores and hyphens removed, so 'IN_PROGRESS',
+ * 'In-Progress' and 'in progress' all use the key `inprogress` and callers
+ * never need their own toLowerCase(). Anything not
  * listed renders with the neutral tone (or an explicit `tone`).
  */
 export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
@@ -24,19 +26,18 @@ export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
     closed: 'neutral',
     pricing: 'info',
     obsolete: 'danger',
-    // party deletion saga ("deletion pending" variants cover display labels)
+    // party deletion saga
     deletionpending: 'warning',
-    'deletion pending': 'warning',
-    deletion_pending: 'warning',
-    'deletion-pending': 'warning',
     // order / saga / outbox processing states (upper-case in the backends)
     new: 'info',
     pending: 'warning',
-    in_progress: 'info',
-    'in progress': 'info',
     inprogress: 'info',
-    in_flight: 'info',
-    inventory_reserved: 'info',
+    inflight: 'info',
+    inventoryreserved: 'info',
+    // PAYMENT_AUTHORIZED is mid-saga (the tracker shows the order step as current);
+    // PAYMENT_FAILED is a terminal failure, like failed.
+    paymentauthorized: 'info',
+    paymentfailed: 'danger',
     compensating: 'warning',
     published: 'success',
     paid: 'success',
@@ -44,9 +45,10 @@ export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
     failed: 'danger',
     cancelled: 'danger',
     canceled: 'danger',
-    // qualification result
+    // qualification result: 'unqualified' is warning, not neutral: the user must act on it
+    // (the address is not serviceable), unlike the inert neutral states.
     qualified: 'success',
-    unqualified: 'neutral',
+    unqualified: 'warning',
     error: 'danger',
     // party type
     individual: 'primary',
@@ -57,6 +59,10 @@ export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
     query: 'success',
 };
 
+export function normaliseStatus(status: string): string {
+    return status.toLowerCase().replace(/[\s_-]+/g, '');
+}
+
 export function toneFor(status: string): BadgeTone {
-    return STATUS_TONES[status.toLowerCase()] ?? 'neutral';
+    return STATUS_TONES[normaliseStatus(status)] ?? 'neutral';
 }
