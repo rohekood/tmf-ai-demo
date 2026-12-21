@@ -45,7 +45,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:38:23Z",
@@ -95,5 +95,18 @@
     "pr_number": 379,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/379",
     "pushed_at": "2026-12-21T14:38:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:04:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/379",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "go-format check fails (blocking): gofmt -l lists this file; the create mock func literal on the \"create loses the race but the winner is gone again\" subtest must be wrapped over multiple lines (run gofmt -w). File is clean on main, so the PR introduced it.",
+        "file": "services/pocv/internal/usecase/saga_lifecycle_test.go",
+        "line": 688
+      }
+    ],
+    "notes": "Everything else passed: pocv and BFF go test -race at 100% with DB tests run, vet, golangci-lint, check-modules-standalone, ui coverage gate 100%, yarn lint/lint:classes/build, e2e Test1/Test3, smoke (waiting, IN_PROGRESS, FAILED, COMPENSATING, COMPLETED rendered correctly, no console errors other than the expected 404s). TestStartSaga_RedeliveredAliasAfterTerminal verified to FAIL against the old Get-only check in a scratch copy (nil-pointer panic at saga_lifecycle.go:47 because a new saga is started). Constraint-name match is correct. No stale UI consumers of the old statuses/errorReason (only a StatusBadge test row for INVENTORY_RESERVED, harmless). Only gofmt remains; re-review after the fix should be quick."
   }
 }
