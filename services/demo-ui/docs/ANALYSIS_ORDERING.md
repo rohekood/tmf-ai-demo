@@ -693,19 +693,35 @@ Response 202:
 
 **New BFF Endpoint**: `GET /api/orders/saga/{sagaId}`
 
+Response 200 (the POCV saga instance, forwarded unchanged; a completed example is
+[`contracts/saga-status-completed.json`](contracts/saga-status-completed.json), asserted by the
+POCV, BFF and UI tests):
+
 ```
-Response 200:
 {
-  "sagaId": "string",
+  "id": "string",                  // the sagaId returned by POST /api/orders/checkout
   "cartId": "string",
+  "customerId": "string" | null,
+  "orderId": "string",             // only once status is COMPLETED: the order Order Management created
   "status": "PENDING" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "COMPENSATING",
   "currentStep": "INIT" | "INVENTORY" | "PAYMENT" | "ORDER_CREATION",
-  "orderId": "string",  // populated when COMPLETED
-  "failureReason": "string"  // populated when FAILED
+  "payload": { ... },              // the cart the saga was started from
+  "history": null,
+  "createdAt": "RFC 3339",
+  "updatedAt": "RFC 3339"
 }
+Response 404: the saga id is unknown (POCV replies {"error":"saga not found"}).
 ```
 
-- RPC to `query.pocv.saga.get` (needs to be added to POCV service's RPC handler).
+- The saga id is `id` (not `sagaId`). There is no `failureReason`: a failed saga is reported by
+  `status: "FAILED"` and the `currentStep` it failed at.
+- `orderId` is not known to POCV before Order Management replies: the saga's `ORDER_CREATION` step
+  sends `cmd.order.management.create` (the cart plus the `sagaId`), and Order Management answers
+  `evt.order.management.created` with `{"sagaId", "orderId"}`. POCV stores the `orderId` on the
+  saga (`saga_instances.order_id`) when it completes the saga, and the BFF does not alter the body.
+  `OrderStatusPage` redirects to `/order/confirmation/:orderId` when `status` is `COMPLETED` and
+  `orderId` is present.
+- RPC to `query.pocv.saga.get` (POCV's `RPCHandler`).
 
 **New BFF Endpoint** (optional, alternative to polling): WebSocket push
 - POCV publishes `evt.pocv.saga.updated` on each Saga state transition.

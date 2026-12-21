@@ -364,6 +364,8 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 
 	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
 
+	var orderCmd []byte
+
 	// Wait for Final Command (Success)
 	// Note: POCV emits cmd.order.management.create.
 	// The test needs to listen to this to verify success.
@@ -372,9 +374,45 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	case d := <-msgsOrder:
 		// Success!
 		s.Contains(string(d.Body), cartID)
+		orderCmd = d.Body
 	case <-time.After(60 * time.Second):
 		s.Fail("Timeout waiting for order creation")
+		return
 	}
+
+	// 4. Play Order Management: reply with the saga id the command carries and the id of
+	// the order it created. The saga must end COMPLETED and report that order id.
+	var cmd struct {
+		SagaID string `json:"sagaId"`
+	}
+	s.Require().NoError(json.Unmarshal(orderCmd, &cmd))
+	s.Require().NotEmpty(cmd.SagaID, "cmd.order.management.create must carry the sagaId")
+	orderID := uuid.New().String()
+	s.publish(ch, "ex.domain.order", "evt.order.management.created",
+		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s"}`, cmd.SagaID, orderID))
+	s.Eventually(func() bool {
+		status, gotOrderID := s.sagaForCart(cartID)
+		return status == "COMPLETED" && gotOrderID == orderID
+	}, 30*time.Second, 500*time.Millisecond, "saga must end COMPLETED with the order id Order Management reported")
+}
+
+// sagaForCart returns the status and order id of the newest saga of a cart in the pocv database
+// ("" for each if there is none; the order id is "" until the saga completed).
+func (s *E2ESuite) sagaForCart(cartID string) (status, orderID string) {
+	u, err := url.Parse(s.dbURL)
+	s.Require().NoError(err)
+	u.Path = "/pocv"
+	conn, err := pgx.Connect(s.ctx, u.String())
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close(s.ctx) }()
+	var order *string
+	if err := conn.QueryRow(s.ctx, "SELECT status, order_id::text FROM saga_instances WHERE cart_id = $1 ORDER BY created_at DESC LIMIT 1", cartID).Scan(&status, &order); err != nil {
+		return "", ""
+	}
+	if order != nil {
+		orderID = *order
+	}
+	return status, orderID
 }
 
 func (s *E2ESuite) Test2_UnhappyPath_QualificationFailed() {

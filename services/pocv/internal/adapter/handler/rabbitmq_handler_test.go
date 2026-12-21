@@ -16,7 +16,7 @@ type mockSagaUseCase struct {
 	handlePaymentAuthorized func(ctx context.Context, sagaID string) error
 	handlePaymentDeclined   func(ctx context.Context, sagaID string) error
 	handleInventoryReleased func(ctx context.Context, sagaID string) error
-	handleOrderCreated      func(ctx context.Context, sagaID string) error
+	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
 }
 
@@ -62,9 +62,9 @@ func (m *mockSagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID st
 	return nil
 }
 
-func (m *mockSagaUseCase) HandleOrderCreated(ctx context.Context, sagaID string) error {
+func (m *mockSagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderID string) error {
 	if m.handleOrderCreated != nil {
-		return m.handleOrderCreated(ctx, sagaID)
+		return m.handleOrderCreated(ctx, sagaID, orderID)
 	}
 	return nil
 }
@@ -91,7 +91,7 @@ func TestHandleSagaEvent(t *testing.T) {
 		{"InventoryReleased", rabbitmq.EvtInventoryResourceReleased, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentAuthorized", rabbitmq.EvtPaymentTransactionAuthorized, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentDeclined", rabbitmq.EvtPaymentTransactionDeclined, []byte(`{"sagaId": "s1"}`)},
-		{"OrderCreated", rabbitmq.EvtOrderManagementCreated, []byte(`{"orderId": "o1"}`)},
+		{"OrderCreated", rabbitmq.EvtOrderManagementCreated, []byte(`{"sagaId": "s1", "orderId": "o1"}`)},
 		{"Unknown", "unknown.key", []byte(`{}`)},
 	}
 
@@ -289,29 +289,43 @@ func TestHandleInventoryReleased(t *testing.T) {
 }
 
 func TestHandleOrderCreated(t *testing.T) {
+	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	const orderID = "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
 	tests := []struct {
 		name        string
-		payload     []byte
+		payload     string
 		mockErr     error
+		wantCalled  bool
 		expectError bool
 	}{
-		{"Success", []byte(`{"orderId": "o1"}`), nil, false},
-		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, false},
-		{"UseCaseError", []byte(`{"orderId": "o1"}`), errors.New("err"), true},
+		{"Success", `{"sagaId": "` + sagaID + `", "orderId": "` + orderID + `"}`, nil, true, false},
+		{"UnmarshalError", `invalid`, nil, false, false},
+		{"MissingSagaId", `{"orderId": "` + orderID + `"}`, nil, false, false},
+		{"MissingOrderId", `{"sagaId": "` + sagaID + `"}`, nil, false, false},
+		{"MalformedOrderId", `{"sagaId": "` + sagaID + `", "orderId": "o1"}`, nil, false, false},
+		{"UseCaseError", `{"sagaId": "` + sagaID + `", "orderId": "` + orderID + `"}`, errors.New("err"), true, true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var called bool
+			var gotSaga, gotOrder string
 			uc := &mockSagaUseCase{
-				handleOrderCreated: func(ctx context.Context, sagaID string) error {
+				handleOrderCreated: func(ctx context.Context, s, o string) error {
+					called, gotSaga, gotOrder = true, s, o
 					return tt.mockErr
 				},
 			}
 			h := NewRabbitMQHandler(uc, &mockPublisher{})
-			err := h.HandleOrderCreated(context.Background(), tt.payload)
+			err := h.HandleOrderCreated(context.Background(), []byte(tt.payload))
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleOrderCreated() error = %v, expectError %v", err, tt.expectError)
+			}
+			if called != tt.wantCalled {
+				t.Fatalf("use case called = %v, want %v", called, tt.wantCalled)
+			}
+			if called && (gotSaga != sagaID || gotOrder != orderID) {
+				t.Errorf("use case got saga %q order %q", gotSaga, gotOrder)
 			}
 		})
 	}

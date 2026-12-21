@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
+	"reflect"
 	"testing"
+	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
@@ -182,5 +185,73 @@ func TestQueryUnknownSaga_RepliesNotFound(t *testing.T) {
 	uc := usecase.NewSagaUseCase(newMemSagaRepo(), stubCartClient{})
 	if saga := queryStatus(t, uc, "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a99"); saga != nil {
 		t.Errorf("expected a not-found error reply, got saga %v", saga)
+	}
+}
+
+// completedSagaFixture is the body GET /api/orders/saga/{id} returns for a
+// completed saga. The BFF forwards the POCV reply unchanged and the UI types
+// (features/ordering/types.ts) are checked against the same file, so a change
+// to the response must change it here, in the BFF test and in the UI test.
+const completedSagaFixture = "../../../../demo-ui/docs/contracts/saga-status-completed.json"
+
+// TestSagaStatusContract_CompletedSagaReturnsOrderID drives a saga to COMPLETED
+// through the real handlers (checkout command, payment reply, Order Management
+// reply) and compares the query.pocv.saga.get reply with the shared fixture:
+// it must carry the order id the UI redirects to.
+func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
+	raw, err := os.ReadFile(completedSagaFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	sagaID, orderID := want["id"].(string), want["orderId"].(string)
+
+	repo := newMemSagaRepo()
+	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+	h := NewRabbitMQHandler(uc, &mockPublisher{})
+	ctx := context.Background()
+
+	submit(t, uc, want["cartId"].(string), sagaID)
+	for name, step := range map[string]func() error{
+		"inventory reserved": func() error { return h.HandleInventoryReserved(ctx, []byte(`{"orderId":"`+sagaID+`"}`)) },
+		"payment authorized": func() error { return h.HandlePaymentAuthorized(ctx, []byte(`{"sagaId":"`+sagaID+`"}`)) },
+		"order created": func() error {
+			return h.HandleOrderCreated(ctx, []byte(`{"sagaId":"`+sagaID+`","orderId":"`+orderID+`"}`))
+		},
+	} {
+		if err := step(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	// Timestamps are the only values the flow cannot fix.
+	saga := repo.byID[sagaID]
+	saga.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	saga.UpdatedAt = time.Date(2026, 1, 1, 0, 5, 0, 0, time.UTC)
+
+	reply := queryStatus(t, uc, sagaID)
+	if reply == nil {
+		t.Fatal("POCV answered saga not found")
+	}
+	b, _ := json.Marshal(reply)
+	var got map[string]any
+	_ = json.Unmarshal(b, &got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("saga reply does not match %s\n got: %s\nwant: %s", completedSagaFixture, b, raw)
+	}
+}
+
+// A saga that has not completed has no order yet: the field is omitted.
+func TestSagaStatusContract_RunningSagaHasNoOrderID(t *testing.T) {
+	uc := usecase.NewSagaUseCase(newMemSagaRepo(), stubCartClient{})
+	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	submit(t, uc, "cart-1", sagaID)
+	b, _ := json.Marshal(queryStatus(t, uc, sagaID))
+	var got map[string]any
+	_ = json.Unmarshal(b, &got)
+	if _, ok := got["orderId"]; ok {
+		t.Errorf("running saga must not report an orderId: %s", b)
 	}
 }

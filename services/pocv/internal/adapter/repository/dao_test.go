@@ -25,7 +25,9 @@ func TestOutboxTable_TableName(t *testing.T) {
 func TestToDomainSaga(t *testing.T) {
 	now := time.Now()
 	customerID := "cust-1"
+	orderID := "order-1"
 	dao := &SagaTable{
+		OrderID:     &orderID,
 		ID:          "saga-1",
 		CartID:      "cart-1",
 		CustomerID:  &customerID,
@@ -44,6 +46,9 @@ func TestToDomainSaga(t *testing.T) {
 	}
 	if domainSaga.CartID != dao.CartID {
 		t.Errorf("expected CartID %s, got %s", dao.CartID, domainSaga.CartID)
+	}
+	if domainSaga.OrderID == nil || *domainSaga.OrderID != *dao.OrderID {
+		t.Errorf("expected OrderID %v, got %v", dao.OrderID, domainSaga.OrderID)
 	}
 	if *domainSaga.CustomerID != *dao.CustomerID {
 		t.Errorf("expected CustomerID %s, got %s", *dao.CustomerID, *domainSaga.CustomerID)
@@ -71,7 +76,9 @@ func TestToDomainSaga(t *testing.T) {
 func TestToDAOSaga(t *testing.T) {
 	now := time.Now()
 	customerID := "cust-1"
+	orderID := "order-1"
 	domainSaga := &domain.SagaInstance{
+		OrderID:     &orderID,
 		ID:          "saga-1",
 		CartID:      "cart-1",
 		CustomerID:  &customerID,
@@ -90,6 +97,9 @@ func TestToDAOSaga(t *testing.T) {
 	}
 	if dao.CartID != domainSaga.CartID {
 		t.Errorf("expected CartID %s, got %s", domainSaga.CartID, dao.CartID)
+	}
+	if dao.OrderID == nil || *dao.OrderID != *domainSaga.OrderID {
+		t.Errorf("expected OrderID %v, got %v", domainSaga.OrderID, dao.OrderID)
 	}
 	if *dao.CustomerID != *domainSaga.CustomerID {
 		t.Errorf("expected CustomerID %s, got %s", *domainSaga.CustomerID, *dao.CustomerID)

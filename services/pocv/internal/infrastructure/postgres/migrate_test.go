@@ -104,6 +104,10 @@ func assertFullSchema(t *testing.T, db *sql.DB) {
 			t.Errorf("table %s missing", tbl)
 		}
 	}
+	if got := scalar(t, db, `SELECT data_type || '/' || is_nullable FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'saga_instances' AND column_name = 'order_id'`); got != "uuid/YES" {
+		t.Errorf("saga_instances.order_id = %q, want a nullable uuid column", got)
+	}
 	if scalar(t, db, "SELECT to_regclass('audit.logged_actions')::text") == "" {
 		t.Error("audit.logged_actions missing")
 	}
@@ -438,7 +442,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -477,6 +481,25 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if n := scalar(t, db, "SELECT count(*)::text FROM pg_constraint WHERE conname = 'saga_aliases_saga_id_fkey'"); n != "1" {
 		t.Error("000005 up must restore the foreign key")
+	}
+
+	// 000006 adds saga_instances.order_id; its down drops it and the up is idempotent over that.
+	const orderIDColumn = `SELECT count(*)::text FROM information_schema.columns
+		WHERE table_name = 'saga_instances' AND column_name = 'order_id'`
+	if err := execMigrationFile(t, db, "000006_saga_order_id.down.sql"); err != nil {
+		t.Fatalf("000006 down: %v", err)
+	}
+	if n := scalar(t, db, orderIDColumn); n != "0" {
+		t.Error("000006 down must drop order_id")
+	}
+	if err := execMigrationFile(t, db, "000006_saga_order_id.up.sql"); err != nil {
+		t.Fatalf("000006 up after down: %v", err)
+	}
+	if err := execMigrationFile(t, db, "000006_saga_order_id.up.sql"); err != nil {
+		t.Fatalf("000006 up is not idempotent: %v", err)
+	}
+	if n := scalar(t, db, orderIDColumn); n != "1" {
+		t.Error("000006 up must restore order_id")
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

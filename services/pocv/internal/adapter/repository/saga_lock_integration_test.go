@@ -107,6 +107,16 @@ func TestSagaRepository_Create_ActiveCartSlotTaken(t *testing.T) {
 	}
 }
 
+// failingCartClient fails the test if the cart is fetched: a command that must be
+// recognised as a redelivery never reaches the cart service.
+type failingCartClient struct{ t *testing.T }
+
+func (c failingCartClient) GetCart(_ context.Context, cartID string) (map[string]any, error) {
+	c.t.Helper()
+	c.t.Fatalf("cart client called for cart %s: the redelivered command must not start a new saga", cartID)
+	return nil, nil
+}
+
 // TestStartSaga_RedeliveredAliasAfterTerminal: a repeat checkout is folded into the
 // running saga through an alias; when that saga has finished, a redelivery of the
 // aliased command must not start a new saga.
@@ -116,7 +126,7 @@ func TestStartSaga_RedeliveredAliasAfterTerminal(t *testing.T) {
 		return
 	}
 	repo := NewSagaRepository(db)
-	uc := usecase.NewSagaUseCase(repo, nil)
+	uc := usecase.NewSagaUseCase(repo, failingCartClient{t})
 	ctx := context.Background()
 	cart := uuid.New().String()
 	running := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
