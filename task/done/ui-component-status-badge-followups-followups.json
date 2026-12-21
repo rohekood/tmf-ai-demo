@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-status-badge-followups review",
   "description": "Non-blocking findings from the review of ui-component-status-badge-followups (PR #337).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:36:46Z",
@@ -57,5 +56,12 @@
     "pr_number": 341,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/341",
     "pushed_at": "2026-12-21T13:36:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:39:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/341",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint/lint:classes/build pass, no key collisions, change not visible (StatusBadge unused on qualify/order pages), decisions reasonable. Non-blocking: DEAD outbox status unmapped; doc comment wrap."
   }
 }
