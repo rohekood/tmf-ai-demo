@@ -103,5 +103,10 @@
       }
     ],
     "notes": "Guard runs first in run() (Validate before any validator); default and empty are auth0, unknown/uppercase modes rejected; KUBERNETES_SERVICE_HOST and APP_ENV refuse local (smoke-confirmed). Validator pins issuer, audience, RS256 only; alg=none, HS256-with-JWKS-n, bad sig, tampered, missing/unknown kid, expired, wrong aud, no token all 401; admin 200; auth0 mode rejects devissuer token. Chart and prod Dockerfile contain no issuer. Touched files 100% coverage; go vet/gofmt/golangci-lint/build/helm lint/check-modules-standalone pass; no go.work.sum in diff."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:08:30Z",
+    "verdict": "merge",
+    "notes": "Read guard (config.validate: exact-match mode, unknown/uppercase rejected fail-closed; KUBERNETES_SERVICE_HOST presence and APP_ENV prod/production refuse local; runs first in run()) and validator (RS256 only, issuer pinned exactly, JWKS via OIDC discovery of the fixed configured issuer, no jku/x5u handling). Grepped releases/, .github, prod Dockerfile, gitops: no devissuer/AUTH_ISSUER references. Diff touches no humanMergePaths and no go.work.sum. Trial-merged origin/main (68bf023) in a throwaway worktree: bff go test -count=1 -cover passes, touched files 100%; docker compose config valid with and without dev-auth profile. Board validator clean. Follow-up task exists for non-blocking findings."
   }
 }
