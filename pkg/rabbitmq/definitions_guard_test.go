@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,9 +14,16 @@ import (
 	"testing"
 )
 
-// dynamicConsumerQueues lists queues whose names are not string literals at the
-// NewConsumer call site (taken from config or passed through a wrapper func).
-var dynamicConsumerQueues = []string{"q.pocv.saga", "q.bff.events"}
+// dynamicConsumerCalls allowlists the consumer calls whose queue argument is not
+// a string literal (taken from config or passed through a wrapper func). The key
+// is "<path relative to services/>|<queue argument expression>"; the value lists
+// the queue names that call can resolve to, which the topology check then covers.
+// A non-literal call missing here fails the guard, and so does an entry no call
+// matches any more, so the list cannot silently go stale.
+var dynamicConsumerCalls = map[string][]string{
+	"pocv/internal/app/app.go|cfg.QueueName": {"q.pocv.saga"},
+	"demo-ui/bff/cmd/server/main.go|queue":   {"q.bff.events"},
+}
 
 type rmqDefinitions struct {
 	Exchanges []struct {
@@ -37,10 +45,12 @@ type rmqDefinitions struct {
 
 // consumerQueuesInSource finds every string-literal queue name passed to
 // NewConsumer / NewConsumerWithConnection (or the bff's newConsumerFunc wrapper)
-// in non-test Go files under root.
-func consumerQueuesInSource(t *testing.T, root string) []string {
+// in non-test Go files under root. Calls whose queue argument is not a literal
+// are returned as "<relative path>|<expression>" keys in dynamic.
+func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []string) {
 	t.Helper()
 	found := map[string]bool{}
+	dyn := map[string]bool{}
 	fset := token.NewFileSet()
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -75,7 +85,10 @@ func consumerQueuesInSource(t *testing.T, root string) []string {
 				if q, uerr := strconv.Unquote(lit.Value); uerr == nil {
 					found[q] = true
 				}
+				return true
 			}
+			rel, _ := filepath.Rel(root, path)
+			dyn[filepath.ToSlash(rel)+"|"+types.ExprString(call.Args[2])] = true
 			return true
 		})
 		return nil
@@ -83,12 +96,52 @@ func consumerQueuesInSource(t *testing.T, root string) []string {
 	if err != nil {
 		t.Fatalf("scan services: %v", err)
 	}
-	out := make([]string, 0, len(found))
 	for q := range found {
-		out = append(out, q)
+		literals = append(literals, q)
 	}
-	sort.Strings(out)
-	return out
+	for d := range dyn {
+		dynamic = append(dynamic, d)
+	}
+	sort.Strings(literals)
+	sort.Strings(dynamic)
+	return literals, dynamic
+}
+
+// resolveDynamicCalls maps the dynamic call sites found in source to queue names
+// via the allowlist, and reports every call site that is not allowlisted and
+// every allowlist entry that matches no call site.
+func resolveDynamicCalls(found []string, allow map[string][]string) (queues, problems []string) {
+	seen := map[string]bool{}
+	for _, site := range found {
+		seen[site] = true
+		names, ok := allow[site]
+		if !ok {
+			problems = append(problems, "consumer call "+site+" has a non-literal queue argument; use a string literal or add it to dynamicConsumerCalls")
+			continue
+		}
+		queues = append(queues, names...)
+	}
+	for site := range allow {
+		if !seen[site] {
+			problems = append(problems, "dynamicConsumerCalls entry "+site+" matches no consumer call; remove it")
+		}
+	}
+	sort.Strings(problems)
+	return queues, problems
+}
+
+func TestResolveDynamicCalls(t *testing.T) {
+	allow := map[string][]string{"a.go|cfg.Q": {"q.a"}, "gone.go|x": {"q.gone"}}
+	queues, problems := resolveDynamicCalls([]string{"a.go|cfg.Q", "new.go|name"}, allow)
+	if len(queues) != 1 || queues[0] != "q.a" {
+		t.Errorf("queues = %v, want [q.a]", queues)
+	}
+	if len(problems) != 2 || !strings.Contains(problems[0], "new.go|name") || !strings.Contains(problems[1], "gone.go|x") {
+		t.Errorf("problems = %v, want stale gone.go and unlisted new.go", problems)
+	}
+	if q, p := resolveDynamicCalls([]string{"a.go|cfg.Q"}, map[string][]string{"a.go|cfg.Q": {"q.a"}}); len(q) != 1 || len(p) != 0 {
+		t.Errorf("clean case: queues %v problems %v", q, p)
+	}
 }
 
 // TestDefinitionsMatchConsumerTopology guards against the consumer declaring a queue
@@ -122,11 +175,15 @@ func TestDefinitionsMatchConsumerTopology(t *testing.T) {
 		}
 	}
 
-	consumed := consumerQueuesInSource(t, filepath.Join("..", "..", "services"))
+	consumed, dynamic := consumerQueuesInSource(t, filepath.Join("..", "..", "services"))
 	if len(consumed) < 10 {
 		t.Fatalf("source scan found only %d consumer queues (%v); scanner is broken", len(consumed), consumed)
 	}
-	consumed = append(consumed, dynamicConsumerQueues...)
+	dynQueues, problems := resolveDynamicCalls(dynamic, dynamicConsumerCalls)
+	for _, p := range problems {
+		t.Error(p)
+	}
+	consumed = append(consumed, dynQueues...)
 
 	for _, q := range consumed {
 		dlx, dlq := q+DeadLetterExchangeSuffix, q+DeadLetterQueueSuffix
