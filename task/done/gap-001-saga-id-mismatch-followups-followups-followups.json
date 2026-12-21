@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-001-saga-id-mismatch-followups-followups review",
   "description": "Non-blocking findings from the review of task gap-001-saga-id-mismatch-followups-followups (PR #388, https://github.com/rohekood/tmf-ai-demo/pull/388).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/pocv",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-001-saga-id-mismatch-followups-followups-followups",
     "pr_number": 390,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/390",
     "pushed_at": "2026-12-21T22:52:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:53:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/390",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board only; contract verified against topics.go, POCV handler, e2e Test1, pocv ARCHITECTURE.md. gap-002 otherwise untouched. Validator clean."
   }
 }
