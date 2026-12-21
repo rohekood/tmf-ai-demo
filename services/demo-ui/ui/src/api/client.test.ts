@@ -1,6 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
-import { apiClient, setAuthToken } from './client'
+import {
+    apiClient,
+    configureAuthBridge,
+    holdRequestsUntilAuthReady,
+    markAuthReady,
+    setAuthToken,
+} from './client'
+
+const bridgeFixture = (token = 'fresh') => ({
+    authBridge: {
+        getAccessToken: vi.fn<(force: boolean) => Promise<string>>().mockResolvedValue(token),
+        login: vi.fn<(returnTo: string) => Promise<void>>().mockResolvedValue(undefined),
+    },
+})
 
 // Replace the network adapter so the real request/response interceptors run
 // against a controllable fake server.
@@ -15,6 +28,9 @@ describe('apiClient interceptors', () => {
     beforeEach(() => {
         seen = undefined
         setAuthToken(null)
+        markAuthReady()
+        configureAuthBridge(null)
+        window.sessionStorage.clear()
         apiClient.defaults.adapter = okAdapter
     })
     afterEach(() => {
@@ -42,23 +58,157 @@ describe('apiClient interceptors', () => {
         expect(seen?.headers.Authorization).toBeUndefined()
     })
 
-    it('warns on 401 and re-rejects the error', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-        apiClient.defaults.adapter = async (config) => {
-            const err = Object.assign(new Error('nope'), { response: { status: 401 }, config })
-            throw err
-        }
-        await expect(apiClient.get('/x')).rejects.toThrow('nope')
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unauthorized'))
-    })
-
-    it('does not warn for other errors', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    it('passes non-401 errors through untouched', async () => {
+        const { authBridge } = bridgeFixture()
+        configureAuthBridge(authBridge)
+        setAuthToken('tok')
         apiClient.defaults.adapter = async (config) => {
             throw Object.assign(new Error('boom'), { response: { status: 500 }, config })
         }
         await expect(apiClient.get('/x')).rejects.toThrow('boom')
-        expect(warn).not.toHaveBeenCalled()
+        expect(authBridge.getAccessToken).not.toHaveBeenCalled()
+    })
+
+    it('does not refresh a 401 when no auth bridge is registered', async () => {
+        setAuthToken('tok')
+        apiClient.defaults.adapter = async (config) => {
+            throw Object.assign(new Error('nope'), { response: { status: 401 }, config })
+        }
+        await expect(apiClient.get('/x')).rejects.toThrow('nope')
+    })
+
+    it('does not refresh a 401 for a request that carried no token (public endpoint)', async () => {
+        const { authBridge } = bridgeFixture()
+        configureAuthBridge(authBridge)
+        apiClient.defaults.adapter = async (config) => {
+            throw Object.assign(new Error('nope'), { response: { status: 401 }, config })
+        }
+        await expect(apiClient.get('/x')).rejects.toThrow('nope')
+        expect(authBridge.getAccessToken).not.toHaveBeenCalled()
+        expect(authBridge.login).not.toHaveBeenCalled()
+    })
+
+    it('rejects a 401 that has no request config', async () => {
+        configureAuthBridge(bridgeFixture().authBridge)
+        const handler = apiClient.interceptors.response as unknown as {
+            handlers: Array<{ rejected: (e: unknown) => Promise<unknown> }>
+        }
+        await expect(handler.handlers[0].rejected({ response: { status: 401 } })).rejects.toEqual({
+            response: { status: 401 },
+        })
+    })
+
+    describe('request gating', () => {
+        it('holds requests until auth is ready, then sends the token', async () => {
+            holdRequestsUntilAuthReady()
+            holdRequestsUntilAuthReady() // idempotent
+            const pending = apiClient.get('/api/parties')
+            await new Promise((r) => setTimeout(r, 20))
+            expect(seen).toBeUndefined() // nothing went out yet
+            setAuthToken('late')
+            markAuthReady()
+            await pending
+            expect(seen?.headers.Authorization).toBe('Bearer late')
+        })
+
+        it('releases held requests unauthenticated when the session turns out anonymous', async () => {
+            holdRequestsUntilAuthReady()
+            const pending = apiClient.get('/api/public')
+            markAuthReady()
+            await pending
+            expect(seen?.headers.Authorization).toBeUndefined()
+        })
+
+        it('markAuthReady without a gate is a no-op', () => {
+            expect(() => markAuthReady()).not.toThrow()
+        })
+    })
+
+    describe('401 handling', () => {
+        const unauthorizedUnless = (okToken: string) => {
+            const calls: Array<string | undefined> = []
+            apiClient.defaults.adapter = async (config) => {
+                const header = config.headers.Authorization as string | undefined
+                calls.push(header)
+                if (header === `Bearer ${okToken}`) {
+                    return { data: 'ok', status: 200, statusText: 'OK', headers: {}, config }
+                }
+                throw Object.assign(new Error('nope'), { response: { status: 401 }, config })
+            }
+            return calls
+        }
+
+        it('refreshes the token once and retries the request', async () => {
+            const { authBridge } = bridgeFixture('fresh')
+            configureAuthBridge(authBridge)
+            setAuthToken('stale')
+            const calls = unauthorizedUnless('fresh')
+            const res = await apiClient.get('/x')
+            expect(res.data).toBe('ok')
+            expect(calls).toEqual(['Bearer stale', 'Bearer fresh'])
+            expect(authBridge.getAccessToken).toHaveBeenCalledWith(true)
+            expect(authBridge.login).not.toHaveBeenCalled()
+        })
+
+        it('shares one refresh between concurrent 401s', async () => {
+            const { authBridge } = bridgeFixture('fresh')
+            configureAuthBridge(authBridge)
+            setAuthToken('stale')
+            unauthorizedUnless('fresh')
+            await Promise.all([apiClient.get('/a'), apiClient.get('/b')])
+            expect(authBridge.getAccessToken).toHaveBeenCalledTimes(1)
+        })
+
+        it('redirects to login (preserving returnTo) once when the retry is still 401, without looping', async () => {
+            const { authBridge } = bridgeFixture('fresh')
+            configureAuthBridge(authBridge)
+            setAuthToken('stale')
+            window.history.pushState({}, '', '/customers?tab=1#h')
+            const calls = unauthorizedUnless('never')
+            await expect(apiClient.get('/x')).rejects.toThrow('nope')
+            expect(calls).toHaveLength(2) // original + a single retry
+            expect(authBridge.getAccessToken).toHaveBeenCalledTimes(1)
+            expect(authBridge.login).toHaveBeenCalledTimes(1)
+            expect(authBridge.login).toHaveBeenCalledWith('/customers?tab=1#h')
+            // later 401s in the same page do not trigger further redirects
+            setAuthToken('stale')
+            const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+            await expect(apiClient.get('/y')).rejects.toThrow('nope')
+            expect(authBridge.login).toHaveBeenCalledTimes(1)
+            expect(err).toHaveBeenCalled()
+        })
+
+        it('redirects to login when the silent refresh fails', async () => {
+            const { authBridge } = bridgeFixture('fresh')
+            authBridge.getAccessToken.mockRejectedValue(new Error('login_required'))
+            configureAuthBridge(authBridge)
+            setAuthToken('stale')
+            const calls = unauthorizedUnless('fresh')
+            await expect(apiClient.get('/x')).rejects.toThrow('nope')
+            expect(calls).toEqual(['Bearer stale'])
+            expect(authBridge.login).toHaveBeenCalledTimes(1)
+        })
+
+        it('does not redirect again within the cooldown after a previous login redirect (cross-page loop guard)', async () => {
+            const { authBridge } = bridgeFixture('fresh')
+            configureAuthBridge(authBridge)
+            setAuthToken('stale')
+            window.sessionStorage.setItem('auth.401-login-redirect-at', String(Date.now()))
+            const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+            unauthorizedUnless('never')
+            await expect(apiClient.get('/x')).rejects.toThrow('nope')
+            expect(authBridge.login).not.toHaveBeenCalled()
+            expect(err).toHaveBeenCalled()
+        })
+
+        it('never stores the token in web storage', async () => {
+            const { authBridge } = bridgeFixture('fresh')
+            configureAuthBridge(authBridge)
+            setAuthToken('stale')
+            unauthorizedUnless('fresh')
+            await apiClient.get('/x')
+            expect(JSON.stringify({ ...window.sessionStorage, ...window.localStorage })).not.toContain('fresh')
+        })
     })
 
     it('propagates request interceptor errors', async () => {

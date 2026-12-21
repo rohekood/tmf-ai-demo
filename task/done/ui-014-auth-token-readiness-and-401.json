@@ -1,0 +1,84 @@
+{
+  "title": "Make API calls wait for the Auth0 token and handle 401 properly",
+  "description": "The bearer token is a module variable set from an effect after an async getAccessTokenSilently() (api/client.ts:7-12,26-28; components/auth/AuthTokenSync.tsx:8-23), and AuthTokenSync is a sibling rendered before the router (main.tsx:23-27), so the first queries after login can go out without Authorization; QueryClient `retry: 1` (main.tsx:15-16) may mask it (UI_ANALYSIS F5, unverified: no Auth0 here). The 401 interceptor only logs (client.ts:38-41): no re-login or refresh (F6).\n\nSource: docs/analysis/UI_ISSUES.md (UI-014). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/main.tsx",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": true
+    },
+    {
+      "step": "A test shows a request issued right after authentication either carries the token or is held until it resolves; decide the mechanism (request interceptor awaiting getAccessTokenSilently vs gating children until the token is set) and record the rejected alternative",
+      "done": true
+    },
+    {
+      "step": "A 401 response triggers one silent token refresh and retry, then a redirect to login preserving returnTo; tests cover both outcomes",
+      "done": true
+    },
+    {
+      "step": "Token still never persisted by this code beyond the Auth0 SDK cache",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T11:15:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Readiness mechanism: a gate inside the axios request interceptor (main.tsx calls holdRequestsUntilAuthReady() before render; AuthTokenSync calls markAuthReady() once isLoading is false and the token is set, or the session is anonymous or the fetch failed). Requests wait on the gate promise, then attach the token.",
+      "rationale": "Rejected: gating children in AuthTokenSync until the token is set (blocks public pages such as /order/qualify and the whole tree while Auth0 loads, and changes the component layout); rejected: interceptor calling getAccessTokenSilently per request (needs the SDK inside the api module, an extra async call per request and races with the effect). The gate keeps the client SDK-free and anonymous sessions release immediately. Default is no gate, so unit tests and non-main entry points are unaffected."
+    },
+    {
+      "timestamp": "2026-12-21T11:15:00Z",
+      "recorded_by": "task-worker",
+      "decision": "401 policy: only for requests that carried a token and when an auth bridge is registered: one shared forced silent refresh (getAccessToken(true) = getAccessTokenSilently({cacheMode:'off'})), retry once (_authRetried flag); if refresh fails or the retry is 401 again, loginWithRedirect with returnTo = current path+search+hash.",
+      "rationale": "Loop guard: sessionStorage timestamp (30 s cooldown) set before the redirect, so a second 401 after returning from login (e.g. wrong audience) logs an error and rejects instead of redirecting again; only a timestamp is stored, never the token. Rejected: an in-memory flag (lost on the redirect, so cannot stop a cross-page loop). 401s on anonymous requests are left to callers."
+    },
+    {
+      "timestamp": "2026-12-21T11:15:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Provider-agnostic plumbing: api/client.ts exposes configureAuthBridge({getAccessToken(forceRefresh), login(returnTo)}); AuthTokenSync is the only place that maps it to useAuth() (AuthClient.getAccessTokenSilently now accepts an optional {cacheMode}). A later non-Auth0 provider (dev local token issuer) only has to implement AuthClient.",
+      "rationale": "Costs nothing now and avoids importing Auth0 in the client. Rejected: calling useAuth0 directly in client.ts."
+    },
+    {
+      "timestamp": "2026-12-21T11:15:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke verified with stub Auth0 (vite preview + Playwright, seeded cache/cookie, /api/me/customer stubbed ready): first API requests carry Authorization; 401 then refresh then retry succeeded (page renders); refresh failure then a single login redirect, and on returning with a still-401 backend no second redirect (cooldown), no loop.",
+      "rationale": "Auth0 itself is not available, so /oauth/token and /authorize were stubbed via Playwright routes."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401",
+    "pr_number": 293,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/293",
+    "pushed_at": "2026-12-21T11:15:25Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:21:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/293",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass. Reverting api/client.ts fails 19 tests. Smoke (stub Auth0, vite preview + Playwright): (a) first requests carry Bearer, 401 -> one forced refresh -> retry with new token, page renders; (b) Auth0 unconfigured: /order/qualify and 404 render, no hang; (c) refresh failure -> exactly one authorize redirect; return with still-401 -> cooldown, no second redirect. BFF JWT middleware rejects before handlers, so retry is side-effect safe. Token not written to storage by this code. Follow-ups: 4 items."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:24:22Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main a6cc0be: coverage-gate ui 100%, yarn lint, lint:classes, build pass. No go.work.sum in diff. Read api/client.ts and AuthTokenSync.tsx line by line: gate released on every path (unauthenticated/fallback release at once; getAccessTokenSilently errors caught incl. sync throws inside async fn; StrictMode double effect safe since hold is idempotent and re-run releases; AuthTokenSync stays mounted). SDK 2.21 bounds hangs (60s authorize timeout), so missing gate timeout stays a filed follow-up, not blocking. Single retry via _authRetried, redirect loop stopped by 30s cooldown, token in memory only and never logged, no unhandled rejections (rejections reach callers). Minor: bridge null after unmount would TypeError; covered by follow-ups' scope."
+  }
+}

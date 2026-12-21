@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { router } from './router'
+import { holdRequestsUntilAuthReady } from './api/client'
 import { AuthTokenSync } from './components/auth/AuthTokenSync'
 import { NotificationProvider } from './design-system/components/common/ToastProvider'
 import { AuthProvider } from './auth/client'
@@ -17,6 +18,9 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+// Requests wait for AuthTokenSync to resolve the session/token before going out.
+holdRequestsUntilAuthReady()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
