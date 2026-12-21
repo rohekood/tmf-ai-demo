@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:41:36Z",
@@ -50,5 +50,11 @@
       "decision": "UI change: the Unqualified card on QualifyPage now renders the offer cards below the headline, and OfferingCard hides the price block for a non-eligible offer with an empty currency.",
       "rationale": "Without it the per-offer reasons (ui-007) stay unreachable for the outside-area and no-ports paths, which are Unqualified sessions the page only showed as a single message. Hiding the unpriced zero avoids showing '0' for an offer whose pricing failed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-not-available-offers",
+    "pr_number": 344,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/344",
+    "pushed_at": "2026-12-21T13:42:05Z"
+  }
 }
