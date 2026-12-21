@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: go.work.sum removed; diff vs origin/main is services/pocv plus the two task files only. git range-diff shows the three feature commits identical to round 1 (rebase only), so round-1 verification (AutoMigrate DB adoption, DATABASE_URL, coverage 85.0%, smoke) stands. pocv tests pass, check-modules-standalone.sh passes, board validates. Non-blocking findings remain in gap-015-pocv-golang-migrate-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:22:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests -count=1 (all packages ok, incl. postgres migrate 27s, repository, app); coverage-gate go: pocv 85.0% (matches review; touched files covered; remaining gaps are untouched main.go/outbox). Diff has no go.work.sum; go.work.sum restored after runs; mergeable with origin/main (merge-tree clean); board validator clean. Read migrations 000001-000004 (all idempotent over AutoMigrate tables; 000004 conditional timestamptz conversion) and Migrate: golang-migrate takes pg advisory lock, dirty state returns error (tested by TestMigrate_DirtyVersionIsReported), DB ahead of binary fails startup with golang-migrate no-migration error (loud, safe; not separately tested)."
   }
 }
