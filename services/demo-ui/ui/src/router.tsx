@@ -5,6 +5,7 @@ import { ProvisioningGate } from './components/auth/ProvisioningGate';
 import { IndexRedirect } from './components/auth/IndexRedirect';
 import { lazy, Suspense } from 'react';
 import { RouteErrorBoundary } from './features/errors/RouteErrorBoundary';
+import { RootErrorPage } from './features/errors/RootErrorPage';
 import NotFoundPage from './features/errors/NotFoundPage';
 
 // Lazy load pages for code splitting
@@ -50,6 +51,8 @@ export const router = createBrowserRouter([
     {
         path: '/',
         element: <Layout />,
+        // Catches errors thrown by Layout itself (page errors are caught by the wrapper route below).
+        errorElement: <RootErrorPage />,
         children: [
             // Pathless wrapper: errors in any page below render inside the shell (Layout's <main>)
             // instead of React Router's developer error page.

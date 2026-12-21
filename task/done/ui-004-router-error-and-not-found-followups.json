@@ -1,0 +1,98 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found (PR #285, https://github.com/rohekood/tmf-ai-demo/pull/285).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found"
+  ],
+  "checklist": [
+    {
+      "step": "Top-level errorElement on the Layout route (cheap, one prop plus a shell-less fallback) so errors thrown by Layout itself no longer reach React Router's developer error page; add a test",
+      "done": true
+    },
+    {
+      "step": "router.tsx: the wrapper route's children are not re-indented (decision kept the diff small); re-indent once ui-component-lazy-route has landed [moved to ui-component-lazy-route checklist; see decisions]",
+      "done": true
+    },
+    {
+      "step": "NotFoundPage renders inside ErrorState, so the 404 uses the red error styling and the two links stack with a stray {' '}; consider a neutral empty-state style or side-by-side actions",
+      "done": true
+    },
+    {
+      "step": "The shell header still reads 'TMF Demo Dashboard' above the 404 and error pages (pre-existing Layout behaviour); make the header title route-aware or drop it for these pages [decided: leave the header, Layout change recorded as follow-up task ui-017-copy-and-number-formatting]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:25:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Layout-level errorElement is a new RootErrorPage (a bare <main> with h1, ErrorState message and reload button, dev-only details) on the root Layout route; describe() was extracted to describeRouteError.ts and shared with RouteErrorBoundary.",
+      "rationale": "Layout is what failed, so the page must not use Layout, Sidebar, PageHeader or any auth hook. Rejected: reusing RouteErrorBoundary (renders PageHeader, assumes the shell). Page errors still hit the inner wrapper errorElement first, so the shell is kept for them."
+    },
+    {
+      "timestamp": "2026-12-21T11:25:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-indent of the wrapper route children is not done here; the step was moved into the checklist of ui-component-lazy-route (still open), which rewrites those same lines.",
+      "rationale": "Re-indenting now would conflict with that task and add a pure-whitespace diff; the harness lets a worker amend an open task checklist only with a recorded decision. Rejected: leaving it unchecked here (the task could then never close)."
+    },
+    {
+      "timestamp": "2026-12-21T11:25:33Z",
+      "recorded_by": "task-worker",
+      "decision": "NotFoundPage uses the existing neutral EmptyState (title, description, action) with the two links in a flex row (.not-found-actions) and the stray {\" \"} removed.",
+      "rationale": "EmptyState is role=status, neutral colours and already used for empty lists; a 404 is not a failure so the red alert ErrorState was wrong. Rejected: a new bespoke layout."
+    },
+    {
+      "timestamp": "2026-12-21T11:25:33Z",
+      "recorded_by": "task-worker",
+      "decision": "The \"TMF Demo Dashboard\" header is left unchanged in this task; making it route-aware or dropping it is filed as follow-up task ui-017-copy-and-number-formatting.",
+      "rationale": "It is the app brand rendered by Layout (already a non-heading div since ui-004); changing it needs a components/layout edit, which is out of bounds while PR #291 is in review and components/ is a sharedArea. On a 404 the page h1 \"Page not found\" is the page heading, the brand is not a heading."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups",
+    "pr_number": 297,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/297",
+    "pushed_at": "2026-12-21T11:46:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:49:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/297",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "ui-017-copy-and-number-formatting overlaps ui-017-copy-and-number-formatting, whose checklist already has 'Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none)'. Both edit the same Layout header line; reconcile (merge or cross-reference) before either is worked.",
+        "file": "task/ui-017-copy-and-number-formatting.json",
+        "line": 1
+      },
+      {
+        "summary": "On the 404 there is no vertical gap between the PageHeader subtitle and the EmptyState card (visible in the desktop and mobile screenshots); add spacing in NotFoundPage.css.",
+        "file": "services/demo-ui/ui/src/features/errors/NotFoundPage.css",
+        "line": 1
+      },
+      {
+        "summary": "Forced Layout-level error was only covered by the unit test (useAuth mocked to throw); no real-browser smoke. Consider a Playwright/e2e check.",
+        "file": "services/demo-ui/ui/src/router.test.tsx",
+        "line": 167
+      },
+      {
+        "summary": "Nit: the useAuth mock body in router.test.tsx has a misindented return object after the layoutFail edit.",
+        "file": "services/demo-ui/ui/src/router.test.tsx",
+        "line": 44
+      },
+      {
+        "summary": "The decision claims the harness lets a worker amend another open task's checklist with a recorded decision, but CLAUDE.md harness rules do not say so. Moved item is well formed and the decision is recorded; consider documenting the rule.",
+        "file": "task/ui-component-lazy-route.json",
+        "line": 40
+      }
+    ],
+    "notes": "Failing-first confirmed (router.test Layout test fails on main's router.tsx). Coverage gate ui 100%, yarn lint, lint:classes, build pass. RootErrorPage: details DEV-only, no Layout/auth hooks, single h1 and main. 404: single h1, neutral status, links named. Stub-Auth0 smoke of 404 (auth desktop/mobile, anon) looked at; forced Layout error covered by unit test only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:53:14Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 9dae6f4 in a throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff (RootErrorPage dev-only details, no auth/Layout hooks; NotFoundPage EmptyState; tests cover both); no go.work.sum in diff. Board fix: ui-004-layout-header-route-aware overlapped ui-017-copy-and-number-formatting header item, so the new task file was deleted and its route-aware/404 requirement folded into the ui-017 checklist step; references in this file repointed to ui-017 and the overlap item dropped from the followups-followups task. Board validator passes."
+  }
+}

@@ -18,7 +18,7 @@
       "done": false
     },
     {
-      "step": "Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none) and record it",
+      "step": "Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none, or route-aware so the 404 and error pages do not read 'TMF Demo Dashboard' above their own heading; folded in from the removed ui-004-layout-header-route-aware) and record it",
       "done": false
     },
     {

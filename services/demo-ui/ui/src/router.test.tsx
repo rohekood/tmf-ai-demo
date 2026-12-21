@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const { stub, ctl } = vi.hoisted(() => ({
-    ctl: { fail: false, authenticated: true },
+    ctl: { fail: false, layoutFail: false, authenticated: true },
     stub: (name: string) => () => <div data-testid="page">{name}</div>,
 }))
 
@@ -41,10 +41,13 @@ vi.mock('./features/debug/DebugConsolePage', () => ({ default: stub('DebugConsol
 vi.mock('./features/provisioning/CompleteProfilePage', () => ({ default: stub('CompleteProfilePage') }))
 
 vi.mock('./auth/context', () => ({
-    useAuth: () => ({
+    useAuth: () => {
+        if (ctl.layoutFail) throw new Error('layout exploded')
+        return {
         enabled: true, isAuthenticated: ctl.authenticated, isLoading: false, user: { name: 'T' },
         loginWithRedirect: vi.fn(), logout: vi.fn(),
-    }),
+        }
+    },
 }))
 vi.mock('./features/provisioning/useProvisioning', () => ({
     useProvisioning: () => ({ isLoading: false, isError: false, status: 'ready' }),
@@ -122,6 +125,7 @@ describe('router', () => {
 
         afterEach(() => {
             ctl.fail = false
+            ctl.layoutFail = false
             ctl.authenticated = true
             vi.unstubAllEnvs()
             vi.restoreAllMocks()
@@ -135,6 +139,12 @@ describe('router', () => {
             const main = within(screen.getByRole('main'))
             expect(main.getByRole('link', { name: /check availability/i })).toHaveAttribute('href', '/order/qualify')
             expect(main.getByRole('link', { name: /start page/i })).toHaveAttribute('href', '/')
+            // Neutral empty state, not the red error alert; the links sit side by side in one group.
+            expect(main.queryByRole('alert')).not.toBeInTheDocument()
+            expect(main.getByRole('status')).toBeInTheDocument()
+            const actions = main.getByRole('link', { name: /start page/i }).parentElement!
+            expect(actions).toContainElement(main.getByRole('link', { name: /check availability/i }))
+            expect(actions).toHaveClass('not-found-actions')
         })
 
         it('shows the same 404 to an anonymous visitor instead of the login redirect', async () => {
@@ -152,6 +162,18 @@ describe('router', () => {
             expect(screen.getByRole('main')).toContainElement(screen.getByRole('button', { name: /reload/i }))
             expect(screen.getByText(/cart exploded/)).toBeInTheDocument()
             expect(screen.queryByText(/hey developer/i)).not.toBeInTheDocument()
+        })
+
+        it('catches an error thrown by Layout itself with a shell-less error page', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => {})
+            ctl.layoutFail = true
+            renderAt('/order/qualify')
+            expect(await screen.findByRole('heading', { level: 1, name: /something went wrong/i })).toBeInTheDocument()
+            expect(screen.getByRole('main')).toContainElement(screen.getByRole('button', { name: /reload/i }))
+            expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+            expect(screen.queryByText(/TMF Demo Dashboard/)).not.toBeInTheDocument()
+            expect(screen.queryByText(/hey developer/i)).not.toBeInTheDocument()
+            expect(screen.getByText(/layout exploded/)).toBeInTheDocument()
         })
 
         it('hides error details outside development', async () => {

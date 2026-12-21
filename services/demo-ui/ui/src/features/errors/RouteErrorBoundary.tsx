@@ -1,12 +1,7 @@
-import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
+import { useRouteError } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { ErrorState } from '../../components/state/ErrorState';
-
-function describe(error: unknown): string {
-    if (isRouteErrorResponse(error)) return `${error.status} ${error.statusText}`;
-    if (error instanceof Error) return error.stack ?? error.message;
-    return String(error);
-}
+import { describeRouteError } from './describeRouteError';
 
 /**
  * `errorElement` for the routes inside the app shell: a friendly message and a reload
@@ -22,7 +17,7 @@ export function RouteErrorBoundary() {
                     Reload page
                 </button>
             </ErrorState>
-            {import.meta.env.DEV && <pre className="route-error-details">{describe(error)}</pre>}
+            {import.meta.env.DEV && <pre className="route-error-details">{describeRouteError(error)}</pre>}
         </div>
     );
 }
