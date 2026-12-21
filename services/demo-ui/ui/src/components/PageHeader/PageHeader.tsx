@@ -3,6 +3,16 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import './PageHeader.css';
 
+/**
+ * Standard page header: optional back link, title (the page's h1) with badges, subtitle and
+ * right-aligned actions.
+ *
+ * Deliberately has no "centered" variant: OrderStatusPage and OrderConfirmationPage render a
+ * centered, single-column status/celebration panel (no actions, no back link, a larger title on
+ * the confirmation) that does not share the header's left-aligned two-column layout, so they keep
+ * their own h1.page-title/.page-subtitle. Page forms put the header inside a `.form-page`
+ * wrapper, which supplies the spacing between the header and the first card.
+ */
 export interface PageHeaderProps {
     /** The page title, rendered as the page's single h1. */
     title: string;

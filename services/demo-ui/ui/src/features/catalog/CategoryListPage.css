@@ -2,28 +2,9 @@
     max-width: 1200px;
     margin: 0 auto;
     padding: 1rem;
-}
-
-.category-header {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    margin-bottom: 2rem;
-}
-
-.category-header h2 {
-    font-size: 1.875rem;
-    font-weight: 700;
-    margin: 0 0 0.5rem 0;
-    background: linear-gradient(to right, #fff, #94a3b8);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-}
-
-.category-header p {
-    color: #94a3b8;
-    margin: 0;
+    flex-direction: column;
+    gap: 2rem;
 }
 
 .category-tree-card {

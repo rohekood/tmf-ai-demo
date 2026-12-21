@@ -187,7 +187,7 @@ export default function CategoryEditPage() {
     if (isLoading) return <div className="p-5 text-center"><Loader2 className="spin" size={32} /></div>;
 
     return (
-        <div className="container-fluid py-4">
+        <div className="container-fluid py-4 form-page">
             <div className="mb-4">
                 <button className="btn btn-link mb-2" style={{ display: 'inline-flex', alignItems: 'center' }} onClick={() => navigate('/catalog/categories')}>
                     <ArrowLeft size={16} className="me-1" />

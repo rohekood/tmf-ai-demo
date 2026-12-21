@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-page-header review",
   "description": "Non-blocking findings from the review of ui-component-page-header (PR #250, https://github.com/rohekood/tmf-ai-demo/pull/250).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/PageHeader, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Restore the indigo-tinted secondary action buttons on party/customer detail headers (PartyDetailPage.css .page-actions .btn-secondary was removed; Edit/Log Interaction now use the neutral btn-secondary) or record it as the intended design",
-      "done": false
+      "done": true
     },
     {
       "step": "Edit/onboard form headers: subtitle now sits ~10px above the first card (previous spacing was ~30px); add bottom margin to PageHeader or the form page wrapper and check all six form pages",
-      "done": false
+      "done": true
     },
     {
       "step": "CategoryListPage still has its own h1.page-title header and OrderStatus/OrderConfirmation their own centered h1; decide whether PageHeader gets a variant for them or document why not",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:17:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Secondary action buttons on detail headers keep the neutral global .btn-secondary; the indigo tint is not restored.",
+      "rationale": "The indigo .page-actions .btn-secondary rule lived in PartyDetailPage.css but was global CSS (it leaked to customer pages and nothing else); the rest of the app (every other page, index.css) uses the neutral surface style, and a smoke screenshot of the party detail header shows Edit legible next to the red Delete. Restoring would need a PageHeader-scoped override that makes detail pages the only indigo secondary buttons. Rejected: restoring the rule in PageHeader.css."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Header-to-first-card spacing on the form pages is fixed with a shared .form-page wrapper (flex column, gap 1.5rem) in index.css, applied to the catalog, specification, offering, customer edit and onboard pages and to CategoryEditPage; PartyFormPage already had the equivalent gap.",
+      "rationale": "Measured in a stub-Auth0 preview: five pages had 0px between header content and card (CustomerOnboardPage's own wrapper rule lived in a CSS file that is never imported, so it was dead; the other four returned a fragment). Now 24px on all six. Rejected: margin-bottom on PageHeader, because it would double up with the 1.5rem flex gaps on detail/list pages."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:16Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryListPage migrated to PageHeader; OrderStatusPage and OrderConfirmationPage keep their own centered h1, documented in the PageHeader doc comment; no variant added.",
+      "rationale": "CategoryListPage is a standard title + subtitle + primary action header, so PageHeader fits (its old h2 gradient css was dead for the h1 anyway). The order pages are centered single-column status panels with no actions or back link and a larger confirmation title; a centered variant would be one-use API surface with no shared behaviour."
     }
   ]
 }

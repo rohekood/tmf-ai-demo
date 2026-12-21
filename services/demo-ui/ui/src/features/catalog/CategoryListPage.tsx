@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Eye, Edit, Trash2, ChevronRight, ChevronDown, FolderTree } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCategories, useDeleteCategory } from './api';
 import type { Category } from './types';
@@ -108,16 +109,16 @@ export default function CategoryListPage() {
 
     return (
         <div className="category-page">
-            <div className="category-header">
-                <div>
-                    <h1 className="page-title">Categories</h1>
-                    <p>Manage product catalog hierarchy</p>
-                </div>
-                <button className="btn btn-primary" onClick={() => navigate('/catalog/categories/new')}>
-                    <Plus size={18} className="me-2" />
-                    New Category
-                </button>
-            </div>
+            <PageHeader
+                title="Categories"
+                subtitle="Manage product catalog hierarchy"
+                actions={
+                    <button className="btn btn-primary" onClick={() => navigate('/catalog/categories/new')}>
+                        <Plus size={18} className="me-2" />
+                        New Category
+                    </button>
+                }
+            />
 
             <div className="category-tree-card">
                 <div className="category-list">

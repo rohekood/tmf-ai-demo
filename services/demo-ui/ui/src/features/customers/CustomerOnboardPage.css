@@ -1,9 +1,3 @@
-.customer-onboard-page {
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-}
-
 .section-description {
     color: #94a3b8;
     font-size: 0.875rem;
