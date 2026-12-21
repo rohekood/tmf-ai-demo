@@ -1,7 +1,7 @@
 {
   "title": "Raise services/shopping-cart test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/shopping-cart measured 96.4% (testcontainers) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,46 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:09:07Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/server: added package vars exit, newPublisher, newRPCClient, newConsumer (defaults os.Exit and the pkg/rabbitmq constructors) and routed run/main through them.",
+      "rationale": "run's constructor and Subscribe failure branches and main's fatal-exit branch cannot be triggered against a healthy testcontainers broker. Tests swap the vars (fake Consumer that fails the Nth Subscribe, failing RPC client/consumer constructors, recorded exit code) and still run the real Postgres and migration path. Rejected: coverage exclusions, or breaking the live broker mid-run (flaky). No behaviour change in production."
+    },
+    {
+      "timestamp": "2026-12-21T10:09:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the unreachable error check after json.Marshal(headers) in repository.NewOutboxEvent (headers is map[string]string, whose encoding cannot fail).",
+      "rationale": "Dead code removed rather than excluded, per the task. Payload marshal error is still handled and tested."
+    },
+    {
+      "timestamp": "2026-12-21T10:09:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Repository and worker error paths use gorm callbacks registered per test on a fresh gorm.DB (setupDB) to inject failures, plus _test-only exports (ExtractHeaders, OutboxWorker.ProcessEvents) in export_test.go.",
+      "rationale": "Real Postgres still backs the happy paths; callbacks fail one statement kind/table so each transaction step's error handling and rollback is asserted. ProcessEvents export avoids the 500ms ticker sleeps. Rejected: sqlmock (diverges from the real driver) and dropping tables (shared container state)."
+    },
+    {
+      "timestamp": "2026-12-21T10:09:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Existing repository tests used a custom ctxKey type so the production string keys (tx, user, X-Correlation-ID) never matched; the new tests use plain string keys with //nolint:staticcheck.",
+      "rationale": "Production reads plain string keys, so only those exercise the branches. Changing production to typed keys is out of scope."
     }
   ]
 }
