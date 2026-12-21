@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Failing-first confirmed (category delete without tm.Run fails the rollback test; restored). Coverage 100% in all packages, fmt/vet/golangci-lint clean, modules-standalone ok, pkg rabbitmq tests ok. Outbox WithContext change is at-least-once; cart catalog-sync consumer is an idempotent upsert, so duplicates are harmless. Non-blocking findings tracked in catalog-repos-honour-transactions-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:53:07Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: product-catalog-management go test -race -p 2 -cover ./... all packages 100%; pkg rabbitmq TestDefinitions|TestConsumerScanner ok; check-modules-standalone.sh ok; board validator clean. Read outbox_worker diff: single WithContext on the status Save, at-least-once, cart consumer idempotent upsert. No go.work.sum or humanMergePaths in the diff; go.work.sum restored, worktree removed."
   }
 }
