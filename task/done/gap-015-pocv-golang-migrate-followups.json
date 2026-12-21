@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-015-pocv-golang-migrate review",
   "description": "Non-blocking findings from the review of task gap-015-pocv-golang-migrate (PR #267, https://github.com/rohekood/tmf-ai-demo/pull/267).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:43:03Z",
@@ -73,5 +72,12 @@
     "pr_number": 315,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/315",
     "pushed_at": "2026-12-21T12:43:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:48:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/315",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: pocv coverage 100% (race, all packages), gofmt/vet/golangci-lint clean, check-modules-standalone passes, pkg/rabbitmq tests pass. 000005: orphan aliases are dead (GetByAlias -> Get(saga_id) returns not found), the DO block is a single statement so delete+FK add is atomic, guarded by pg_constraint so idempotent; plain ADD CONSTRAINT acceptable at demo scale. Smoke: fresh and adopted (real AutoMigrate) DBs covered by tests; manual Steps(-1) x3 on a real postgres: 5 and 4 revert cleanly, 3 fails with the clear 'irreversible' message, data untouched, but schema_migrations is left dirty at version 2 (non-blocking; recovery doc follow-up). Schema-equality allow-list is somewhat broad (follow-up). Folded task coverage-100-pocv-followups-followups verified (version derived from files in app_test.go and migrate_test.go) and closed. Non-blocking findings in gap-015-pocv-golang-migrate-followups-followups."
   }
 }

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-pocv-followups review",
   "description": "Non-blocking findings from the review of task coverage-100-pocv-followups (PR #305, https://github.com/rohekood/tmf-ai-demo/pull/305).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -20,5 +20,12 @@
       "decision": "Item done in the gap-015-pocv-golang-migrate-followups PR (app_test.go derives the latest migration version, requires version == latest and not dirty). Task left open for its reviewer, not closed by the worker.",
       "rationale": "The harness allows only a reviewer to close a task."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2026-12-21T12:48:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/315",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed as part of PR #315 (gap-015-pocv-golang-migrate-followups): latestMigrationVersion in app_test.go and latestVersion in migrate_test.go derive the highest NNNN from the *.up.sql files and require version == latest and not dirty; tests pass at 100% coverage."
+  }
 }
