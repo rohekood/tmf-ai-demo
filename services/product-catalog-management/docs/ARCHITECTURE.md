@@ -17,6 +17,7 @@ This document defines the architecture for the Product Catalog Management servic
 - Use domain-specific errors defined in `internal/domain/errors.go`.
 - Map infrastructure-specific errors (e.g., `gorm.ErrRecordNotFound`) to domain errors at the boundary.
 - Always wrap errors with `%w` to preserve context and type.
+- **RPC error replies**: handlers reply `{"error": "<safe message>", "code": "<CODE>"}`. `code` is one of `INVALID_INPUT` (`ErrInvalidInput`), `NOT_FOUND` (`ErrNotFound`), `ALREADY_EXISTS` (`ErrAlreadyExists`), `CONFLICT` (`ErrSpecificationUsed`) or `INTERNAL` (anything else). Domain errors reply with the sentinel's message only; `INTERNAL` replies carry the generic message `internal error`, and the detail is logged with the `correlation_id`. Raw DB/gorm text never reaches the reply. See `internal/adapter/handler/error_reply.go`.
 
 ### 1.3 Resilience & Consistency
 - **Transactional Outbox**: To ensure data consistency between the database and the message broker, we implement the Transactional Outbox Pattern. Database changes and the corresponding events are persisted in the same transaction. A background worker then reliably publishes these events to RabbitMQ.

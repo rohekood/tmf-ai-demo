@@ -92,7 +92,7 @@ func TestRabbitMQHandler_ListQueries_ReplyWithErrorWhenUseCaseFails(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			pub := new(MockPublisher)
 			ctx := replyCtx()
-			pub.On("PublishToQueue", mock.Anything, "reply_queue", "corr-1", map[string]string{"error": "boom"}).Return(nil).Once()
+			pub.On("PublishToQueue", mock.Anything, "reply_queue", "corr-1", map[string]string{"error": "internal error", "code": "INTERNAL"}).Return(nil).Once()
 
 			// A failing use case is reported to the caller, not turned into a redelivery.
 			err := tc.invoke(tc.build(pub), ctx)
@@ -168,7 +168,7 @@ func TestCatalogRPCHandler_HandleListOfferings(t *testing.T) {
 		repo, pub := new(MockOfferingRepo), new(MockPublisher)
 		ctx := replyCtx()
 		repo.On("List", ctx, map[string]any(nil)).Return(nil, errors.New("db down"))
-		pub.On("PublishToQueue", ctx, "reply_queue", "corr-1", map[string]string{"error": "db down"}).Return(nil)
+		pub.On("PublishToQueue", ctx, "reply_queue", "corr-1", map[string]string{"error": "internal error", "code": "INTERNAL"}).Return(nil)
 
 		assert.NoError(t, newRPCHandler(repo, pub).HandleListOfferings(ctx, nil))
 

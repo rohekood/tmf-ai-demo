@@ -45,7 +45,6 @@ func (uc *CreateCatalog) Execute(ctx context.Context, input ports.CreateCatalogI
 		return nil, err
 	}
 
-	// 3. Persist
 	// 3. Persist & Publish in Transaction
 	if err := uc.tm.Run(ctx, func(ctx context.Context) error {
 		if err := uc.repo.Create(ctx, catalog); err != nil {

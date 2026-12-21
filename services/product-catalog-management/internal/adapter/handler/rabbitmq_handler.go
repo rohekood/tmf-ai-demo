@@ -144,6 +144,15 @@ func (h *RabbitMQHandler) reply(ctx context.Context, response any) {
 	}
 }
 
+// replyError sends the standard error envelope. Unexpected errors are replied
+// with a generic message; the detail is logged with the correlation id.
+func (h *RabbitMQHandler) replyError(ctx context.Context, err error) {
+	if code, _ := classifyError(err); code == CodeInternal {
+		slog.ErrorContext(ctx, "Internal error handling request", "error", err, "correlation_id", correlationIDFrom(ctx))
+	}
+	h.reply(ctx, errorReply(err))
+}
+
 func (h *RabbitMQHandler) handleCreateCatalog(ctx context.Context, payload []byte) error {
 	var event domain.CatalogCreateEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
@@ -161,7 +170,7 @@ func (h *RabbitMQHandler) handleCreateCatalog(ctx context.Context, payload []byt
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing CreateCatalog", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -193,7 +202,7 @@ func (h *RabbitMQHandler) handleUpdateCatalog(ctx context.Context, payload []byt
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing UpdateCatalog", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -213,7 +222,7 @@ func (h *RabbitMQHandler) handleDeleteCatalog(ctx context.Context, payload []byt
 
 	if err := h.deleteCatalogUC.Execute(ctx, ports.DeleteCatalogInput{ID: p.ID}); err != nil {
 		slog.ErrorContext(ctx, "Error executing DeleteCatalog", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, map[string]string{"status": "deleted", "id": p.ID})
@@ -240,7 +249,7 @@ func (h *RabbitMQHandler) handleCreateCategory(ctx context.Context, payload []by
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing CreateCategory", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -278,7 +287,7 @@ func (h *RabbitMQHandler) handleUpdateCategory(ctx context.Context, payload []by
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing UpdateCategory", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -298,7 +307,7 @@ func (h *RabbitMQHandler) handleDeleteCategory(ctx context.Context, payload []by
 
 	if err := h.deleteCategoryUC.Execute(ctx, ports.DeleteCategoryInput{ID: p.ID}); err != nil {
 		slog.ErrorContext(ctx, "Error executing DeleteCategory", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, map[string]string{"status": "deleted", "id": p.ID})
@@ -325,7 +334,7 @@ func (h *RabbitMQHandler) handleCreateProductSpecification(ctx context.Context, 
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing CreateProductSpecification", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -363,7 +372,7 @@ func (h *RabbitMQHandler) handleUpdateProductSpecification(ctx context.Context, 
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing UpdateProductSpecification", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -383,7 +392,7 @@ func (h *RabbitMQHandler) handleDeleteProductSpecification(ctx context.Context, 
 
 	if err := h.deleteProductSpecificationUC.Execute(ctx, ports.DeleteProductSpecificationInput{ID: p.ID}); err != nil {
 		slog.ErrorContext(ctx, "Error executing DeleteProductSpecification", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, map[string]string{"status": "deleted", "id": p.ID})
@@ -413,7 +422,7 @@ func (h *RabbitMQHandler) handleCreateProductOffering(ctx context.Context, paylo
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing CreateProductOffering", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -455,7 +464,7 @@ func (h *RabbitMQHandler) handleUpdateProductOffering(ctx context.Context, paylo
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing UpdateProductOffering", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -475,7 +484,7 @@ func (h *RabbitMQHandler) handleDeleteProductOffering(ctx context.Context, paylo
 
 	if err := h.deleteProductOfferingUC.Execute(ctx, ports.DeleteProductOfferingInput{ID: p.ID}); err != nil {
 		slog.ErrorContext(ctx, "Error executing DeleteProductOffering", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, map[string]string{"status": "deleted", "id": p.ID})

@@ -134,7 +134,10 @@ func (h *CatalogRPCHandler) replyError(ctx context.Context, err error) error {
 		return fmt.Errorf("missing replyTo or correlationId in context")
 	}
 
-	errResponse := map[string]string{"error": err.Error()}
+	if code, _ := classifyError(err); code == CodeInternal {
+		h.logger.ErrorContext(ctx, "Internal error handling request", "error", err, "correlation_id", correlationID)
+	}
+	errResponse := errorReply(err)
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), errResponse)
 }
 
