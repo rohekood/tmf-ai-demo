@@ -1,0 +1,86 @@
+{
+  "title": "Add a 404 route and an app-level error element inside the app shell",
+  "description": "router.tsx (createBrowserRouter at src/router.tsx:47) defines no `errorElement` and no `path: '*'` (grep), so an unknown URL or a render exception shows React Router's developer error page (\"Unexpected Application Error! 404 ... Hey developer\") outside the shell with no navigation and no <main> landmark (UX_ANALYSIS M2/L3, UI_ANALYSIS F6). The route-wrapper boilerplate in the same file is owned by ui-component-lazy-route; this task only adds the error/404 routes, so expect a trivial rebase.\n\nSource: docs/analysis/UI_ISSUES.md (UI-004). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": true
+    },
+    {
+      "step": "NotFoundPage (h1, explanation, links to the start page and Check Availability) rendered by a catch-all route inside Layout",
+      "done": true
+    },
+    {
+      "step": "RouteErrorBoundary used as errorElement: friendly message, a reload action, details only in development; renders inside the shell with a <main> landmark",
+      "done": true
+    },
+    {
+      "step": "router.test.tsx covers the unknown URL and a throwing route",
+      "done": true
+    },
+    {
+      "step": "Decide whether unauthenticated visitors get the same 404 (vs the login redirect) and record it",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T10:50:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Anonymous visitors get the same 404 page as authenticated users: the catch-all `*` route sits inside Layout but outside RequireAuth.",
+      "rationale": "An unknown URL has no protected content to guard, and redirecting it to login would hide that the address is wrong. Rejected: a catch-all inside RequireAuth (anonymous users would be sent to login for a typo)."
+    },
+    {
+      "timestamp": "2026-12-21T10:50:18Z",
+      "recorded_by": "task-worker",
+      "decision": "errorElement sits on a pathless wrapper route that is the single child of the Layout route, not on the Layout route itself; the existing route entries were not re-indented.",
+      "rationale": "An errorElement on the Layout route would replace the shell; on a child it renders in Layout's <main> with the sidebar. Not re-indenting keeps the diff tiny and the rebase trivial for ui-component-lazy-route. Errors thrown by Layout itself still reach React Router's default page (out of scope)."
+    },
+    {
+      "timestamp": "2026-12-21T10:50:18Z",
+      "recorded_by": "task-worker",
+      "decision": "New pages reuse ErrorState (message variant) and PageHeader unmodified; error details are gated by import.meta.env.DEV.",
+      "rationale": "src/components is a shared area touched by another PR; reuse needs no change there. Rejected: a new state component."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found",
+    "pr_number": 285,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/285",
+    "pushed_at": "2026-12-21T10:50:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:54:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/285",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing-first confirmed (4 new router tests fail with main's router.tsx, 32 pass). Route tree identical to base except the added public catch-all (no guards); RequireAuth/ProvisioningGate placement, lazy loading and paths unchanged. Coverage gate 100%, lint, lint:classes, build, board validator pass. Prod preview smoke: 404 shows for authed and anonymous, anonymous /parties still redirects to Auth0 authorize, blocked lazy chunk shows the in-shell error page with reload and no <pre> details. 4 non-blocking follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:56:56Z",
+    "verdict": "merge",
+    "notes": "Trial-merged origin/main in a throwaway worktree (clean merge): coverage-gate ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff vs merge-base 6c0e080: router.tsx only adds the pathless errorElement wrapper and public * route; new errors/ files match claims; no go.work.sum in diff. Board validator: no violations."
+  }
+}

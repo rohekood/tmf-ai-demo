@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
-const { stub } = vi.hoisted(() => ({
+const { stub, ctl } = vi.hoisted(() => ({
+    ctl: { fail: false, authenticated: true },
     stub: (name: string) => () => <div data-testid="page">{name}</div>,
 }))
 
@@ -27,7 +28,12 @@ vi.mock('./features/catalog/OfferingListPage', () => ({ default: stub('OfferingL
 vi.mock('./features/catalog/OfferingDetailPage', () => ({ default: stub('OfferingDetailPage') }))
 vi.mock('./features/catalog/OfferingEditPage', () => ({ default: stub('OfferingEditPage') }))
 vi.mock('./features/ordering/QualifyPage', () => ({ default: stub('QualifyPage') }))
-vi.mock('./features/ordering/CartPage', () => ({ default: stub('CartPage') }))
+vi.mock('./features/ordering/CartPage', () => ({
+    default: () => {
+        if (ctl.fail) throw new Error('cart exploded')
+        return <div data-testid="page">CartPage</div>
+    },
+}))
 vi.mock('./features/ordering/CheckoutPage', () => ({ default: stub('CheckoutPage') }))
 vi.mock('./features/ordering/OrderStatusPage', () => ({ default: stub('OrderStatusPage') }))
 vi.mock('./features/ordering/OrderConfirmationPage', () => ({ default: stub('OrderConfirmationPage') }))
@@ -36,7 +42,7 @@ vi.mock('./features/provisioning/CompleteProfilePage', () => ({ default: stub('C
 
 vi.mock('./auth/context', () => ({
     useAuth: () => ({
-        enabled: true, isAuthenticated: true, isLoading: false, user: { name: 'T' },
+        enabled: true, isAuthenticated: ctl.authenticated, isLoading: false, user: { name: 'T' },
         loginWithRedirect: vi.fn(), logout: vi.fn(),
     }),
 }))
@@ -101,5 +107,60 @@ describe('router', () => {
         )
         expect(await screen.findByTestId('page')).toHaveTextContent('PartyListPage')
         expect(memory.state.location.pathname).toBe('/parties')
+    })
+
+    describe('not found and route errors', () => {
+        const renderAt = (path: string) => {
+            const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
+            render(
+                <QueryClientProvider client={new QueryClient()}>
+                    <RouterProvider router={memory} />
+                </QueryClientProvider>,
+            )
+            return memory
+        }
+
+        afterEach(() => {
+            ctl.fail = false
+            ctl.authenticated = true
+            vi.unstubAllEnvs()
+            vi.restoreAllMocks()
+        })
+
+        it('renders the 404 page inside the shell for an unknown URL', async () => {
+            renderAt('/no/such/page')
+            expect(await screen.findByRole('heading', { level: 1, name: /page not found/i })).toBeInTheDocument()
+            expect(screen.queryByText(/hey developer/i)).not.toBeInTheDocument()
+            expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { level: 1 }))
+            const main = within(screen.getByRole('main'))
+            expect(main.getByRole('link', { name: /check availability/i })).toHaveAttribute('href', '/order/qualify')
+            expect(main.getByRole('link', { name: /start page/i })).toHaveAttribute('href', '/')
+        })
+
+        it('shows the same 404 to an anonymous visitor instead of the login redirect', async () => {
+            ctl.authenticated = false
+            const memory = renderAt('/no/such/page')
+            expect(await screen.findByRole('heading', { level: 1, name: /page not found/i })).toBeInTheDocument()
+            expect(memory.state.location.pathname).toBe('/no/such/page')
+        })
+
+        it('shows a friendly error with a reload action and dev details when a route throws', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => {})
+            ctl.fail = true
+            renderAt('/order/cart')
+            expect(await screen.findByRole('heading', { level: 1, name: /something went wrong/i })).toBeInTheDocument()
+            expect(screen.getByRole('main')).toContainElement(screen.getByRole('button', { name: /reload/i }))
+            expect(screen.getByText(/cart exploded/)).toBeInTheDocument()
+            expect(screen.queryByText(/hey developer/i)).not.toBeInTheDocument()
+        })
+
+        it('hides error details outside development', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => {})
+            vi.stubEnv('DEV', false)
+            ctl.fail = true
+            renderAt('/order/cart')
+            expect(await screen.findByRole('heading', { level: 1, name: /something went wrong/i })).toBeInTheDocument()
+            expect(screen.queryByText(/cart exploded/)).not.toBeInTheDocument()
+        })
     })
 })
