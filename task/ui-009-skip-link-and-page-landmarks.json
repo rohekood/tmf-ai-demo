@@ -1,7 +1,7 @@
 {
   "title": "Add a skip-to-content link and give the Debug console a proper h1",
   "description": "Keyboard users tab through 11 sidebar controls before the first field on every page; there is no skip link (grep `skip` finds none in src; UX_ANALYSIS M5). The Debug console has only an `<h2>` (DebugConsolePage.tsx:56) so axe reports page-has-heading-one (UX M8). `<main>` is at Layout.tsx:65.\n\nSource: docs/analysis/UI_ISSUES.md (UI-009). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/components/layout/Layout.css, services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
   "skill": "ui-architecture-review",
@@ -11,27 +11,27 @@
   "checklist": [
     {
       "step": "A visible-on-focus `Skip to main content` link is the first focusable element and moves focus to <main> (tabIndex -1 target)",
-      "done": false
+      "done": true
     },
     {
       "step": "DebugConsolePage uses PageHeader (single h1); tests assert one h1 per page",
-      "done": false
+      "done": true
     },
     {
       "step": "Tab order test: the first Tab stop is the skip link; manual Tab pass recorded in the PR",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -40,6 +40,19 @@
       "recorded_by": "task-worker",
       "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
       "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T11:47:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Skip link uses an onClick handler that focuses <main> instead of relying on the #main-content hash; no change to router.tsx or features/errors.",
+      "rationale": "A hash navigation would alter the URL under the router. Rejected: focusing via hash alone; adding a new h1 to the error page (it already has one, covered by the test)."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks",
+    "pr_number": 298,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/298",
+    "pushed_at": "2026-12-21T11:47:55Z"
+  }
 }
