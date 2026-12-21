@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-015 review",
   "description": "Non-blocking findings from the review of ui-015-remove-scaffold-leftovers (PR https://github.com/rohekood/tmf-ai-demo/pull/290).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/docs/, docs/analysis/, docs/plans/",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:20:42Z",
@@ -39,5 +38,12 @@
     "pr_number": 334,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/334",
     "pushed_at": "2026-12-21T13:21:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:21:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/334",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only PR. Verified no LoginPage file and no package-lock.json under services/demo-ui; each annotation matches the tree; no new links added and the one removed broken link (UX-DESIGN-REVIEW) is gone; diff is 7 docs plus the task file, no go.work.sum. Coverage/smoke skipped (no code or visible surface). Non-blocking: remaining historical LoginPage mentions left unannotated, tracked in ui-015-followups-followups."
   }
 }
