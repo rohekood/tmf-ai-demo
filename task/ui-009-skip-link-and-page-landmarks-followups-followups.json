@@ -1,0 +1,14 @@
+{
+  "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups review",
+  "description": "Non-blocking findings from the review of PR #303 (task ui-009-skip-link-and-page-landmarks-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+  "depends_on": ["ui-009-skip-link-and-page-landmarks-followups"],
+  "checklist": [
+    {
+      "step": "Debug console between 769px and ~1023px: the layout keeps two columns (240px filters + 269px feed at 769px) and the detail pane is hidden, so the feed is narrow; consider raising the stacking breakpoint or giving the feed more room (reviewer saw this at 769px)",
+      "done": false
+    }
+  ]
+}
