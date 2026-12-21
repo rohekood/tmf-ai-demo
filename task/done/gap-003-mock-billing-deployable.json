@@ -1,7 +1,7 @@
 {
   "title": "Make mock-billing deployable (Dockerfile build arg, compose service)",
   "description": "Blocker. services/pocv/cmd/mock-billing/main.go exists but docker-compose.yml has mock-inventory (:185) and no billing service; services/pocv/Dockerfile:8 builds only ./cmd/server/main.go and takes no CMD_PATH build arg (qualification's does, docker-compose.yml:190); only the e2e suite builds it (tests/e2e/e2e_test.go:123-135). Result: in compose the saga stalls at PAYMENT and payment-declined compensation cannot be exercised outside go test (docs/interfaces/billing.json, plan 1.3). Mirror qualification's CMD_PATH pattern. Chart/cluster deployment is gap-028-mock-provider-charts. Source: docs/analysis/GAP_ANALYSIS.md GAP-003 (CS-F2). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docker-compose.yml, services/pocv",
   "skill": "service-architecture-review",
@@ -71,11 +71,17 @@
       "rationale": "Nothing to screenshot; the full checkout-through-PAYMENT UI run needs the whole stack and is outside this task's verifiable scope."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-003-mock-billing-deployable",
     "pr_number": 319,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/319",
     "pushed_at": "2026-12-21T12:49:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:55:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/319",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Contract traced: saga outbox publishes cmd.payment.transaction.authorize {sagaId,amount,token} to ex.domain.order; q.mock.billing is bound to that key in scripts/rabbitmq/definitions.json; mock replies evt.payment.transaction.authorized/declined {sagaId} on the same exchange; q.pocv.saga binds '#' and the handler dispatches on those keys and parses sagaId. Compose service matches mock-inventory (restart, env, depends_on rabbitmq healthy; neither has a healthcheck). Smoke script run by reviewer against a compose-built mock-billing: both paths ok, throwaway queue removed, rc 0. docker compose config ok; default pocv image entrypoint unchanged (./server). pocv 100% coverage, fmt/vet/lint, modules-standalone, pkg rabbitmq tests pass; board validator clean. shellcheck not installed (not run)."
   }
 }
