@@ -37,5 +37,11 @@
       "decision": "Left section 7 (Q1-Q4) of GAP_ANALYSIS.md as written; did not mark the owner answers there.",
       "rationale": "Marking Q1-Q6 answered is outside this task's checklist and the answers are recorded on the board (gap-025 target, gap-023 separate pricing, gap-010 roles, gitops tasks on tmf-gitops board, Ryuk gap-045); rewriting the section would pre-empt analysis-gap-tasks, which consumes it. Suggest a follow-up to mark Q1-Q6 answered once analysis-gap-tasks closes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/analysis-gap-followups",
+    "pr_number": 265,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/265",
+    "pushed_at": "2026-12-21T09:49:56Z"
+  }
 }
