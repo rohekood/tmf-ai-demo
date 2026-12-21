@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, lint, lint:classes, build pass; dist grep empty; new test fails on origin/main (1 failed, 11 passed) and passes on the PR. Render-phase noteAuthState is idempotent per state (StrictMode safe); logout clears timedOut without arming a hold, so #346 behaviour holds. Non-blocking findings tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:04:30Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: coverage-gate ui 100%, yarn lint, lint:classes, build pass; dist grep empty. Read client.ts and AuthTokenSync.tsx: noteAuthState is idempotent per state; a discarded render at worst arms a gate that ends at the 15s timeout, or leaves a stale timedOut that only skips a hold until markAuthReady; never a permanent hold, so no worse than main. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator clean."
   }
 }
