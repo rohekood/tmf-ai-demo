@@ -324,3 +324,73 @@ func waitSignal(t *testing.T, c <-chan struct{}) {
 		t.Fatal("handler was not invoked")
 	}
 }
+
+// A broker that drops the connection closes both delivery channels; Start must
+// report it and stop, not spin on the closed channels dispatching empty
+// deliveries (an unknown routing key "" and a nack that cannot be sent).
+func TestListener_Start_ReturnsWhenBrokerConnectionIsLost(t *testing.T) {
+	topologyBroker(t)
+	conn := dialTopology(t)
+	l, err := NewListener(conn, true)
+	require.NoError(t, err)
+
+	errc := make(chan error, 1)
+	go func() { errc <- l.Start(context.Background(), &Handlers{}) }()
+
+	// Start has declared the topology and is consuming once its queues exist and are bound.
+	require.Eventually(t, func() bool {
+		ch, err := dialTopology(t).Channel()
+		if err != nil {
+			return false
+		}
+		q, err := ch.QueueDeclarePassive(eventQueue, true, false, false, false, nil)
+		return err == nil && q.Consumers == 1
+	}, 10*time.Second, 50*time.Millisecond)
+	require.NoError(t, conn.Close())
+
+	select {
+	case err := <-errc:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "delivery channel closed")
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start kept running after the connection closed")
+	}
+}
+
+// The two consumers fail independently (a queue deleted while the connection stays
+// open), so each closed channel is reported by name.
+func TestListener_Start_ReturnsWhenAQueueIsDeleted(t *testing.T) {
+	for _, tt := range []struct{ queue, want string }{
+		{PartyQueue, "command delivery channel closed"},
+		{eventQueue, "event delivery channel closed"},
+	} {
+		t.Run(tt.queue, func(t *testing.T) {
+			topologyBroker(t)
+			l, err := NewListener(dialTopology(t), true)
+			require.NoError(t, err)
+			errc := make(chan error, 1)
+			go func() { errc <- l.Start(context.Background(), &Handlers{}) }()
+
+			require.Eventually(t, func() bool {
+				ch, err := dialTopology(t).Channel()
+				if err != nil {
+					return false
+				}
+				q, err := ch.QueueDeclarePassive(tt.queue, true, false, false, false, nil)
+				return err == nil && q.Consumers == 1
+			}, 10*time.Second, 50*time.Millisecond)
+			ch, err := dialTopology(t).Channel()
+			require.NoError(t, err)
+			_, err = ch.QueueDelete(tt.queue, false, false, false)
+			require.NoError(t, err)
+
+			select {
+			case err := <-errc:
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.want)
+			case <-time.After(10 * time.Second):
+				t.Fatal("Start kept running after its queue was deleted")
+			}
+		})
+	}
+}
