@@ -216,7 +216,7 @@ describe('QualifyPage', () => {
             </NotificationProvider>
         );
 
-        await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
+        await user.click(screen.getByRole('button', { name: 'Sign in to add to cart' }));
 
         expect(mockAddToCart).not.toHaveBeenCalled();
         expect(mockNavigate).not.toHaveBeenCalled();

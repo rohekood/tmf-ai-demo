@@ -111,4 +111,62 @@ describe('OfferingCard', () => {
 
         expect(screen.getByRole('button', { name: /Add to Cart/i })).not.toBeDisabled();
     });
+
+    it('explains a non-qualified offer without constraints and links it to the button', () => {
+        render(
+            <OfferingCard
+                offering={{ ...qualifiedOffer, eligibility: 'NOT_AVAILABLE' }}
+                onAddToCart={vi.fn()}
+                isAddingToCart={false}
+            />
+        );
+
+        const button = screen.getByRole('button', { name: /Add to Cart/i });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAccessibleDescription('Not available at this address.');
+        expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    });
+
+    it('lists the constraints of a non-qualified offer in the button description', () => {
+        render(
+            <OfferingCard
+                offering={{ ...qualifiedOffer, eligibility: 'NOT_AVAILABLE', constraints: ['No free port', 'Out of area'] }}
+                onAddToCart={vi.fn()}
+                isAddingToCart={false}
+            />
+        );
+
+        expect(screen.getAllByRole('listitem')).toHaveLength(2);
+        expect(screen.getByRole('button', { name: /Add to Cart/i })).toHaveAccessibleDescription(
+            /No free port.*Out of area/
+        );
+    });
+
+    it('shows no reason or description for a qualified offer', () => {
+        render(<OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} />);
+
+        expect(screen.queryByText(/Not available/)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Add to Cart/i })).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('labels the button "Sign in to add to cart" for anonymous visitors on a qualified offer', () => {
+        render(
+            <OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated={false} />
+        );
+
+        expect(screen.getByRole('button', { name: 'Sign in to add to cart' })).toBeEnabled();
+    });
+
+    it('keeps the Add to Cart label for anonymous visitors on a non-qualified offer', () => {
+        render(
+            <OfferingCard
+                offering={{ ...qualifiedOffer, eligibility: 'NOT_AVAILABLE' }}
+                onAddToCart={vi.fn()}
+                isAddingToCart={false}
+                isAuthenticated={false}
+            />
+        );
+
+        expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeDisabled();
+    });
 });

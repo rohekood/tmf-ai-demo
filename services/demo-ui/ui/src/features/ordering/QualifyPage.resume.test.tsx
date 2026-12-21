@@ -76,7 +76,7 @@ describe('QualifyPage results', () => {
     it('says so when a qualified address has no offerings', () => {
         setup({ sessionId: 's', status: 'Qualified', qualifiedOffers: [] })
         renderPage()
-        expect(screen.getByText('No offerings available for this address.')).toBeInTheDocument()
+        expect(screen.getByText(/No offerings available for this address\. Try another address/)).toBeInTheDocument()
     })
 
     it('does not store a cart id when the response has none, but still goes to the cart', () => {

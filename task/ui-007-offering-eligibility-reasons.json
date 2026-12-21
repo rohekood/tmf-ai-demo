@@ -1,38 +1,38 @@
 {
   "title": "Explain disabled Add to Cart and the anonymous sign-in step on offers",
   "description": "OfferingCard disables the button when eligibility is not QUALIFIED with no reason (OfferingCard.tsx:28) and the `constraints` field of QualifiedOffer is never shown (features/ordering/types.ts:23). Anonymous Add to Cart silently starts the Auth0 redirect (QualifyPage.tsx:71-78); the only hint is the small price note (OfferingCard.tsx:22-24). The empty result (\"No offerings available for this address\") offers no next step (UX_ANALYSIS H4, L5).\n\nSource: docs/analysis/UI_ISSUES.md (UI-007). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/types.ts, services/demo-ui/ui/src/features/ordering/ordering.css",
   "skill": "ui-architecture-review",
   "checklist": [
     {
       "step": "A non-qualified offer shows why it cannot be added (the constraints list, or a generic reason) next to the disabled button, linked with aria-describedby",
-      "done": false
+      "done": true
     },
     {
       "step": "Anonymous users see the button labelled `Sign in to add to cart` (or an equivalent note) before the redirect",
-      "done": false
+      "done": true
     },
     {
       "step": "The empty offerings state suggests a next step (try another address)",
-      "done": false
+      "done": true
     },
     {
       "step": "Component tests cover qualified, non-qualified with and without constraints, anonymous and authenticated",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -41,6 +41,13 @@
       "recorded_by": "task-worker",
       "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
       "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T10:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Non-qualified offers show generic copy 'Not available at this address.' plus the offer's constraints list when present; anonymous qualified offers get the label 'Sign in to add to cart' via an optional isAuthenticated prop (default true); the empty result says to try another address.",
+      "rationale": "The qualification service never emits per-offer reasons: it only returns QUALIFIED offers, never sets `constraints` (omitempty, unused) and gives a reason only at session level (unavailabilityReason: 'Address outside service area' / 'No network capacity available'), which QualifyPage already shows for Unqualified. Inventing per-code reasons was rejected. Supplying real per-offer reasons needs a backend change in services/qualification check_eligibility.go to emit NOT_AVAILABLE offers with constraints; recommended as a follow-up. Rejected a title tooltip because it is not accessible; used aria-describedby on the disabled button."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

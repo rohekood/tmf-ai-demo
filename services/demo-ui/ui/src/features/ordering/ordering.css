@@ -39,6 +39,17 @@
   font-style: italic;
 }
 
+.offering-card__reason {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.offering-card__constraints {
+  margin: 0.25rem 0 0 1.1rem;
+  padding: 0;
+  list-style: disc;
+}
+
 /* ---- Cart ---- */
 .cart-item__name {
   font-size: 1.0625rem;
