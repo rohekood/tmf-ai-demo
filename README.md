@@ -148,6 +148,8 @@ This spins up:
 
 Qualification, Shopping Cart, POCV, Valkey and the mock GIS/Inventory providers are included too.
 
+**Seed the catalog first.** The stack starts with an empty product catalog and nothing seeds it (not the compose stack, not the `tmf-gitops` dev environment). Qualification reports an address `Unqualified` ("Service Not Available") when no offering can be ordered, so create at least one `Active`, sellable, priced offering in the `Internet` category through the catalog service (`cmd.catalog.offering.create`) before walking through the demo. See `services/qualification/docs/ARCHITECTURE.md` section 5.3.
+
 Notes for local and remote (e.g. rootless Podman) container engines:
 - Postgres and RabbitMQ are built from `scripts/postgres.Dockerfile` and `scripts/rabbitmq/Dockerfile`, which bake in `scripts/db-init.sql` (per-service databases) and `scripts/rabbitmq/definitions.json` (users, exchanges, queues, bindings; mirrors `tmf-gitops/clusters/dev/release/rabbitmq`). Nothing is bind-mounted from the host, so it works when the engine runs on another machine. Services start only once both report healthy. Edit those files and re-run `docker compose up -d --build`; they apply to fresh volumes only (`docker compose down -v` to reset). `pkg/rabbitmq` consumers declare their queue with `x-dead-letter-exchange=<queue>.dlx` and the definitions file provisions exactly those queues, exchanges and `<queue>.dlq` queues: an old `rabbitmq_data` volume holding the previous argument-less queues makes the services fail with `PRECONDITION_FAILED`, so run `docker compose down -v` once after upgrading.
 - The demo-ui host port is `${DEMO_UI_PORT:-80}`; set e.g. `DEMO_UI_PORT=8000` where privileged ports are not allowed (rootless Podman).

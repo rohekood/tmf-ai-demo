@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:04:34Z",
@@ -34,6 +34,18 @@
       "recorded_by": "task-worker",
       "decision": "Item 3: Test2 seeds one Internet offering and asserts the evt.qual.checked payload's qualifiedOffers are all NOT_AVAILABLE with constraint 'Address outside service area'.",
       "rationale": "The e2e suite starts its own testcontainers (Postgres, RabbitMQ) and builds service binaries, no docker compose, so no compose lock was used. Without a seeded offer the list could be empty and the assertion vacuous; seeding makes it deterministic. Ran Test2 for real against the stack: passed."
+    },
+    {
+      "timestamp": "2026-12-21T14:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: Test1 seeds an Internet offering and reuses its id for the cart add. The e2e suite now imports scripts/rabbitmq/definitions.json into the broker through the management API at SetupSuite.",
+      "rationale": "Test1 failed on the empty catalog as the reviewer found. Tests 4-7 were also failing for an unrelated pre-existing reason: customer-management (since #340) declares its queues passively and exits without the topology, so customer pricing timed out. Importing the shared compose definitions fixes that at the root; rejected skipping/weakening those tests. All of Tests 1-7 now pass."
+    },
+    {
+      "timestamp": "2026-12-21T14:19:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Demo seed: no seed exists anywhere (catalog migrations, scripts/db-init.sql, compose, tmf-gitops dev), so the demo catalog is empty and every address now shows Service Not Available. Documented the requirement in qualification ARCHITECTURE 5.3 and the README instead of adding a seed.",
+      "rationale": "An empty catalog previously yielded a Qualified session with no offers (equally unusable), so no seeded flow regressed. A seed would need a catalog data/pricing/category design and migration (or Flux job) decision beyond this follow-up; rejected inventing one here. Suggest a separate task for a demo catalog seed. Compose stack not started (static survey only)."
     }
   ],
   "git": {

@@ -279,6 +279,14 @@ to `Unqualified` (session-level reason `No offering could be ordered at this add
 their constraints are still persisted, so the UI can explain each one; the cart and any other
 consumer can rely on the session status alone instead of re-scanning the offers.
 
+**Catalog seeding requirement.** Nothing seeds the catalog: the product-catalog migrations,
+`scripts/db-init.sql`, the compose stack and the `tmf-gitops` dev environment all start with an
+empty `product_offerings` table. Against an empty catalog every address is `Unqualified` (the
+demo shows "Service Not Available"), so a demo or environment must first create at least one
+sellable, `Active` offering in the requested category (for example `Internet`) with a price, via
+`cmd.catalog.offering.create` (or the catalog UI/API). The e2e suite seeds one with
+`seedProductOffering` before every qualification.
+
 Offers of an `Unqualified` session keep their (best-effort) price. The session-level
 `unavailabilityReason` stays on the `evt.qual.checked` event result for event consumers; it is
 not persisted on the session, so the per-offer `constraints` are the reason the BFF/UI read.
