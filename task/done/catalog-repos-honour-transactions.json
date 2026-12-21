@@ -45,5 +45,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Failing-first confirmed (all new tests fail against origin/main repo files, pass with the fix). All repo methods in the module use GetTx; only the outbox worker uses w.db directly, and it runs outside tm.Run. All use cases wrap only repo write + outbox publish in tm.Run (no RPC, no direct broker publish; RabbitMQ publisher only fed by outbox worker). Coverage 100% across the module, gofmt/vet/golangci-lint clean, standalone module check and pkg TestDefinitions pass, no go.work.sum in diff. Re-smoke skipped (worker smoked create; no new surface). Non-blocking findings in catalog-repos-honour-transactions-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:42:46Z",
+    "verdict": "merge",
+    "notes": "Read the four repo diffs and GetTx (falls back to db.WithContext(ctx), no stray r.db uses). Trial-merged origin/main c88c964: module tests 100% in all packages (first parallel run hit a testcontainers startup timeout in worker, passed with -p 1), pkg TestDefinitions passes, no go.work.sum in diff, followups file present, board validator clean."
   }
 }
