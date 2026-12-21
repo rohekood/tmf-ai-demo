@@ -8,6 +8,7 @@ import (
 // Outbox statuses.
 const (
 	OutboxStatusPending   = "PENDING"
+	OutboxStatusInFlight  = "IN_FLIGHT"
 	OutboxStatusPublished = "PUBLISHED"
 )
 

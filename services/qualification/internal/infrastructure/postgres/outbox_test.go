@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -285,15 +286,27 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	m, err := migrate.New("file://migrations", url)
 	require.NoError(t, err)
 	defer func() { _, _ = m.Close() }()
-
-	require.NoError(t, m.Steps(-1))
 	db, err := sql.Open("postgres", url)
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
-	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_events'`))
+	hasLease := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='lease_until'`
+	hasTable := `SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_events'`
+	assert.Equal(t, 1, count(t, db, hasLease))
 
-	require.NoError(t, m.Steps(1))
-	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_events'`))
+	// Rolling back the lease migration returns claimed rows to PENDING.
+	id := uuid.New().String()
+	_, err = db.Exec(`INSERT INTO outbox_events (id, routing_key, payload, status, lease_until) VALUES ($1, 'k', '{}', 'IN_FLIGHT', now())`, id)
+	require.NoError(t, err)
+	require.NoError(t, m.Steps(-1))
+	assert.Equal(t, 0, count(t, db, hasLease))
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1 AND status='PENDING'`, id))
+
+	require.NoError(t, m.Steps(-1))
+	assert.Equal(t, 0, count(t, db, hasTable))
+
+	require.NoError(t, m.Steps(2))
+	assert.Equal(t, 1, count(t, db, hasTable))
+	assert.Equal(t, 1, count(t, db, hasLease))
 }
 
 type pubCall struct {
@@ -331,12 +344,25 @@ func (f *fakePublisher) snapshot() []pubCall {
 	return append([]pubCall(nil), f.calls...)
 }
 
-// blockingPublisher never returns until its context is done.
-type blockingPublisher struct{}
+// stuckPublisher models a blocked socket write: it ignores its context and
+// only returns when released.
+type stuckPublisher struct {
+	release chan struct{}
+	calls   atomic.Int32
+}
 
-func (blockingPublisher) Publish(ctx context.Context, _, _ string, _ any) error {
-	<-ctx.Done()
-	return ctx.Err()
+func (p *stuckPublisher) Publish(_ context.Context, _, _ string, _ any) error {
+	p.calls.Add(1)
+	<-p.release
+	return nil
+}
+
+// hookPublisher runs fn during Publish and succeeds.
+type hookPublisher struct{ fn func() }
+
+func (p *hookPublisher) Publish(context.Context, string, string, any) error {
+	p.fn()
+	return nil
 }
 
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -397,17 +423,98 @@ func TestOutboxWorker(t *testing.T) {
 		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID))
 	})
 
-	t.Run("a stalled publish is cut off by the per-publish timeout", func(t *testing.T) {
+	t.Run("a publisher that blocks forever neither blocks the worker nor holds row locks", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.slow")
 		require.NoError(t, repo.SaveResult(ctx, nil, e))
 
-		w := postgres.NewOutboxWorker(db, blockingPublisher{}, "ex", quietLogger())
+		pub := &stuckPublisher{release: make(chan struct{})}
+		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
 		w.SetPublishTimeout(50 * time.Millisecond)
 		start := time.Now()
 		require.NoError(t, w.ProcessBatch(ctx))
-		assert.Less(t, time.Since(start), 5*time.Second)
-		assert.Equal(t, domain.OutboxStatusPending, status(e.ID), "row stays PENDING for retry")
+		assert.Less(t, time.Since(start), 5*time.Second, "ProcessBatch must return despite the stuck publish")
+		assert.Equal(t, domain.OutboxStatusPending, status(e.ID), "row released for retry")
+
+		// No lock is held: another transaction can take the row immediately.
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		var id string
+		require.NoError(t, tx.QueryRow(`SELECT id FROM outbox_events WHERE id=$1 FOR UPDATE NOWAIT`, e.ID).Scan(&id))
+		require.NoError(t, tx.Rollback())
+
+		// While the abandoned call is still stuck nothing else is claimed or published.
+		require.NoError(t, w.ProcessBatch(ctx))
+		assert.EqualValues(t, 1, pub.calls.Load())
+
+		// Once the stuck call returns, the worker resumes and redelivers the row.
+		close(pub.release)
+		require.Eventually(t, func() bool {
+			require.NoError(t, w.ProcessBatch(ctx))
+			return status(e.ID) == domain.OutboxStatusPublished
+		}, 5*time.Second, 20*time.Millisecond)
+	})
+
+	t.Run("claimed rows are IN_FLIGHT with a lease while publishing and no lock is held", func(t *testing.T) {
+		reset()
+		e := newEvent("evt.inflight")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+
+		seen := make(chan struct{})
+		pub := &hookPublisher{fn: func() {
+			assert.Equal(t, domain.OutboxStatusInFlight, status(e.ID))
+			assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1 AND lease_until > now()`, e.ID))
+			tx, err := db.BeginTx(ctx, nil)
+			require.NoError(t, err)
+			var id string
+			assert.NoError(t, tx.QueryRow(`SELECT id FROM outbox_events WHERE id=$1 FOR UPDATE NOWAIT`, e.ID).Scan(&id), "no row lock during publish")
+			require.NoError(t, tx.Rollback())
+			close(seen)
+		}}
+		require.NoError(t, postgres.NewOutboxWorker(db, pub, "ex", quietLogger()).ProcessBatch(ctx))
+		<-seen
+		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID))
+		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1 AND lease_until IS NULL`, e.ID))
+	})
+
+	t.Run("rows whose lease expired are reclaimed, live leases are not", func(t *testing.T) {
+		reset()
+		expired, live := newEvent("evt.expired"), newEvent("evt.live")
+		require.NoError(t, repo.SaveResult(ctx, nil, expired))
+		require.NoError(t, repo.SaveResult(ctx, nil, live))
+		_, err := db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', lease_until=now()-interval '1 minute' WHERE id=$1`, expired.ID)
+		require.NoError(t, err)
+		_, err = db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', lease_until=now()+interval '1 hour' WHERE id=$1`, live.ID)
+		require.NoError(t, err)
+
+		pub := &fakePublisher{}
+		require.NoError(t, postgres.NewOutboxWorker(db, pub, "ex", quietLogger()).ProcessBatch(ctx))
+		calls := pub.snapshot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, "evt.expired", calls[0].routingKey)
+		assert.Equal(t, domain.OutboxStatusPublished, status(expired.ID))
+		assert.Equal(t, domain.OutboxStatusInFlight, status(live.ID))
+	})
+
+	t.Run("a worker that dies after claiming is recovered after the lease", func(t *testing.T) {
+		reset()
+		e := newEvent("evt.crash")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+
+		// Claim with a tiny lease, then "crash" (never publish or mark).
+		crashed := postgres.NewOutboxWorker(db, &fakePublisher{failFor: "evt.crash"}, "ex", quietLogger())
+		crashed.SetLease(100 * time.Millisecond)
+		_, err := db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', lease_until=now()+interval '100 milliseconds' WHERE id=$1`, e.ID)
+		require.NoError(t, err)
+
+		pub := &fakePublisher{}
+		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
+		require.NoError(t, w.ProcessBatch(ctx))
+		assert.Empty(t, pub.snapshot(), "lease still valid")
+		time.Sleep(300 * time.Millisecond)
+		require.NoError(t, w.ProcessBatch(ctx))
+		assert.Len(t, pub.snapshot(), 1)
+		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID))
 	})
 
 	t.Run("malformed headers are tolerated", func(t *testing.T) {
@@ -452,54 +559,54 @@ func TestOutboxWorker(t *testing.T) {
 		require.Len(t, calls, 1)
 		assert.Equal(t, "evt.free", calls[0].routingKey)
 		assert.Equal(t, domain.OutboxStatusPending, status(locked.ID))
-		assert.Contains(t, postgres.FetchPendingSQL, "FOR UPDATE SKIP LOCKED")
+		assert.Contains(t, postgres.ClaimOutboxSQL, "FOR UPDATE SKIP LOCKED")
 	})
 
-	t.Run("fetch, scan and iteration errors are returned", func(t *testing.T) {
+	t.Run("claim, scan and iteration errors are returned", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.qual.checked")
 		require.NoError(t, repo.SaveResult(ctx, nil, e))
 		w := postgres.NewOutboxWorker(db, &fakePublisher{}, "ex", quietLogger())
 
-		w.SetFetchSQL(`SELECT nope FROM outbox_events WHERE status=$1 LIMIT $2`)
-		assert.ErrorContains(t, w.ProcessBatch(ctx), "fetch pending outbox events")
+		w.SetClaimSQL(`SELECT nope FROM outbox_events LIMIT $1 OFFSET $2*0`)
+		assert.ErrorContains(t, w.ProcessBatch(ctx), "claim outbox events")
 
-		w.SetFetchSQL(`SELECT id, routing_key, NULL::jsonb, headers FROM outbox_events WHERE status=$1 LIMIT $2`)
+		w.SetClaimSQL(`SELECT id, routing_key, NULL::jsonb, headers FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "scan outbox event")
 
 		require.NoError(t, repo.SaveResult(ctx, nil, newEvent("boom")))
-		w.SetFetchSQL(`SELECT id, routing_key, CASE WHEN routing_key='boom' THEN (1/(length(routing_key)-4))::text::jsonb ELSE payload END, headers
-			FROM outbox_events WHERE status=$1 ORDER BY created_at LIMIT $2`)
+		w.SetClaimSQL(`SELECT id, routing_key, CASE WHEN routing_key='boom' THEN (1/(length(routing_key)-4))::text::jsonb ELSE payload END, headers
+			FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "iterate outbox events")
 	})
 
-	t.Run("mark-published and commit failures are returned", func(t *testing.T) {
+	t.Run("mark-published failure is returned and release failure is logged", func(t *testing.T) {
 		reset()
 		require.NoError(t, repo.SaveResult(ctx, nil, newEvent("evt.qual.checked")))
 		_, err := db.Exec(`
-			CREATE FUNCTION fail_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no updates'; END $$;
+			CREATE FUNCTION fail_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+				IF NEW.status <> 'IN_FLIGHT' THEN RAISE EXCEPTION 'no updates'; END IF;
+				RETURN NEW; END $$;
 			CREATE TRIGGER fail_update BEFORE UPDATE ON outbox_events FOR EACH ROW EXECUTE FUNCTION fail_update();`)
 		require.NoError(t, err)
+		defer func() { _, _ = db.Exec(`DROP TRIGGER fail_update ON outbox_events; DROP FUNCTION fail_update();`) }()
+
 		w := postgres.NewOutboxWorker(db, &fakePublisher{}, "ex", quietLogger())
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "mark outbox event")
-		_, err = db.Exec(`DROP TRIGGER fail_update ON outbox_events; DROP FUNCTION fail_update();`)
-		require.NoError(t, err)
 
-		_, err = db.Exec(`
-			CREATE FUNCTION fail_at_commit2() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom at commit'; END $$;
-			CREATE CONSTRAINT TRIGGER fail_commit2 AFTER UPDATE ON outbox_events
-				DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_at_commit2();`)
-		require.NoError(t, err)
-		assert.ErrorContains(t, w.ProcessBatch(ctx), "commit outbox transaction")
-		_, err = db.Exec(`DROP TRIGGER fail_commit2 ON outbox_events; DROP FUNCTION fail_at_commit2();`)
-		require.NoError(t, err)
+		// A failed publish whose release also fails leaves the row IN_FLIGHT.
+		reset()
+		e := newEvent("evt.fail")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, postgres.NewOutboxWorker(db, &fakePublisher{failFor: "evt.fail"}, "ex", quietLogger()).ProcessBatch(ctx))
+		assert.Equal(t, domain.OutboxStatusInFlight, status(e.ID))
 	})
 
 	t.Run("begin failure", func(t *testing.T) {
 		bad, err := sql.Open("postgres", "postgres://user:pass@127.0.0.1:1/bad?sslmode=disable&connect_timeout=1")
 		require.NoError(t, err)
 		w := postgres.NewOutboxWorker(bad, &fakePublisher{}, "ex", quietLogger())
-		assert.ErrorContains(t, w.ProcessBatch(ctx), "begin outbox transaction")
+		assert.ErrorContains(t, w.ProcessBatch(ctx), "claim outbox events")
 	})
 
 	t.Run("Start polls until cancelled and survives batch errors", func(t *testing.T) {

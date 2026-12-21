@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Qualification outbox worker holds a DB transaction with row locks while publishing (up to 10 events, no per-publish timeout): add a per-publish timeout, or claim rows then publish outside the transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "Idempotent SaveResult on consumer retry: if a commit succeeded but the ack was lost, redelivery with the same cmd.SessionID hits a duplicate primary key, retries 3 times and dead-letters although the event was already emitted; treat the unique violation as success (ON CONFLICT DO NOTHING) and add a test",
@@ -37,7 +37,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:14:26Z",
@@ -60,8 +60,8 @@
     {
       "timestamp": "2026-12-21T10:14:26Z",
       "recorded_by": "task-worker",
-      "decision": "Outbox worker: added a per-publish timeout (10s, context.WithTimeout around each Publish) rather than claiming rows and publishing outside the transaction.",
-      "rationale": "The timeout bounds how long row locks are held (batch of 10 => at most ~100s worst case) with a small, low-risk change; claim-then-publish needs a claimed/in-flight status plus lease/recovery for crashed workers, which is a larger design change. Left as an acceptable trade-off."
+      "decision": "SUPERSEDED (round 2): the 10s per-publish timeout alone did not bound a stalled publish (rabbitPublisher.Publish takes p.mu, which ignores ctx, and amqp091 PublishWithContext only checks ctx before a blocking socket write), so the claimed '~100s worst case' was wrong: under broker flow control the batch transaction and its FOR UPDATE SKIP LOCKED locks stayed open indefinitely. Replaced by the claim-then-publish decision below.",
+      "rationale": "Original rationale retracted; see the round 2 decisions."
     },
     {
       "timestamp": "2026-12-21T10:14:26Z",
@@ -74,13 +74,25 @@
       "recorded_by": "task-worker",
       "decision": "pkg/rabbitmq definitions guard: replaced the hardcoded dynamicConsumerQueues list with an allowlist keyed by call site (relative path plus the queue argument expression). Any consumer call whose queue argument is not a string literal and is not allowlisted fails the test, and an allowlist entry matching no call also fails, so it cannot go stale. Calls via a brand-new wrapper name are still only caught when the wrapper itself calls NewConsumer with a non-literal queue.",
       "rationale": "Direct answer to the finding; a full type-based resolution of config values is disproportionate."
+    },
+    {
+      "timestamp": "2026-12-21T10:52:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox worker is now claim-then-publish. (1) One short statement (UPDATE ... WHERE id IN (SELECT ... WHERE status='PENDING' OR (status='IN_FLIGHT' AND lease_until < NOW()) ORDER BY created_at LIMIT n FOR UPDATE SKIP LOCKED) RETURNING ...) sets status IN_FLIGHT and lease_until=NOW()+2min and commits immediately; (2) events are published with no transaction or row lock held; (3) each success is marked PUBLISHED (lease cleared) in its own statement, each failure is released to PENDING (best effort; if the release fails the lease expiry reclaims it). Migration 000006_outbox_lease adds outbox_events.lease_until and replaces the partial index with one over status IN ('PENDING','IN_FLIGHT'); the down migration returns IN_FLIGHT rows to PENDING. Qualification migrates with golang-migrate from internal/infrastructure/postgres/migrations at service start (cmd/server runMigrations).",
+      "rationale": "The real requirement is that row locks are not held while publishing; claim-then-publish achieves it regardless of how the publisher blocks. Rejected: goroutine+select with rollback, because the abandoned goroutine keeps holding p.mu and a late publish after rollback would be unsynchronised with the row state; confirm mode, which does not bound a blocked socket write either. Lease 2min > 10 publishes x 10s so a live worker is not reclaimed."
+    },
+    {
+      "timestamp": "2026-12-21T10:52:43Z",
+      "recorded_by": "task-worker",
+      "decision": "At-least-once on reclaim is accepted: a row whose lease expired (crashed worker, or a publish that completed late after being abandoned) is published again. Consumers are idempotent (SaveResult dedupes by session id, conflicting payloads dead-letter), so a duplicate evt.qual.checked is harmless. Because a blocked publisher call ignores ctx and cannot be interrupted, publish() runs it in a goroutine and ProcessBatch stops waiting after the per-publish timeout (10s), releasing the row; a 'stalled' flag stays set until that call returns, and while set ProcessBatch claims nothing, so at most one goroutine is leaked and later batches do not pile up on the publisher mutex.",
+      "rationale": "Makes ProcessBatch return promptly with no DB lock held even for a publisher that never returns (tested with a publisher that ignores ctx). Rejected: leaking one goroutine per timeout (unbounded growth on a long stall)."
     }
   ],
   "git": {
     "branch": "task/gap-014-qualification-outbox-followups",
     "pr_number": 277,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/277",
-    "pushed_at": "2026-12-21T10:14:49Z"
+    "pushed_at": "2026-12-21T10:52:43Z"
   },
   "review": {
     "reviewed_at": "2026-12-21T10:16:29Z",
