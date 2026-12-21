@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups review",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/321).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:28:01Z",
@@ -41,5 +40,12 @@
     "pr_number": 338,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/338",
     "pushed_at": "2026-12-21T13:28:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:31:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/338",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass; dist grep empty; merge state CLEAN. timedOut is cleared by markAuthReady, which every settled AuthTokenSync effect run calls (logout, login, refresh), so a stale flag cannot outlive the provider settling. returnTo.ts diff is comment-only. Three non-blocking follow-ups recorded."
   }
 }
