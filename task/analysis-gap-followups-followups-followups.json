@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from analysis-gap-followups-followups review",
+  "description": "Non-blocking finding from the review of task analysis-gap-followups-followups (PR #268, https://github.com/rohekood/tmf-ai-demo/pull/268).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/GAP_ANALYSIS.md",
+  "depends_on": [
+    "analysis-gap-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/analysis/GAP_ANALYSIS.md Q4 says 'see the decisions on GAP-006/009/028 tasks', but those tasks were removed from this board by PR #253 and now live on the tmf-gitops board. Point to the tmf-gitops board task ids (or only PR #253) so the reference resolves.",
+      "done": false
+    }
+  ]
+}
