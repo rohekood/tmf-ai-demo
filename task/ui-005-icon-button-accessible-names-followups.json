@@ -37,7 +37,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:30:17Z",
@@ -57,5 +57,11 @@
       "decision": "Axe fixes kept inside features/: contact-type, price-type and characteristic-type selects and the tax-exemption date input get id+htmlFor; section headings h3->h2 (CategoryPicker h4->h3) with the CSS selectors extended (h3 kept for other pages); contrast fixed locally with .form-submit (#4f46e5), .type-desc (#94a3b8) and .attachment-link (#818cf8).",
       "rationale": "No shared token or components/ change. Fixed also select-name on offering edit (PriceEditor) and SpecificationEditForm headings since they share the editors. CatalogEditForm and CategoryEditPage keep h3 section headings (not in scope, not smoke-tested). The party form's remaining unlabelled-by-htmlFor text inputs are named by placeholder and not flagged by axe, so left as is."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-005-icon-button-accessible-names-followups",
+    "pr_number": 308,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/308",
+    "pushed_at": "2026-12-21T12:30:38Z"
+  }
 }
