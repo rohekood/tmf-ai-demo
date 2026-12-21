@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lint, lint:classes, tsc -b, build, build-storybook pass; coverage gate ui 100%; no merge conflicts with origin/main. Smoke (stub Auth0, before/after vs main): one h1 per migrated page, no skipped levels, no console errors. Unification is justified: old page-header CSS was defined in index.css, PartyListPage.css, PartyDetailPage.css, CategoryEditPage.css (load-order dependent). Gradient/card removal makes party/customer detail match catalog pages; customer status now renders as a real badge (previously unstyled text). Follow-ups tracked in ui-component-page-header-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:36:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, yarn lint, yarn build (dist removed), coverage-gate ui (100%; first run had 1 load-related test failure, rerun green), validate_tasks.py (no violations), gh pr checks all pass, git merge-tree vs origin/main clean. Skimmed PageHeader and diff stat; compared before/after screenshots for customer detail, customer edit, offering detail. Lost indigo secondary buttons on party/customer detail now match neutral buttons on catalog pages (consistent); edit-form subtitle spacing ~16-20px tighter but still clear. Both acceptable as the filed follow-ups."
   }
 }
