@@ -1,7 +1,7 @@
 {
   "title": "Raise services/shopping-cart test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/shopping-cart measured 96.4% (testcontainers) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:09:07Z",
@@ -66,16 +65,10 @@
     "pushed_at": "2026-12-21T10:16:22Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T10:46:34Z",
+    "reviewed_at": "2026-12-21T10:54:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/279",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The cmd/server seam rename (rabbitmq.NewConsumer -> newConsumer) hides the q.cart.commands, q.cart.catalog.sync and q.cart.rpc.v2 consumers from pkg/rabbitmq TestDefinitionsMatchConsumerTopology. Its AST scanner only matches NewConsumer, NewConsumerWithConnection and newConsumerFunc, so it now finds 9 queues instead of 12 and fails (\"source scan found only 9 consumer queues; scanner is broken\") and no longer checks shopping-cart's queues against scripts/rabbitmq/definitions.json. This is a regression from the PR, not load flakiness (deterministic, reproduced in isolation). Fix: add \"newConsumer\" to the scanner name list in pkg/rabbitmq/definitions_guard_test.go (pkg is a shared area, note it), or name the seam so the scanner still matches. Then pkg's full test run must pass again.",
-        "file": "services/shopping-cart/cmd/server/main.go",
-        "line": 33
-      }
-    ],
-    "notes": "shopping-cart is 100.0% on every package (run alone; full gate go run exceeds 600s). gofmt, go vet, golangci-lint (shopping-cart), check-modules-standalone clean; no go.work.sum in diff. Blocking: pkg/rabbitmq guard test regressed (see comment). Non-blocking follow-ups filed in coverage-100-shopping-cart-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Round 1 blocker fixed: seam renamed newConsumerFunc; TestDefinitionsMatchConsumerTopology passes and its scanner now sees q.cart.catalog.sync, q.cart.commands, q.cart.rpc.v2 (11 literal queues + 2 dynamic, was 9 failing). shopping-cart 100.0% on all packages; check-modules-standalone clean; vet/gofmt clean; no go.work.sum in diff; range-diff vs round 1 shows only the rename commit. Non-blocking follow-ups remain in coverage-100-shopping-cart-followups."
   }
 }
