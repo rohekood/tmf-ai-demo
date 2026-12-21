@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from pkg-guard-resolve-const-queues review",
+  "description": "Non-blocking findings from the review of task pkg-guard-resolve-const-queues (PR #300, https://github.com/rohekood/tmf-ai-demo/pull/300).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "pkg-guard-resolve-const-queues"
+  ],
+  "checklist": [
+    {
+      "step": "Add scanner fixtures that call the consumer constructor INSIDE a `for _, q := range` body, an if/switch/type-switch init, a func param and a closure param, each shadowing a package-level const/var, asserting they stay dynamic (currently verified only by manual probe; the defineQ fixture calls outside the loop)",
+      "done": false
+    },
+    {
+      "step": "Add scanner fixtures for a package var written inside a closure, in an init() of another file, and via multi-value assign `q, err = f()`, asserting they stay dynamic (verified by probe only)",
+      "done": false
+    }
+  ]
+}

@@ -1,8 +1,7 @@
 {
   "title": "Fix main: guard scanner resolves const/var queue names",
   "description": "Main is red: TestDefinitionsMatchConsumerTopology fails with 'consumer call pocv/cmd/mock-billing/main.go|billingQueue has a non-literal queue argument'. #277's scanner (pkg/rabbitmq/definitions_guard_test.go) was trial-merged before #289 landed services/pocv/cmd/mock-billing/main.go, which passes the package-level const billingQueue (\"q.mock.billing\") to newConsumerFunc. Teach the scanner to resolve an identifier bound to a package-level string constant (or a never-reassigned string-literal var) of the same package, so such queues are checked against definitions.json like literals, instead of growing the allowlist.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [],
@@ -45,16 +44,10 @@
     "pushed_at": "2026-12-21T11:54:52Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T12:01:21Z",
+    "reviewed_at": "2026-12-21T12:08:25Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/300",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "markAssigned misses range-assign: `for _, rq = range xs` (RangeStmt with Tok ASSIGN, Key/Value) reassigns a package-level var but is not marked, so a mutable var is resolved as a fixed queue (confirmed: scanner returns the literal for such a var). Handle *ast.RangeStmt Key/Value when Tok != DEFINE and add a fixture.",
-        "file": "pkg/rabbitmq/definitions_guard_test.go",
-        "line": 169
-      }
-    ],
-    "notes": "Main fails as described; PR head merged with origin/main passes go test -race ./rabbitmq/ (one earlier run failed, two later passed, likely container flake; cause not captured). gofmt/vet/golangci-lint clean, pkg coverage 100%, diff limited to the test file and task file, detected set has q.pocv.rpc and q.mock.billing. Shadowing (local const/var/param) and cross-file assignment, multi-assign, &x are handled and tested. Only the range-assign gap blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Range-assign now marked as a write; exported vars never resolved. Probes on PR head merged with origin/main: package var written via range assign, via closure, via init() in another file, via multi-value return q, err = f(), all flagged dynamic; unwritten unexported var and const resolve. Local shadows (range :=, if-init, switch-init, type-switch-init, func param, closure param) are all flagged dynamic (Obj resolution). The worker's ':= range resolves as literal' claim is true only of the fixture's package-level defineQ used outside the loop; the fixture does not call the consumer inside a := range loop, so shadowing by range-define was verified by my probe, not by the committed test (follow-up). go test -race ./rabbitmq/ passes, pkg coverage 100%, gofmt/vet/golangci-lint clean, no go.work.sum in diff, board validator clean."
   }
 }
