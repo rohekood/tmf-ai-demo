@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests: BFF, shopping-cart, party-management 100% (-race, -p 2); e2e TestE2ESuite 7/7; gofmt/vet/golangci-lint/check-modules-standalone clean; UI coverage gate 100%, lint, lint:classes, build ok. No conflict with origin/task/gap-001-saga-id-mismatch-followups-followups (merge-tree clean). Qualification polling: the UI never calls GET /api/qualification/session (useQualificationSession is unused), and the BFF's own not-yet-ready poll (awaitQualificationResult) calls the RPC directly, so the 404 mapping does not affect it; qualify flow smoked with a mocked BFF (only POST /check). Non-blocking findings filed in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:05:46Z",
+    "verdict": "merge",
+    "notes": "Read full diff; grep confirms getQualificationSession/useQualificationSession have no UI callers (defined only in ordering/api.ts), so the 404 mapping cannot affect polling. Trial-merged with current origin/main in a throwaway worktree: clean merge; BFF, shopping-cart, party-management go test -race -count=1 -p 2 -cover all 100%; gofmt clean; check-modules-standalone ok; coverage-gate ui 100%. No go.work.sum change, no humanMergePaths in diff; board validator clean."
   }
 }
