@@ -157,8 +157,18 @@ func (p *pkgStrings) refersToPackageLevel(id *ast.Ident) bool {
 	return ok && p.specs[vs]
 }
 
-// markAssigned records package-level names that f assigns to or takes the
-// address of, which disqualifies a var from resolution.
+// markAssigned records package-level names that f writes, which disqualifies a
+// var from resolution. Every way Go writes a variable is covered or ruled out:
+//   - AssignStmt with any operator (=, +=, ...; also select-case receives);
+//   - IncDecStmt;
+//   - RangeStmt with = (not :=) as Key or Value;
+//   - &x, which is the only way x reaches a pointer-taking func (strings have
+//     no methods, so there is no pointer-receiver method value either);
+//   - pkg.Var = ... from another package: impossible for an unexported var, so
+//     resolve only treats unexported vars as resolvable (exported vars are
+//     never resolved; consts are immutable and always resolve).
+//
+// Writes in _test.go files are out of scope: those files are not scanned.
 func (p *pkgStrings) markAssigned(f *ast.File) {
 	mark := func(e ast.Expr) {
 		if id, ok := e.(*ast.Ident); ok && p.refersToPackageLevel(id) {
@@ -172,6 +182,11 @@ func (p *pkgStrings) markAssigned(f *ast.File) {
 				for _, l := range x.Lhs {
 					mark(l)
 				}
+			}
+		case *ast.RangeStmt:
+			if x.Tok != token.DEFINE {
+				mark(x.Key)
+				mark(x.Value)
 			}
 		case *ast.IncDecStmt:
 			mark(x.X)
@@ -192,7 +207,10 @@ func (p *pkgStrings) resolve(arg ast.Expr) (string, bool) {
 		return "", false
 	}
 	q, ok := p.values[id.Name]
-	if !ok || (p.vars[id.Name] && p.assigned[id.Name]) {
+	if !ok {
+		return "", false
+	}
+	if p.vars[id.Name] && (p.assigned[id.Name] || ast.IsExported(id.Name)) {
 		return "", false
 	}
 	return q, true
@@ -203,8 +221,8 @@ func (p *pkgStrings) resolve(arg ast.Expr) (string, bool) {
 // NewConsumerWithConnection, the newConsumerFunc wrapper, or any package-level
 // var aliasing rabbitmq.NewConsumer(WithConnection) in the same package.
 // A queue argument that is an identifier bound to a package-level string const
-// (or a never-reassigned string-literal var) of the same package counts as a
-// literal. Calls whose queue argument is otherwise not a literal are returned as
+// (or a never-written, unexported string-literal var) of the same package counts
+// as a literal. Calls whose queue argument is otherwise not a literal are returned as
 // "<relative path>|<expression>" keys in dynamic.
 func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []string) {
 	t.Helper()
@@ -359,6 +377,12 @@ var (
 	changedQ  = "q.res.changed"
 	addressQ  = "q.res.address"
 	computedQ = prefix + "x"
+	rangeQ    = "q.res.range"
+	rangeKQ   = "q.res.rangekey"
+	incQ      = "q.res.inc"
+	opQ       = "q.res.op"
+	ExportedQ = "q.res.exported"
+	defineQ   = "q.res.define"
 )
 
 const prefix = "q."
@@ -375,7 +399,24 @@ func run() {
 	newConsumerFunc("u", "x", computedQ)
 	newConsumerFunc("u", "x", unknownQ)
 	newConsumerFunc("u", "x", other)
+	newConsumerFunc("u", "x", rangeQ)
+	newConsumerFunc("u", "x", rangeKQ)
+	newConsumerFunc("u", "x", incQ)
+	newConsumerFunc("u", "x", opQ)
+	newConsumerFunc("u", "x", ExportedQ)
+	newConsumerFunc("u", "x", defineQ)
 	_ = &addressQ
+	for _, rangeQ = range []string{"a"} {
+	}
+	for rangeKQ = range []string{"a"} {
+	}
+	for _, defineQ := range []string{"a"} {
+		_ = defineQ
+	}
+	for range []string{"a"} {
+	}
+	incQ++
+	opQ += "x"
 }
 
 func shadowed() {
@@ -386,11 +427,11 @@ func shadowed() {
 }
 `)
 	lits, dyn := consumerQueuesInSource(t, root)
-	want := []string{"q.direct", "q.func", "q.res.const", "q.res.var", "q.seam.literal"}
+	want := []string{"q.direct", "q.func", "q.res.const", "q.res.define", "q.res.var", "q.seam.literal"}
 	if strings.Join(lits, ",") != strings.Join(want, ",") {
 		t.Errorf("literals = %v, want %v", lits, want)
 	}
-	wantDyn := []string{"res/b.go|addressQ", "res/b.go|changedQ", "res/b.go|computedQ", "res/b.go|constQ", "res/b.go|local", "res/b.go|other", "res/b.go|unknownQ", "svc/use.go|cfg.Q"}
+	wantDyn := []string{"res/b.go|ExportedQ", "res/b.go|addressQ", "res/b.go|changedQ", "res/b.go|computedQ", "res/b.go|constQ", "res/b.go|incQ", "res/b.go|local", "res/b.go|opQ", "res/b.go|other", "res/b.go|rangeKQ", "res/b.go|rangeQ", "res/b.go|unknownQ", "svc/use.go|cfg.Q"}
 	if strings.Join(dyn, ",") != strings.Join(wantDyn, ",") {
 		t.Errorf("dynamic = %v, want %v", dyn, wantDyn)
 	}
