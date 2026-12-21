@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build and build-storybook pass. Removed selectors (.category-header, .customer-onboard-page, indigo .page-actions .btn-secondary) have no remaining users. Smoke (stub Auth0, /api stubbed): header-to-card gap 24px on catalog, customer onboard, offering, spec and category forms; category list 32px with PageHeader; party detail Edit neutral next to Delete, legible. Cosmetic nit, not tracked: on CategoryEditPage the back-link wrapper's mb-4 plus the new 1.5rem gap makes the back link to title gap about 24px larger than before."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:44:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage-gate ui (100%), yarn lint, lint:classes, build (pass); board validator clean; merge-tree against origin/main clean. Skimmed full diff; grep confirms .category-header, .customer-onboard-page and indigo .page-actions .btn-secondary have no remaining users; .form-page applied on six form pages. Decisions recorded; cosmetic CategoryEditPage back-link nit is non-blocking."
   }
 }
