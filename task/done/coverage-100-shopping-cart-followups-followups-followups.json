@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs annotations verified against code (AddItemUseCase, CartRepository.AddItem, cart_repo.go, outbox_model.go gone; HandleUpdatePrice/UpdatePriceUseCase/EvtCartSessionPriced remain). No bare PENDING/PUBLISHED literals left in shopping-cart non-test code except the gorm tag, guarded by the reflection test. Shopping-cart tests -race 100% with DB tests run; gofmt/vet/golangci-lint/standalone-modules pass; no go.work.sum in diff. Non-blocking: test files still use bare literals (intentional pins)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:16:57Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main: shopping-cart go test -race -cover all packages 100% (DB tests ran), check-modules-standalone passes; no go.work.sum or humanMergePaths in diff; board validator run; docs annotations and reflection test on gorm default tag checked."
   }
 }
