@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Fixture test 12/12, drift script OK (8 Dockerfiles at 1.26.7 >= go.work 1.26.2), check-modules-standalone OK, shopping-cart image built with golang:1.26.7 and its tag removed. Dependabot ignore with dependency-name + update-types parses and has the valid structure on all 7 entries. No go.work.sum or humanMergePaths in the diff. Minimum/patch split is documented in the script header, README 'Go toolchain patch bumps', dependabot comments and the decisions. CI wiring item moved to gap-032-drift-check-ci-wiring (human merge). No non-blocking findings beyond that."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:22:55Z",
+    "verdict": "merge",
+    "notes": "Read the full diff. Trial-merged with current origin/main in a throwaway worktree (clean): fixture test 12/12 passed, drift script OK (8 Dockerfiles 1.26.7 >= go.work 1.26.2), check-modules-standalone.sh OK. Diff has no go.work.sum and no humanMergePaths (.github/dependabot.yml is not one). Dependabot ignore limited to golang minor/major. CI-wiring item moved to gap-032-drift-check-ci-wiring. Board validator: no violations."
   }
 }
