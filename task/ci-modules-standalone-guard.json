@@ -1,0 +1,24 @@
+{
+  "title": "Wire scripts/check-modules-standalone.sh into CI and harness checks",
+  "description": "scripts/check-modules-standalone.sh (added by bff-go-mod-tidy) runs `GOWORK=off go mod tidy -diff` and `GOWORK=off go build ./...` for every go.work module, catching modules that only build in workspace mode (the Dependabot regression that broke the bff Docker build). Add it to the CI workflows in .github/workflows (pull requests touching go.mod/go.sum or pkg/) and add the check {\"name\":\"modules-standalone\",\"run\":\"scripts/check-modules-standalone.sh\",\"blocking\":true} to .claude/harness.json. Both paths are humanMergePaths: a human merges the PR.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows/, .claude/harness.json",
+  "depends_on": [
+    "bff-go-mod-tidy"
+  ],
+  "checklist": [
+    {
+      "step": "CI job runs scripts/check-modules-standalone.sh on PRs touching go.mod, go.sum, go.work or pkg/",
+      "done": false
+    },
+    {
+      "step": "harness.json checks include modules-standalone",
+      "done": false
+    },
+    {
+      "step": "CI runs green on the PR",
+      "done": false
+    }
+  ]
+}
