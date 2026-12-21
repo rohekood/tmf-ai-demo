@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified items 1,2,4 and the Q1-Q4 answers on main; leak facts remain in GAP-045; validator clean. Non-blocking: section 7 stale, tracked in analysis-gap-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:51:20Z",
+    "verdict": "merge",
+    "notes": "Docs/board only. Read diff (one paragraph removed from GAP_ANALYSIS s1; leak facts remain in GAP-045). Spot-checked GAP-015 non-test golang-migrate detail and GAP-045 present on branch. Board validator clean (119 files). merge-tree against origin/main clean. Follow-up task for stale section 7 exists."
   }
 }
