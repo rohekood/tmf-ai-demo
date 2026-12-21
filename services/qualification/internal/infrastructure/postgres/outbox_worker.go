@@ -229,9 +229,10 @@ func (w *OutboxWorker) warnIfLeaseLost(res sql.Result, id, op string) {
 // call is abandoned (it may still complete later; the row is then redelivered,
 // which is safe because consumers are idempotent) and the error wraps
 // errPublishAbandoned; if the parent ctx was cancelled instead (shutdown) it
-// wraps errPublishInterrupted, which is logged as a shutdown, not a stall. The call stays counted in w.inFlightPublishes until it returns,
-// so no further batch is claimed meanwhile; ProcessBatch also stops its own
-// batch, so only this one call (and goroutine) is outstanding.
+// wraps errPublishInterrupted, which is logged as a shutdown, not a stall.
+// The call stays counted in w.inFlightPublishes until it returns, so no
+// further batch is claimed meanwhile; ProcessBatch also stops its own batch,
+// so only this one call (and goroutine) is outstanding.
 func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error {
 	pubCtx, cancel := context.WithTimeout(publishContext(ctx, e.Headers), w.publishTimeout)
 	defer cancel()
