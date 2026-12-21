@@ -136,7 +136,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                 <div className="sidebar-nav-section" role="group" aria-labelledby={collapsed ? undefined : "sidebar-section-ordering"} aria-label={collapsed ? "Ordering" : undefined}>
                     {!collapsed && <div id="sidebar-section-ordering" className="sidebar-nav-title">Ordering</div>}
                     <NavItem
-                                onNavigate={onClose}
+                        onNavigate={onClose}
                         to="/order/qualify"
                         icon={<MapPin size={20} />}
                         label={collapsed ? "" : "Check Availability"}
@@ -144,7 +144,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                     />
                     {isAuthenticated && (
                         <NavItem
-                                onNavigate={onClose}
+                            onNavigate={onClose}
                             to="/order/cart"
                             icon={<ShoppingBag size={20} />}
                             label={collapsed ? "" : "Shopping Cart"}
@@ -158,7 +158,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                     <div className="sidebar-nav-section" role="group" aria-labelledby={collapsed ? undefined : "sidebar-section-developer"} aria-label={collapsed ? "Developer" : undefined}>
                         {!collapsed && <div id="sidebar-section-developer" className="sidebar-nav-title">Developer</div>}
                         <NavItem
-                                onNavigate={onClose}
+                            onNavigate={onClose}
                             to="/debug"
                             icon={<Bug size={20} />}
                             label={collapsed ? "" : "Debug Console"}
