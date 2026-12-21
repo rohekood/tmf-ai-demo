@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:19:17Z",
@@ -27,5 +27,11 @@
       "decision": "Update audit is tested with a direct UPDATE in a user-carrying transaction; insert and delete go through the repository.",
       "rationale": "The repository has no per-row child update path (patch replaces sub-resources by delete+insert), so a repository update would not exercise U on child tables."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-customer-management-followups",
+    "pr_number": 333,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/333",
+    "pushed_at": "2026-12-21T13:19:33Z"
+  }
 }
