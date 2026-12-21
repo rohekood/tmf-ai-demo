@@ -127,6 +127,8 @@ If a downstream service accepts a command but crashes before sending a reply, th
 *   **Database**: PostgreSQL 16+ (GORM for queries; schema owned by golang-migrate)
     *   The SQL in `internal/infrastructure/postgres/migrations/` is embedded in the binary (`go:embed`) and applied at startup by `app.Run` (`DATABASE_URL` must be a `postgres://` URL). `gorm.AutoMigrate` is not used.
     *   Existing databases created by the former AutoMigrate are adopted automatically: migrations 000001, 000003 and 000004 are idempotent over the tables AutoMigrate made, 000002 adds the audit schema and trigger.
+    *   Down migrations are best-effort and explicit: a down file exists for every version, reversible ones (000002 trigger, 000004 column types, 000005 foreign key) undo the change, and the destructive ones (000001 would drop the tables, 000003 cannot restore per-cart uniqueness once a cart has several sagas) raise `irreversible` and change nothing. Restore from a backup instead. The service only ever runs Up.
+    *   000005 adds the `saga_aliases.saga_id` foreign key that only fresh databases had, deleting orphan aliases (their saga is gone, so they already resolved to nothing). Remaining known difference between fresh and adopted databases: `varchar(50)`/SQL timestamp defaults vs gorm `text`; constraints and indexes are identical (tested).
     *   Dirty state: if a migration fails half-way, `schema_migrations.dirty` is set and the service refuses to start (`Dirty database version N`). Repair the schema by hand, then `migrate force N-1` (or `UPDATE schema_migrations SET dirty=false, version=N-1`) and restart.
 *   **Broker**: RabbitMQ (AMQP 0.9.1)
 *   **Serialization**: JSON
