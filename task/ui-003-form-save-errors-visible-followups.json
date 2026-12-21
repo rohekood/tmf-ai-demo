@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-003-form-save-errors-visible review",
+  "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible (PR #286, https://github.com/rohekood/tmf-ai-demo/pull/286).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "ui-003-form-save-errors-visible"
+  ],
+  "checklist": [
+    {
+      "step": "UI: saveErrorMessage must not show non-text bodies. A proxy error page (nginx 502/504 HTML, seen in smoke) is displayed raw in the alert; fall back to the generic message when a string body looks like HTML or is overlong (add tests)",
+      "done": false
+    },
+    {
+      "step": "BFF: stop returning err.Error() from CallRPC to clients in services/demo-ui/bff/internal/transport/http/*_handlers.go (http.Error(w, \"Failed to ...: \"+err.Error(), 500)); log it with slog (already done) and return a sanitised message or JSON {error} (rpc/AMQP/timeout strings such as 'context deadline exceeded' or 'failed to publish request: ...' now reach users, which the new UI alert displays)",
+      "done": false
+    },
+    {
+      "step": "Consider extending saveErrorMessage to CatalogEditForm (still shows err.message) and the remaining forms so every save error uses one wording path",
+      "done": false
+    }
+  ]
+}
