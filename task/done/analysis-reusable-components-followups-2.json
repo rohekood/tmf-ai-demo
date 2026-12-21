@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "D1-D4 extracted claims verified (PRs merged, greps 0 on main); D5-D7, D9 still present. Three non-blocking findings tracked in analysis-reusable-components-followups-2-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:55:00Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (docs-only plus task files). git grep status-badge and loading-state in demo-ui/ui/src .tsx on origin/main return nothing, confirming the extracted claims; StatusBadge component exists. Board validator: 121 files, no violations. PR mergeable, trial merge with current origin/main is clean. Follow-up task filed for non-blocking notes."
   }
 }
