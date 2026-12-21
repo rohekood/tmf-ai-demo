@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:14:25Z",
@@ -41,5 +41,11 @@
       "decision": "Added features/debug/focusMessage.ts (findMessageElement, CSS.escape) used by both MessageFeed and DebugConsolePage.",
       "rationale": "One shared helper rather than two copies of the escape call."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups-followups",
+    "pr_number": 360,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/360",
+    "pushed_at": "2026-12-21T14:15:44Z"
+  }
 }
