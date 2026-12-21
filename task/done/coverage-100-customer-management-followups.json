@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from coverage-100-customer-management review",
+  "description": "Non-blocking findings from the review of PR #276 (https://github.com/rohekood/tmf-ai-demo/pull/276), parent task coverage-100-customer-management. Items for services/party-management were split into task party-management-listener-closed-channel.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/customer-management",
+  "depends_on": [
+    "coverage-100-customer-management"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management run(): when listener.Start returns an error (e.g. 'command delivery channel closed') the process only cancels workerCtx and logs; it waits on the parent ctx so it never exits (party-management calls stop() and exits). Recovery relies on the liveness probe seeing conn.IsClosed. A channel-only closure (queue deleted, consumer cancelled) with the connection open keeps /health UP with a dead listener. Make run() return the error (exit non-zero, logged) when the listener stops, and test it.",
+      "done": true
+    },
+    {
+      "step": "During the smoke run the 'listener stopped' / 'Stopping Outbox Worker' log lines were missing from compose logs in 2 of 3 forced-disconnect trials, although the goroutines had exited (SIGQUIT dump). Investigate whether the log is lost (stdout under podman) or the exit path differs, and ensure the listener stop is always logged.",
+      "done": true
+    },
+    {
+      "step": "CustomerRepository.UpdateCustomer (domain.Repository) has no production caller: the update handler uses PatchCustomer. Remove the method and interface entry, or document it, since it now silently upserts a missing customer.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:14:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 4 (party-management closed-channel check, closing the party RPC client) moved to new task party-management-listener-closed-channel (depends_on coverage-100-party-management); removed from this task's scope.",
+      "rationale": "PR #278 (coverage-100-party-management) is in rework and edits the same cmd/server and listener files; doing them here would conflict. Rejected: doing them here and rebasing later."
+    },
+    {
+      "timestamp": "2026-12-21T11:14:48Z",
+      "recorded_by": "task-worker",
+      "decision": "run() now selects on ctx.Done and a buffered listener-error channel; on a listener error it logs 'listener stopped', shuts down (health server, workers) and returns 'listener stopped: <err>', so main logs it and exits 1. It also waits for the outbox worker goroutine to finish before returning.",
+      "rationale": "Waiting for the outbox goroutine guarantees its 'Stopping Outbox Worker' line is written before main exits (an exiting process would cut the goroutine off). Rejected: calling os.Exit inside the listener goroutine (skips deferred cleanup, untestable). A channel-only closure with an open connection is covered the same way, since Start returns on the closed delivery channel."
+    },
+    {
+      "timestamp": "2026-12-21T11:14:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Root cause of the missing 'listener stopped'/'Stopping Outbox Worker' lines: not log loss. Reproduced on origin/main under compose: the first forced disconnect logged both lines; later trials logged nothing because the listener was already dead and the old process never exited or restarted, so the later connection kills hit other connections (party RPC client, RPC consumer), not the listener. Stdout capture under podman is fine (3/3 lines present in trial 1).",
+      "rationale": "Evidence-based: log lines compared between old build (one-shot, stays up with a dead listener) and the fix (3/3 trials log the stop, exit 1, restart). Rejected: stdout buffering (slog writes unbuffered to os.Stdout) and goroutine cut-off (the process did not exit in the old code)."
+    },
+    {
+      "timestamp": "2026-12-21T11:14:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed CustomerRepository.UpdateCustomer, its helper updateSubResources, the domain.Repository entry, the test mock method and their tests (rather than documenting them).",
+      "rationale": "No production caller (update handler uses PatchCustomer) and it silently upserted a missing customer; updateSubResources was only used by it. Dead code removal keeps coverage at 100% without tests for unused paths. Rejected: documenting it, since it invites misuse."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups",
+    "pr_number": 292,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/292",
+    "pushed_at": "2026-12-21T11:15:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:24:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/292",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% all packages; -race cmd/server, gofmt, vet, golangci-lint, check-modules-standalone, TestDefinitions pass. Smoke under compose: forced listener-connection close logs 'listener stopped', 'Stopping Outbox Worker', 'service exited with error', exit 1, restarted; docker compose stop exits 0 with no error line. Non-blocking findings tracked in coverage-100-customer-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:47:06Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main c88c964 in a throwaway worktree (clean merge): customer-management go test -cover ./... 100% in all packages (run with -p 1; parallel packages hit RabbitMQ/postgres container startup timeouts from host load, not code); pkg TestDefinitions passes; board validator: 167 files no violations (depends_on on done/coverage-100-party-management resolves). Skimmed full diff: run() returns listener error, waits for outbox goroutine; UpdateCustomer/updateSubResources removed with no remaining callers; no go.work.sum in diff. Unbounded outbox wait: before this PR the goroutine was not awaited and the process just exited, so this newly allows shutdown to wait on a publish stalled in a TCP write until k8s SIGKILL after the grace period; judged non-blocking (rare, outcome same as kill, outbox is at-least-once) and tracked in coverage-100-customer-management-followups-followups. Double-close ERROR on clean stop is cosmetic, also tracked."
+  }
+}

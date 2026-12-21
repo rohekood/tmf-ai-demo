@@ -1,0 +1,32 @@
+{
+  "title": "party-management listener: closed delivery channel and RPC client shutdown",
+  "description": "Split out of coverage-100-customer-management-followups (items 3 and 4), because PR #278 (coverage-100-party-management) touches the same cmd/server and listener files. Smoke on the customer-management review showed the party-management listener busy-looping on a closed delivery channel after the broker dropped its connection: a flood of 'unknown routing key' with an empty key and 'failed to nack: delivery not initialized'. customer-management Listener.Start already returns an error on a closed channel (d, ok := <-msgs) and its run() exits non-zero so the orchestrator restarts the process; party-management should behave the same. Start after PR #278 is merged.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management",
+  "depends_on": [
+    "coverage-100-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "party-management Listener.Start returns an error (and stops dispatching) when the command delivery channel closes, using the (d, ok := <-msgs) check as in customer-management; a test proves no busy loop and no empty-routing-key dispatch",
+      "done": false
+    },
+    {
+      "step": "cmd/server run() returns that listener error (process exits non-zero, logged) instead of waiting on the parent context, and the stop is logged before the process exits; tested",
+      "done": false
+    },
+    {
+      "step": "The party RPC client created in cmd/server run (rabbitmq.NewRPCClient) is closed on shutdown (defer client.Close()) and this is covered in the run tests",
+      "done": false
+    },
+    {
+      "step": "Coverage stays 100% for services/party-management; gofmt, vet, golangci-lint and scripts/check-modules-standalone.sh pass",
+      "done": false
+    },
+    {
+      "step": "Smoke under compose: close the service's broker connection via the management API and show it exits non-zero with the stop logged and is restarted",
+      "done": false
+    }
+  ]
+}

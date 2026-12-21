@@ -276,7 +276,6 @@ func (c *CustomerInteraction) BeforeCreate(tx *gorm.DB) error {
 type Repository interface {
 	CreateCustomer(ctx context.Context, c *Customer) error
 	GetCustomer(ctx context.Context, id string) (*Customer, error)
-	UpdateCustomer(ctx context.Context, c *Customer) error
 	PatchCustomer(ctx context.Context, id string, updates map[string]any) error
 	DeleteCustomer(ctx context.Context, id string) error
 	SearchCustomers(ctx context.Context, criteria map[string]any) ([]Customer, error)

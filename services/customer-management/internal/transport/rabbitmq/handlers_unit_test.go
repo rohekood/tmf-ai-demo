@@ -26,10 +26,6 @@ func (m *MockRepository) GetCustomer(ctx context.Context, id string) (*domain.Cu
 	}
 	return args.Get(0).(*domain.Customer), args.Error(1)
 }
-func (m *MockRepository) UpdateCustomer(ctx context.Context, c *domain.Customer) error {
-	args := m.Called(ctx, c)
-	return args.Error(0)
-}
 func (m *MockRepository) PatchCustomer(ctx context.Context, id string, updates map[string]any) error {
 	args := m.Called(ctx, id, updates)
 	return args.Error(0)
