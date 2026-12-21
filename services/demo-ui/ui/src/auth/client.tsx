@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
 import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReason } from './context';
 import { getRuntimeConfig } from '../config/runtime';
+import { LocalAuthProvider } from './LocalAuthProvider';
 
 const isSecureOrigin = () => {
   const host = window.location.hostname;
@@ -37,6 +38,12 @@ function AuthBridge({ children }: { children: ReactNode }) {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  // DEV ONLY. The condition is written inline on purpose: Vite replaces import.meta.env with
+  // literals, so in a production build (or with the flag off) this branch and everything it
+  // imports is dead code and is removed from the bundle. A shared helper would not be folded.
+  // Not part of the runtime config (editable in the browser); see devAuth.ts.
+  if (import.meta.env.VITE_DEV_LOCAL_AUTH === 'true' && import.meta.env.MODE !== 'production') return <LocalAuthProvider>{children}</LocalAuthProvider>;
+
   const cfg = getRuntimeConfig();
   const domain = cfg.auth0Domain;
   const clientId = cfg.auth0ClientId;

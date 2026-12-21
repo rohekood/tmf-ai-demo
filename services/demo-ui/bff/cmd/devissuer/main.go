@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,6 +37,16 @@ func env(getenv func(string) string, key, fallback string) string {
 	return fallback
 }
 
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // run serves the issuer until ctx is cancelled. getenv is os.Getenv in main.
 func run(ctx context.Context, getenv func(string) string) error {
 	iss, err := devissuer.New(devissuer.Config{
@@ -43,6 +54,8 @@ func run(ctx context.Context, getenv func(string) string) error {
 		Audience:      env(getenv, "ISSUER_AUDIENCE", "http://localhost/api"),
 		RolesClaimKey: getenv("ROLES_CLAIM_KEY"),
 		EmailClaimKey: getenv("EMAIL_CLAIM_KEY"),
+		// Comma-separated exact origins allowed to call /token from a browser (SPA dev login).
+		AllowedOrigins: splitList(getenv("ISSUER_CORS_ORIGINS")),
 	})
 	if err != nil {
 		return err

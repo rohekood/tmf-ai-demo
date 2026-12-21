@@ -111,6 +111,30 @@ services:
       - ISSUER_URL=http://token-issuer:9000/
       - ISSUER_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
       - EMAIL_CLAIM_KEY=https://tmf.rohekood.com/email
+      # Exact browser origins allowed to call /token (the dev UI below).
+      - ISSUER_CORS_ORIGINS=${DEV_UI_ORIGIN:-http://localhost:8088}
+
+  # DEV/TEST ONLY (profile dev-auth): the demo UI built with the local-issuer login (role
+  # picker, build-time flag, see ui/src/auth/devAuth.ts). The regular demo-ui image never
+  # contains it. Published on 127.0.0.1 only; browse http://localhost:8088.
+  demo-ui-dev:
+    profiles: ["dev-auth"]
+    build:
+      context: ./services/demo-ui/ui
+      dockerfile: Dockerfile
+      args:
+        DEV_LOCAL_AUTH: "true"
+        DEV_AUTH_ISSUER_URL: ${DEV_AUTH_ISSUER_URL:-http://localhost:9000}
+    environment:
+      API_URL: ""
+      BFF_HOST: bff
+    container_name: tmf-demo-ui-dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEV_UI_PORT:-8088}:80"
+    depends_on:
+      - bff
+      - token-issuer
 
   customer-management:
     build:

@@ -81,3 +81,13 @@ func TestMain_Runs(t *testing.T) {
 		t.Errorf("unexpected fatalf %q", got)
 	}
 }
+
+func TestSplitList(t *testing.T) {
+	got := splitList(" http://a , ,http://b")
+	if len(got) != 2 || got[0] != "http://a" || got[1] != "http://b" {
+		t.Errorf("splitList = %v", got)
+	}
+	if splitList("") != nil {
+		t.Error("empty must give nil")
+	}
+}

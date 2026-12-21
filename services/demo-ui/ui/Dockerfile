@@ -12,8 +12,14 @@ COPY . .
 
 RUN yarn install --immutable
 
-# Build for production
-RUN yarn build
+# Build for production. DEV_LOCAL_AUTH=true (only the dev-auth compose service sets it) builds
+# the dev-only local login (role picker + local token issuer) in "devauth" mode instead; the
+# default build never contains it. See docs/LOCAL_TOKEN_ISSUER.md.
+ARG DEV_LOCAL_AUTH=false
+ARG DEV_AUTH_ISSUER_URL=http://localhost:9000
+RUN if [ "$DEV_LOCAL_AUTH" = "true" ]; then \
+      VITE_DEV_LOCAL_AUTH=true VITE_DEV_AUTH_ISSUER_URL="$DEV_AUTH_ISSUER_URL" yarn vite build --mode devauth; \
+    else yarn build; fi
 
 # Stage 2: Serve with Nginx
 FROM nginx:stable

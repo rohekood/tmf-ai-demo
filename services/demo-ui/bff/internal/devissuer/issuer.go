@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -42,6 +43,9 @@ type Config struct {
 	Audience      string // default "aud"; must equal the BFF's AUTH0_AUDIENCE
 	RolesClaimKey string // defaults to DefaultRolesClaimKey
 	EmailClaimKey string // defaults to DefaultEmailClaimKey
+	// AllowedOrigins are the exact browser origins (e.g. http://localhost:5173) that
+	// may call the issuer cross-origin (the SPA dev login). Empty = no CORS headers.
+	AllowedOrigins []string
 }
 
 // Issuer signs tokens and serves discovery and JWKS.
@@ -94,7 +98,29 @@ func (i *Issuer) Handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/openid-configuration", i.discovery)
 	mux.HandleFunc("GET /.well-known/jwks.json", i.jwks)
 	mux.HandleFunc("POST /token", i.token)
-	return mux
+	return i.cors(mux)
+}
+
+// cors answers browser calls from the configured origins only (exact match, never
+// "*"): the issuer signs for anyone, so a random web page must not be able to
+// drive it from the developer's browser.
+func (i *Issuer) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && slices.Contains(i.cfg.AllowedOrigins, origin) {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Add("Vary", "Origin")
+			if r.Method == http.MethodOptions {
+				h.Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+				h.Set("Access-Control-Allow-Headers", "Content-Type")
+				h.Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
