@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Pkg rabbitmq 100% under -race; BFF and qualification tests pass; fmt/vet/lint/standalone clean; no go.work.sum in diff. Verified against origin/main in a scratch copy: the flipped Close assertion fails there and the logger test does not compile (no WithLogger). No service caller checks RPCClient.Close() errors (all discard with _ =). Merge-tree with PR #357 branch is conflict-free. ConcurrentP99 flake is pre-existing, filed as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:26:05Z",
+    "verdict": "merge",
+    "notes": "Read rpc.go diff (WithLogger, nil-guarded; warn on non-nil closeErr; Close ignores amqp.ErrClosed). Trial-merged with current origin/main in a throwaway worktree: pkg/rabbitmq -race -cover 100.0% pass; BFF and qualification go test -p 2 pass; check-modules-standalone.sh clean. Diff has no go.work.sum and no humanMergePaths; board validator clean."
   }
 }
