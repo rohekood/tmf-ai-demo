@@ -4,6 +4,7 @@ import { useCategories } from '../api';
 import type { Category } from '../types';
 import { IconButton } from '../../../design-system/components/common/IconButton';
 import './CategoryPicker.css';
+import { StatusBadge } from '../../../components/StatusBadge/StatusBadge';
 
 interface CategoryPickerProps {
     selectedIds: string[];
@@ -117,9 +118,7 @@ export default function CategoryPicker({
                                     <strong>{cat.name}</strong>
                                 </div>
                                 <div className="category-status">
-                                    <span className={`status-badge status-${cat.lifecycleStatus.toLowerCase()}`}>
-                                        {cat.lifecycleStatus}
-                                    </span>
+                                    <StatusBadge status={cat.lifecycleStatus} />
                                 </div>
                                 <div className="category-actions">
                                     <IconButton

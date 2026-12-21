@@ -28,34 +28,6 @@
     overflow: hidden;
 }
 
-.type-badge {
-    padding: 0.25rem 0.5rem;
-    border-radius: 4px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-}
-
-.type-badge.command {
-    background: rgba(59, 130, 246, 0.2);
-    color: #60a5fa;
-}
-
-.type-badge.event {
-    background: rgba(245, 158, 11, 0.2);
-    color: #fbbf24;
-}
-
-.type-badge.query {
-    background: rgba(16, 185, 129, 0.2);
-    color: #34d399;
-}
-
-.type-badge.unknown {
-    background: rgba(100, 116, 139, 0.2);
-    color: #94a3b8;
-}
-
 .detail-topic {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.875rem;

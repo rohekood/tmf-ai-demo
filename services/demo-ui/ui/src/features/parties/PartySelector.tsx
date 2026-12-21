@@ -14,6 +14,7 @@ import { getPartyDisplayName, isIndividual } from './types';
 import type { PartyUnion } from './types';
 import './PartyFormPage.css'; // Reusing styles, might need specific selector styles?
 import './PartyListPage.css'; // Reusing list styles for table
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 interface PartySelectorProps {
     selectedPartyId?: string;
@@ -39,10 +40,10 @@ export default function PartySelector({ selectedPartyId, onSelect }: PartySelect
                 id: 'type',
                 header: 'Type',
                 cell: (info) => (
-                    <div className={`party-type-badge ${info.getValue().toLowerCase()}`}>
+                    <StatusBadge status={info.getValue()}>
                         {info.getValue() === 'Individual' ? <User size={14} /> : <Building2 size={14} />}
                         {info.getValue()}
-                    </div>
+                    </StatusBadge>
                 ),
                 size: 140,
             }),

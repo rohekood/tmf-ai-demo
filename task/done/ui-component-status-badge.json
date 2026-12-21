@@ -1,0 +1,89 @@
+{
+  "title": "Extract a shared StatusBadge for status/type/count chips",
+  "description": "status-badge appears in 14 lines / 13 `.tsx` files (30 lines / 18 files counting 5 `.css` files; `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e status-badge src`) and is styled by three independent, differently coloured CSS definitions (SpecificationListPage.css:31-44, PartyDetailPage.css:96-130, CategoryPicker.css:207); party-type-badge, type-badge, bundle-badge and count-badge are further variants (REUSABLE_COMPONENTS.md D2). Recommendation: `<StatusBadge status tone? />` with a central status-to-tone map, using the .badge tokens in index.css:432-448.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D2. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-app-shell"
+  ],
+  "checklist": [
+    {
+      "step": "StatusBadge created with a documented tone map; case handling is uniform (no per-call toLowerCase)",
+      "done": true
+    },
+    {
+      "step": "All status-badge, party-type-badge, type-badge call sites migrated; the three duplicate CSS definitions removed",
+      "done": true
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": true
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": true
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "StatusBadge renders the shared .badge/.badge-<tone> tokens from index.css (added .badge-info); tone map lives in components/StatusBadge/tones.ts (react-refresh lint forbids non-component exports); lookup lowercases once.",
+      "rationale": "Task says to use the .badge tokens. Rejected per-variant CSS to preserve exact colours: the old rules were global, mutually conflicting (three .status-badge definitions with different colours/shapes, cascade dependent on page load order), so there was no single 'identical' appearance to keep."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Visual change: all status/type chips are now pill-shaped with one palette per tone (draft/inactive neutral, initialized/prospecting/suspended warning, active/validated success, retired/deleted danger, individual primary, organization/command info, event warning, query success). Party list status previously had no styling due to un-lowercased class; now toned. Uppercase prop keeps message-type chips uppercase.",
+      "rationale": "Unifying the three divergent definitions is the purpose of the task."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyListPage's type chip was a <button> with no handler (aria-label 'Filter by X'); replaced by a non-interactive badge, and its test now asserts the badge text/tone.",
+      "rationale": "A button that does nothing is misleading to assistive tech; rejected keeping the button wrapper."
+    },
+    {
+      "timestamp": "2026-12-20T23:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "count-badge, bundle-badge and char-type-badge left as-is.",
+      "rationale": "Not in the checklist scope (status/party-type/type call sites); they are separate chip kinds with a single CSS definition each and no duplication to remove."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge",
+    "pr_number": 246,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/246",
+    "pushed_at": "2026-12-20T23:59:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:00:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/246",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, lint:classes, build, build-storybook, coverage-gate ui (100%) pass. Recount: no status-badge/party-type-badge/type-badge in non-test source (only char-type-badge, justified). Tone map semantics checked per status against old CSS: none changed meaning (inactive on party list red->neutral is the only downgrade, matches party detail's old grey). The removed party-list <button> had no handler since its introduction. Tests retargeted, not weakened. Smoke: Auth0 bypassed without code changes by seeding the SDK localStorage cache in a preview build with VITE_AUTH0_* set, stubbing /api; customers, parties, catalog specifications, offerings screenshots reviewed, no console errors."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:02:55Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, lint, build, coverage-gate ui (100%), vitest StatusBadge+parties (115 pass); grep shows no status-badge/party-type-badge/type-badge in non-test source (only char-type-badge, out of scope); merge-tree vs origin/main clean; validate_tasks.py clean; GitHub checks pass. Retargeted assertions in CustomerListPage/PartyListPage tests still check tone class/text (one casing negative assertion dropped, now moot since lookup lowercases). Party-list inactive red->neutral is not a real regression: old code used un-lowercased class (status-badge Inactive) so .status-badge.inactive never matched and it rendered unstyled; neutral matches party detail. Fine as follow-up (already filed). Viewed auth-parties.png and story-all-mapped-statuses.png: correct tones."
+  }
+}

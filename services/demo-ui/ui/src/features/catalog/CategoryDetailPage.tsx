@@ -3,6 +3,7 @@ import { ArrowLeft, Edit, Loader2, Clock, CheckCircle, XCircle, AlertCircle, Fol
 import { useCategory, useCategories } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './CatalogDetail.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -81,9 +82,7 @@ export default function CategoryDetailPage() {
                                     <span className="label">Lifecycle Status</span>
                                     <div className="value-with-icon">
                                         {getStatusIcon(category.lifecycleStatus)}
-                                        <span className={`status-badge ${category.lifecycleStatus.toLowerCase()}`}>
-                                            {category.lifecycleStatus}
-                                        </span>
+                                        <StatusBadge status={category.lifecycleStatus} />
                                     </div>
                                 </div>
                                 <div className="metadata-item">

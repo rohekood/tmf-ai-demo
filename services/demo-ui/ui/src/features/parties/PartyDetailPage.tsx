@@ -9,6 +9,7 @@ import { TaxExemptionsSection } from './components/TaxExemptionsSection';
 import { AttachmentsSection } from './components/AttachmentsSection';
 import { formatDate } from '../../lib/date';
 import './PartyDetailPage.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 export default function PartyDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -118,12 +119,8 @@ export default function PartyDetailPage() {
                     </Link>
                     <h2>{getPartyDisplayName(party)}</h2>
                     <div className="party-meta">
-                        <span className={`party-type-badge ${party['@type'].toLowerCase()}`}>
-                            {party['@type']}
-                        </span>
-                        <span className={`status-badge ${party.status}`}>
-                            {party.status}
-                        </span>
+                        <StatusBadge status={party['@type']} />
+                        <StatusBadge status={party.status} />
                     </div>
                 </div>
                 <div className="page-actions">

@@ -4,6 +4,7 @@ import { useSpecification } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './SpecificationListPage.css';
 import './CatalogDetail.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 export default function SpecificationDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -80,9 +81,7 @@ export default function SpecificationDetailPage() {
                                     <span className="label">Lifecycle Status</span>
                                     <div className="value-with-icon">
                                         {getStatusIcon(spec.lifecycleStatus)}
-                                        <span className={`status-badge ${spec.lifecycleStatus.toLowerCase()}`}>
-                                            {spec.lifecycleStatus}
-                                        </span>
+                                        <StatusBadge status={spec.lifecycleStatus} />
                                     </div>
                                 </div>
                                 <div className="metadata-item">

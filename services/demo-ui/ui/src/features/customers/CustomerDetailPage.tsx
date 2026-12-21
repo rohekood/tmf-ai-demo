@@ -11,6 +11,7 @@ import InteractionsList from './components/InteractionsList';
 import { useCustomer, useDeleteCustomer } from './api';
 import '../parties/PartyDetailPage.css';
 import './CustomerDetailPage.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 export default function CustomerDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -109,7 +110,7 @@ export default function CustomerDetailPage() {
                         <div className="detail-item">
                             <dt>Status</dt>
                             <dd>
-                                <span className={`status-badge ${customer.status}`}>{customer.status}</span>
+                                <StatusBadge status={customer.status} />
                             </dd>
                         </div>
                         <div className="detail-item">
@@ -160,9 +161,7 @@ export default function CustomerDetailPage() {
                                         <span className="account-name">{account.name}</span>
                                         <span className="account-type">{account.accountType}</span>
                                     </div>
-                                    <span className={`status-badge ${account.accountStatus}`}>
-                                        {account.accountStatus}
-                                    </span>
+                                    <StatusBadge status={account.accountStatus} />
                                 </li>
                             ))}
                         </ul>

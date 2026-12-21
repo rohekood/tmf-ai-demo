@@ -75,7 +75,7 @@ describe('PartyListPage table', () => {
     it('renders sparse rows: unknown type badge and No ID', () => {
         setup([{ id: 'p9', givenName: 'X', familyName: 'Y', status: 'Active' }, acme])
         const { container } = renderPage()
-        expect(container.querySelector('.party-type-badge.unknown')).toBeInTheDocument()
+        expect(container.querySelector('.badge-neutral.badge-capitalize')).toBeInTheDocument()
         expect(screen.getAllByText('No ID')).toHaveLength(2)
     })
 

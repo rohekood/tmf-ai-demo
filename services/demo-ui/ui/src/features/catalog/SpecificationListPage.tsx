@@ -15,6 +15,7 @@ import type { ProductSpecification } from './types';
 import './SpecificationListPage.css';
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 const columnHelper = createColumnHelper<ProductSpecification>();
 
@@ -61,9 +62,7 @@ export default function SpecificationListPage() {
             columnHelper.accessor('lifecycleStatus', {
                 header: 'Status',
                 cell: (info) => (
-                    <span className={`status-badge ${info.getValue().toLowerCase()}`}>
-                        {info.getValue()}
-                    </span>
+                    <StatusBadge status={info.getValue()} />
                 ),
                 size: 120,
             }),

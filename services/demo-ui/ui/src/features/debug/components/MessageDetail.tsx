@@ -1,6 +1,7 @@
 import type { DebugMessage } from '../types';
 import { Copy, X, Terminal, ArrowRightLeft } from 'lucide-react';
 import './MessageDetail.css';
+import { StatusBadge } from '../../../components/StatusBadge/StatusBadge';
 
 interface MessageDetailProps {
     message: DebugMessage | null;
@@ -25,7 +26,7 @@ export function MessageDetail({ message, onClose }: MessageDetailProps) {
         <div className="message-detail">
             <div className="detail-header">
                 <div className="detail-title">
-                    <span className={`type-badge ${message.type}`}>{message.type}</span>
+                    <StatusBadge status={message.type} uppercase />
                     <span className="detail-topic">{message.topic}</span>
                 </div>
                 <div className="detail-actions">

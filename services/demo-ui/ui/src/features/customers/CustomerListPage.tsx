@@ -16,6 +16,7 @@ import '../parties/PartyListPage.css'; // Reuse party list styles
 import './CustomerListPage.css';
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 const columnHelper = createColumnHelper<Customer>();
 
@@ -56,9 +57,7 @@ export default function CustomerListPage() {
             columnHelper.accessor('status', {
                 header: 'Status',
                 cell: (info) => (
-                    <span className={`status-badge ${info.getValue().toLowerCase()}`}>
-                        {info.getValue()}
-                    </span>
+                    <StatusBadge status={info.getValue()} />
                 ),
                 size: 120,
             }),

@@ -5,6 +5,7 @@ import type { ProductOfferingPrice } from './types';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './SpecificationListPage.css';
 import './CatalogDetail.css';
+import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 
 const PRICE_TYPE_LABELS: Record<ProductOfferingPrice['priceType'], string> = {
     recurring: 'Recurring',
@@ -101,9 +102,7 @@ export default function OfferingDetailPage() {
                                     <span className="label">Lifecycle Status</span>
                                     <div className="value-with-icon">
                                         {getStatusIcon(offering.lifecycleStatus)}
-                                        <span className={`status-badge ${offering.lifecycleStatus.toLowerCase()}`}>
-                                            {offering.lifecycleStatus}
-                                        </span>
+                                        <StatusBadge status={offering.lifecycleStatus} />
                                     </div>
                                 </div>
                                 <div className="metadata-item">
