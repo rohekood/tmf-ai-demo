@@ -75,7 +75,7 @@ func JWTMiddleware() Middleware {
 		return func(ctx context.Context, d amqp.Delivery) error {
 			authHeader, ok := d.Headers["Authorization"].(string)
 			if !ok || authHeader == "" {
-				return fmt.Errorf("missing Authorization header")
+				return errMissingAuthorization
 			}
 			// In a real implementation, we would verify the token signature here.
 			// For gaps analysis, ensured we have the hook.

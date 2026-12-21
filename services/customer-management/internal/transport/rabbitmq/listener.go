@@ -180,9 +180,9 @@ func (l *Listener) dispatch(ctx context.Context, h *Handlers, d amqp.Delivery) {
 	settle(d, err, "message")
 }
 
-// replyError publishes {"error": ...} to the delivery's reply queue.
+// replyError publishes the safe error envelope {"error", "code"} to the delivery's reply queue.
 func (l *Listener) replyError(ctx context.Context, d amqp.Delivery, handlerErr error) {
-	errBody, _ := json.Marshal(map[string]string{"error": handlerErr.Error()})
+	errBody, _ := json.Marshal(errorReply(handlerErr))
 
 	ch, err := l.conn.Channel()
 	if err != nil {

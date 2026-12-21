@@ -75,7 +75,7 @@ func JWTMiddleware() Middleware {
 		return func(ctx context.Context, d amqp.Delivery) error {
 			authHeader, ok := d.Headers["Authorization"].(string)
 			if !ok || authHeader == "" {
-				return fmt.Errorf("missing Authorization header")
+				return errMissingAuthorization
 			}
 			ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), authHeader)
 			return next(ctx, d)

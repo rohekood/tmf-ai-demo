@@ -1,0 +1,97 @@
+package rabbitmq
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"tmf/pkg/rabbitmq"
+	"tmf/services/customer-management/internal/domain"
+)
+
+func TestClassifyError(t *testing.T) {
+	dup := &pgconn.PgError{Code: "23505", Message: "duplicate key value violates unique constraint \"customers_pkey\""}
+	cases := []struct {
+		name, code, msg string
+		err             error
+	}{
+		{"not found", CodeNotFound, "customer not found", fmt.Errorf("x: %w", domain.ErrNotFound)},
+		{"invalid type", CodeInvalidInput, "invalid type", domain.ErrInvalidType},
+		{"invalid payload", CodeInvalidInput, "invalid payload", fmt.Errorf("%w: y", domain.ErrInvalidPayload)},
+		{"id required", CodeInvalidInput, "id is required", domain.ErrIDRequired},
+		{"party deleted", CodeInvalidInput, "the party has been deleted and cannot be used for onboarding", fmt.Errorf("party p1: %w", domain.ErrPartyDeleted)},
+		{"party pending", CodeInvalidInput, "the party is pending deletion and cannot be used for onboarding", fmt.Errorf("party p1: %w", domain.ErrPartyDeletionPending)},
+		{"party missing", CodeInvalidInput, "the party was not found", fmt.Errorf("party p1: %w", domain.ErrPartyNotFound)},
+		{"unique", CodeAlreadyExists, msgAlreadyExists, fmt.Errorf("failed to create customer: %w", dup)},
+		{"gorm dup", CodeAlreadyExists, msgAlreadyExists, gorm.ErrDuplicatedKey},
+		{"bad json", CodeInvalidInput, "invalid payload", fmt.Errorf("failed to unmarshal payload: %w", &json.SyntaxError{})},
+		{"auth", "", "missing Authorization header", errMissingAuthorization},
+		{"other", CodeInternal, "internal error", errors.New("party lookup failed: dial tcp 10.1.1.1: refused")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, msg := classifyError(c.err)
+			assert.Equal(t, c.code, code)
+			assert.Equal(t, c.msg, msg)
+		})
+	}
+	assert.Equal(t, map[string]string{"error": "missing Authorization header"}, errorReply(errMissingAuthorization))
+	assert.Equal(t, map[string]string{"error": "customer not found", "code": CodeNotFound}, errorReply(domain.ErrNotFound))
+}
+
+func TestHandleOnboardCustomer_PartyCheckErrorIsSafe(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
+
+	for name, tc := range map[string]struct {
+		err  error
+		want map[string]string
+	}{
+		"deleted": {fmt.Errorf("party p1: %w", domain.ErrPartyDeleted),
+			map[string]string{"error": "the party has been deleted and cannot be used for onboarding", "code": CodeInvalidInput}},
+		"rpc failure": {errors.New("party lookup failed: amqp: dial tcp 10.1.1.1:5672: refused"),
+			map[string]string{"error": "internal error", "code": CodeInternal}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pub := new(MockPublisher)
+			h := NewHandlers(new(MockRepository), pub, nil, nil)
+			h.WithPartyChecker(&mockPartyChecker{err: tc.err})
+			pub.On("Publish", mock.Anything, "", "reply.q", tc.want).Return(nil).Once()
+
+			d := amqp.Delivery{Body: []byte(`{"id":"c1","name":"T","partyId":"p1","partyType":"Individual"}`), ReplyTo: "reply.q", CorrelationId: "corr-5"}
+			require.NoError(t, h.HandleOnboardCustomer(context.Background(), d))
+			pub.AssertExpectations(t)
+		})
+	}
+	assert.Contains(t, logs.String(), "10.1.1.1", "raw error logged server-side")
+	assert.Contains(t, logs.String(), "corr-5")
+}
+
+func TestRPCHandler_ReplyError_IsSafe(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	repo := new(MockRepository)
+	pub := new(MockPublisher)
+	h := NewRPCHandler(repo, pub, logger)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "q")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-8")
+
+	repo.On("GetCustomer", mock.Anything, "c").Return(nil, errors.New("pq: relation \"customers\" does not exist")).Once()
+	pub.On("PublishToQueue", mock.Anything, "q", "corr-8", map[string]string{"error": "internal error", "code": CodeInternal}).Return(nil).Once()
+	require.NoError(t, h.HandleGetCustomer(ctx, []byte(`{"customerId":"c"}`)))
+	pub.AssertExpectations(t)
+	assert.Contains(t, logs.String(), "relation")
+}

@@ -50,9 +50,9 @@ func TestRPCHandler_HandleGetCustomer(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Case 2: Customer Not Found
-	mockRepo.On("GetCustomer", mock.Anything, "missing").Return(nil, errors.New("not found")).Once()
+	mockRepo.On("GetCustomer", mock.Anything, "missing").Return(nil, domain.ErrNotFound).Once()
 	mockPub.On("PublishToQueue", mock.Anything, "reply-queue", "corr-1", mock.MatchedBy(func(resp map[string]string) bool {
-		return resp["error"] == "not found"
+		return resp["error"] == "customer not found" && resp["code"] == CodeNotFound
 	})).Return(nil).Once()
 
 	reqPayloadMissing := `{"customerId": "missing"}`

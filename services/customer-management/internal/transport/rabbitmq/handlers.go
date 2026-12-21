@@ -183,7 +183,7 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 	// Validate party exists and is not deleted.
 	if h.partyChecker != nil && payload.PartyID != "" {
 		if err := h.partyChecker.CheckParty(ctx, payload.PartyID); err != nil {
-			return h.replyTo(ctx, d, map[string]string{"error": err.Error()})
+			return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 		}
 	}
 

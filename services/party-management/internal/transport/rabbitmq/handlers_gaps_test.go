@@ -122,5 +122,5 @@ func TestHandlePurgeParty_DeleteError(t *testing.T) {
 	err := h.HandlePurgeParty(ctx, amqp.Delivery{Body: body, ReplyTo: "reply"})
 
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"error": "fk violation"}, reply)
+	assert.Equal(t, map[string]string{"error": "internal error", "code": "INTERNAL"}, reply, "raw error text must not reach the caller")
 }

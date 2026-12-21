@@ -209,7 +209,7 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 	)
 
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("session not found: %s", sessionID)
+		return nil, fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get session: %w", err)
@@ -265,7 +265,7 @@ func (r *sessionRepository) Update(ctx context.Context, session *domain.Qualific
 	rowsAffected, _ := result.RowsAffected()
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("session not found: %s", session.ID)
+		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, session.ID)
 	}
 
 	return nil
@@ -284,7 +284,7 @@ func (r *sessionRepository) Delete(ctx context.Context, sessionID string) error 
 	rowsAffected, _ := result.RowsAffected()
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("session not found: %s", sessionID)
+		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
 	}
 
 	return nil

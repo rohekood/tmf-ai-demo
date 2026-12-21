@@ -41,3 +41,9 @@ func NewBackendError(msg string, err error) error {
 // customer or address: the command reusing it is not a redelivery of the
 // original, and retrying cannot fix it.
 var ErrSessionConflict = errors.New("session id already used with a different customer or address")
+
+// ErrSessionNotFound means no qualification session exists for the requested id.
+var ErrSessionNotFound = errors.New("session not found")
+
+// ErrSessionExpired means the qualification session exists but is past its expiry.
+var ErrSessionExpired = errors.New("session expired")

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	pkgrmq "tmf/pkg/rabbitmq"
+	"tmf/services/customer-management/internal/domain"
 )
 
 const (
@@ -49,11 +50,11 @@ func (c *PartyCheckerRPC) CheckParty(ctx context.Context, partyID string) error 
 
 	switch party.Status {
 	case "Deleted":
-		return fmt.Errorf("party %s has been deleted and cannot be used for onboarding", partyID)
+		return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyDeleted)
 	case "DeletionPending":
-		return fmt.Errorf("party %s is pending deletion and cannot be used for onboarding", partyID)
+		return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyDeletionPending)
 	case "":
-		return fmt.Errorf("party %s not found", partyID)
+		return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyNotFound)
 	}
 
 	return nil
