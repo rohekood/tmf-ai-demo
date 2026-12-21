@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management review",
   "description": "Non-blocking findings from review of PR #278 (task coverage-100-party-management).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Fix data race in ConnectionManager.handleReconnect: it reads m.closed (connection.go ~line 80) without m.mu while Close() writes it under the lock. go test -race ./internal/infrastructure/rabbitmq fails intermittently in TestConnectionManager_Reconnect. Read closed under the lock and run the module's tests with -race",
-      "done": false
+      "done": true
     },
     {
       "step": "Consider adding -race to the party-management test run (or coverage command) once the data race above is fixed, so future seams do not hide races",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "-race is wired into scripts/coverage-gate.sh as a per-module opt-in (RACE_MODULES, default services/party-management; override via env).",
+      "rationale": "The gate is shared and other modules have known races (e.g. bff TestHub_Run), so a global -race would break them. .claude/harness.json and .github/workflows are human-merge paths and were not edited; the harness coverage command already calls the script, so no edit there is needed. Owner note: if CI runs party-management tests directly (not via the gate), add -race there."
+    },
+    {
+      "timestamp": "2026-12-21T11:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Beyond m.closed, handleReconnect now takes the connection as a parameter instead of reading m.conn unlocked, and Connect refuses (errManagerClosed) once closed.",
+      "rationale": "The goroutine's unlocked read of m.conn races with a later Connect replacing it, and a reconnect racing with Close could install and leak a fresh connection. Rejected: only locking the closed read, which leaves those two issues."
     }
   ]
 }

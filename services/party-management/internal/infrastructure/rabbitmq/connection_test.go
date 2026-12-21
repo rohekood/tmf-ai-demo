@@ -51,3 +51,19 @@ func TestConnectionManager_HandleReconnect_ContextCancelled(t *testing.T) {
 
 	_ = mgr.Close()
 }
+
+func TestConnectionManager_Connect_AfterClose(t *testing.T) {
+	dialled := false
+	dialFn := func(url string) (*amqp.Connection, error) {
+		dialled = true
+		return nil, errors.New("must not dial")
+	}
+
+	mgr := NewConnectionManager("amqp://guest:guest@localhost:5672/", dialFn)
+	assert.False(t, mgr.isClosed())
+	assert.NoError(t, mgr.Close())
+	assert.True(t, mgr.isClosed())
+
+	assert.ErrorIs(t, mgr.Connect(), errManagerClosed)
+	assert.False(t, dialled)
+}

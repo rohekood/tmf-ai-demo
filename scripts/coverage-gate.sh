@@ -5,7 +5,13 @@
 #
 # Go integration tests use testcontainers: they need a container runtime (DOCKER_HOST, the Podman
 # socket in the devcontainer). Without one those tests fail, and so does this gate.
+#
+# Modules listed in RACE_MODULES (space-separated, paths relative to the repo root) are also run
+# with the race detector (-race). It is a per-module opt-in: add a module once it is race-clean,
+# so a module with a known race does not break the gate for everyone.
 set -uo pipefail
+
+RACE_MODULES=" ${RACE_MODULES-services/party-management} "
 
 THRESHOLD=100
 SCOPE="${1:-all}"
@@ -19,7 +25,10 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
   for dir in $(go list -m -f '{{.Dir}}'); do
     name="${dir#"$ROOT"/}"
     profile="$OUT/$(echo "$name" | tr '/' '_').out"
-    if ! (cd "$dir" && go test -coverprofile="$profile" ./... >"$profile.log" 2>&1); then
+    race=""
+    case "$RACE_MODULES" in *" $name "*) race="-race" ;; esac
+    # shellcheck disable=SC2086 # $race is empty or the single flag -race
+    if ! (cd "$dir" && go test $race -coverprofile="$profile" ./... >"$profile.log" 2>&1); then
       echo "[fail] $name: tests failed (see output below)"
       tail -20 "$profile.log"
       failed+=("$name (tests)")

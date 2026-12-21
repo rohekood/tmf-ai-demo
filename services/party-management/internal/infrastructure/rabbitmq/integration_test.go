@@ -355,7 +355,7 @@ func TestConnectionManager_Reconnect(t *testing.T) {
 	<-failedDial
 	// The broker already dropped the connection, so closing it reports an error.
 	_ = mgr.Close()
-	assert.True(t, mgr.closed)
+	assert.True(t, mgr.isClosed())
 
 	// The loop must stop dialling once it noticed the manager is closed.
 	stable := func() int {

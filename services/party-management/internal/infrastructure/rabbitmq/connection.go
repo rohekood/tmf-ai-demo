@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -11,6 +12,10 @@ import (
 )
 
 const defaultRetryDelay = 5 * time.Second
+
+// errManagerClosed is returned by Connect once Close has been called, so a reconnect that raced
+// with Close cannot install (and leak) a fresh connection.
+var errManagerClosed = errors.New("connection manager is closed")
 
 type amqpDialFn func(url string) (*amqp.Connection, error)
 
@@ -48,6 +53,10 @@ func (m *ConnectionManager) Connect() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.closed {
+		return errManagerClosed
+	}
+
 	conn, err := m.dialFn(m.url)
 	if err != nil {
 		return fmt.Errorf("failed to dial: %w", err)
@@ -62,13 +71,15 @@ func (m *ConnectionManager) Connect() error {
 	m.conn = conn
 	m.ch = ch
 
-	go m.handleReconnect()
+	go m.handleReconnect(conn)
 
 	return nil
 }
 
-func (m *ConnectionManager) handleReconnect() {
-	notifyClose := m.conn.NotifyClose(make(chan *amqp.Error))
+// handleReconnect watches conn, the connection this call to Connect established. It takes the
+// connection as an argument instead of reading m.conn, which a later Connect may replace.
+func (m *ConnectionManager) handleReconnect(conn *amqp.Connection) {
+	notifyClose := conn.NotifyClose(make(chan *amqp.Error))
 
 	select {
 	case <-m.ctx.Done():
@@ -77,7 +88,7 @@ func (m *ConnectionManager) handleReconnect() {
 		if err != nil {
 			slog.Error("rabbitmq connection closed, attempting reconnect", "error", err)
 			for {
-				if m.closed {
+				if m.isClosed() {
 					return
 				}
 				time.Sleep(m.retryDelay)
@@ -94,6 +105,12 @@ func (m *ConnectionManager) handleReconnect() {
 			}
 		}
 	}
+}
+
+func (m *ConnectionManager) isClosed() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.closed
 }
 
 func (m *ConnectionManager) GetConnection() *amqp.Connection {
