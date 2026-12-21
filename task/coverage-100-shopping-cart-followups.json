@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-shopping-cart review",
   "description": "Non-blocking findings from the review of coverage-100-shopping-cart (PR #279, https://github.com/rohekood/tmf-ai-demo/pull/279).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "BUG (pre-existing): context keys never match in production. pkg/rabbitmq consumer stores typed keys (ContextKeyUser, ContextKeyCorrelationID, ContextKeyUserID), but shopping-cart repository reads plain strings (\"tx\", \"X-User-ID\", \"user\", \"X-Correlation-ID\"; postgres_repo.go:25,33,45, cart_repo.go:55,58), and nothing sets them. Result: app.current_user is always \"system\" (audit trigger never records the real user), outbox headers never carry user/correlation, and the \"tx\" propagation branch is dead. Introduce typed keys (shared with pkg/rabbitmq, fixes staticcheck SA1029) and read ContextKeyUserID/ContextKeyCorrelationID; add an end-to-end test that a consumed message's user reaches the audit row and outbox headers; drop the //nolint:staticcheck string-key tests",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd/server TestMain panics before terminating an already started Postgres/RabbitMQ container if the other fails to start; terminate in a defer or on the failure path",
-      "done": false
+      "done": true
     },
     {
       "step": "error_paths_test: the 'item insert fails' subtest does not assert nothing was persisted (name claims it); add the count check as in the outbox case",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:37:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Read the consumer's typed keys (rabbitmq.ContextKeyUserID for app.current_user, ContextKeyUserID/ContextKeyCorrelationID for outbox headers) directly from pkg/rabbitmq; no pkg/ change. Outbox headers are now emitted as the standard X-User-ID / X-Correlation-ID names (HeaderUserID / HeaderCorrelationID) instead of the old 'user' name.",
+      "rationale": "pkg/rabbitmq already exports the keys and header constants; a new shopping-cart-local key type would not match what the consumer stores. ContextKeyUser (header 'user') is never set by the consumer, so it was rejected as the source."
+    },
+    {
+      "timestamp": "2026-12-21T12:37:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the dead 'tx' propagation (GetTx and the WithUser existing-tx branch) instead of wiring it with an unexported key.",
+      "rationale": "Nothing sets a transaction in the context and no use case needs cross-repository transactions (Save is already one atomic transaction); wiring would add an untested-by-production extension point. GetTx was only used inside the package."
+    },
+    {
+      "timestamp": "2026-12-21T12:37:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'outbox headers' half of the bug is fixed only for extractHeaders (legacy AddItem path), tested through ExtractHeaders; no end-to-end header assertion in the DB.",
+      "rationale": "OutboxEventModel.Headers is gorm:\"-\" and the outbox_events table has no headers column, and the production path (Save with domain.OutboxEvent, OutboxWorker) carries no headers at all. Persisting/publishing headers is a schema and contract change beyond this follow-up; flagged for the reviewer."
     }
   ]
 }

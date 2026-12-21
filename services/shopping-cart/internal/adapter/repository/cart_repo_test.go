@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/core/domain"
 
@@ -35,11 +36,8 @@ func TestLegacyCartRepository_AddItem(t *testing.T) {
 		Currency:   "USD",
 	}
 
-	type ctxKey string
-	var corrKey ctxKey = "X-Correlation-ID"
-	var userKey ctxKey = "user"
-	ctx := context.WithValue(context.Background(), corrKey, "corr-123")
-	ctx = context.WithValue(ctx, userKey, "user-123")
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "corr-123")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "user-123")
 
 	err := repo.AddItem(ctx, cartID, item)
 	require.NoError(t, err)

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
 
 	"gorm.io/gorm"
@@ -52,11 +53,11 @@ func (r *CartRepository) AddItem(ctx context.Context, cartID string, item domain
 
 func extractHeaders(ctx context.Context) map[string]string {
 	h := make(map[string]string)
-	if v, ok := ctx.Value("X-Correlation-ID").(string); ok {
-		h["X-Correlation-ID"] = v
+	if v, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
+		h[rabbitmq.HeaderCorrelationID] = v
 	}
-	if v, ok := ctx.Value("user").(string); ok {
-		h["user"] = v
+	if v, ok := ctx.Value(rabbitmq.ContextKeyUserID).(string); ok {
+		h[rabbitmq.HeaderUserID] = v
 	}
 	return h
 }
