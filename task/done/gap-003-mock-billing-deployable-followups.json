@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-mock-billing-deployable review",
   "description": "Non-blocking findings from the review of gap-003-mock-billing-deployable (PR https://github.com/rohekood/tmf-ai-demo/pull/319).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docker-compose.yml, services/pocv",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:18:44Z",
@@ -53,5 +52,12 @@
     "pr_number": 396,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/396",
     "pushed_at": "2026-12-21T23:19:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:19:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/396",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shellcheck 0.10.0 clean on smoke-mock-billing.sh; bash -n ok; header matches script (MGMT_URL, MGMT_AUTH, curl/jq, trap cleanup). Other-script findings (SC2016 x9, SC2164 x2) reproduced and tracked in gap-003-shellcheck-scripts-followup; gap-003-pocv-saga-payment-smoke depends on existing gap-002-order-management-step. No duplicates found; board validator clean. No Go code changed; coverage/compose rerun skipped (worker's compose run accepted). No visible surface."
   }
 }
