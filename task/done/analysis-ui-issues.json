@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Citations spot-checked against origin/main 0d89394 (all Majors, 30+ lines) are accurate; UI-029..032 hold; 19 tasks well formed, acyclic, no duplicates; validator clean. Minor notes: UI-014 cites main.tsx:15-16 (query defaults) alongside the token wiring at :23-27; ui-017 and ui-018 touch the same files with no mutual order. Blocked by ui-component-list-scaffold (in_review): ui-006, 008, 011 directly; 010, 012, 016, 017, 018, 019 transitively."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:20:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran board validator (150 files, no violations); script over all tasks: 19 ui-NNN tasks, no dangling depends_on, no cycles; ui-001 has no depends_on, status open (ready). UI-003 verified in OfferingEditForm.tsx:69-71 and CustomerOnboardPage.tsx:66-68 (console.error only). Skimmed diff stat of 27 files (docs and task JSON only, no code). merge-tree against current origin/main is conflict-free."
   }
 }
