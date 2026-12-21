@@ -93,17 +93,6 @@ func TestLoad_AuthIssuerDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
-func TestIssuerURL(t *testing.T) {
-	a := &Config{Auth0Domain: "t.auth0.com", AuthIssuerMode: IssuerModeAuth0, AuthIssuerURL: "http://ignored/"}
-	if got := a.IssuerURL(); got != "https://t.auth0.com/" {
-		t.Errorf("auth0 issuer = %q", got)
-	}
-	l := &Config{Auth0Domain: "t.auth0.com", AuthIssuerMode: IssuerModeLocal, AuthIssuerURL: "http://token-issuer:9000/"}
-	if got := l.IssuerURL(); got != "http://token-issuer:9000/" {
-		t.Errorf("local issuer = %q", got)
-	}
-}
-
 func env(m map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
 }

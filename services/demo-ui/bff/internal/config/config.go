@@ -53,15 +53,6 @@ func Load() *Config {
 	return cfg
 }
 
-// IssuerURL returns the JWT issuer the BFF trusts: the Auth0 tenant, or the
-// local dev issuer when AuthIssuerMode is "local".
-func (c *Config) IssuerURL() string {
-	if c.AuthIssuerMode == IssuerModeLocal {
-		return c.AuthIssuerURL
-	}
-	return "https://" + c.Auth0Domain + "/"
-}
-
 // Validate rejects unsafe or inconsistent auth configuration. Local issuer mode
 // is refused when a production marker is present: KUBERNETES_SERVICE_HOST (set
 // by Kubernetes in every pod) or APP_ENV=production|prod.
