@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups review",
   "description": "Non-blocking findings from the review of PR #292 (https://github.com/rohekood/tmf-ai-demo/pull/292), parent task coverage-100-customer-management-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:35:33Z",
@@ -31,5 +30,12 @@
     "pr_number": 340,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/340",
     "pushed_at": "2026-12-21T13:35:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:46:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/340",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% all packages (-race, -p 2); gofmt/vet/golangci-lint clean; check-modules-standalone ok; pkg/rabbitmq TestDefinitions|TestConsumerScanner ok. New tests -race -count=5 clean. Failing-first confirmed by reverting main.go (stalled-outbox and clean-shutdown tests fail). amqp091 v1.17.0 second Close() returns bare ErrClosed from beginClose, so errors.Is works. outboxStopTimeout/closeConn are test seams only, restored via t.Cleanup, no t.Parallel in package. run() never closes the DB and the real publisher Close() does not take the publish mutex, so timeout path does not deadlock or race. No visible surface (shutdown path only)."
   }
 }
