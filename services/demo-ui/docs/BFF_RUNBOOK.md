@@ -51,5 +51,16 @@ Unauthenticated, outside `/api`:
 | `GET /healthz` | Liveness: 200 while the process serves HTTP. Deliberately broker-free, so a broker outage does not get pods killed on top of restarting. |
 | `GET /readyz` | Readiness: 200 while the RPC connection is open, 503 while it is not (starting, or the RPC client is reconnecting). A Service stops routing `/api` to a pod that is not ready. |
 
-The chart (`releases/charts/bff`) wires both through `livenessProbe` / `readinessProbe` values
-(set one to `{}` to omit it).
+The chart (`releases/charts/bff`) wires them through `startupProbe` (`/healthz`, 2 s x 30 =
+60 s to first answer), `livenessProbe` and `readinessProbe` values (set one to `{}` to omit it).
+
+**Probes are opt-in (`probes.enabled`, default `false`).** Images older than the release that
+added `/healthz` and `/readyz` answer 404, so liveness would kill the pod (CrashLoop). Chart and
+image are versioned independently: chart versions are bumped by hand in `Chart.yaml`, while
+`demo-ui-v<semver>-bff` image tags come from semantic-release on `main` and are picked up by the
+tmf-gitops ImagePolicy (`^demo-ui-v(.*)-bff$`, `>=0.0.0-0`). Rollout order:
+
+1. Release a demo-ui version containing the endpoints (a `feat:`/`fix:` merge to `main`); wait for
+   its `-bff` image.
+2. Confirm tmf-gitops has moved the bff image tag to it.
+3. Only then set `bff.probes.enabled: true` in the tmf-gitops values.

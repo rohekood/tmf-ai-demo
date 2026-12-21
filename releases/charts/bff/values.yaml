@@ -33,12 +33,28 @@ env:
 # Probes target the BFF's unauthenticated endpoints: /healthz answers while the process
 # serves HTTP; /readyz is 200 only while the RabbitMQ RPC connection is open. The BFF exits
 # non-zero when the events or debug consumer loses the broker, so liveness stays broker-free
-# (a broker outage must not be amplified by liveness kills). Set a probe to {} to omit it.
+# (a broker outage must not be amplified by liveness kills).
+#
+# OPT-IN, default off: images built before /healthz and /readyz existed (anything older than the
+# release containing PR #402) answer 404, so enabling probes against them makes liveness kill
+# the pod (CrashLoop). Set probes.enabled=true only once the deployed image tag contains the
+# endpoints. Within an enabled set, set one probe to {} to omit it.
+probes:
+  enabled: false
+
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for a slow RabbitMQ dial or Auth0 JWKS init.
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
 livenessProbe:
   httpGet:
     path: /healthz
     port: http
-  initialDelaySeconds: 5
   periodSeconds: 10
   failureThreshold: 3
 
