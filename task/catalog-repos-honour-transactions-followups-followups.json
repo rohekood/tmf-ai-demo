@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:18:49Z",
@@ -41,5 +41,11 @@
       "decision": "Observed in the smoke: the publisher has no publisher confirms, so a publish to a deleted exchange is silently lost the first time and the channel then closes; later publishes fail with 'channel/connection is not open' and the publisher does not reconnect, so recovery needs a service restart. Not changed here.",
       "rationale": "Out of scope for the outbox worker (pkg/rabbitmq publisher behaviour); noted for a possible follow-up rather than fixed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups",
+    "pr_number": 332,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/332",
+    "pushed_at": "2026-12-21T13:19:08Z"
+  }
 }
