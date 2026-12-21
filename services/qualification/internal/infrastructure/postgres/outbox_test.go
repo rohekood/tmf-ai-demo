@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -491,6 +492,71 @@ func TestOutboxWorker(t *testing.T) {
 			require.NoError(t, w.ProcessBatch(ctx))
 			return count(t, db, `SELECT count(*) FROM outbox_events WHERE status='PUBLISHED'`) == len(ids)
 		}, 5*time.Second, 20*time.Millisecond)
+	})
+
+	t.Run("a timed-out publish is logged as a stall, not a shutdown", func(t *testing.T) {
+		reset()
+		e := newEvent("evt.timeout")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		var buf bytes.Buffer
+		pub := &stuckPublisher{release: make(chan struct{})}
+		w := postgres.NewOutboxWorker(db, pub, "ex", slog.New(slog.NewTextHandler(&buf, nil)))
+		w.SetPublishTimeout(50 * time.Millisecond)
+		require.NoError(t, w.ProcessBatch(ctx))
+		assert.Contains(t, buf.String(), "publish abandoned")
+		assert.Contains(t, buf.String(), "Failed to publish outbox event")
+		assert.NotContains(t, buf.String(), "shutdown")
+		assert.Equal(t, domain.OutboxStatusPending, status(e.ID))
+		close(pub.release)
+		require.Eventually(t, func() bool { return pub.calls.Load() == 1 }, time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("a shutdown during publish is logged as a shutdown and releases every claim", func(t *testing.T) {
+		reset()
+		ids := make([]string, 3)
+		for i := range ids {
+			e := newEvent("evt.shutdown")
+			e.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
+			ids[i] = e.ID
+			require.NoError(t, repo.SaveResult(ctx, nil, e))
+		}
+		var buf bytes.Buffer
+		pub := &stuckPublisher{release: make(chan struct{})}
+		w := postgres.NewOutboxWorker(db, pub, "ex", slog.New(slog.NewTextHandler(&buf, nil)))
+		sctx, cancel := context.WithCancel(ctx)
+		go func() {
+			for pub.calls.Load() == 0 {
+				time.Sleep(5 * time.Millisecond)
+			}
+			cancel()
+		}()
+		require.NoError(t, w.ProcessBatch(sctx))
+		assert.Contains(t, buf.String(), "interrupted by shutdown")
+		assert.NotContains(t, buf.String(), "publish abandoned")
+		assert.NotContains(t, buf.String(), "Failed to publish outbox event")
+		assert.EqualValues(t, 1, pub.calls.Load())
+		for _, id := range ids {
+			assert.Equal(t, domain.OutboxStatusPending, status(id))
+		}
+		close(pub.release)
+	})
+
+	t.Run("a pre-migration IN_FLIGHT row with NULL claim_token and expired lease is reclaimed", func(t *testing.T) {
+		reset()
+		e := newEvent("evt.legacy")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		// State left by a worker that ran before migration 000007: no claim token.
+		_, err := db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', claim_token=NULL,
+			lease_until = now() - interval '1 minute' WHERE id=$1`, e.ID)
+		require.NoError(t, err)
+
+		pub := &fakePublisher{}
+		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
+		require.NoError(t, w.ProcessBatch(ctx))
+		require.Len(t, pub.snapshot(), 1)
+		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID))
+		assert.Equal(t, 1, count(t, db,
+			`SELECT count(*) FROM outbox_events WHERE id=$1 AND claim_token IS NULL AND lease_until IS NULL`, e.ID))
 	})
 
 	// twoWorkers drives the lease-loss race: worker A claims a row and, while it is
