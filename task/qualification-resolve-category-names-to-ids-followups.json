@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:46:56Z",
@@ -37,5 +37,23 @@
     "pr_number": 403,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/403",
     "pushed_at": "2026-12-21T23:47:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:50:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/403",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "WithoutCancel also strips the deadline: the detached list RPC has none, and pkg/rabbitmq RPCClient.Request has no timeout of its own (it waits on ctx.Done only). A lost or unrouted reply leaves the singleflight key busy forever, so every later cache miss waits on the dead flight until its own ctx expires, and the category cache never refreshes again. Wrap listCtx in context.WithTimeout(context.WithoutCancel(ctx), listTimeout) with a deadline test.",
+        "file": "services/qualification/internal/adapter/rpc/category_resolving_catalog_client.go",
+        "line": 64
+      },
+      {
+        "summary": "TestCategoryResolvingCatalogClientConcurrency/concurrent_callers_share_one_list_RPC is flaky under -race -count=20 (about 4 of 20 runs saw 2 RPCs): a caller that missed cached() before the first flight stored its result can reach DoChan after the key is released and starts a second flight. Re-check the cache inside the flight function (double-checked) so a second flight is a no-op, then the assertion of 1 call is deterministic.",
+        "file": "services/qualification/internal/adapter/rpc/category_resolving_catalog_client_test.go",
+        "line": 181
+      }
+    ],
+    "notes": "Coverage 100% (race, all packages), gofmt/vet/golangci-lint clean, check-modules-standalone ok, e2e Test1/Test2 pass. Rate limit measured from last successful fetch as claimed; on repeated failures every caller (via singleflight, one RPC at a time) retries the list, acceptable once the RPC is bounded. Cache write is under mu; stale overwrite impossible with a single flight, and the race detector found no races."
   }
 }
