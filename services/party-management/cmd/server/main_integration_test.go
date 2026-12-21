@@ -357,7 +357,12 @@ func TestRun_ShutdownTimesOutOnStuckConnection(t *testing.T) {
 		return err == nil
 	}, 10*time.Second, 50*time.Millisecond)
 	defer func() { _ = conn.Close() }()
-	_, err := conn.Write([]byte("GET /health HTTP/1.1\r\nHost: localhost\r\n"))
+	// The headers are complete but the promised body never arrives, so the server marks the
+	// connection active and keeps it so. A request with unfinished headers would leave it in
+	// StateNew, which Shutdown treats as idle once it is over 5s old (compared at whole-second
+	// resolution): on a slow run it would close it and return nil, so the "forced to shutdown"
+	// branch would be covered only some of the time.
+	_, err := conn.Write([]byte("POST /health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n"))
 	require.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
 
