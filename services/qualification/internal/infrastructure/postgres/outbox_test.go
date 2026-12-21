@@ -524,9 +524,16 @@ func TestOutboxWorker(t *testing.T) {
 		pub := &stuckPublisher{release: make(chan struct{})}
 		w := postgres.NewOutboxWorker(db, pub, "ex", slog.New(slog.NewTextHandler(&buf, nil)))
 		sctx, cancel := context.WithCancel(ctx)
+		t.Cleanup(cancel)
+		// Cancel sctx once the publisher is called; sctx.Done() also ends the
+		// helper if the publisher is never called, so a failure cannot leak it.
 		go func() {
 			for pub.calls.Load() == 0 {
-				time.Sleep(5 * time.Millisecond)
+				select {
+				case <-sctx.Done():
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
 			}
 			cancel()
 		}()

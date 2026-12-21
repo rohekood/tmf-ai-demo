@@ -26,7 +26,7 @@ sequenceDiagram
     
     Q->>Q: Apply Rules (Zone=A && Ports>0 -> Fiber=OK)
     
-    Q->>BFF: evt.qual.eligibility.checked (Result: FiberQualified)
+    Q->>BFF: evt.qual.checked (Result: FiberQualified)
     deactivate Q
 ```
 
@@ -34,7 +34,7 @@ sequenceDiagram
 
 The diagram above shows the technical scatter. The check also prices the offers, which makes an
 RPC to `product-catalog-management` (catalog pricing). To drive `cmd.qual.eligibility.check` to
-`evt.qual.eligibility.checked` with `docker compose`, run at least:
+`evt.qual.checked` with `docker compose`, run at least:
 
 `qualification`, `mock-gis`, `mock-inventory`, `product-catalog-management`, plus their
 infrastructure (`postgres`, `rabbitmq`, `valkey`).
@@ -71,7 +71,7 @@ cleanly).
 - A redelivered command whose stored session has a different customer or address (compared
   byte-exactly, no trimming or case folding) is a conflict and is dead-lettered, not retried.
 - **Limitation:** a command with neither `sessionId` nor `correlationId` gets a random session id,
-  so a redelivery duplicates the session and the `evt.qual.eligibility.checked` event. The use case
+  so a redelivery duplicates the session and the `evt.qual.checked` event. The use case
   logs a warning in that case. Rejecting such commands would drop valid requests from publishers
   that omit both, and deriving a key from the content would merge distinct checks of the same
   address into one stale result, so publishers other than the BFF should set one of the two ids.
@@ -99,8 +99,8 @@ cleanly).
 > and `constraints[]` for every catalog offer, including those of `Unqualified` sessions; see
 > `services/qualification/docs/ARCHITECTURE.md` section 5.3.
 
-### 3.3 Event: `evt.qual.eligibility.checked`
-**Topic**: `evt.qual.eligibility.checked`
+### 3.3 Event: `evt.qual.checked`
+**Topic**: `evt.qual.checked`
 **Payload**:
 ```json
 {

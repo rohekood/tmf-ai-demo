@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-014-qualification-outbox-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups-followups-followups (PR #331, https://github.com/rohekood/tmf-ai-demo/pull/331).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "docs/design/02_qualification_flow.md: the new 'Delivery and duplicates' paragraph names evt.qual.checked (the real routing key, domain.RoutingKeyEligibilityChecked) but its section 3.3 is headed evt.qual.eligibility.checked; reconcile the heading/topic with the code.",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go publish() doc comment: the new errPublishInterrupted sentence made one line very long; reflow the comment.",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_test.go shutdown subtest: the helper goroutine polls pub.calls forever if the publisher is never called; make it exit on the test ctx or t.Cleanup so a failure cannot leak it.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:31:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Renamed the doc's evt.qual.eligibility.checked to evt.qual.checked throughout docs/design/02_qualification_flow.md (code key is domain.RoutingKeyEligibilityChecked).",
+      "rationale": "Code is the source of truth; renaming the routing key would break consumers. Other docs (README, ARCHITECTURE, design 01) still use the old name but are out of scope (ARCHITECTURE is touched by PR #353)."
     }
   ]
 }
