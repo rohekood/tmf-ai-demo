@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:26:28Z",
@@ -47,5 +47,11 @@
       "decision": "customer-management stalled-publish test: payload 16MB to 1MB, proxy accepted sockets get a 4KB receive buffer, and outboxStopTimeout (already a test-overridable var) is set to 300ms. Test time 13s to about 5s.",
       "rationale": "Most of the 13s was run waiting the 5s outboxStopTimeout on the stuck worker before the close that unsticks it. It still stalls: the test asserts that the publisher close failed on the socket deadline ('Failed to close publisher'). Remaining ~5s is container-backed setup (~2s), 0.5s stall wait, 1s shutdown sleep and the 2s close deadline."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups-followups-followups-followups",
+    "pr_number": 386,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/386",
+    "pushed_at": "2026-12-21T22:26:44Z"
+  }
 }
