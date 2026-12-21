@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, yarn lint, lint:classes, build pass; board validator clean. LoginPage has no code references; package-lock.json has no consumers (Dockerfile uses corepack/yarn --immutable, dependabot npm entry points at /services/demo-ui/ui). README commands and runtime config match package.json, runtime.ts and the entrypoint script. favicon.svg is valid original SVG, lands in dist/ and is served by nginx try_files from /usr/share/nginx/html. Non-blocking: stale doc references tracked in ui-015-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:18:26Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (f394d1e); coverage-gate ui 100%; yarn install --immutable, lint, lint:classes, build pass; dist has favicon.svg. No remaining imports/references to LoginPage, react.svg, vite.svg outside docs/task. No go.work.sum in diff. ui-015-followups well formed (stale doc refs, non-blocking). Board validator clean."
   }
 }
