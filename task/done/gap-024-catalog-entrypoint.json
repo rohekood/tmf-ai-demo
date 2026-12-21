@@ -36,5 +36,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rename confirmed (git log --follow). Grep for old path forms empty outside task/ JSON; layout matches other services. Trial merge with origin/main 2d504df: pkg rabbitmq guard tests pass and catalog_commands/catalog_queries/catalog_rpc_queue detected. docker build OK (tag removed). tests/e2e vet OK. Catalog 100% coverage, gofmt/vet/golangci-lint clean, check-modules-standalone OK. No visible surface; compose smoke not re-run (worker evidence accepted)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:39:00Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: catalog go test -race -cover all packages 100%; pkg rabbitmq TestDefinitions/TestConsumerScanner pass; tests/e2e go vet clean; check-modules-standalone OK. Grep for cmd/main outside task/ empty. Diff is a pure rename plus path updates; no go.work.sum or humanMergePaths. Board validator clean."
   }
 }
