@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Re-resolved in a scratch copy: with the pattern-only filter only the eslint/jsx-a11y YN0060 is hidden and the 3 vitest warnings still print (without the filter all 4 print); yarn install --immutable passes, yarn.lock unchanged. Collapsed sidebar groups get aria-label (test names the group Ordering with no title rendered). PartyFormPage reindent is whitespace-only (git diff -w empty). Both deleted follow-up items are done in this PR and recorded as a decision. Coverage gate ui 100%, yarn lint, lint:classes, build green; mergeable (UNSTABLE = CI pending, not DIRTY). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:18:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head with current origin/main in a throwaway worktree: clean, no conflicts. There: yarn install --immutable (root and ui), scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build all green; validate_tasks.py no violations. Read the .yarnrc.yml diff: pattern-only logFilter, no code key. Diff has no go.work.sum, root yarn.lock or humanMergePaths files. Skimmed Sidebar, CategoryEditPage, PartyFormPage (-w diff is 27/13 lines of real label changes). Throwaway worktree removed."
   }
 }
