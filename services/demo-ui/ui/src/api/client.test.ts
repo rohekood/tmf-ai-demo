@@ -6,6 +6,8 @@ import {
     AUTH_READY_TIMEOUT_MS,
     holdRequestsUntilAuthReady,
     markAuthReady,
+    onLateAuthReady,
+    resetAuthTimeout,
     setAuthToken,
 } from './client'
 
@@ -37,6 +39,9 @@ describe('apiClient interceptors', () => {
     afterEach(() => {
         apiClient.defaults.adapter = originalAdapter
         vi.restoreAllMocks()
+        // Never leak the module-level timeout state into later tests, even if a test failed midway.
+        markAuthReady()
+        onLateAuthReady(null)
     })
 
     it('collapses a duplicated /api/api/ prefix', async () => {
@@ -137,6 +142,51 @@ describe('apiClient interceptors', () => {
                 err.mockRestore()
             })
 
+            it('tells the late-auth listener once auth settles after a timeout, so data can refetch', async () => {
+                vi.spyOn(console, 'error').mockImplementation(() => {})
+                const listener = vi.fn()
+                onLateAuthReady(listener)
+                holdRequestsUntilAuthReady()
+                const pending = apiClient.get('/api/public')
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS)
+                await pending
+                expect(listener).not.toHaveBeenCalled() // still unresolved
+                setAuthToken('late')
+                markAuthReady()
+                expect(listener).toHaveBeenCalledTimes(1)
+                markAuthReady()
+                expect(listener).toHaveBeenCalledTimes(1) // only once per timeout
+            })
+
+            it('still tells the listener when a new session reset the timeout before the late settle', async () => {
+                vi.spyOn(console, 'error').mockImplementation(() => {})
+                const listener = vi.fn()
+                onLateAuthReady(listener)
+                holdRequestsUntilAuthReady()
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS)
+                resetAuthTimeout()
+                markAuthReady()
+                expect(listener).toHaveBeenCalledTimes(1)
+            })
+
+            it('gives a new session a fresh hold after a timeout', async () => {
+                vi.spyOn(console, 'error').mockImplementation(() => {})
+                holdRequestsUntilAuthReady()
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS)
+                holdRequestsUntilAuthReady() // no-op while timed out
+                const open = apiClient.get('/api/a')
+                await vi.advanceTimersByTimeAsync(0)
+                expect(seen).toBeDefined()
+                seen = undefined
+                resetAuthTimeout()
+                holdRequestsUntilAuthReady()
+                const held = apiClient.get('/api/b')
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS - 1)
+                expect(seen).toBeUndefined()
+                markAuthReady()
+                await Promise.all([open, held])
+            })
+
             it('does not fire the timeout once auth became ready', async () => {
                 const err = vi.spyOn(console, 'error').mockImplementation(() => {})
                 holdRequestsUntilAuthReady()
@@ -145,6 +195,14 @@ describe('apiClient interceptors', () => {
                 expect(err).not.toHaveBeenCalled()
                 err.mockRestore()
             })
+        })
+
+        it('does not call the late-auth listener when auth settled in time', () => {
+            const listener = vi.fn()
+            onLateAuthReady(listener)
+            holdRequestsUntilAuthReady()
+            markAuthReady()
+            expect(listener).not.toHaveBeenCalled()
         })
 
         it('markAuthReady without a gate is a no-op', () => {

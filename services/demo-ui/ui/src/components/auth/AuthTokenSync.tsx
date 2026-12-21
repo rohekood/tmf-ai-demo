@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     configureAuthBridge,
     holdRequestsUntilAuthReady,
     markAuthReady,
+    resetAuthTimeout,
     setAuthToken,
 } from "../../api/client";
 import { useAuth } from "../../auth/context";
@@ -32,9 +33,19 @@ export const AuthTokenSync = () => {
         return () => configureAuthBridge(null);
     }, [getAccessTokenSilently, loginWithRedirect]);
 
+    // The authentication state the effect below last ran for. A change of it starts a new
+    // session: if the previous one timed out waiting for the identity provider, forget
+    // that so this one gets a fresh hold. (Done in the effect, not in render, so the
+    // render-phase hold above stays a single idempotent call per render.)
+    const lastAuth = useRef<boolean | null>(null);
+
     useEffect(() => {
         // Still resolving the session (e.g. handling the login callback): keep holding.
         if (isLoading) return;
+        if (lastAuth.current !== isAuthenticated) {
+            lastAuth.current = isAuthenticated;
+            resetAuthTimeout();
+        }
         let cancelled = false;
         const getToken = async () => {
             if (isAuthenticated) {

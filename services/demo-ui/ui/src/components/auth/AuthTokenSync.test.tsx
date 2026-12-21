@@ -176,5 +176,36 @@ describe('AuthTokenSync', () => {
             clientApi.apiClient.defaults.adapter = previous;
             err.mockRestore();
         });
+
+        it('gives a new session a fresh hold when the auth state changes after a timeout', async () => {
+            const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
+            mockUseAuth.mockReturnValue(auth());
+            const { rerender } = render(<AuthTokenSync />);
+            await vi.advanceTimersByTimeAsync(clientApi.AUTH_READY_TIMEOUT_MS);
+            expect(err).toHaveBeenCalledTimes(1);
+
+            const seen: Array<string | undefined> = [];
+            const previous = clientApi.apiClient.defaults.adapter;
+            clientApi.apiClient.defaults.adapter = async (config) => {
+                seen.push(config.headers.Authorization as string | undefined);
+                return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+            };
+            // The user logs out and in again; the provider hangs again.
+            mockUseAuth.mockReturnValue(auth({ isAuthenticated: false }));
+            rerender(<AuthTokenSync />);
+            await act(async () => {});
+            mockUseAuth.mockReturnValue(auth({ getAccessTokenSilently: () => new Promise(() => {}) }));
+            rerender(<AuthTokenSync />);
+            const held = clientApi.apiClient.get('/api/z');
+            await vi.advanceTimersByTimeAsync(clientApi.AUTH_READY_TIMEOUT_MS - 1);
+            expect(seen).toEqual([]);
+            await vi.advanceTimersByTimeAsync(1);
+            await held;
+            expect(seen).toEqual([undefined]);
+            expect(err).toHaveBeenCalledTimes(2);
+            clientApi.apiClient.defaults.adapter = previous;
+            err.mockRestore();
+        });
     });
 });
