@@ -48,11 +48,24 @@
       "rationale": "A hash navigation would alter the URL under the router. Rejected: focusing via hash alone; adding a new h1 to the error page (it already has one, covered by the test)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/ui-009-skip-link-and-page-landmarks",
     "pr_number": 298,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/298",
     "pushed_at": "2026-12-21T11:47:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:56:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/298",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "router.headings.test.tsx is flaky under load and fails scripts/coverage-gate.sh ui (2 of 2 runs: 1 then 3 failures, all in this file, different routes each time; passes without coverage). Its waitFor uses the default 1000ms timeout while each route lazy-loads a page chunk under coverage instrumentation (failing tests took 1.2-4s). Fix: give the waitFor an explicit generous timeout (e.g. { timeout: 10_000 }) or await findAllByRole, and re-run the gate several times, also with 3 parallel runs.",
+        "file": "services/demo-ui/ui/src/router.headings.test.tsx",
+        "line": 69
+      }
+    ],
+    "notes": "Everything else checked out: new tests fail on origin/main Layout.tsx/DebugConsolePage.tsx (4 fail) and pass on the branch; full vitest passes twice without coverage (757); lint, lint:classes, build pass; trial merge with PR #297 is clean and the headings/router/errors tests still pass (RootErrorPage has one h1); smoke at 1280 and 390 (stub Auth0) on /parties and /debug: first Tab is the skip link, Enter focuses MAIN#main-content, URL unchanged, axe bypass/region/landmarks/heading rules clean, no page errors. Skip link has href=#main-content with preventDefault, so the router is not involved; middle-click opens the same page in a new tab (harmless)."
   }
 }
