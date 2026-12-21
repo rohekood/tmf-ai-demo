@@ -63,3 +63,14 @@ func (c *RPCClient) PendingCount() int {
 	c.pending.Range(func(_, _ any) bool { n++; return true })
 	return n
 }
+
+// PublisherConn returns the connection currently used by a Publisher built by this package.
+func PublisherConn(p Publisher) *amqp.Connection { return p.(*rabbitPublisher).conn.Load() }
+
+// PublisherChannel returns the channel currently used by a Publisher built by this package.
+func PublisherChannel(p Publisher) *amqp.Channel {
+	rp := p.(*rabbitPublisher)
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	return rp.ch
+}

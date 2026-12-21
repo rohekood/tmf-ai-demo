@@ -15,3 +15,9 @@ func (w *OutboxWorker) SetRetryPolicy(max int, backoff func(int) time.Duration) 
 
 // RetryBackoff exposes the default backoff schedule.
 func RetryBackoff(attempts int) time.Duration { return retryBackoff(attempts) }
+
+// ReportDead exposes one dead-event report.
+func (w *OutboxWorker) ReportDead(ctx context.Context) { w.reportDead(ctx) }
+
+// SetDeadReportInterval overrides how often Start reports DEAD events.
+func (w *OutboxWorker) SetDeadReportInterval(d time.Duration) { w.deadReportInterval = d }

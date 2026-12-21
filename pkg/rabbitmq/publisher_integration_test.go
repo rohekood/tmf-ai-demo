@@ -180,7 +180,11 @@ func TestPublisher_CloseWithoutStalledPublishIsGraceful(t *testing.T) {
 
 	pub, err := rabbitmq.NewPublisherWithConnection(conn)
 	require.NoError(t, err)
-	require.NoError(t, pub.Publish(context.Background(), "", "no.such.queue", map[string]string{"k": "v"}))
+	q := uniq("q.graceful")
+	_, ch := rawChannel(t)
+	_, err = ch.QueueDeclare(q, false, true, false, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, pub.Publish(context.Background(), "", q, map[string]string{"k": "v"}))
 
 	start := time.Now()
 	require.NoError(t, pub.Close())

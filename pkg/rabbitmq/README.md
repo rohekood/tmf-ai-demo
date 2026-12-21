@@ -48,3 +48,16 @@ as `failed to declare queue`). Consequences:
   regardless). Adding the argument to an existing queue is a recreate (delete + declare), not an in-place
   change. The older customer/party queues use the shared `tmf.dlx`/`customer.dlq`/`party.dlq`; they are not
   pkg consumers and are unchanged.
+
+## Publisher guarantees
+
+`Publisher.Publish` and `PublishToQueue` use publisher confirms: they return only after the broker
+acked the message, and return an error on a nack (`ErrNacked`), a missing exchange, or no confirm
+before the context deadline (at most 5s). `Publish(rabbitmq.WithMandatory(ctx), ...)` is mandatory
+(never on the default exchange, which carries RPC replies): a message no queue is bound for fails
+with `ErrUnroutable`. It is opt-in because a topic exchange legitimately drops events nobody
+subscribes to. After the broker
+closes the channel the next publish reopens it; a publisher created with `NewPublisher` also
+redials after a connection loss (one created with `NewPublisherWithConnection` only reopens the
+channel on the caller's connection). `Close` keeps its 2s deadline and returns nil when already
+closed; publishing after `Close` fails with `amqp.ErrClosed`.

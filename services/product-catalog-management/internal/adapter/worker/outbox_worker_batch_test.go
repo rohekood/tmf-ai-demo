@@ -103,8 +103,9 @@ func TestOutboxWorker_ProcessBatch_ForwardsUserAndAuthorizationHeaders(t *testin
 func TestOutboxWorker_ProcessBatch_StatusUpdateFailureIsLogged(t *testing.T) {
 	cleanOutbox(t)
 	logs := captureLog(t)
-	// A private connection the publish step closes, so the status update after publishing fails.
-	db, err := gorm.Open(gormPostgres.Open(sharedConn), &gorm.Config{})
+	// A private connection pool whose backend the publish step terminates, so the status update
+	// after publishing (and the commit) fails.
+	db, err := gorm.Open(gormPostgres.Open(sharedConn+"&application_name=outbox-victim"), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -115,11 +116,15 @@ func TestOutboxWorker_ProcessBatch_StatusUpdateFailureIsLogged(t *testing.T) {
 	event := &repository.OutboxEventModel{RoutingKey: "evt.y", Payload: json.RawMessage(`{}`), Status: repository.StatusPending}
 	require.NoError(t, sharedDB.Create(event).Error)
 	mockPub.On("Publish", mock.Anything, "ex", "evt.y", mock.Anything).
-		Run(func(mock.Arguments) { require.NoError(t, sqlDB.Close()) }).Return(nil).Once()
+		Run(func(mock.Arguments) {
+			require.NoError(t, sharedDB.Exec(
+				"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'outbox-victim'").Error)
+		}).Return(nil).Once()
 
 	w.ProcessBatch(context.Background())
 
 	assert.Contains(t, logs.String(), "Failed to update status for outbox event")
+	assert.Contains(t, logs.String(), "Error committing outbox batch")
 	var stored repository.OutboxEventModel
 	require.NoError(t, sharedDB.First(&stored, "id = ?", event.ID).Error)
 	assert.Equal(t, repository.StatusPending, stored.Status, "status must stay pending so the event is retried")
@@ -314,4 +319,21 @@ func TestOutboxWorker_Start_CancelledContextStopsPromptly(t *testing.T) {
 	var stored repository.OutboxEventModel
 	require.NoError(t, sharedDB.First(&stored, "id = ?", event.ID).Error)
 	assert.Equal(t, repository.StatusPending, stored.Status)
+}
+
+func TestOutboxWorker_ProcessBatch_BeginErrorIsLogged(t *testing.T) {
+	cleanOutbox(t)
+	logs := captureLog(t)
+	db, err := gorm.Open(gormPostgres.Open(sharedConn), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+	mockPub := new(MockRabbitMQPublisher)
+	w := worker.NewOutboxWorker(db, publisher.NewRabbitMQPublisher(mockPub, "ex"))
+
+	w.ProcessBatch(context.Background())
+
+	assert.Contains(t, logs.String(), "Error processing outbox batch")
+	mockPub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }

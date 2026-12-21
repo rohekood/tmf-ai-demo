@@ -49,6 +49,47 @@ To solve the "dual-write" problem (writing to DB and publishing to Broker atomic
 4.  **Commit**: Commit the transaction. If this fails, neither the entity nor the event is persisted.
 5.  **Async Publication**: A background `OutboxWorker` polls the `outbox_events` table for "PENDING" events, publishes them to RabbitMQ, and marks them as "PUBLISHED".
 
+#### Delivery guarantees
+
+- **Confirmed publish**: the shared publisher (`pkg/rabbitmq`) uses publisher confirms. A row
+  becomes `PUBLISHED` only after the broker acked it. A nack, a missing exchange or a missing
+  confirm within 5s is a failed publish: the row becomes `FAILED` and is retried with
+  exponential backoff (5s doubling to 5m), and after 8 failed attempts `DEAD`.
+- **Claiming**: each poll claims its batch with `SELECT ... FOR UPDATE SKIP LOCKED` inside a
+  transaction, so replicas take disjoint rows and do not publish the same event twice. If a
+  replica dies mid-batch its transaction rolls back and another replica picks the rows up
+  (at-least-once; consumers are idempotent).
+- **Retry index**: migration `000007` adds a partial index on `next_attempt_at WHERE status = 'FAILED'`.
+- **Events without a subscriber**: a topic exchange drops a message nobody is bound for, and most
+  catalog events (catalog, category, specification) have no consumer. The outbox therefore does
+  not publish mandatory, so such events are still marked `PUBLISHED`. A message that must have a
+  receiver can opt in with `rabbitmq.WithMandatory(ctx)`; then an unroutable message fails with
+  `ErrUnroutable` and is retried.
+
+#### Operating the outbox (DEAD events)
+
+The worker logs `level=ERROR msg="outbox has DEAD events" dead_count=N` at start-up and then every
+minute while any row is `DEAD`; alert on that message. (The service has no metrics endpoint, so
+the structured error log is the signal; a gauge can be derived from `dead_count`.)
+
+Inspect:
+
+```sql
+SELECT id, routing_key, attempts, created_at, left(payload::text, 200) AS payload
+FROM outbox_events WHERE status = 'DEAD' ORDER BY created_at;
+```
+
+Fix the cause first (missing exchange or binding, broker unreachable), then replay: resetting
+to `PENDING` makes the worker publish them again on its next poll, oldest first.
+
+```sql
+UPDATE outbox_events
+SET status = 'PENDING', attempts = 0, next_attempt_at = NULL, processed_at = NULL
+WHERE status = 'DEAD';            -- add "AND id = '<uuid>'" to replay a single event
+```
+
+Delete events that must not be sent: `DELETE FROM outbox_events WHERE status = 'DEAD' AND id = '<uuid>';`
+
 ## 3. Interface Definition (AsyncAPI)
 
 ### 3.1 Commands (Inputs)
