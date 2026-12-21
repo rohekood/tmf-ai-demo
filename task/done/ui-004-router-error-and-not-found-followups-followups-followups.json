@@ -39,5 +39,10 @@
       }
     ],
     "notes": "Failing-first verified against origin/main Sidebar/CompleteProfilePage (7 tests fail with TypeError: charAt/trim is not a function); coverage gate 100%; lint, lint:classes, build pass. Grep of src/ found no other user-claim uses; LocalAuthProvider is not on main. Smoke with stub Auth0: name=12345, name={x:1}, numeric picture, javascript: picture all render the shell with no page errors."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:45:29Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 503197c with current origin/main in a throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes and build pass; board validator clean. Skimmed full diff (claims.ts, Sidebar, CompleteProfilePage, tests): matches review. No go.work.sum, no humanMergePaths touched. Non-blocking javascript: picture note has follow-up task."
   }
 }
