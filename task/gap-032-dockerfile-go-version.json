@@ -1,7 +1,7 @@
 {
   "title": "Align Dockerfile Go toolchain tag with go.mod",
   "description": "Minor. go 1.26.2 in go.work/go.mod while Dockerfiles use golang:1.27.0 (e.g. services/pocv/Dockerfile:2); the tag exists (docker manifest inspect succeeded on analysis day) so no failure observed, but images build with a newer toolchain than development. .claude/harness.json setup says Go 1.26.3. Source: docs/analysis/GAP_ANALYSIS.md GAP-032. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/*/Dockerfile, go.work",
   "skill": "service-architecture-review",
@@ -11,15 +11,15 @@
   "checklist": [
     {
       "step": "Decide the direction (pin Dockerfiles to the go.mod toolchain vs bump go.work/go.mod) and record it; go.work is a shared area, touch it only if bumping",
-      "done": false
+      "done": true
     },
     {
-      "step": "All Dockerfiles use the same Go version as go.work; docker compose build succeeds",
-      "done": false
+      "step": "All Dockerfiles use the same Go version as go.work; docker compose build succeeds (built each Dockerfile with docker CLI on the podman socket; podman binary absent)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -40,6 +40,13 @@
       "recorded_by": "task-worker",
       "decision": "Review round 3: removed depends_on gap-023-pricing-service (reversed: gap-023-pricing-service now depends on this task).",
       "rationale": "Round-2 review found an inversion: this task is otherwise ready after gap-003 but waited on gap-023-pricing-service, which is transitively blocked by Q2. go.work stays serialized in the other direction (032 first, then 023-pricing-service), and the new pricing Dockerfile is created with the already-settled Go version. If Q2 drops the pricing service nothing is orphaned. Rejected: keeping 032 after 023-pricing-service (an unblocked task would wait on a question-blocked one for no gain)."
+    },
+    {
+      "timestamp": "2026-12-21T14:06:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin the Dockerfiles to go.work (Go 1.26.2) via `ARG GO_VERSION=1.26.2` + `FROM golang:${GO_VERSION}` in all 8 Go Dockerfiles; go.work/go.mod untouched. Added scripts/check-dockerfile-go-version.sh (fails when any ARG differs from go.work or a golang image is not pinned via GO_VERSION) and a Dependabot `ignore: golang` on the 7 Go docker entries.",
+      "rationale": "go.work/go.mod say 1.26.2 and the devcontainer has 1.26.3, so the 1.27.x tag was the outlier; bumping the modules would touch the shared go.work for no benefit. Dependabot's docker ecosystem would re-bump the golang tag (it was the source of 1.27.x), so it is ignored there and the ARG is a single edit point guarded by the script. Rejected: bumping go.work to 1.27 (not what dev uses); pinning to 1.26.3 (go.work says 1.26.2, the check compares to it). Not done: wiring the script into CI/.claude/harness.json checks, both humanMergePaths; the existing ci-modules-standalone-guard task is the place for that."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
