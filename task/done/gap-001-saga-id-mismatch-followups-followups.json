@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-001-saga-id-mismatch-followups review",
   "description": "Non-blocking findings from the review of task gap-001-saga-id-mismatch-followups (PR #379, https://github.com/rohekood/tmf-ai-demo/pull/379).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/pocv",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:39:59Z",
@@ -53,5 +52,12 @@
     "pr_number": 388,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/388",
     "pushed_at": "2026-12-21T22:40:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:46:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/388",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pocv and BFF 100% under -race, e2e 7/7, gofmt/vet/golangci-lint/standalone-modules clean, UI gate 100% + lint/lint:classes/build ok. Red-first verified: with the Get-only check restored, TestStartSaga_RedeliveredAliasAfterTerminal fails cleanly via t.Fatalf at saga_lifecycle.go:47 (no panic). No other producer/consumer of evt.order.management.created exists (no mock, scripts, compose, definitions.json or gitops reference); only the e2e Test1 plays Order Management. Migration 000006 is a nullable UUID with idempotent up, working down, covered by migrate_test. No conflict with local task/ui-003-...-followups-followups-followups (git merge-tree clean, no shared files; branch not on origin, no PR #389). Smoke screenshot shows the confirmation page with the order id. Non-blocking follow-ups filed."
   }
 }
