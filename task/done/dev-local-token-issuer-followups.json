@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from dev-local-token-issuer review",
   "description": "Non-blocking findings from the review of dev-local-token-issuer (PR #281, https://github.com/rohekood/tmf-ai-demo/pull/281).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff, docs",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:39:40Z",
@@ -55,5 +54,16 @@
     "pr_number": 380,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/380",
     "pushed_at": "2026-12-21T14:39:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T21:59:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/380",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Docs match config.validate (KUBERNETES_SERVICE_HOST, APP_ENV=production|prod) and docker-compose.yml (token-issuer in dev-auth profile, 127.0.0.1:9000, default compose network). Nothing else calls IssuerURL (only AuthIssuerURL field is used). Non-blocking: docker-compose.yml bff service does not forward APP_ENV, so the doc's advice that compose deployments set APP_ENV=production does not reach the container; filed as follow-up."
+      }
+    ],
+    "notes": "BFF go test -race -p 2 100% all packages; gofmt, vet, golangci-lint, check-modules-standalone pass. No smoke run (no visible surface). No containers left running."
   }
 }
