@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from ui-component-app-shell-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of task ui-component-app-shell-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/347).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout",
+  "depends_on": [
+    "ui-component-app-shell-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Layout.tsx has a leftover double blank line after the imports (where the old DESKTOP_QUERY constant was removed); drop one",
+      "done": true
+    },
+    {
+      "step": "breakpoint.test.ts regex only matches '(max-width: Npx)'; a future '@media screen and (max-width: ...)' or 'max-width:48rem' would be silently skipped. Fail if a media query in the two files uses max-width in any other form",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-app-shell-followups-followups-followups-followups",
+    "pr_number": 376,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/376",
+    "pushed_at": "2026-12-21T14:32:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:36:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/376",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "ui coverage 100%, lint, lint:classes, build pass. Parser handles multiple/comma max-widths, min-width only, no-space, uppercase property/unit, nested @media, @supports nesting, 'not all'; comment inside prelude throws (acceptable). Two silent-skip gaps (uppercase @MEDIA, '{' inside a prelude comment) filed as follow-ups. Test still ties Layout.css and Sidebar.css to DRAWER_MAX_WIDTH_PX. No smoke needed (test-only + whitespace)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:36:56Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: coverage-gate ui 100%, yarn build ok, no go.work.sum/humanMergePaths in diff, board validator ok. Skimmed full diff. The two silent-skip gaps (uppercase @MEDIA, '{' in prelude comment) are exotic, absent from both CSS files, and already filed as a follow-up task; the item's cases (rem/em, range syntax, calc, screen-qualified) all fail loudly, so not blocking."
+  }
+}
