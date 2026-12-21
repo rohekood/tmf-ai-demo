@@ -1,7 +1,7 @@
 {
   "title": "Resolve category names to ids in qualification and drop the seed's literal-name workaround",
   "description": "Qualification passes the literal category string (default Fiber, UI filter names) to query.catalog.offering.by_category, so scripts/seed/seed-catalog.sh must put the names Internet and Fiber into the offering's categoryIds next to the category id. Decided in qualification-not-available-offers-followups-followups-followups: resolve names to ids inside services/qualification via the existing query.catalog.category.list RPC (short TTL cache), then query by id.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:37:24Z",
@@ -57,5 +56,19 @@
     "pr_number": 401,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/401",
     "pushed_at": "2026-12-21T23:37:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:40:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/401",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: empty or miss-containing category list is cached for 30s with no refresh-on-miss; tracked in qualification-resolve-category-names-to-ids-followups"
+      },
+      {
+        "summary": "Non-blocking: mutex held across the list RPC; no concurrent test; tracked in followups"
+      }
+    ],
+    "notes": "Full TestE2ESuite 7/7 pass with -race; qualification go test -race 100% coverage; gofmt, vet, golangci-lint (qualification, tests/e2e), shellcheck 0.10.0, seed-catalog.test.sh and check-modules-standalone all clean. Errors are not cached (ids only set on success). Race-safe (single mutex). Smoke: worker's compose RPC smoke accepted."
   }
 }
