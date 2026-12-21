@@ -27,12 +27,11 @@ export function getReconnectDelay(attempt: number): number {
     return Math.min(MAX_RECONNECT_DELAY_MS, delay);
 }
 
-// Build the WebSocket URL from the configured API origin, falling back to the
+// Build the WebSocket URL from the configured API origin (API_URL), falling back to the
 // page origin. Always matches the page's ws/wss scheme.
 export function getWebSocketUrl(path = '/ws/debug'): string {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const cfg = getRuntimeConfig();
-    const base = cfg.apiBaseUrl || cfg.apiUrl || window.location.origin;
+    const base = getRuntimeConfig().apiUrl || window.location.origin;
     const url = new URL(base, window.location.origin);
     return `${protocol}//${url.host}${path}`;
 }

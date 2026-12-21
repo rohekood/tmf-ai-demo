@@ -16,13 +16,14 @@ env:
   auth0DomainKey: AUTH0_DOMAIN
   auth0ClientIdKey: AUTH0_CLIENT_ID
   auth0AudienceKey: AUTH0_AUDIENCE
-  apiUrl: /api
-  apiBaseUrl: ""
+  # API origin for HTTP and WebSocket; empty = the page's own origin (nginx proxies /api/ and
+  # /ws/ to bffHost). Not a path: the client requests /api/... itself.
+  apiUrl: ""
   bffHost: "bff"
 
 # Runtime variables are injected from Kubernetes into the container and rendered
 # into /config.js at startup.
-# AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_AUDIENCE, API_URL, API_BASE_URL
+# AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_AUDIENCE, API_URL
 
 resources: {}
 
