@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management review",
   "description": "Non-blocking findings from the review of PR #348 (https://github.com/rohekood/tmf-ai-demo/pull/348), task gap-018-domain-purity-party-management.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:16:21Z",
@@ -37,5 +36,23 @@
     "pr_number": 370,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/370",
     "pushed_at": "2026-12-21T14:16:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:21:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/370",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: attachment_contents has no owner column and rows are never deleted, so contents orphan when an attachment is dropped or a party is deleted; an orphaned id can then be overwritten (and read) by any party that supplies it. The upsert cannot overwrite a live attachment of another party (party_attachments PK rolls back the transaction, probed), but the orphan hole exists.",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 533
+      },
+      {
+        "summary": "Non-blocking: GetOrganization does not call loadAttachmentContents while GetIndividual does, so organization attachment bytes are never returned (confirmed by probe).",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 177
+      }
+    ],
+    "notes": "Full party-management run with -race: all packages 100%, postgres tests ran (409 passes). gofmt, vet, golangci-lint, check-modules-standalone clean; no go.work.sum in diff (restored locally). Probes (temporary test, removed): a cross-party update reusing another party's attachment id fails with party_attachments_pkey and leaves the victim's bytes intact; an attachment re-sent without bytes keeps its stored data. Write-back aliasing: all callers pass the value they own and then publish it, so the events now carry the stored child ids; no surprises."
   }
 }
