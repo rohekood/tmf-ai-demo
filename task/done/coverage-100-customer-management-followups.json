@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% all packages; -race cmd/server, gofmt, vet, golangci-lint, check-modules-standalone, TestDefinitions pass. Smoke under compose: forced listener-connection close logs 'listener stopped', 'Stopping Outbox Worker', 'service exited with error', exit 1, restarted; docker compose stop exits 0 with no error line. Non-blocking findings tracked in coverage-100-customer-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:47:06Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main c88c964 in a throwaway worktree (clean merge): customer-management go test -cover ./... 100% in all packages (run with -p 1; parallel packages hit RabbitMQ/postgres container startup timeouts from host load, not code); pkg TestDefinitions passes; board validator: 167 files no violations (depends_on on done/coverage-100-party-management resolves). Skimmed full diff: run() returns listener error, waits for outbox goroutine; UpdateCustomer/updateSubResources removed with no remaining callers; no go.work.sum in diff. Unbounded outbox wait: before this PR the goroutine was not awaited and the process just exited, so this newly allows shutdown to wait on a publish stalled in a TCP write until k8s SIGKILL after the grace period; judged non-blocking (rare, outcome same as kill, outbox is at-least-once) and tracked in coverage-100-customer-management-followups-followups. Double-close ERROR on clean stop is cosmetic, also tracked."
   }
 }
