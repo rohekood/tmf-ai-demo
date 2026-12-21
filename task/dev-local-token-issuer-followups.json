@@ -21,7 +21,11 @@
       "done": false
     },
     {
-      "step": "Pre-existing, noticed during review: go test -race fails in services/demo-ui/bff/internal/transport/http TestHub_Run (data race), and customer-management internal/transport/rabbitmq test failed once in scripts/coverage-gate.sh go (outbox publish 'channel/connection is not open'); check whether they are flaky or real (TestHub_Run race fixed in task coverage-100-bff: test-only race; customer-management flake item still open)",
+      "step": "Pre-existing, noticed during review: go test -race failed in services/demo-ui/bff internal/transport/http TestHub_Run (data race). Resolved in task coverage-100-bff (PR #299): the race was test-only (the test read hub.clients owned by Run's goroutine); Hub itself is race-free",
+      "done": true
+    },
+    {
+      "step": "Pre-existing, noticed during review: customer-management internal/transport/rabbitmq test failed once in scripts/coverage-gate.sh go (outbox publish 'channel/connection is not open'); check whether it is flaky or real",
       "done": false
     }
   ]

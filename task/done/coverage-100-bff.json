@@ -1,7 +1,7 @@
 {
   "title": "Raise services/demo-ui/bff test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/demo-ui/bff measured 87.6% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "skill": "go-test-coverage-validation",
@@ -70,11 +70,17 @@
       "rationale": "Fixed by driving the hub only through its channels and proving registration via an in-order broadcast. go test -race passes."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/coverage-100-bff",
     "pr_number": 299,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/299",
     "pushed_at": "2026-12-21T11:50:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:17:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/299",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "bff 100.0% per package with -race -p 2; Hub -race -count=5 clean and Hub.Run owns h.clients (no outside accessor); gofmt/vet/golangci-lint clean; check-modules-standalone passes; test deps v0.45.0 match other modules, no go.work.sum. Smoke (compose lock held >50 min by another run, so not taken): real rabbitmq container + built bff + devissuer natively: token-authed /ws/debug opened, a published evt.customer.created and a BFF-issued cmd.customer.onboard both arrived on the websocket, no-token upgrade got 401."
   }
 }
