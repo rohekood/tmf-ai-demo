@@ -108,13 +108,6 @@ func TestGetTx_WithTransaction(t *testing.T) {
 	})
 }
 
-// ========== PartyTable Tests ==========
-
-func TestPartyTable_TableName(t *testing.T) {
-	pt := PartyTable{}
-	assert.Equal(t, "parties", pt.TableName())
-}
-
 // ========== PartyRepository.GetParty Tests ==========
 
 func TestGetParty_NotFound(t *testing.T) {
@@ -817,7 +810,7 @@ func TestLoadAttachmentContents_InternalAttachment(t *testing.T) {
 	require.NoError(t, repo.CreateIndividual(context.Background(), ind))
 
 	// Manually insert content
-	content := domain.AttachmentContent{
+	content := attachmentContentModel{
 		ID:   attContentID,
 		Data: []byte("hello world"),
 	}

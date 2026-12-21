@@ -1,7 +1,7 @@
 {
   "title": "Remove gorm tags and infrastructure imports from the party-management domain",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/party-management/internal/domain/{party,outbox}.go carry gorm tags. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management",
   "skill": "service-architecture-review",
@@ -11,23 +11,23 @@
   "checklist": [
     {
       "step": "Failing/characterisation tests first pin current repository behaviour (read/write round trip) before the refactor",
-      "done": false
+      "done": true
     },
     {
       "step": "gorm tags and imports removed from the domain package; DAO structs and mappers in the adapter/infrastructure layer",
-      "done": false
+      "done": true
     },
     {
       "step": "go list -deps of the domain package contains no gorm/amqp/gin (checked by a test or script)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -36,6 +36,19 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: refactors run after the service's coverage-100 task so 100% tests guard the change.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-21T13:52:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Persistence models (unexported *Model structs) for every table plus mappers live in services/party-management/internal/infrastructure/postgres/{models,mappers}.go; the base party row maps without its child collections (the repository's replace strategy writes them), and reads preload the children into the model. domain.AttachmentContent and the TableName methods were removed from the domain (the tests moved to the infrastructure package); the exported PartyTable helper, used only by its own test, was replaced by partyModel.",
+      "rationale": "Follows customer-management (#322). Rejected keeping tags in the domain via a build tag or embedding, which would not satisfy the standard. Table and column names come from the same gorm naming as before, pinned by a raw-SQL characterisation test, so no migration is needed."
+    },
+    {
+      "timestamp": "2026-12-21T13:52:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Child rows get a generated id via newIDIfEmpty when the domain value has none (new, the old code would have failed inserting an empty uuid). The attachment content bytes are still stored in attachment_contents, so an update that resends already stored ContentData still hits a duplicate key (pre-existing, not changed here). Fault-injection test for the update party_attachments insert now drops the re-sent bytes, because previously the injected fault fired earlier through gorm's association upsert in Updates(&Party), which the DAO split no longer does.",
+      "rationale": "Scope: refactor only, behaviour preserved. Fixing the duplicate-content update is a separate behaviour change, so it is left for a follow-up rather than hidden in this PR."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
