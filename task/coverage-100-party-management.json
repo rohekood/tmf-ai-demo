@@ -1,7 +1,7 @@
 {
   "title": "Raise services/party-management test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/party-management measured 56.1% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,52 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed two dead statements instead of testing them: payload.Validate() after the ID defaulting in HandleCreateParty (both Individual and Organization), and the error check on json.Marshal(map[string]string) in OutboxPublisher.Publish (now `headerBytes, _ :=`). resource.New in telemetry.InitTracer became resource.NewSchemaless.",
+      "rationale": "Validate() only fails for an empty ID, which the handler had just replaced by a uuid, so it could never return an error (CreateIndividualPayload/CreateOrganizationPayload.Validate stay, tested, used by CreatePartyPayload.Validate). Marshalling a map[string]string cannot fail. resource.New with only WithAttributes has no detectors and cannot fail; NewSchemaless is equivalent and has no error. Rejected: coverage exclusions or contorted tests."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added small test seams instead of mocking AMQP/OTel internals: Listener.handleEvent/handleCommand extracted from Start's goroutines (behaviour unchanged; take amqp.Delivery with a fake Acknowledger and a replyPublisher interface), ConnectionManager.retryDelay (default 5s), telemetry.initTelemetry/initTracer/initMetrics accept exporter options, cmd/server main() now uses named constructors plus exitFn/initTracerFn/migrationsURL variables.",
+      "rationale": "Ack/nack/publish failure branches and reconnect loops are only reachable with a broken channel or a 5s sleep per attempt. Seams keep production defaults identical. Rejected: sleeping tests, racing against real channel closure, and //nolint or coverage exclusions. Also fixed a real logging bug found on the way: the reconnect-failed log printed the stale close error instead of the Connect error. runMigrations now closes the migrate instance (defer m.Close())."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Database error paths are tested with a gorm callback fault injector (fault_injection_test.go): a second connection to the real test PostgreSQL whose Before-callbacks fail one chosen operation/table, then assert the error propagates, the transaction rolls back and nothing partial is left.",
+      "rationale": "Failures like a failed insert into party_attachments or a failed set_config cannot be provoked with real data. Rejected: sqlmock (would not exercise real GORM/SQL behaviour and the module uses a real container elsewhere) and dropping tables (shared DB, would break other tests)."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Container cleanup (part of gap-045, which stays open for the repo-wide guard and the Ryuk attempt): postgres/party_repository_test.go now keeps the container in testPGContainer and terminates it in a new TestMain; infrastructure/rabbitmq/integration_test.go uses one shared RabbitMQ container (was one per test, ~5 min) terminated in TestMain; transport/rabbitmq/integration_test.go TestMain became runTests with deferred Terminate for postgres, rabbitmq and the new topology broker, so early exits and failed setup (it used log.Fatalf / os.Exit before) no longer leak; listener_extended_test.go only uses that shared broker and no longer relies on a panic from a zero amqp.Connection; cmd/server and transport/http tests terminate what they start with TestMain/t.Cleanup.",
+      "rationale": "Ryuk is disabled, so every container must be terminated by the test that starts it. Fixed in every test file of this module that starts containers, not only the two named. Rejected: per-test containers (slow) and relying on Ryuk."
+    },
+    {
+      "timestamp": "2026-12-21T10:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Integration tests that need a clean broker topology (listener autoDeclare and the passive-declare/bind/consume error paths) run against a dedicated RabbitMQ container (topologyBroker) instead of the shared one.",
+      "rationale": "They delete and recreate exchanges and queues, which other tests of the package rely on. One extra container per package run, terminated in runTests."
+    }
+  ],
+  "stage": "implementing"
 }

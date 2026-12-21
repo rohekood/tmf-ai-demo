@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -27,7 +28,20 @@ var (
 	testConnStr string
 	testDBOnce  sync.Once
 	testDBErr   error
+	// testPGContainer is the PostgreSQL container shared by every test in this
+	// package; TestMain terminates it (Ryuk is disabled, nothing else would).
+	testPGContainer *postgres.PostgresContainer
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if testPGContainer != nil {
+		if err := testPGContainer.Terminate(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to terminate postgres container: %v\n", err)
+		}
+	}
+	os.Exit(code)
+}
 
 func setupTestDB(t *testing.T) (*gorm.DB, string) {
 	testDBOnce.Do(func() {
@@ -49,6 +63,9 @@ func setupTestDB(t *testing.T) (*gorm.DB, string) {
 					WithOccurrence(2).
 					WithStartupTimeout(60*time.Second)),
 		)
+		if pgContainer != nil {
+			testPGContainer = pgContainer
+		}
 		if err != nil {
 			testDBErr = err
 			return

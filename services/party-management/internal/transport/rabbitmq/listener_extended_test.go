@@ -2,7 +2,6 @@ package rabbitmq
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -21,35 +20,22 @@ func TestNewListener(t *testing.T) {
 	assert.NotNil(t, l)
 }
 
-// TestListener_Start_ChannelError exercises the very first error branch:
-// when the connection cannot open a channel (closed/broken connection), Start
-// must return an error or panic – both indicate the error path is exercised.
-// We use a goroutine+recover so the panic in amqp library internals (nil
-// allocator on zero Connection) doesn't abort the test binary.
+// TestListener_Start_ChannelError checks that Start reports a connection that
+// can no longer open channels (here: already closed) instead of panicking.
 func TestListener_Start_ChannelError(t *testing.T) {
-	// Use an empty amqp.Connection (zero value).
-	// Channel() panics with a nil pointer dereference inside the amqp library
-	// because internal allocator is nil. This is the error path of Start().
-	conn := &amqp.Connection{}
+	topologyBroker(t)
+	conn, err := amqp.Dial(topoURL)
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
 
 	l, err := NewListener(conn, false)
 	require.NoError(t, err)
 
-	// Run Start in a goroutine so we can recover from the panic
-	done := make(chan error, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				// Panic == channel error path was exercised
-				done <- fmt.Errorf("channel error (panic): %v", r)
-			}
-		}()
-		done <- l.Start(context.Background(), &Handlers{})
-	}()
+	err = l.Start(context.Background(), &Handlers{})
 
-	result := <-done
-	// Either an error return OR a panic-converted-to-error; both are acceptable
-	assert.Error(t, result)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to open channel")
+	assert.ErrorIs(t, err, amqp.ErrClosed)
 }
 
 // TestListener_GetHandler_FinalizeCancelKeys ensures finalize and cancel

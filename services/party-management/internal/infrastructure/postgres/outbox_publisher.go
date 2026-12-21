@@ -32,10 +32,8 @@ func (p *OutboxPublisher) Publish(ctx context.Context, exchange, routingKey stri
 		headers["Authorization"] = auth
 	}
 
-	headerBytes, err := json.Marshal(headers)
-	if err != nil {
-		return err
-	}
+	// Marshalling a map[string]string cannot fail.
+	headerBytes, _ := json.Marshal(headers)
 
 	outboxEvent := &domain.OutboxEvent{
 		ID:         uuid.New().String(),
