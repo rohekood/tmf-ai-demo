@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell (PR https://github.com/rohekood/tmf-ai-demo/pull/244).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout, task/",
   "depends_on": [
@@ -51,11 +51,17 @@
       "rationale": "Smallest edits that satisfy the items; story verified only by type check/build, Storybook not run."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-component-app-shell-followups",
     "pr_number": 291,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/291",
     "pushed_at": "2026-12-21T11:14:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:21:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/291",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing-first: with origin/main layout files swapped in, 5 of 7 Layout.interactions tests fail; restored. coverage-gate ui 100%, lint, lint:classes, build, build-storybook pass. Smoke (stub-Auth0 preview + Playwright, 390px and 1280px): toggle display:none at desktop but aria-controls=app-sidebar resolves at all widths; open moves focus to Close menu (visible at t+50ms), Escape/nav link/close button/backdrop all close and return focus to the toggle; sidebar visibility goes hidden after the 0.3s slide-out (no flash); desktop Escape and nav clicks cause no focus jump; axe at 390px open/closed and desktop shows only pre-existing color-contrast on .btn-primary and the 404 alert (nothing from the drawer); toggle accessible name 'Toggle menu'; 404 route at 390px with drawer works (open, nav out, close). Storybook MobileOpen renders at Small mobile 320x568. Non-blocking findings in ui-component-app-shell-followups-followups."
   }
 }
