@@ -21,7 +21,7 @@ trap 'rm -rf "$OUT"' EXIT
 failed=()
 
 if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
-  cd "$ROOT"
+  cd "$ROOT" || exit 1
   for dir in $(go list -m -f '{{.Dir}}'); do
     name="${dir#"$ROOT"/}"
     profile="$OUT/$(echo "$name" | tr '/' '_').out"
@@ -47,7 +47,7 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
 fi
 
 if [ "$SCOPE" = ui ] || [ "$SCOPE" = all ]; then
-  cd "$ROOT/services/demo-ui/ui"
+  cd "$ROOT/services/demo-ui/ui" || exit 1
   # Per-run reportsDirectory: concurrent runs in one worktree must not share coverage/.tmp.
   # Nothing reads coverage/ (CI and scripts only use the exit code); $OUT is removed on exit.
   if yarn vitest --run --coverage --coverage.thresholds.100 --coverage.reportsDirectory="$OUT/ui-coverage" >"$OUT/ui.log" 2>&1; then

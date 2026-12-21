@@ -177,6 +177,7 @@ Contributions are welcome! Since this is a demo project for LLM-driven developme
 
 1.  **Issues**: Please file issues on GitHub for any bugs, feature requests, or architectural gaps found.
 2.  **LLM prompting**: When submitting a PR, it is encouraged to mention if the code was generated via LLM prompts and which model was used.
+3.  **Shell scripts**: `scripts/*.sh` and `scripts/seed/*.sh` must pass shellcheck; see [`scripts/README.md`](scripts/README.md) for how to install and run it.
 
 ### Rules of Engagement
 *   **Tests**: All new features must include unit and integration tests.
