@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-014-qualification-outbox-followups review",
   "description": "Non-blocking findings from the review of gap-014-qualification-outbox-followups (PR #277, https://github.com/rohekood/tmf-ai-demo/pull/277).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -10,27 +10,60 @@
   "checklist": [
     {
       "step": "verifySameRequest compares the address as a byte-exact struct and runs a separate SELECT after the ON CONFLICT no-op; document (or normalise, e.g. trim/case) that a re-sent command with a cosmetically different address is dead-lettered as a conflict, and consider a single INSERT ... ON CONFLICT DO NOTHING RETURNING plus compare to save the round trip",
-      "done": false
+      "done": true
     },
     {
       "step": "With neither sessionId nor correlationId the use case still falls back to a random uuid, so a redelivery duplicates the session and event; log a warning in that case (the BFF always sets sessionId, but other publishers may not) and note the limitation in docs/design/02_qualification_flow.md",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg/rabbitmq/definitions_guard_test.go now follows package-level vars aliasing rabbitmq.NewConsumer(WithConnection) (e.g. pocv's newConsumer seam) as well as the literal names NewConsumer, NewConsumerWithConnection and newConsumerFunc; a new wrapper func with another name that is not a plain alias is still skipped silently. Either detect any call to a function taking a rabbitmq consumer config/queue (type-based) or add a test that fails when a service imports pkg/rabbitmq consumer constructors under another name",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go publish(): after a publish times out, ProcessBatch keeps looping and launches a goroutine per remaining claimed event (each queued behind the stalled call on the publisher mutex), and each goroutine sets stalled=false on return, so the flag can clear while others are still stuck. The leak is bounded by the batch size (10), not one goroutine as the comments claim. Stop the batch on the first abandoned publish (release the remaining claimed rows) and track in-flight calls with a counter instead of a bool; fix the comments",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go markPublished/release are conditional only on id (and status for release), not on still holding the lease: a worker whose lease expired and was reclaimed can release the new holder's claim (causing a duplicate delivery). The consumer of evt.qual.checked is the BFF hub, which does not dedupe, so a duplicate delivery is a repeated UI push (not a SaveResult concern; SaveResult is on the command side). Low impact, but add AND lease_until = <claimed value> (or a claim token) to both statements and a test",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg/rabbitmq/definitions_guard_test.go consumerSeams only sees package-level vars: a struct-field seam (s.newConsumer = rabbitmq.NewConsumer) or a var declared inside a function is not followed, so queues consumed through it go unchecked. No service uses those forms today (grep of services/ finds only package-level newConsumer/newConsumerFunc vars); extend the scanner (or add a self-test that fails on such a form) if one is introduced",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:43:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox lease ownership uses a per-claim claim_token UUID column (migration 000007), set by the claim UPDATE via gen_random_uuid(); markPublished and release are conditioned on id, claim_token and status IN_FLIGHT, and log a warning when they match no row.",
+      "rationale": "A token is unique per claim, so it subsumes lease_until/claimed_at comparison (comparing timestamps could collide or be affected by clock precision). Rejected: AND lease_until = <claimed value> (needs the timestamp round-tripped and compared at microsecond precision)."
+    },
+    {
+      "timestamp": "2026-12-21T12:43:16Z",
+      "recorded_by": "task-worker",
+      "decision": "A timed-out publish stops the batch: the timed-out row and all remaining claimed rows are released, and in-flight publish calls are tracked with an atomic counter instead of a bool.",
+      "rationale": "Every later publish would queue behind the stalled publisher mutex, one goroutine each. Rejected: a bounded worker pool (adds concurrency and ordering questions for no benefit; the publisher serialises anyway)."
+    },
+    {
+      "timestamp": "2026-12-21T12:43:16Z",
+      "recorded_by": "task-worker",
+      "decision": "verifySameRequest is documented, not changed: byte-exact comparison and the separate SELECT stay.",
+      "rationale": "Redelivery carries the identical message, so any difference is a different request reusing the id and must dead-letter. Normalising would silently drop an event. A single ON CONFLICT DO UPDATE ... RETURNING would rewrite the row and fire the audit triggers on every redelivery; the SELECT runs only on the rare redelivery path."
+    },
+    {
+      "timestamp": "2026-12-21T12:43:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Neither sessionId nor correlationId: keep the random id, log a warning, document the limitation in docs/design/02_qualification_flow.md.",
+      "rationale": "Rejecting would drop valid commands from publishers that set neither; deriving a key from the content would merge distinct checks of one address into one stale result."
+    },
+    {
+      "timestamp": "2026-12-21T12:43:16Z",
+      "recorded_by": "task-worker",
+      "decision": "definitions_guard_test.go now fails loudly on any reference to rabbitmq.NewConsumer(WithConnection) that is not a direct call or a package-level var initialiser (struct-field seam, function-local var, func value passed/returned, composite-literal field), instead of supporting those forms.",
+      "rationale": "AST-only scanning cannot follow values through fields or locals reliably; failing loudly turns a silent hole into a visible guard failure with a pointer to the supported shapes. A wrapper under another name is still caught through its direct constructor call (non-literal queue then needs a dynamicConsumerCalls entry). Detected queue set on the repo is unchanged."
     }
   ]
 }

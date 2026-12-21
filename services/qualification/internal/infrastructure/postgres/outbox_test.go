@@ -291,6 +291,13 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	hasLease := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='lease_until'`
 	hasTable := `SELECT count(*) FROM information_schema.tables WHERE table_name='outbox_events'`
+	hasToken := `SELECT count(*) FROM information_schema.columns WHERE table_name='outbox_events' AND column_name='claim_token'`
+	assert.Equal(t, 1, count(t, db, hasLease))
+	assert.Equal(t, 1, count(t, db, hasToken))
+
+	// Rolling back the claim-token migration drops only the token.
+	require.NoError(t, m.Steps(-1))
+	assert.Equal(t, 0, count(t, db, hasToken))
 	assert.Equal(t, 1, count(t, db, hasLease))
 
 	// Rolling back the lease migration returns claimed rows to PENDING.
@@ -304,9 +311,10 @@ func TestMigrationOutboxDownUp(t *testing.T) {
 	require.NoError(t, m.Steps(-1))
 	assert.Equal(t, 0, count(t, db, hasTable))
 
-	require.NoError(t, m.Steps(2))
+	require.NoError(t, m.Steps(3))
 	assert.Equal(t, 1, count(t, db, hasTable))
 	assert.Equal(t, 1, count(t, db, hasLease))
+	assert.Equal(t, 1, count(t, db, hasToken))
 }
 
 type pubCall struct {
@@ -364,6 +372,11 @@ func (p *hookPublisher) Publish(context.Context, string, string, any) error {
 	p.fn()
 	return nil
 }
+
+// funcPublisher runs fn during Publish and returns its result.
+type funcPublisher struct{ fn func() error }
+
+func (p *funcPublisher) Publish(context.Context, string, string, any) error { return p.fn() }
 
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
@@ -453,6 +466,77 @@ func TestOutboxWorker(t *testing.T) {
 			require.NoError(t, w.ProcessBatch(ctx))
 			return status(e.ID) == domain.OutboxStatusPublished
 		}, 5*time.Second, 20*time.Millisecond)
+	})
+
+	t.Run("a timed-out publish stops the batch: one call, one goroutine, every claim released", func(t *testing.T) {
+		reset()
+		ids := make([]string, 5)
+		for i := range ids {
+			e := newEvent("evt.batch")
+			e.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
+			ids[i] = e.ID
+			require.NoError(t, repo.SaveResult(ctx, nil, e))
+		}
+		pub := &stuckPublisher{release: make(chan struct{})}
+		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
+		w.SetPublishTimeout(50 * time.Millisecond)
+		require.NoError(t, w.ProcessBatch(ctx))
+
+		assert.EqualValues(t, 1, pub.calls.Load(), "only the first event is attempted; no goroutine per claimed event")
+		for _, id := range ids {
+			assert.Equal(t, domain.OutboxStatusPending, status(id), "unprocessed claims are released, not left IN_FLIGHT")
+		}
+		close(pub.release)
+		require.Eventually(t, func() bool {
+			require.NoError(t, w.ProcessBatch(ctx))
+			return count(t, db, `SELECT count(*) FROM outbox_events WHERE status='PUBLISHED'`) == len(ids)
+		}, 5*time.Second, 20*time.Millisecond)
+	})
+
+	// twoWorkers drives the lease-loss race: worker A claims a row and, while it is
+	// publishing, its lease expires and worker B reclaims the row. aOutcome decides
+	// how A's publish ends (nil = success, error = failure). B keeps its claim until
+	// bRelease is closed. It returns the row id and the status seen right after A
+	// finished its mark/release, while B still holds the claim.
+	twoWorkers := func(t *testing.T, aOutcome error) (id, statusAfterA string) {
+		reset()
+		e := newEvent("evt.race")
+		require.NoError(t, repo.SaveResult(ctx, nil, e))
+
+		bClaimed, bRelease, bDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		b := postgres.NewOutboxWorker(db, &hookPublisher{fn: func() {
+			close(bClaimed)
+			<-bRelease
+		}}, "ex", quietLogger())
+
+		a := postgres.NewOutboxWorker(db, &funcPublisher{fn: func() error {
+			_, err := db.Exec(`UPDATE outbox_events SET lease_until = now() - interval '1 minute' WHERE id=$1`, e.ID)
+			require.NoError(t, err)
+			go func() { bDone <- b.ProcessBatch(ctx) }()
+			select {
+			case <-bClaimed:
+			case <-time.After(10 * time.Second):
+				t.Error("worker B never reclaimed the row")
+			}
+			return aOutcome
+		}}, "ex", quietLogger())
+
+		require.NoError(t, a.ProcessBatch(ctx))
+		statusAfterA = status(e.ID)
+		close(bRelease)
+		require.NoError(t, <-bDone)
+		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID), "the current claimant finishes the row")
+		return e.ID, statusAfterA
+	}
+
+	t.Run("a worker whose lease expired cannot release the new claimant's row", func(t *testing.T) {
+		_, after := twoWorkers(t, errors.New("broker down"))
+		assert.Equal(t, domain.OutboxStatusInFlight, after, "A's release must not touch B's claim")
+	})
+
+	t.Run("a worker whose lease expired cannot mark the new claimant's row published", func(t *testing.T) {
+		_, after := twoWorkers(t, nil)
+		assert.Equal(t, domain.OutboxStatusInFlight, after, "A's mark must not touch B's claim")
 	})
 
 	t.Run("claimed rows are IN_FLIGHT with a lease while publishing and no lock is held", func(t *testing.T) {
@@ -571,11 +655,11 @@ func TestOutboxWorker(t *testing.T) {
 		w.SetClaimSQL(`SELECT nope FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "claim outbox events")
 
-		w.SetClaimSQL(`SELECT id, routing_key, NULL::jsonb, headers FROM outbox_events LIMIT $1 OFFSET $2*0`)
+		w.SetClaimSQL(`SELECT id, routing_key, NULL::jsonb, headers, claim_token FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "scan outbox event")
 
 		require.NoError(t, repo.SaveResult(ctx, nil, newEvent("boom")))
-		w.SetClaimSQL(`SELECT id, routing_key, CASE WHEN routing_key='boom' THEN (1/(length(routing_key)-4))::text::jsonb ELSE payload END, headers
+		w.SetClaimSQL(`SELECT id, routing_key, CASE WHEN routing_key='boom' THEN (1/(length(routing_key)-4))::text::jsonb ELSE payload END, headers, COALESCE(claim_token, gen_random_uuid())
 			FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "iterate outbox events")
 	})

@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -98,6 +99,23 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 		n1, n2 := run(""), run("")
 		assert.NotEqual(t, n1.store.sessions[0].ID, n2.store.sessions[0].ID, "no correlation id: nothing to derive from")
+	})
+
+	t.Run("Neither session id nor correlation id logs a duplicate-on-redelivery warning", func(t *testing.T) {
+		run := func(corr string) string {
+			var buf bytes.Buffer
+			f := newFixture(nil)
+			f.uc.logger = slog.New(slog.NewTextHandler(&buf, nil))
+			f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
+			f.inv.On("GetPortCapacity", mock.Anything, cmd.Address).Return(5, nil)
+			f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+			c := cmd
+			c.CorrelationID = corr
+			require.NoError(t, f.uc.Execute(context.Background(), c))
+			return buf.String()
+		}
+		assert.Contains(t, run(""), "neither sessionId nor correlationId")
+		assert.NotContains(t, run("corr-A"), "neither sessionId nor correlationId")
 	})
 
 	t.Run("Session conflict is permanent (dead-lettered, not retried)", func(t *testing.T) {

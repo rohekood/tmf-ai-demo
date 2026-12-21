@@ -89,17 +89,72 @@ func consumerSeams(f *ast.File) []string {
 				continue
 			}
 			for i, v := range vs.Values {
-				sel, ok := v.(*ast.SelectorExpr)
-				if !ok || (sel.Sel.Name != "NewConsumer" && sel.Sel.Name != "NewConsumerWithConnection") {
-					continue
-				}
-				if x, ok := sel.X.(*ast.Ident); ok && imports[x.Name] {
+				if sel, ok := v.(*ast.SelectorExpr); ok && isConsumerCtorRef(sel, imports) {
 					seams = append(seams, vs.Names[i].Name)
 				}
 			}
 		}
 	}
 	return seams
+}
+
+// isConsumerCtorRef reports whether sel is rabbitmq.NewConsumer or
+// rabbitmq.NewConsumerWithConnection, qualified by one of the file's import names.
+func isConsumerCtorRef(sel *ast.SelectorExpr, imports map[string]bool) bool {
+	if sel.Sel.Name != "NewConsumer" && sel.Sel.Name != "NewConsumerWithConnection" {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	return ok && imports[x.Name]
+}
+
+// unsupportedConsumerRefs returns "<line>|<expression>" for every reference to
+// rabbitmq.NewConsumer(WithConnection) in f that the scanner cannot follow. The
+// supported shapes are a direct call, and the initialiser of a package-level var
+// (the test seam consumerSeams tracks). Anything else, such as a struct-field
+// seam (s.newConsumer = rabbitmq.NewConsumer), a var declared inside a function,
+// a func value passed as an argument or returned, or a composite-literal field,
+// hides the queue names consumed through it, so it is reported instead of being
+// skipped silently.
+func unsupportedConsumerRefs(fset *token.FileSet, f *ast.File) []string {
+	imports := rabbitmqImportNames(f)
+	if len(imports) == 0 {
+		return nil
+	}
+	supported := map[*ast.SelectorExpr]bool{}
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok || len(vs.Values) != len(vs.Names) {
+				continue
+			}
+			for _, v := range vs.Values {
+				if sel, ok := v.(*ast.SelectorExpr); ok {
+					supported[sel] = true
+				}
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				supported[sel] = true
+			}
+		}
+		return true
+	})
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && isConsumerCtorRef(sel, imports) && !supported[sel] {
+			out = append(out, strconv.Itoa(fset.Position(sel.Pos()).Line)+"|"+types.ExprString(sel))
+		}
+		return true
+	})
+	return out
 }
 
 // pkgStrings holds, for one package directory, the package-level string
@@ -223,11 +278,15 @@ func (p *pkgStrings) resolve(arg ast.Expr) (string, bool) {
 // A queue argument that is an identifier bound to a package-level string const
 // (or a never-written, unexported string-literal var) of the same package counts
 // as a literal. Calls whose queue argument is otherwise not a literal are returned as
-// "<relative path>|<expression>" keys in dynamic.
-func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []string) {
+// "<relative path>|<expression>" keys in dynamic. References to the constructors
+// in a shape the scanner cannot follow (see unsupportedConsumerRefs) are returned
+// as "<relative path>:<line>|<expression>" in unsupported, so a new seam form
+// fails the guard loudly instead of its queues going unchecked.
+func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic, unsupported []string) {
 	t.Helper()
 	found := map[string]bool{}
 	dyn := map[string]bool{}
+	unsup := map[string]bool{}
 	fset := token.NewFileSet()
 	files := map[string]*ast.File{}
 	seamsByDir := map[string]map[string]bool{}
@@ -267,6 +326,11 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 		strsByDir[filepath.Dir(path)].markAssigned(f)
 	}
 	for path, f := range files {
+		for _, u := range unsupportedConsumerRefs(fset, f) {
+			rel, _ := filepath.Rel(root, path)
+			line, expr, _ := strings.Cut(u, "|")
+			unsup[filepath.ToSlash(rel)+":"+line+"|"+expr] = true
+		}
 		strs := strsByDir[filepath.Dir(path)]
 		seams := seamsByDir[filepath.Dir(path)]
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -307,9 +371,13 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 	for d := range dyn {
 		dynamic = append(dynamic, d)
 	}
+	for u := range unsup {
+		unsupported = append(unsupported, u)
+	}
 	sort.Strings(literals)
 	sort.Strings(dynamic)
-	return literals, dynamic
+	sort.Strings(unsupported)
+	return literals, dynamic, unsupported
 }
 
 // TestConsumerScannerDetectsSeams proves the scanner follows an aliased consumer
@@ -426,7 +494,10 @@ func shadowed() {
 	newConsumerFunc("u", "x", local)
 }
 `)
-	lits, dyn := consumerQueuesInSource(t, root)
+	lits, dyn, unsup := consumerQueuesInSource(t, root)
+	if len(unsup) != 0 {
+		t.Errorf("unexpected unsupported references %v", unsup)
+	}
 	want := []string{"q.direct", "q.func", "q.res.const", "q.res.define", "q.res.var", "q.seam.literal"}
 	if strings.Join(lits, ",") != strings.Join(want, ",") {
 		t.Errorf("literals = %v, want %v", lits, want)
@@ -434,6 +505,62 @@ func shadowed() {
 	wantDyn := []string{"res/b.go|ExportedQ", "res/b.go|addressQ", "res/b.go|changedQ", "res/b.go|computedQ", "res/b.go|constQ", "res/b.go|incQ", "res/b.go|local", "res/b.go|opQ", "res/b.go|other", "res/b.go|rangeKQ", "res/b.go|rangeQ", "res/b.go|unknownQ", "svc/use.go|cfg.Q"}
 	if strings.Join(dyn, ",") != strings.Join(wantDyn, ",") {
 		t.Errorf("dynamic = %v, want %v", dyn, wantDyn)
+	}
+}
+
+// TestConsumerScannerRejectsUnsupportedSeams proves that a constructor reference
+// the scanner cannot follow (struct-field seam, function-local var, func value
+// passed or returned, composite-literal field, constructor under an alias) is
+// reported rather than silently skipped, while the supported shapes are not.
+func TestConsumerScannerRejectsUnsupportedSeams(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "svc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := `package svc
+
+import rmq "tmf/pkg/rabbitmq"
+
+type server struct{ newConsumer func(a, b, c string) }
+
+var ok = rmq.NewConsumer
+
+var okGroup, okConn = rmq.NewConsumer, rmq.NewConsumerWithConnection
+
+func supported() { rmq.NewConsumer("u", "x", "q.ok") }
+
+func fieldSeam(s *server) { s.newConsumer = rmq.NewConsumer }
+
+func localSeam() {
+	local := rmq.NewConsumerWithConnection
+	_ = local
+}
+
+func passed() { use(rmq.NewConsumer) }
+
+func returned() func() { return rmq.NewConsumer }
+
+var literal = server{newConsumer: rmq.NewConsumer}
+
+func use(any) {}
+`
+	if err := os.WriteFile(filepath.Join(root, "svc", "a.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A file that does not import pkg/rabbitmq is never flagged.
+	if err := os.WriteFile(filepath.Join(root, "svc", "b.go"), []byte("package svc\n\nvar other = x.NewConsumer\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, unsup := consumerQueuesInSource(t, root)
+	want := []string{
+		"svc/a.go:13|rmq.NewConsumer",
+		"svc/a.go:16|rmq.NewConsumerWithConnection",
+		"svc/a.go:20|rmq.NewConsumer",
+		"svc/a.go:22|rmq.NewConsumer",
+		"svc/a.go:24|rmq.NewConsumer",
+	}
+	if strings.Join(unsup, ",") != strings.Join(want, ",") {
+		t.Errorf("unsupported = %v, want %v", unsup, want)
 	}
 }
 
@@ -505,7 +632,10 @@ func TestDefinitionsMatchConsumerTopology(t *testing.T) {
 		}
 	}
 
-	consumed, dynamic := consumerQueuesInSource(t, filepath.Join("..", "..", "services"))
+	consumed, dynamic, unsupported := consumerQueuesInSource(t, filepath.Join("..", "..", "services"))
+	for _, u := range unsupported {
+		t.Errorf("%s references rabbitmq.NewConsumer(WithConnection) in a form the scanner cannot follow; use a package-level var seam (var newConsumer = rabbitmq.NewConsumer) or a direct call, or extend consumerQueuesInSource", u)
+	}
 	if len(consumed) < 10 {
 		t.Fatalf("source scan found only %d consumer queues (%v); scanner is broken", len(consumed), consumed)
 	}
