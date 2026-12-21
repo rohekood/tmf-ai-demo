@@ -43,15 +43,78 @@ type rmqDefinitions struct {
 	} `json:"bindings"`
 }
 
-// consumerQueuesInSource finds every string-literal queue name passed to
-// NewConsumer / NewConsumerWithConnection (or the bff's newConsumerFunc wrapper)
-// in non-test Go files under root. Calls whose queue argument is not a literal
-// are returned as "<relative path>|<expression>" keys in dynamic.
+// rabbitmqImportSuffix identifies the shared rabbitmq package among a file's imports.
+const rabbitmqImportSuffix = "pkg/rabbitmq"
+
+// consumerFuncNames are the callee names always treated as consumer calls: the
+// constructors themselves and the newConsumerFunc wrapper some services use.
+var consumerFuncNames = map[string]bool{
+	"NewConsumer":               true,
+	"NewConsumerWithConnection": true,
+	"newConsumerFunc":           true,
+}
+
+// rabbitmqImportNames returns the local names under which f imports the shared
+// rabbitmq package (its package name, or an explicit alias).
+func rabbitmqImportNames(f *ast.File) map[string]bool {
+	names := map[string]bool{}
+	for _, imp := range f.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || (p != rabbitmqImportSuffix && !strings.HasSuffix(p, "/"+rabbitmqImportSuffix)) {
+			continue
+		}
+		if imp.Name != nil {
+			names[imp.Name.Name] = true
+		} else {
+			names["rabbitmq"] = true
+		}
+	}
+	return names
+}
+
+// consumerSeams returns the names of package-level vars in f initialised with
+// rabbitmq.NewConsumer or rabbitmq.NewConsumerWithConnection (a test seam such as
+// `newConsumer = rabbitmq.NewConsumer`). Calls through such a var are consumer calls.
+func consumerSeams(f *ast.File) []string {
+	imports := rabbitmqImportNames(f)
+	var seams []string
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok || len(vs.Values) != len(vs.Names) {
+				continue
+			}
+			for i, v := range vs.Values {
+				sel, ok := v.(*ast.SelectorExpr)
+				if !ok || (sel.Sel.Name != "NewConsumer" && sel.Sel.Name != "NewConsumerWithConnection") {
+					continue
+				}
+				if x, ok := sel.X.(*ast.Ident); ok && imports[x.Name] {
+					seams = append(seams, vs.Names[i].Name)
+				}
+			}
+		}
+	}
+	return seams
+}
+
+// consumerQueuesInSource finds every string-literal queue name passed to a
+// consumer constructor in non-test Go files under root: NewConsumer,
+// NewConsumerWithConnection, the newConsumerFunc wrapper, or any package-level
+// var aliasing rabbitmq.NewConsumer(WithConnection) in the same package.
+// Calls whose queue argument is not a literal are returned as
+// "<relative path>|<expression>" keys in dynamic.
 func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []string) {
 	t.Helper()
 	found := map[string]bool{}
 	dyn := map[string]bool{}
 	fset := token.NewFileSet()
+	files := map[string]*ast.File{}
+	seamsByDir := map[string]map[string]bool{}
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -66,19 +129,36 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 		if perr != nil {
 			return perr
 		}
+		files[path] = f
+		dir := filepath.Dir(path)
+		for _, name := range consumerSeams(f) {
+			if seamsByDir[dir] == nil {
+				seamsByDir[dir] = map[string]bool{}
+			}
+			seamsByDir[dir][name] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan services: %v", err)
+	}
+	for path, f := range files {
+		seams := seamsByDir[filepath.Dir(path)]
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok || len(call.Args) < 3 {
 				return true
 			}
 			var name string
+			isSeam := false
 			switch fn := call.Fun.(type) {
 			case *ast.SelectorExpr:
 				name = fn.Sel.Name
 			case *ast.Ident:
 				name = fn.Name
+				isSeam = seams[name]
 			}
-			if name != "NewConsumer" && name != "NewConsumerWithConnection" && name != "newConsumerFunc" {
+			if !consumerFuncNames[name] && !isSeam {
 				return true
 			}
 			if lit, ok := call.Args[2].(*ast.BasicLit); ok && lit.Kind == token.STRING {
@@ -91,10 +171,6 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 			dyn[filepath.ToSlash(rel)+"|"+types.ExprString(call.Args[2])] = true
 			return true
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("scan services: %v", err)
 	}
 	for q := range found {
 		literals = append(literals, q)
@@ -105,6 +181,69 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 	sort.Strings(literals)
 	sort.Strings(dynamic)
 	return literals, dynamic
+}
+
+// TestConsumerScannerDetectsSeams proves the scanner follows an aliased consumer
+// constructor (package-level var, possibly under an import alias, declared in a
+// different file of the package), keeps the literal names, and ignores vars and
+// functions that are not consumer constructors.
+func TestConsumerScannerDetectsSeams(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, src string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("svc/seam.go", `package svc
+
+import rmq "tmf/pkg/rabbitmq"
+
+var (
+	newConsumer = rmq.NewConsumer
+	newWithConn = rmq.NewConsumerWithConnection
+	notConsumer = rmq.NewPublisher
+	plain       = func(a, b, c string) {}
+)
+`)
+	write("svc/use.go", `package svc
+
+func run(cfg struct{ Q string }) {
+	newConsumer("u", "x", "q.seam.literal")
+	newWithConn("u", "x", cfg.Q)
+	notConsumer("u", "x", "q.not.consumer")
+	plain("u", "x", "q.plain.func")
+	other("u", "x", "q.other")
+	newConsumerFunc("u", "x", "q.func")
+	rabbitmq.NewConsumer("u", "x", "q.direct")
+}
+`)
+	write("other/use.go", `package other
+
+func run() {
+	newConsumer("u", "x", "q.other.package.no.seam")
+}
+`)
+	write("shadow/shadow.go", `package shadow
+
+import "example.com/notrabbit"
+
+var newConsumer = notrabbit.NewConsumer
+
+func run() { newConsumer("u", "x", "q.shadow") }
+`)
+	lits, dyn := consumerQueuesInSource(t, root)
+	want := []string{"q.direct", "q.func", "q.seam.literal"}
+	if strings.Join(lits, ",") != strings.Join(want, ",") {
+		t.Errorf("literals = %v, want %v", lits, want)
+	}
+	if len(dyn) != 1 || dyn[0] != "svc/use.go|cfg.Q" {
+		t.Errorf("dynamic = %v, want [svc/use.go|cfg.Q]", dyn)
+	}
 }
 
 // resolveDynamicCalls maps the dynamic call sites found in source to queue names

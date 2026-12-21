@@ -85,13 +85,19 @@
       "recorded_by": "task-worker",
       "decision": "At-least-once on reclaim is accepted: a row whose lease expired (crashed worker, or a publish that completed late after being abandoned) is published again. Consumers are idempotent (SaveResult dedupes by session id, conflicting payloads dead-letter), so a duplicate evt.qual.checked is harmless. Because a blocked publisher call ignores ctx and cannot be interrupted, publish() runs it in a goroutine and ProcessBatch stops waiting after the per-publish timeout (10s), releasing the row; a 'stalled' flag stays set until that call returns, and while set ProcessBatch claims nothing, so at most one goroutine is leaked and later batches do not pile up on the publisher mutex.",
       "rationale": "Makes ProcessBatch return promptly with no DB lock held even for a publisher that never returns (tested with a publisher that ignores ctx). Rejected: leaking one goroutine per timeout (unbounded growth on a long stall)."
+    },
+    {
+      "timestamp": "2026-12-21T11:22:29Z",
+      "recorded_by": "task-worker",
+      "decision": "definitions_guard_test.go scanner now treats any package-level var initialised with <rabbitmq import>.NewConsumer or NewConsumerWithConnection as a consumer constructor for calls in the same package (directory), in addition to the literal names NewConsumer, NewConsumerWithConnection, newConsumerFunc. Fixes pocv's newConsumer seam (#267) hiding q.pocv.rpc; the dynamicConsumerCalls allowlist entry for pocv cfg.QueueName is unchanged and matches again.",
+      "rationale": "Rejected type-based detection with go/types: needs full module loading across workspace modules and is far heavier for a test. Rejected matching any var named newConsumer: aliases may be renamed. Import alias is honoured and a var bound to a non-rabbitmq package is ignored (self-test TestConsumerScannerDetectsSeams)."
     }
   ],
   "git": {
     "branch": "task/gap-014-qualification-outbox-followups",
     "pr_number": 277,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/277",
-    "pushed_at": "2026-12-21T10:52:43Z"
+    "pushed_at": "2026-12-21T11:22:29Z"
   },
   "review": {
     "reviewed_at": "2026-12-21T10:56:03Z",
@@ -106,5 +112,5 @@
     ],
     "notes": "Round 2. Claim-then-publish verified: SKIP LOCKED claim is race-safe (EvalPlanQual re-check on the locked row), lease 2m > 10s publish bound; no row locks during publish (NOWAIT tests); lease reclaim tested; migration 000006 sequential, down correct. go test -race, coverage 100% on touched packages, pkg/rabbitmq guard, vet/gofmt/golangci-lint, check-modules-standalone pass; no go.work.sum in diff; r2 smoke artifacts show migration applied and rows PUBLISHED with lease_until NULL. Non-blocking findings tracked in gap-014-qualification-outbox-followups-followups: stalled flag only bounds leak per batch (up to 10 goroutines), mark/release not conditional on lease holder (harmless duplicates only). pr-decision override: accept does not hold on the merged tree (guard test red against main's pocv consumers). Findings (a) stalled-flag leak and (b) non-lease-conditional mark/release remain non-blocking and tracked in gap-014-qualification-outbox-followups-followups (only evt.qual.checked consumer is the BFF websocket hub, so duplicates are harmless; the leak needs a slow-but-alive broker to grow, a dead one keeps the flag set)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
