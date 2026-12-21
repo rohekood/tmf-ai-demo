@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:16:02Z",
@@ -41,5 +41,11 @@
       "decision": "Added .catch (console.error + error toast 'Could not start sign in - try again') on loginWithRedirect in RequireAuth.tsx and LoginButton.tsx, and console.error in QualifyPage's existing catch. Neither file is src/auth/returnTo.ts, LocalAuthProvider.tsx or client.tsx, so nothing was skipped.",
       "rationale": "Consistent with QualifyPage. Both components now need NotificationProvider (provided in main.tsx above the router); existing router and Sidebar.states tests were wrapped in it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-007-offering-eligibility-reasons-followups-followups-followups",
+    "pr_number": 329,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/329",
+    "pushed_at": "2026-12-21T13:16:20Z"
+  }
 }
