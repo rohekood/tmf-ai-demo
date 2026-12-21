@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups (PR #297, https://github.com/rohekood/tmf-ai-demo/pull/297).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
   "depends_on": [
@@ -9,20 +9,47 @@
   ],
   "checklist": [
     {
-      "step": "On the 404 there is no vertical gap between the PageHeader subtitle and the EmptyState card (visible in the desktop and mobile screenshots); add spacing in NotFoundPage.css.",
-      "done": false
+      "step": "On the 404 there is no vertical gap between the PageHeader subtitle and the EmptyState card (visible in the desktop and mobile screenshots); add spacing in NotFoundPage.css. -- Done: `.not-found-page .page-header { margin-bottom: 1.5rem }` in NotFoundPage.css; screenshots before/after at 390 and 1280px.",
+      "done": true
     },
     {
-      "step": "Forced Layout-level error was only covered by the unit test (useAuth mocked to throw); no real-browser smoke. Consider a Playwright/e2e check.",
-      "done": false
+      "step": "Forced Layout-level error was only covered by the unit test (useAuth mocked to throw); no real-browser smoke. Consider a Playwright/e2e check. -- Done as a recorded real-browser smoke (production build, stub Auth0): RootErrorPage screenshot, no stack in the DOM.",
+      "done": true
     },
     {
-      "step": "Nit: the useAuth mock body in router.test.tsx has a misindented return object after the layoutFail edit.",
-      "done": false
+      "step": "Nit: the useAuth mock body in router.test.tsx has a misindented return object after the layoutFail edit. -- Done.",
+      "done": true
     },
     {
-      "step": "The decision claims the harness lets a worker amend another open task's checklist with a recorded decision, but CLAUDE.md harness rules do not say so. Moved item is well formed and the decision is recorded; consider documenting the rule.",
-      "done": false
+      "step": "The decision claims the harness lets a worker amend another open task's checklist with a recorded decision, but CLAUDE.md harness rules do not say so. Moved item is well formed and the decision is recorded; consider documenting the rule. -- Deferred to owner (human-merge path): CLAUDE.md is a humanMergePaths path; tracked in task harness-rules-cross-task-checklist-edits.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:30:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is a recorded Playwright-script smoke against a production build (vite preview, stub Auth0 env), not a new e2e suite. Layout is forced to throw by seeding the Auth0 localStorage user claim with a numeric `name` (12345), so Sidebar's `user?.name?.charAt(0)` throws a TypeError in Layout's subtree, which RootErrorPage (the root errorElement) catches.",
+      "rationale": "The UI has no Playwright e2e harness; building one is out of scope for a follow-up nit. Using a malformed stubbed claim needs no code changes and exercises the real router wiring. Rejected: patching the bundle or adding a test-only throw hook (changes shipped code for a test)."
+    },
+    {
+      "timestamp": "2026-12-21T12:30:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Production build RootErrorPage shows no stack trace: the DOM text is only the heading, the friendly message and 'Reload page'. The TypeError stack appears only in the browser console (React Router's own console.error), not on the page.",
+      "rationale": "Verified in the screenshot and innerText of the built bundle; the DEV-only <pre> is stripped by import.meta.env.DEV. Console logging by React Router is outside this component and is left alone."
+    },
+    {
+      "timestamp": "2026-12-21T12:30:36Z",
+      "recorded_by": "task-worker",
+      "decision": "404 spacing fixed with a scoped rule `.not-found-page .page-header { margin-bottom: 1.5rem; }` in features/errors/NotFoundPage.css.",
+      "rationale": "components/ is a shared area so PageHeader/EmptyState are untouched; scoping to the page limits the change to the 404."
+    },
+    {
+      "timestamp": "2026-12-21T12:30:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (document whether a worker may amend another open task's checklist) is deferred to the owner; CLAUDE.md and .claude/ are humanMergePaths so this task does not edit them. A new task harness-rules-cross-task-checklist-edits carries the open question; suggested wording is in the PR body.",
+      "rationale": "Changing the rules that govern the pipeline needs a human. Blocking this UI task on it would hold up three finished fixes, so the question lives on its own tiny task."
     }
   ]
 }

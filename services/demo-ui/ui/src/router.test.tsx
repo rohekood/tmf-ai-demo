@@ -44,8 +44,8 @@ vi.mock('./auth/context', () => ({
     useAuth: () => {
         if (ctl.layoutFail) throw new Error('layout exploded')
         return {
-        enabled: true, isAuthenticated: ctl.authenticated, isLoading: false, user: { name: 'T' },
-        loginWithRedirect: vi.fn(), logout: vi.fn(),
+            enabled: true, isAuthenticated: ctl.authenticated, isLoading: false, user: { name: 'T' },
+            loginWithRedirect: vi.fn(), logout: vi.fn(),
         }
     },
 }))
