@@ -45,5 +45,11 @@
       "decision": "Mock-billing compose item is not implemented here; covered by gap-003-mock-billing-deployable.",
       "rationale": "gap-003 already has checklist items for a CMD_PATH build arg in services/pocv/Dockerfile, a mock-billing compose service, a test proving authorize/declined paths, and a compose-only vs charted decision, so no line was added. Rejected: duplicating the compose/Dockerfile edit in a shared area owned by another task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-pocv-followups",
+    "pr_number": 305,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/305",
+    "pushed_at": "2026-12-21T12:23:22Z"
+  }
 }
