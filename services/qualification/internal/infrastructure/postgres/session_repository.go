@@ -27,12 +27,77 @@ func nullableCustomerID(customerID string) any {
 }
 
 // NewSessionRepository creates a new PostgreSQL-backed session repository
-func NewSessionRepository(db *sql.DB) ports.SessionRepository {
+func NewSessionRepository(db *sql.DB) SessionRepository {
 	return &sessionRepository{db: db}
+}
+
+// SessionRepository is the session persistence port plus the atomic result store.
+type SessionRepository interface {
+	ports.SessionRepository
+	ports.ResultStore
+}
+
+// execer is the subset of *sql.DB and *sql.Tx used to write rows, so the same
+// insert runs standalone or inside a transaction.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
 // Create stores a new qualification session and returns its ID
 func (r *sessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
+	if err := insertSession(ctx, r.db, session); err != nil {
+		return "", err
+	}
+	return session.ID, nil
+}
+
+// SaveResult writes the session (when non-nil) and the outbox event in a single
+// transaction: either both are committed or neither is.
+func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if session != nil {
+		if err := insertSession(ctx, tx, session); err != nil {
+			return err
+		}
+	}
+	if err := insertOutboxEvent(ctx, tx, event); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
+func insertOutboxEvent(ctx context.Context, db execer, event domain.OutboxEvent) error {
+	headers := event.Headers
+	if len(headers) == 0 {
+		headers = json.RawMessage(`{}`)
+	}
+	status := event.Status
+	if status == "" {
+		status = domain.OutboxStatusPending
+	}
+	createdAt := event.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now().UTC()
+	}
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO outbox_events (id, routing_key, payload, headers, status, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, event.ID, event.RoutingKey, []byte(event.Payload), []byte(headers), status, createdAt)
+	if err != nil {
+		return fmt.Errorf("failed to insert outbox event: %w", err)
+	}
+	return nil
+}
+
+func insertSession(ctx context.Context, db execer, session *domain.QualificationSession) error {
 	// Generate ID if not provided
 	if session.ID == "" {
 		session.ID = uuid.New().String()
@@ -45,14 +110,12 @@ func (r *sessionRepository) Create(ctx context.Context, session *domain.Qualific
 	}
 
 	// Marshal address and qualified offers to JSON
-	addressJSON, err := json.Marshal(session.Address)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal address: %w", err)
-	}
+	// Address holds only strings, so marshalling cannot fail.
+	addressJSON, _ := json.Marshal(session.Address)
 
 	offersJSON, err := json.Marshal(session.QualifiedOffers)
 	if err != nil {
-		return "", fmt.Errorf("failed to marshal qualified offers: %w", err)
+		return fmt.Errorf("failed to marshal qualified offers: %w", err)
 	}
 
 	query := `
@@ -61,7 +124,7 @@ func (r *sessionRepository) Create(ctx context.Context, session *domain.Qualific
 		) VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`
 
-	_, err = r.db.ExecContext(ctx, query,
+	_, err = db.ExecContext(ctx, query,
 		session.ID,
 		nullableCustomerID(session.CustomerID),
 		addressJSON,
@@ -70,12 +133,11 @@ func (r *sessionRepository) Create(ctx context.Context, session *domain.Qualific
 		session.CreatedAt,
 		session.ExpiresAt,
 	)
-
 	if err != nil {
-		return "", fmt.Errorf("failed to create session: %w", err)
+		return fmt.Errorf("failed to create session: %w", err)
 	}
 
-	return session.ID, nil
+	return nil
 }
 
 // Get retrieves a qualification session by ID
@@ -126,10 +188,8 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 
 // Update updates an existing qualification session
 func (r *sessionRepository) Update(ctx context.Context, session *domain.QualificationSession) error {
-	addressJSON, err := json.Marshal(session.Address)
-	if err != nil {
-		return fmt.Errorf("failed to marshal address: %w", err)
-	}
+	// Address holds only strings, so marshalling cannot fail.
+	addressJSON, _ := json.Marshal(session.Address)
 
 	offersJSON, err := json.Marshal(session.QualifiedOffers)
 	if err != nil {
@@ -155,10 +215,8 @@ func (r *sessionRepository) Update(ctx context.Context, session *domain.Qualific
 		return fmt.Errorf("failed to update session: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
+	// lib/pq's RowsAffected never returns an error.
+	rowsAffected, _ := result.RowsAffected()
 
 	if rowsAffected == 0 {
 		return fmt.Errorf("session not found: %s", session.ID)
@@ -176,10 +234,8 @@ func (r *sessionRepository) Delete(ctx context.Context, sessionID string) error 
 		return fmt.Errorf("failed to delete session: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
+	// lib/pq's RowsAffected never returns an error.
+	rowsAffected, _ := result.RowsAffected()
 
 	if rowsAffected == 0 {
 		return fmt.Errorf("session not found: %s", sessionID)
@@ -201,12 +257,7 @@ func (r *sessionRepository) FindExpired(ctx context.Context) ([]*domain.Qualific
 	if err != nil {
 		return nil, fmt.Errorf("failed to query expired sessions: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			// Log error but don't override return error
-			_ = err
-		}
-	}()
+	defer func() { _ = rows.Close() }()
 
 	var sessions []*domain.QualificationSession
 

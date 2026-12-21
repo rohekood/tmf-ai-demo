@@ -13,7 +13,6 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
-	"tmf/services/qualification/internal/adapter/publisher"
 	"tmf/services/qualification/internal/adapter/rpc"
 	"tmf/services/qualification/internal/infrastructure/postgres"
 	"tmf/services/qualification/internal/usecase"
@@ -55,8 +54,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = rmqPub.Close() }()
 
-	eventPub := publisher.NewEventPublisher(rmqPub, "ex.domain.market")
-
 	if err := runMigrations(dbURL, logger); err != nil {
 		return err
 	}
@@ -73,6 +70,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger.Info("Connected to PostgreSQL")
 
 	sessionRepo := postgres.NewSessionRepository(db)
+
+	// evt.qual.checked is written to outbox_events in the same transaction as
+	// the session and relayed to RabbitMQ by this worker.
+	outboxWorker := postgres.NewOutboxWorker(db, rmqPub, "ex.domain.market", logger)
+	workerCtx, workerCancel := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	defer func() {
+		workerCancel()
+		<-workerDone
+	}()
+	go func() {
+		defer close(workerDone)
+		outboxWorker.Start(workerCtx)
+	}()
 
 	redisAddr := getEnv("REDIS_ADDR")
 	if redisAddr == "" {
@@ -123,7 +134,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		gisClient,
 		invClient,
 		catClient,
-		eventPub,
 		sessionRepo,
 		customerPricingClient,
 		catalogPricingClient,
