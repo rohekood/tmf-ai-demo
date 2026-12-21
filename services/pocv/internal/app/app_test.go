@@ -95,21 +95,24 @@ func TestRun_StartsAndShutdownsCleanly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	deadline := time.Now().Add(20 * time.Second)
-	var triggers, stepLen int
+	// The trigger appears mid-way (migration 2); wait for the final state: all migrations applied
+	// (version >= 4) and not dirty. Asserting right after the trigger raced the later migrations.
+	deadline := time.Now().Add(30 * time.Second)
+	var triggers, stepLen, version int
+	var dirty bool
+	var verErr error
 	for time.Now().Before(deadline) {
-		if err := db.QueryRow("SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_saga'").Scan(&triggers); err == nil && triggers == 1 {
+		verErr = db.QueryRow("SELECT version, dirty FROM schema_migrations").Scan(&version, &dirty)
+		if verErr == nil && version >= 4 && !dirty {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if triggers != 1 {
-		t.Error("audit trigger was not created by the startup migrations")
+	if verErr != nil || version < 4 || dirty {
+		t.Errorf("schema_migrations = %d dirty=%v err=%v", version, dirty, verErr)
 	}
-	var version int
-	var dirty bool
-	if err := db.QueryRow("SELECT version, dirty FROM schema_migrations").Scan(&version, &dirty); err != nil || version < 4 || dirty {
-		t.Errorf("schema_migrations = %d dirty=%v err=%v", version, dirty, err)
+	if err := db.QueryRow("SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger_saga'").Scan(&triggers); err != nil || triggers != 1 {
+		t.Errorf("audit trigger was not created by the startup migrations (count=%d err=%v)", triggers, err)
 	}
 	// varchar(50) comes from the SQL migration; gorm AutoMigrate would create text.
 	if err := db.QueryRow("SELECT character_maximum_length FROM information_schema.columns WHERE table_name = 'saga_instances' AND column_name = 'current_step'").Scan(&stepLen); err != nil || stepLen != 50 {
