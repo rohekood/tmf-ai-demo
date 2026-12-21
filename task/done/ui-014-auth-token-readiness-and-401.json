@@ -1,7 +1,7 @@
 {
   "title": "Make API calls wait for the Auth0 token and handle 401 properly",
   "description": "The bearer token is a module variable set from an effect after an async getAccessTokenSilently() (api/client.ts:7-12,26-28; components/auth/AuthTokenSync.tsx:8-23), and AuthTokenSync is a sibling rendered before the router (main.tsx:23-27), so the first queries after login can go out without Authorization; QueryClient `retry: 1` (main.tsx:15-16) may mask it (UI_ANALYSIS F5, unverified: no Auth0 here). The 401 interceptor only logs (client.ts:38-41): no re-login or refresh (F6).\n\nSource: docs/analysis/UI_ISSUES.md (UI-014). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/main.tsx",
   "skill": "ui-architecture-review",
@@ -63,11 +63,17 @@
       "rationale": "Auth0 itself is not available, so /oauth/token and /authorize were stubbed via Playwright routes."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-014-auth-token-readiness-and-401",
     "pr_number": 293,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/293",
     "pushed_at": "2026-12-21T11:15:25Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:21:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/293",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass. Reverting api/client.ts fails 19 tests. Smoke (stub Auth0, vite preview + Playwright): (a) first requests carry Bearer, 401 -> one forced refresh -> retry with new token, page renders; (b) Auth0 unconfigured: /order/qualify and 404 render, no hang; (c) refresh failure -> exactly one authorize redirect; return with still-401 -> cooldown, no second redirect. BFF JWT middleware rejects before handlers, so retry is side-effect safe. Token not written to storage by this code. Follow-ups: 4 items."
   }
 }
