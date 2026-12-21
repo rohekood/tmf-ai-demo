@@ -1,0 +1,66 @@
+{
+  "title": "Re-verify CURRENT_STATE.md sections 4 to 9 against main",
+  "description": "CURRENT_STATE.md sections 4-9 still describe baseline 45a2b9e; only the findings stale after #213, #245, #247, #249, #251 were folded in (task analysis-current-state-followups-followups). Do a real pass over the remaining file:line citations, coverage table (9.2), per-service facts and the tmf-gitops topology (4.4, 7.4) against current main so the baseline stops drifting.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/CURRENT_STATE.md",
+  "depends_on": [
+    "analysis-current-state-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Re-check every path:line citation in sections 4 to 8 against main and fix or drop the ones that moved.",
+      "done": true
+    },
+    {
+      "step": "Re-run the Go coverage gate and update the table in 9.2 and the e2e status in 9.4.",
+      "done": true
+    },
+    {
+      "step": "Re-read tmf-gitops at its current commit and update 4.4, 7.4 and the F5/F7 gitops statements.",
+      "done": true
+    },
+    {
+      "step": "Rewrite the baseline header and the 'Changes since the baseline' block to the new commit.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "New baseline is e10b43c; coverage numbers are recorded as of that commit, stated in the doc, and customer-management/party-management are flagged as moving.",
+      "rationale": "Other tasks are raising coverage in those two modules concurrently, so the figures will go stale; rejected waiting for them because the reverify must land against a fixed commit."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "The scripts/coverage-gate.sh go run hit my 590 s command timeout after five modules; qualification, shopping-cart and tests/e2e were run separately with the gate's own go test commands.",
+      "rationale": "Same measure, no threshold touched; rejected reporting partial numbers. The customer-management package run fails TestUseCase_PartyEvent_DeletionInitiated_NoCustomer (order dependent, passes alone); recorded in 9.2 and 11 rather than filing a task because customer-management coverage work is in flight."
+    },
+    {
+      "timestamp": "2026-12-21T10:17:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed small inaccuracies in place instead of filing follow-ups (F1/F3/F4 rows stale, 4.2/4.3 line numbers, compose lines, gitops PASSIVE_DECLARE count 7 not 8, golang:1.27.4, POCV one-active-saga-per-cart, UI 114/667).",
+      "rationale": "All were small and the doc is the deliverable; tmf-gitops origin/main d28d0ff is identical in content to 061bcf9 so only the baseline commit changed there."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-current-state-reverify",
+    "pr_number": 280,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/280",
+    "pushed_at": "2026-12-21T10:17:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:20:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/280",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs only. All 177 path:line citations resolve to existing files with in-range lines at e10b43c (spot-checked key ones: consumer.go:173-175,204, qualification outbox.go:15, SKIP LOCKED, compose:123). AUTO_DECLARE 8 true/1 false, PASSIVE_DECLARE 7 in tmf-platform.yaml at d28d0ff, DLX only on 4 customer/party queues (F7 labelled static), F1/F3/F4 stale claims and qualification outbox confirmed. pocv coverage re-run: 83.4% matches. Non-blocking: 9.2/section 11 could point at PR #276, which fixes the order-dependent TestUseCase_PartyEvent_DeletionInitiated_NoCustomer; no duplicate task filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:20:38Z",
+    "verdict": "merge",
+    "notes": "Docs-only diff (CURRENT_STATE.md + task files); no go.work.sum or code. Read 8 citations in sections 4-8 against e10b43c: pocv/Dockerfile:8, e2e_test.go:83-90, qualification main.go:94-100, docker-compose.yml:183-212 CMD_PATH mocks, topics.go:10, party-management handlers.go:677/760/937, customer-management listener.go:136-139/173-176, product-catalog outbox_worker.go:52-59 (SKIP LOCKED comment, plain fetch). All matched the doc. Board validator clean (128 files). merge-tree against origin/main clean."
+  }
+}
