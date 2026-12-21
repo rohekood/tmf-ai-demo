@@ -7,7 +7,6 @@ import { DESKTOP_QUERY } from './breakpoint';
 import { AppChromeInertContext } from './appChromeInert';
 import './Layout.css';
 
-
 export function Layout() {
     const { isLoading } = useAuth();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);

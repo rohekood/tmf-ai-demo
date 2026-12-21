@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell-followups-followups-followups review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/347).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout",
   "depends_on": [
@@ -10,11 +10,12 @@
   "checklist": [
     {
       "step": "Layout.tsx has a leftover double blank line after the imports (where the old DESKTOP_QUERY constant was removed); drop one",
-      "done": false
+      "done": true
     },
     {
       "step": "breakpoint.test.ts regex only matches '(max-width: Npx)'; a future '@media screen and (max-width: ...)' or 'max-width:48rem' would be silently skipped. Fail if a media query in the two files uses max-width in any other form",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
