@@ -8,7 +8,7 @@
 .message-detail.empty {
     align-items: center;
     justify-content: center;
-    color: #64748b;
+    color: #94a3b8;
     gap: 1rem;
 }
 
@@ -69,7 +69,7 @@
 
 .meta-item label {
     font-size: 0.75rem;
-    color: #64748b;
+    color: #94a3b8;
     text-transform: uppercase;
 }
 

@@ -25,6 +25,12 @@ describe('MessageFeed', () => {
     ];
     const mockOnSelect = vi.fn();
 
+    it('exposes the scrollable list as a named, keyboard-focusable region', () => {
+        render(<MessageFeed messages={mockMessages} selectedId={null} onSelect={mockOnSelect} />);
+        const list = screen.getByRole('list', { name: 'Captured messages' });
+        expect(list).toHaveAttribute('tabindex', '0');
+    });
+
     it('renders empty state', () => {
         render(<MessageFeed messages={[]} selectedId={null} onSelect={mockOnSelect} />);
         expect(screen.getByText('No messages captured yet.')).toBeInTheDocument();
