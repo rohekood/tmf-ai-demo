@@ -34,7 +34,24 @@ var (
 	exitFn        = os.Exit
 	initTracerFn  = telemetry.InitTracer
 	migrationsURL = "file://internal/infrastructure/postgres/migrations"
+	newRPCClient  = rabbitmq.NewRPCClient
 )
+
+// outboxStopTimeout bounds how long shutdown waits for the outbox worker goroutine.
+const outboxStopTimeout = 5 * time.Second
+
+// waitDone waits for a goroutine's done channel for at most timeout and reports whether
+// it finished. A goroutine stuck in a network write (a publish to a stalled broker) must
+// not hang shutdown until the orchestrator kills the process.
+func waitDone(done <-chan struct{}, timeout time.Duration, what string, logger *slog.Logger) bool {
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		logger.Error("timed out waiting for goroutine to stop", "goroutine", what, "timeout", timeout)
+		return false
+	}
+}
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -133,10 +150,13 @@ func run(
 	handlers := rabbitTransport.NewHandlers(repo, outboxPublisher, publisher, tm)
 
 	// Wire customer checker for pre-deletion validation.
-	customerRPCClient, err := rabbitmq.NewRPCClient(cfg.RabbitMQURL)
+	customerRPCClient, err := newRPCClient(cfg.RabbitMQURL)
 	if err != nil {
 		logger.Warn("failed to create customer RPC client, deletion pre-check disabled", "error", err)
 	} else {
+		// The client owns its own connection (not connMgr's), so closing it here does not
+		// double-close the shared one.
+		defer func() { _ = customerRPCClient.Close() }()
 		handlers.WithCustomerChecker(infraRabbit.NewCustomerCheckerRPC(customerRPCClient))
 	}
 
@@ -148,13 +168,29 @@ func run(
 	signalCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	go outboxWorker.Start(signalCtx)
+	// run must not return before the outbox worker has logged its stop (main exits right
+	// after run and would cut the goroutine off), but the wait is bounded: a publish
+	// stalled on a dead broker must not hang the exit. Deferred after connMgr.Close so
+	// the wait happens while the connection is still open.
+	outboxDone := make(chan struct{})
+	go func() {
+		defer close(outboxDone)
+		outboxWorker.Start(signalCtx)
+	}()
+	defer func() {
+		stop()
+		waitDone(outboxDone, outboxStopTimeout, "outbox worker", logger)
+	}()
 
+	// A listener that stops with an error (broker closed its connection or channel) leaves
+	// the service unable to serve commands, so it is reported to run, which exits with the
+	// error and lets the orchestrator restart the process.
+	listenerErr := make(chan error, 1)
 	if listener != nil {
 		go func() {
 			if err := listener.Start(signalCtx, handlers); err != nil {
 				logger.Error("listener stopped", "error", err)
-				stop()
+				listenerErr <- err
 			}
 		}()
 	}
@@ -185,8 +221,14 @@ func run(
 
 	logger.Info("party management service is running")
 
-	<-signalCtx.Done()
+	var runErr error
+	select {
+	case <-signalCtx.Done():
+	case err := <-listenerErr:
+		runErr = fmt.Errorf("listener stopped: %w", err)
+	}
 	logger.Info("shutting down gracefully...")
+	stop()
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelShutdown()
@@ -196,5 +238,5 @@ func run(
 
 	time.Sleep(1 * time.Second)
 	logger.Info("service stopped")
-	return nil
+	return runErr
 }

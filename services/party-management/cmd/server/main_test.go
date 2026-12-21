@@ -178,3 +178,25 @@ func TestRun_ListenerError(t *testing.T) {
 		t.Fatalf("expected listener error, got %v", err)
 	}
 }
+
+func TestWaitDone(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
+	t.Run("returns true once the goroutine is done", func(t *testing.T) {
+		done := make(chan struct{})
+		close(done)
+		if !waitDone(done, time.Second, "outbox worker", logger) {
+			t.Fatal("expected the wait to report completion")
+		}
+	})
+
+	t.Run("gives up after the timeout when the goroutine is stuck", func(t *testing.T) {
+		start := time.Now()
+		if waitDone(make(chan struct{}), 50*time.Millisecond, "outbox worker", logger) {
+			t.Fatal("expected the wait to time out")
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the wait was not bounded")
+		}
+	})
+}
