@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100%, lint/build/dist grep clean, merge state CLEAN. invalidateQueries refetches active queries only; listener is a single-slot setter fired once per timeout; logout does not re-arm the hold. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:52:31Z",
+    "verdict": "merge",
+    "notes": "Read client.ts, AuthTokenSync.tsx, main.tsx and traced timeout, late markAuthReady listener, logout/login ordering; confirmed. Follow-up gap (render-phase hold is a no-op until the effect runs after a timeout) is not a security issue: requests go out without a token, get 401, then refetch. Trial-merged with origin/main: coverage-gate ui 100%, yarn lint, lint:classes, build pass, dist grep empty, no go.work.sum/root yarn.lock/humanMergePaths in diff, board validator clean."
   }
 }
