@@ -85,6 +85,27 @@ func (r *SagaRepository) Get(ctx context.Context, id string) (*domain.SagaInstan
 	return toDomainSaga(&dao), nil
 }
 
+// GetForUpdate is Get with a row lock: the saga stays locked until the transaction
+// opened by InTx commits or rolls back. Outside a transaction the lock is released
+// at once, so callers must use it inside InTx.
+func (r *SagaRepository) GetForUpdate(ctx context.Context, id string) (*domain.SagaInstance, error) {
+	var dao SagaTable
+	if err := r.getDB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&dao, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return toDomainSaga(&dao), nil
+}
+
+// InTx runs fn in a transaction (a savepoint when ctx already carries one).
+func (r *SagaRepository) InTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(WithTx(ctx, tx))
+	})
+}
+
 func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 	dao := toDAOSaga(saga)
 	outbox := toDAOOutbox(events)

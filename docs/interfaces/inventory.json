@@ -13,7 +13,7 @@
     }
   },
   "cmd.inventory.resource.reserve": {
-    "description": "Command to lock a resource for a specific Saga",
+    "description": "Command to lock a resource for a specific Saga. The provider keys the reservation by sagaId (one reservation per saga); neither this command nor evt.inventory.resource.reserved carries a separate reservation or resource id.",
     "payload": {
       "sagaId": "uuid",
       "resources": [
@@ -26,7 +26,7 @@
     }
   },
   "cmd.inventory.resource.release": {
-    "description": "Compensation Command to unlock resources",
+    "description": "Compensation Command to unlock resources. It carries no resource id or resources list on purpose: the provider looks up the reservation it keyed by sagaId on cmd.inventory.resource.reserve and releases it, and a repeated release for the same sagaId is a no-op that is still confirmed.",
     "payload": {
       "sagaId": "uuid",
       "reason": "string"

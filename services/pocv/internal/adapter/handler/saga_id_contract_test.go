@@ -50,6 +50,12 @@ func (r *memSagaRepo) Get(_ context.Context, id string) (*domain.SagaInstance, e
 	return r.byID[id], nil
 }
 
+func (r *memSagaRepo) GetForUpdate(ctx context.Context, id string) (*domain.SagaInstance, error) {
+	return r.Get(ctx, id)
+}
+
+func (r *memSagaRepo) InTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
 func (r *memSagaRepo) Update(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {
 	r.byID[s.ID] = s
 	return nil
