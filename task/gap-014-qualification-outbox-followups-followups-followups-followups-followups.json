@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:28:28Z",
@@ -25,5 +25,11 @@
       "decision": "Left evt.qual.eligibility.checked in docs/analysis/CURRENT_STATE.md and GAP_ANALYSIS.md unchanged.",
       "rationale": "They are audit records that cite the stale name as the finding itself (CURRENT_STATE even pairs it with the code name); renaming would erase the evidence. Not in the task scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-014-qualification-outbox-followups-followups-followups-followups-followups",
+    "pr_number": 387,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/387",
+    "pushed_at": "2026-12-21T22:28:36Z"
+  }
 }
