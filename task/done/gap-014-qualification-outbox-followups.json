@@ -105,5 +105,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. Trial merge with origin/main a6cc0be: pkg go test -race ./rabbitmq/ passes. Debug-print of detected consumer queue set: main scanner 13 queues, PR scanner 14; diff is only q.pocv.rpc added (superset). Seam scanner (TestConsumerScannerDetectsSeams) covers alias import, per-package scope, non-consumer vars and a shadowing import; struct-field and in-function seams are not followed but no service uses them (only package-level newConsumer/newConsumerFunc vars exist); tracked in gap-014-qualification-outbox-followups-followups. Outbox code unchanged since round 2 (git range-diff: all outbox commits '='). services/qualification go test -race all 10 packages pass; check-modules-standalone, gofmt, vet, golangci-lint (pkg, qualification) clean; board validator clean; no go.work.sum in diff."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:44:24Z",
+    "verdict": "merge",
+    "notes": "Round 3. Trial-merged origin/main c88c964 cleanly: pkg/rabbitmq go test -race passes (guard follows package-level consumer seams; read scanner diff and its seam/shadow test), services/qualification go test ./... passes, no go.work.sum in diff, board validator ok. Outbox code unchanged since round 2; earlier findings (a),(b) non-blocking."
   }
 }
