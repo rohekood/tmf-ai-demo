@@ -59,7 +59,7 @@
     "notes": "Docs only. All 177 path:line citations resolve to existing files with in-range lines at e10b43c (spot-checked key ones: consumer.go:173-175,204, qualification outbox.go:15, SKIP LOCKED, compose:123). AUTO_DECLARE 8 true/1 false, PASSIVE_DECLARE 7 in tmf-platform.yaml at d28d0ff, DLX only on 4 customer/party queues (F7 labelled static), F1/F3/F4 stale claims and qualification outbox confirmed. pocv coverage re-run: 83.4% matches. Non-blocking: 9.2/section 11 could point at PR #276, which fixes the order-dependent TestUseCase_PartyEvent_DeletionInitiated_NoCustomer; no duplicate task filed."
   },
   "pr_decision": {
-    "confirmed_at": "2026-12-21T10:20:22Z",
+    "confirmed_at": "2026-12-21T10:20:38Z",
     "verdict": "merge",
     "notes": "Docs-only diff (CURRENT_STATE.md + task files); no go.work.sum or code. Read 8 citations in sections 4-8 against e10b43c: pocv/Dockerfile:8, e2e_test.go:83-90, qualification main.go:94-100, docker-compose.yml:183-212 CMD_PATH mocks, topics.go:10, party-management handlers.go:677/760/937, customer-management listener.go:136-139/173-176, product-catalog outbox_worker.go:52-59 (SKIP LOCKED comment, plain fetch). All matched the doc. Board validator clean (128 files). merge-tree against origin/main clean."
   }
