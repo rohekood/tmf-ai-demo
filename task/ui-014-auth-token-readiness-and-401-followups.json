@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:52:30Z",
@@ -51,5 +51,11 @@
       "decision": "returnTo validation lives in auth/returnTo.ts (safeReturnTo), used by Auth0Provider.onRedirectCallback (replaceState, as the SDK default) and by LocalAuthProvider; missing or invalid returnTo goes to '/'.",
       "rationale": "One shared helper keeps the production and dev paths consistent and keeps dev-login strings out of the production bundle (verified by grep)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups",
+    "pr_number": 321,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
+    "pushed_at": "2026-12-21T12:52:45Z"
+  }
 }
