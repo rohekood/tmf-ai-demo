@@ -58,7 +58,7 @@
       "rationale": "They delete and recreate exchanges and queues, which other tests of the package rely on. One extra container per package run, terminated in runTests."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/coverage-100-party-management",
     "pr_number": 278,
