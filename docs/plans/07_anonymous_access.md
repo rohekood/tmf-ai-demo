@@ -30,7 +30,7 @@ rather than a full identity/entitlement system.
 ### Frontend (`services/demo-ui/ui`)
 
 - [`components/layout/Layout.tsx`](../../services/demo-ui/ui/src/components/layout/Layout.tsx)
-  gates the **entire** app: if `!isAuthenticated` it renders `<LoginPage />` and
+  gates the **entire** app: if `!isAuthenticated` it renders `<LoginPage />` (since removed in ui-015) and
   nothing else is reachable. This is the primary blocker for requirement 1.
 - [`components/layout/Sidebar.tsx`](../../services/demo-ui/ui/src/components/layout/Sidebar.tsx)
   always renders all nav sections (Management, Product Catalog, Ordering,
@@ -218,7 +218,7 @@ requirements above).
   catalog `customerId` — a `sub → customerId` lookup is still missing. So
   authenticated users currently also receive generic pricing.
 - **Orphaned `LoginPage`**: `features/auth/LoginPage.tsx` is no longer referenced
-  (login now goes straight to the Auth0 redirect). Safe to delete; left in place.
+  (login now goes straight to the Auth0 redirect). Safe to delete; left in place. *(Resolved by ui-015: deleted.)*
 - Rate limiting / abuse protection on the now-public qualification endpoint.
 - Persisting anonymous qualification sessions to a real authenticated customer on
   login (session hand-off).

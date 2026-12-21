@@ -71,7 +71,7 @@ At 375 px the search text field shrinks to a tiny unusable box squeezed between 
 - Fix the flex sizing so the input keeps a sensible min-width or the controls wrap.
 
 **8. Login button reports the wrong disabled reason.**
-When disabled, the button always reads "Auth Requires HTTPS or localhost" even when the real cause is missing Auth0 config. Surface the actual reason ([`LoginPage.tsx`](../ui/src/features/auth/LoginPage.tsx) + `isAuthEnabled` in `client.tsx`).
+When disabled, the button always reads "Auth Requires HTTPS or localhost" even when the real cause is missing Auth0 config. Surface the actual reason (historical: `LoginPage.tsx`, removed in ui-015, + `isAuthEnabled` in `client.tsx`).
 
 ### P3 — Low / polish
 

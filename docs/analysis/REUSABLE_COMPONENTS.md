@@ -171,7 +171,7 @@ On current `main` the `title-with-badge` grep returns 0 (it was absorbed by the 
 - Dates: `src/lib/date.ts` already centralises formatting; the remaining ad hoc `new Date(...)`
   uses (`MessageFeed.tsx:40`, `PartyFormPage.tsx:557-563`, `OfferingDetailPage.tsx:17` for
   `Intl.NumberFormat` price formatting) are single-site and left to the UX/issue analyses.
-- Orphan `features/auth/LoginPage` (F13) is dead code, not a reuse candidate.
+- Orphan `features/auth/LoginPage` (F13) is dead code, not a reuse candidate (removed in ui-015).
 
 ## 3. Proposed components (API, stories, tests)
 

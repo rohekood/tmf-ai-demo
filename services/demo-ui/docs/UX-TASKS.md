@@ -33,7 +33,7 @@ Validated with `yarn test` (180 passed), `yarn lint` (no new issues), `tsc -b` (
 - [x] **Fix heading hierarchy** — banner demoted to non-heading branding; every list page title promoted to `<h1 className="page-title">`. Files: `Layout.tsx`/`.css`, all list pages
 - [x] **Page headers consistent** — verified Qualify/Cart/Checkout already use the standard left-aligned `page-header` (the centered version had been refactored)
 - [x] **Fix mobile search bar input collapse** — `min-width: 0` + `flex: 1 1 12rem` + `flex-wrap`; input keeps a usable width and controls wrap below on mobile. File: `ui/src/features/parties/PartyListPage.css`
-- [x] **Login: report the real disabled reason** — `disabledReason` ('insecure-origin' | 'not-configured') surfaced via auth context; distinct label + hint. Files: `auth/context.ts`, `auth/client.tsx`, `LoginPage.tsx`
+- [x] **Login: report the real disabled reason** — `disabledReason` ('insecure-origin' | 'not-configured') surfaced via auth context; distinct label + hint. Files: `auth/context.ts`, `auth/client.tsx`, `LoginPage.tsx` (file removed in ui-015)
 
 ## P3 — Low / polish
 

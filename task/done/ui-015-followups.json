@@ -1,0 +1,54 @@
+{
+  "title": "Follow-ups from ui-015 review",
+  "description": "Non-blocking findings from the review of ui-015-remove-scaffold-leftovers (PR https://github.com/rohekood/tmf-ai-demo/pull/290).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/docs/, docs/analysis/, docs/plans/",
+  "depends_on": [
+    "ui-015-remove-scaffold-leftovers"
+  ],
+  "checklist": [
+    {
+      "step": "services/demo-ui/docs/UX-DESIGN-REVIEW.md:74 links to the now-deleted ui/src/features/auth/LoginPage.tsx (broken link, describes it as current); update or mark historical",
+      "done": true
+    },
+    {
+      "step": "services/demo-ui/docs/UX-TASKS.md:36 lists LoginPage.tsx as a file of a done item; annotate that the file was removed in ui-015",
+      "done": true
+    },
+    {
+      "step": "docs/analysis/CURRENT_STATE.md lines 381 and 553 say package-lock.json is checked in next to yarn.lock; update after ui-015",
+      "done": true
+    },
+    {
+      "step": "docs/plans/07_anonymous_access.md:220 and docs/analysis/UI_ANALYSIS.md (F11/F13) describe LoginPage and package-lock.json as present; add a resolved-by-ui-015 note",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:20:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs-only change: coverage and smoke checks not run.",
+      "rationale": "No code or UI changed. Extra stale references (07_anonymous_access.md:33, UI_ISSUES.md, UI_ANALYSIS F11/F13, REUSABLE_COMPONENTS.md) were annotated as resolved/historical rather than rewritten, to preserve the analysis snapshots."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-015-followups",
+    "pr_number": 334,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/334",
+    "pushed_at": "2026-12-21T13:21:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:21:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/334",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only PR. Verified no LoginPage file and no package-lock.json under services/demo-ui; each annotation matches the tree; no new links added and the one removed broken link (UX-DESIGN-REVIEW) is gone; diff is 7 docs plus the task file, no go.work.sum. Coverage/smoke skipped (no code or visible surface). Non-blocking: remaining historical LoginPage mentions left unannotated, tracked in ui-015-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:21:58Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read full diff of 7 docs; each annotation matches tree (no LoginPage file, no package-lock.json under services/demo-ui). Trial merge with origin/main clean. No go.work.sum, no humanMergePaths touched. Board validator: no violations. Coverage/smoke skipped (docs only)."
+  }
+}
