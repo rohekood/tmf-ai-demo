@@ -7,10 +7,10 @@ interface OfferingCardProps {
     onAddToCart: (offeringId: string) => void;
     isAddingToCart: boolean;
     /** Anonymous visitors are sent to sign in when they add; label the button accordingly. */
-    isAuthenticated?: boolean;
+    isAuthenticated: boolean;
 }
 
-export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenticated = true }: OfferingCardProps) {
+export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenticated }: OfferingCardProps) {
     const reasonId = useId();
     const eligible = offering.eligibility === 'QUALIFIED';
     const constraints = offering.constraints ?? [];

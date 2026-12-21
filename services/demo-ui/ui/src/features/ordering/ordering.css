@@ -29,14 +29,28 @@
 .offering-card__tax {
   margin-top: 0.25rem;
   font-size: 0.75rem;
-  color: var(--text-faint);
+  /* --text-faint is 4.22:1 on the card surface; --text-muted clears 4.5:1 (6.4:1). */
+  color: var(--text-muted);
 }
 
 .offering-card__price-note {
   margin-top: 0.25rem;
   font-size: 0.75rem;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-style: italic;
+}
+
+/* Disabled "Add to Cart": a flat outlined button, clearly not the filled green action.
+   Text is 6.4:1 and the dashed outline 3.45:1 against the card surface (WCAG 1.4.3 / 1.4.11). */
+.offering-card .btn:disabled {
+  opacity: 1;
+  background: transparent;
+  border: 1px dashed #64748b;
+  color: var(--text-muted);
+}
+
+.qualify-redirect-status:empty {
+  display: none;
 }
 
 .offering-card__reason {

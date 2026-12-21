@@ -10,19 +10,45 @@
   "checklist": [
     {
       "step": "OfferingCard `isAuthenticated` defaults to true, so a call site that forgets the prop shows the authenticated label to anonymous visitors (only QualifyPage uses it today and passes it). Make the prop required, or have OfferingCard call useAuth() itself; update tests",
-      "done": false
+      "done": true
     },
     {
       "step": "axe reports color-contrast (serious) on .offering-card__tax and .offering-card__price-note (#74829a on #161f33, 4.22:1, pre-existing muted text); raise the muted token contrast to 4.5:1",
-      "done": false
+      "done": true
     },
     {
       "step": "The disabled Add to Cart button keeps the label 'Add to Cart' with low-contrast disabled styling; consider an explicit disabled style that meets 3:1 or a 'Not available' label",
-      "done": false
+      "done": true
     },
     {
       "step": "The anonymous label 'Sign in to add to cart' redirects to Auth0 with no announcement before navigation; consider a short status message or aria-live note when the redirect starts (UX_ANALYSIS L5 remainder)",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "OfferingCard's isAuthenticated prop is now required (no default); OfferingCard does not call useAuth itself.",
+      "rationale": "A required prop makes a forgotten call site a TypeScript error and keeps the card presentational and trivially testable. Rejected useAuth() inside the card: it would couple a presentational component to the auth context and force every card test to mock it. Test proves anonymous sees 'Sign in to add to cart'."
+    },
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Contrast fixed locally in ordering.css: .offering-card__tax and __price-note use var(--text-muted) (6.4:1 on the card surface). The --text-faint token is unchanged.",
+      "rationale": "--text-faint (#74829a) is used in index.css, CatalogDetail.css, EmptyState.css and as .faint/.field-hint, on several surfaces; raising it changes other pages, and the 4.22:1 only fails on the --surface card colour. Rejected changing the token."
+    },
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Disabled Add to Cart gets an explicit style scoped to .offering-card .btn:disabled (transparent, dashed #64748b border at 3.45:1, text 6.4:1, opacity 1); the label stays 'Add to Cart'.",
+      "rationale": "The visible 'Not available at this address' reason and aria-describedby already explain the state; renaming the label would change the accessible name and the existing contract/tests. The outlined style is also clearly different from the filled green action. Rejected a 'Not available' label."
+    },
+    {
+      "timestamp": "2026-12-21T12:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Redirect announcement is an always-mounted <p role=status> in QualifyPage showing 'Redirecting to sign in…' after the anonymous click, set before loginWithRedirect.",
+      "rationale": "Mounted empty so assistive tech registers the live region before the text appears; visible text rather than sr-only so sighted users also get feedback. Hidden with :empty when blank."
     }
   ]
 }

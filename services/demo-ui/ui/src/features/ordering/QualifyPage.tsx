@@ -18,6 +18,7 @@ export default function QualifyPage() {
     const { mutate: checkQualify, isPending, data: result, error, reset } = useCheckQualification();
     const { mutate: addToCart, isPending: isAddingToCart } = useAddCartItem();
     const [sessionExpired, setSessionExpired] = useState(false);
+    const [redirectingToSignIn, setRedirectingToSignIn] = useState(false);
 
     const sessionId = result?.sessionId ?? null;
 
@@ -70,6 +71,7 @@ export default function QualifyPage() {
         // resumed (and re-priced for the customer) when they come back.
         if (!isAuthenticated) {
             sessionStorage.setItem(QUALIFY_RESUME_KEY, JSON.stringify(address));
+            setRedirectingToSignIn(true);
             void loginWithRedirect({
                 appState: { returnTo: '/order/qualify' },
                 authorizationParams: { screen_hint: 'login' },
@@ -149,6 +151,10 @@ export default function QualifyPage() {
             {result && result.status === 'Qualified' && (
                 <div className="stack">
                     <h2 className="section-title">Available Offerings</h2>
+                    {/* Always mounted so assistive tech registers the live region before the text appears. */}
+                    <p role="status" className="muted qualify-redirect-status">
+                        {redirectingToSignIn ? 'Redirecting to sign in…' : ''}
+                    </p>
                     {result.qualifiedOffers.length === 0 ? (
                         <p className="muted">
                             No offerings available for this address. Try another address above.

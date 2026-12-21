@@ -118,9 +118,9 @@ describe('CheckoutPage', () => {
 describe('OfferingCard price note', () => {
     it('tells anonymous users the generic price is a standard price', () => {
         const base = { offeringId: 'o', offeringName: 'Fibre', price: { amount: 1, currency: 'EUR', taxIncluded: false }, eligibility: 'QUALIFIED' as const }
-        const { rerender } = render(<OfferingCard offering={{ ...base, priceType: 'generic' }} onAddToCart={vi.fn()} isAddingToCart={false} />)
+        const { rerender } = render(<OfferingCard offering={{ ...base, priceType: 'generic' }} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />)
         expect(screen.getByText(/Standard price/)).toBeInTheDocument()
-        rerender(<OfferingCard offering={{ ...base, priceType: 'customer' }} onAddToCart={vi.fn()} isAddingToCart={false} />)
+        rerender(<OfferingCard offering={{ ...base, priceType: 'customer' }} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />)
         expect(screen.queryByText(/Standard price/)).not.toBeInTheDocument()
     })
 })
