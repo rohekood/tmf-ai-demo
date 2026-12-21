@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:37:46Z",
@@ -41,5 +41,11 @@
       "decision": "The 'outbox headers' half of the bug is fixed only for extractHeaders (legacy AddItem path), tested through ExtractHeaders; no end-to-end header assertion in the DB.",
       "rationale": "OutboxEventModel.Headers is gorm:\"-\" and the outbox_events table has no headers column, and the production path (Save with domain.OutboxEvent, OutboxWorker) carries no headers at all. Persisting/publishing headers is a schema and contract change beyond this follow-up; flagged for the reviewer."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-shopping-cart-followups",
+    "pr_number": 312,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/312",
+    "pushed_at": "2026-12-21T12:38:05Z"
+  }
 }
