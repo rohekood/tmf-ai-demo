@@ -1,7 +1,7 @@
 {
   "title": "Raise services/customer-management test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/customer-management measured 83.6% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/customer-management",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T10:10:19Z",
@@ -64,5 +63,12 @@
     "pr_number": 276,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/276",
     "pushed_at": "2026-12-21T10:10:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:43:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/276",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100.0% in every customer-management package, two full runs (second with -race) green, vet/build/format/lint/standalone tidy+build clean, no container left. Smoke under compose (fresh volumes): onboard, update, update-missing (not found), empty update, unknown party and search all behave; killing the listener connection makes Start return 'command delivery channel closed', the outbox worker stops and /health goes DOWN (liveness probe restarts the pod), but the process itself does not exit. Non-blocking findings tracked in coverage-100-customer-management-followups."
   }
 }

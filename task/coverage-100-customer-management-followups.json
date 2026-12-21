@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from coverage-100-customer-management review",
+  "description": "Non-blocking findings from the review of PR #276 (https://github.com/rohekood/tmf-ai-demo/pull/276), parent task coverage-100-customer-management.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/customer-management",
+  "depends_on": [
+    "coverage-100-customer-management"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management run(): when listener.Start returns an error (e.g. 'command delivery channel closed') the process only cancels workerCtx and logs; it waits on the parent ctx so it never exits (party-management calls stop() and exits). Recovery relies on the liveness probe seeing conn.IsClosed. A channel-only closure (queue deleted, consumer cancelled) with the connection open keeps /health UP with a dead listener. Make run() return the error (exit non-zero, logged) when the listener stops, and test it.",
+      "done": false
+    },
+    {
+      "step": "During the smoke run the 'listener stopped' / 'Stopping Outbox Worker' log lines were missing from compose logs in 2 of 3 forced-disconnect trials, although the goroutines had exited (SIGQUIT dump). Investigate whether the log is lost (stdout under podman) or the exit path differs, and ensure the listener stop is always logged.",
+      "done": false
+    },
+    {
+      "step": "services/party-management listener still busy-loops on a closed delivery channel (smoke: flood of 'unknown routing key' with empty key and 'failed to nack: delivery not initialized' after the broker dropped its connection). Apply the same closed-channel check as customer-management Start (d, ok := <-msgs).",
+      "done": false
+    },
+    {
+      "step": "close the party RPC client created in cmd/server run (rabbitmq.NewRPCClient) on shutdown (defer client.Close()), and cover it in the run tests.",
+      "done": false
+    },
+    {
+      "step": "CustomerRepository.UpdateCustomer (domain.Repository) has no production caller: the update handler uses PatchCustomer. Remove the method and interface entry, or document it, since it now silently upserts a missing customer.",
+      "done": false
+    }
+  ]
+}
