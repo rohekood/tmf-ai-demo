@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-gap review",
   "description": "Non-blocking findings from the review of task analysis-gap (PR #214, https://github.com/rohekood/tmf-ai-demo/pull/214).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M1",
   "area": "docs/analysis/GAP_ANALYSIS.md",
   "depends_on": [
@@ -18,7 +18,7 @@
     },
     {
       "step": "Section 1 'Corrections' and GAP-033 text: both correctly say no build tags exist. Remove the 'user-reported testcontainers leak' narrative or move it to GAP-045 only, so analysis-gap-tasks does not read it as a finding about this branch.",
-      "done": false
+      "done": true
     },
     {
       "step": "GAP-015 evidence: the doc says no golang-migrate import under services/pocv; precise statement is that no non-test code imports it (it is in go.mod and imported by app_test.go and postgres_repo_integration_test.go, so POCV tests apply the SQL migrations while production uses AutoMigrate). Add that detail: tests do not exercise the production schema path.",
@@ -27,6 +27,15 @@
     {
       "step": "analysis-gap-tasks needs owner answers before it can task GAP-002, GAP-025 (Q1), GAP-023 (Q2), GAP-010/029 target (Q3) and the gitops part of GAP-006/009 (Q4). Record Q1-Q4 as task questions on analysis-gap-tasks (or tell it to create those gaps as 'decide X' tasks with a decisions requirement) so the board blocks correctly.",
       "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:49:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Left section 7 (Q1-Q4) of GAP_ANALYSIS.md as written; did not mark the owner answers there.",
+      "rationale": "Marking Q1-Q6 answered is outside this task's checklist and the answers are recorded on the board (gap-025 target, gap-023 separate pricing, gap-010 roles, gitops tasks on tmf-gitops board, Ryuk gap-045); rewriting the section would pre-empt analysis-gap-tasks, which consumes it. Suggest a follow-up to mark Q1-Q6 answered once analysis-gap-tasks closes."
     }
   ]
 }
