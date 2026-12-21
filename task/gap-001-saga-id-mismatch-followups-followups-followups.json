@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-001-saga-id-mismatch-followups-followups review",
   "description": "Non-blocking findings from the review of task gap-001-saga-id-mismatch-followups-followups (PR #388, https://github.com/rohekood/tmf-ai-demo/pull/388).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/pocv",
   "depends_on": [
@@ -10,11 +10,12 @@
   "checklist": [
     {
       "step": "task/gap-002-order-management-step.json does not mention the new inter-service contract: Order Management must consume cmd.order.management.create (cart payload plus sagaId) and reply evt.order.management.created {sagaId, orderId} echoing the command's sagaId with a UUID orderId (POCV drops replies missing either, logged, not retried). Add this to the gap-002 description and a checklist item (and a contract test against services/pocv/docs/ARCHITECTURE.md).",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/design/04_order_capture_saga.md (~line 25-26) and docs/design/01_architecture_eda.md (line 37, which lists POCV as producer of evt.order.management.created with consumers Inventory, Billing) still show the old shape/direction; align them with the {sagaId, orderId} reply from Order Management to POCV.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review"
 }

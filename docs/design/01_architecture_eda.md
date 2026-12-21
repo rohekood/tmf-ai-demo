@@ -34,7 +34,7 @@ Pattern: `<type>.<domain>.<entity>.<action>`
 | Topic | Type | Payload | Producer | Consumer |
 | :--- | :--- | :--- | :--- | :--- |
 | `cmd.order.checkout.submit` | Command | `SubmitOrderCmd` | BFF | POCV Svc |
-| `evt.order.management.created` | Event | `OrderCreatedEvt` | POCV Svc | Inventory, Billing |
+| `evt.order.management.created` | Event | `OrderCreatedEvt` `{sagaId, orderId}` | Order Mgmt Svc | POCV Svc |
 | `evt.order.checkout.failed` | Event | `OrderFailedEvt` | POCV Svc | BFF, Ops |
 
 #### Inventory Domain

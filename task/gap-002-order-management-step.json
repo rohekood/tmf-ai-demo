@@ -1,6 +1,6 @@
 {
   "title": "Implement the order-management saga step (cmd.order.management.create)",
-  "description": "Blocker, XL. docs/design/04 s.2 has an Order Mgmt participant replying evt.order.management.created and the saga completing (docs/ANALYSIS.md s.2.3, docs/ANALYSIS_BROADBAND.md s.4.2/5.1 TMF622 Submit). grep for order.management finds only the constants (pkg/rabbitmq/topics.go:13,23) and POCV's own emit/handle (saga_lifecycle.go, rabbitmq_handler.go:39); nothing consumes cmd.order.management.create or emits evt.order.management.created, and HandleOrderCreated (rabbitmq_handler.go:126) is reachable only from tests. A saga can never reach COMPLETED and no order record exists after checkout. Owner answer to Q1 (on gap-025, 2026-12-21): option D. Build a real Order Management service (TMF622 ProductOrder: consumes cmd.order.management.create, persists the order, emits evt.order.management.created, REST API to read orders); the saga keeps three steps, POCV does not create orders itself, no mock. Split into further tasks (service skeleton + persistence, saga wiring, REST/BFF/UI) if larger than one PR. Source: docs/analysis/GAP_ANALYSIS.md GAP-002 (CS-F2). Severity/size/dependencies as in the gap index there.",
+  "description": "Blocker, XL. docs/design/04 s.2 has an Order Mgmt participant replying evt.order.management.created and the saga completing (docs/ANALYSIS.md s.2.3, docs/ANALYSIS_BROADBAND.md s.4.2/5.1 TMF622 Submit). grep for order.management finds only the constants (pkg/rabbitmq/topics.go:13,23) and POCV's own emit/handle (saga_lifecycle.go, rabbitmq_handler.go:39); nothing consumes cmd.order.management.create or emits evt.order.management.created, and HandleOrderCreated (rabbitmq_handler.go:126) is reachable only from tests. A saga can never reach COMPLETED and no order record exists after checkout. Owner answer to Q1 (on gap-025, 2026-12-21): option D. Build a real Order Management service (TMF622 ProductOrder: consumes cmd.order.management.create, persists the order, emits evt.order.management.created, REST API to read orders); the saga keeps three steps, POCV does not create orders itself, no mock. Split into further tasks (service skeleton + persistence, saga wiring, REST/BFF/UI) if larger than one PR. Source: docs/analysis/GAP_ANALYSIS.md GAP-002 (CS-F2). Severity/size/dependencies as in the gap index there. Inter-service contract (set by gap-001-saga-id-mismatch-followups-followups, PR #388): Order Management consumes cmd.order.management.create (the cart payload plus sagaId) and replies with evt.order.management.created {sagaId, orderId}, echoing the command's sagaId with a UUID orderId; POCV drops replies missing either (logged, not retried), so any other reply never completes the saga. See services/demo-ui/docs/contracts/saga-status-completed.json and the e2e Test1 stand-in in tests/e2e/e2e_test.go, which plays Order Management until the real service exists.",
   "status": "open",
   "milestone": "M2",
   "area": "services/pocv, new order-management component",
@@ -21,6 +21,10 @@
     },
     {
       "step": "Order step implemented per the decision (service or mock), wired in docker-compose.yml and the chart/gitops as a follow-up task if deployable",
+      "done": false
+    },
+    {
+      "step": "Order Management consumes cmd.order.management.create (cart payload plus sagaId) and replies evt.order.management.created {sagaId, orderId} with the command's sagaId echoed and a UUID orderId; a contract test checks this against services/pocv/docs/ARCHITECTURE.md, services/demo-ui/docs/contracts/saga-status-completed.json and the e2e Test1 stand-in",
       "done": false
     },
     {
