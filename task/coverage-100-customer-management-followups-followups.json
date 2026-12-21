@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups review",
   "description": "Non-blocking findings from the review of PR #292 (https://github.com/rohekood/tmf-ai-demo/pull/292), parent task coverage-100-customer-management-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "customer-management run(): the deferred wait on the outbox goroutine (<-outboxDone) is unbounded. A publish stalled in a TCP write (rabbitPublisher.Publish holds its mutex and PublishWithContext does not interrupt a blocked write) would hang shutdown/exit until the orchestrator SIGKILLs. Bound the wait (select with a timeout, logged) and test it.",
-      "done": false
+      "done": true
     },
     {
       "step": "customer-management run(): on a clean SIGTERM stop an ERROR 'Failed to close RabbitMQ connection ... channel/connection is not open' is logged, because publisher.Close() already closes the shared connection and the deferred conn.Close() runs again. Avoid the double close (or ignore amqp.ErrClosed) so a clean stop logs no error.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:35:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Bound the outbox wait with a 5s timeout (package var outboxStopTimeout) logged at ERROR; ignore amqp.ErrClosed when closing the shared connection (via a closeConn var).",
+      "rationale": "Rejected making pkg/rabbitmq publisher.Close() not close the shared connection (pkg is shared, PR #314 touches it) and rejected tracking ownership flags; ignoring ErrClosed is the minimal fix and other close errors are still logged. The goroutine is abandoned on timeout since a stalled TCP write cannot be interrupted."
     }
   ]
 }

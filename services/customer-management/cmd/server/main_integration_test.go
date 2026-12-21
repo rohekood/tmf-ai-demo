@@ -382,3 +382,97 @@ func TestRun_ShutdownDeadlineExceededWithStuckClient(t *testing.T) {
 		t.Fatal("run did not return")
 	}
 }
+
+// stalledPublisher blocks in Publish like a publish stuck in a TCP write: it ignores its
+// context until release is closed.
+type stalledPublisher struct {
+	mockPublisher
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (p *stalledPublisher) Publish(ctx context.Context, exchange, routingKey string, body any) error {
+	p.once.Do(func() { close(p.started) })
+	<-p.release
+	return nil
+}
+
+// A publish stalled in a write must not hang shutdown: run gives up waiting for the outbox
+// worker after outboxStopTimeout, logs it and returns.
+func TestRun_StalledOutboxPublishDoesNotHangShutdown(t *testing.T) {
+	logs := captureDefaultLogs(t)
+	oldTimeout := outboxStopTimeout
+	outboxStopTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { outboxStopTimeout = oldTimeout })
+
+	pub := &stalledPublisher{started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { close(pub.release) })
+
+	d := newDeps(t)
+	d.publisher = func(*amqp.Connection) (rabbitmq.Publisher, error) { return pub, nil }
+	d.dbDial = func(dsn string) (*gorm.DB, error) {
+		db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+		if err != nil {
+			return nil, err
+		}
+		err = db.Exec(`INSERT INTO outbox_events (id, routing_key, payload) VALUES (gen_random_uuid(), 'customer.test', '{}')`).Error
+		return db, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- d.run(ctx) }()
+	select {
+	case <-pub.started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox worker never published")
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run hung on the stalled outbox publish")
+	}
+	assert.Contains(t, logs.String(), "Timed out waiting for outbox worker to stop")
+}
+
+// A clean stop closes the shared connection once (the real publisher owns it); the deferred
+// connection close must not then log an ERROR for the already-closed connection.
+func TestRun_CleanShutdownLogsNoCloseError(t *testing.T) {
+	logs := captureDefaultLogs(t)
+	d := newDeps(t)
+	d.publisher = rabbitmq.NewPublisherWithConnection
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- d.run(ctx) }()
+	waitHealthy(t, d.env["HTTP_PORT"])
+	cancel()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not return")
+	}
+	assert.NotContains(t, logs.String(), `"level":"ERROR"`)
+}
+
+// A connection close failing for a reason other than already being closed is still logged.
+func TestRun_ConnectionCloseFailureIsLogged(t *testing.T) {
+	logs := captureDefaultLogs(t)
+	old := closeConn
+	t.Cleanup(func() { closeConn = old })
+	closeConn = func(c *amqp.Connection) error { _ = c.Close(); return fmt.Errorf("broker unreachable") }
+
+	d := newDeps(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	require.NoError(t, d.run(ctx))
+	assert.Contains(t, logs.String(), "Failed to close RabbitMQ connection")
+}
