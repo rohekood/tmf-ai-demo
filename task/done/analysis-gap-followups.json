@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-gap review",
   "description": "Non-blocking findings from the review of task analysis-gap (PR #214, https://github.com/rohekood/tmf-ai-demo/pull/214).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/GAP_ANALYSIS.md",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:49:39Z",
@@ -43,5 +42,12 @@
     "pr_number": 265,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/265",
     "pushed_at": "2026-12-21T09:49:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:51:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/265",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified items 1,2,4 and the Q1-Q4 answers on main; leak facts remain in GAP-045; validator clean. Non-blocking: section 7 stale, tracked in analysis-gap-followups-followups."
   }
 }
