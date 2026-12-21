@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-qualification review",
   "description": "Non-blocking findings from the review of task coverage-100-qualification (PR #302, https://github.com/rohekood/tmf-ai-demo/pull/302).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:02:12Z",
@@ -41,5 +40,12 @@
     "pr_number": 326,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/326",
     "pushed_at": "2026-12-21T13:02:22Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:07:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/326",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race x5 SIGTERM test passes; qualification coverage 100% in all packages; gofmt/vet/golangci-lint, check-modules-standalone, pkg/rabbitmq guard tests pass. No visible surface, smoke N/A. Non-blocking findings tracked in coverage-100-qualification-followups-followups."
   }
 }

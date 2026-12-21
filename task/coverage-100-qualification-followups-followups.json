@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from coverage-100-qualification-followups review",
+  "description": "Non-blocking findings from the review of task coverage-100-qualification-followups (PR #326, https://github.com/rohekood/tmf-ai-demo/pull/326).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "coverage-100-qualification-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestMain_StopsOnSigterm (services/qualification/cmd/server/main_test.go:~486): the 'done' (main returned early) branch of the signaller select is not exercised by any test; with the fake broker main only returns early on a setup failure. Add a small test (or extract the signaller into a helper) that proves the signaller exits without sending SIGTERM when main fails early.",
+      "done": false
+    },
+    {
+      "step": "services/qualification/cmd/mock-inventory/main.go:~89-104: order-domain setup errors are returned, but the RPC consumer goroutine serveInventory is already started before they happen; on early return it is left running until the deferred ch.Close ends msgs. Consider declaring the order-domain topology before starting serveInventory (fail before any goroutine starts).",
+      "done": false
+    }
+  ]
+}
