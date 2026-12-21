@@ -83,20 +83,31 @@ describe('CustomerOnboardPage extras', () => {
         expect(screen.getByText('No accounts added')).toBeInTheDocument()
     })
 
-    it('submits a credit profile and stays on the page when onboarding fails', async () => {
-        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-        mutateAsync.mockRejectedValue(new Error('x'))
+    it('submits a credit profile and stays on the page when onboarding fails, showing the error', async () => {
+        mutateAsync.mockRejectedValue({ response: { status: 500, data: { error: 'Onboarding unavailable' } } })
         renderPage()
         fireEvent.click(screen.getByText('pick-john'))
         fireEvent.click(screen.getByLabelText('Add Credit Profile'))
         fireEvent.change(screen.getByLabelText('Credit Score'), { target: { value: '700' } })
         fireEvent.submit(document.getElementById('onboard-form')!)
-        await waitFor(() => expect(err).toHaveBeenCalled())
+        expect(await screen.findByRole('alert')).toHaveTextContent('Onboarding unavailable')
         expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
             name: 'John Doe', partyId: 'p1',
             creditProfiles: [expect.objectContaining({ creditScore: 700, creditRiskScore: 0 })],
         }))
+        expect(screen.getByLabelText('Credit Score')).toHaveValue(700)
         expect(mockNavigate).not.toHaveBeenCalled()
+    })
+
+    it('clears the onboarding error on the next submit and shows a generic one without server text', async () => {
+        mutateAsync.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce({})
+        renderPage()
+        fireEvent.click(screen.getByText('pick-acme'))
+        fireEvent.submit(document.getElementById('onboard-form')!)
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to onboard customer.')
+        fireEvent.submit(document.getElementById('onboard-form')!)
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/customers'))
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
     it('submits without a credit profile as an empty list and returns to the customer list', async () => {

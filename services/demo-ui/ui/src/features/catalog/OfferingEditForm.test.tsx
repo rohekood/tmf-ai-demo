@@ -111,15 +111,29 @@ describe('OfferingEditForm', () => {
         expect(mockNavigate).toHaveBeenCalledWith('/catalog/offerings/off-1');
     });
 
-    it('logs an error when saving fails', async () => {
-        const createMock = vi.fn().mockRejectedValue(new Error('fail'));
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('shows the server error, keeps the input, and clears the message on the next submit', async () => {
+        const createMock = vi
+            .fn()
+            .mockRejectedValueOnce({ response: { status: 400, data: { error: 'Offering name already exists' } } })
+            .mockResolvedValueOnce({ id: 'off-9' });
         setup(createMock);
         renderForm({ isNew: true });
         fireEvent.change(screen.getByLabelText('Offering Name'), { target: { value: 'X' } });
         fireEvent.submit(document.getElementById('offering-form')!);
-        await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to save offering:', expect.any(Error)));
-        errorSpy.mockRestore();
+        expect(await screen.findByRole('alert')).toHaveTextContent('Offering name already exists');
+        expect(screen.getByLabelText('Offering Name')).toHaveValue('X');
+        expect(mockNavigate).not.toHaveBeenCalled();
+
+        fireEvent.submit(document.getElementById('offering-form')!);
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/catalog/offerings/off-9'));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows a generic message when the failure carries no server text', async () => {
+        setup(vi.fn().mockRejectedValue(new Error('Network Error')));
+        renderForm({ isNew: true });
+        fireEvent.submit(document.getElementById('offering-form')!);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to save offering.');
     });
 
     it('disables submit while pending', () => {

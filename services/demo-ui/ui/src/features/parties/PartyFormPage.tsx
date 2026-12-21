@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ErrorState } from '../../components/state/ErrorState';
+import { saveErrorMessage } from '../../lib/saveError';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { useParty, useCreateParty, useUpdateParty } from './api';
@@ -107,6 +109,7 @@ function payloadFromForm(form: FormState) {
 export default function PartyFormPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
+    const [formError, setFormError] = useState<string | null>(null);
     const isEdit = Boolean(id);
 
     const { data: existingParty, isLoading: loadingParty } = useParty(id);
@@ -124,6 +127,7 @@ export default function PartyFormPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
 
         try {
             const payload = payloadFromForm(form);
@@ -134,7 +138,7 @@ export default function PartyFormPage() {
             }
             navigate('/parties');
         } catch (err) {
-            console.error('Failed to save party:', err);
+            setFormError(saveErrorMessage(err, 'Failed to save party.'));
         }
     };
 
@@ -254,6 +258,12 @@ export default function PartyFormPage() {
                     </button>
                 }
             />
+
+            {formError && (
+                <div style={{ marginBottom: '1rem' }}>
+                    <ErrorState message={formError} variant="card" />
+                </div>
+            )}
 
             <form id="party-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Party Type Selector */}

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ErrorState } from '../../components/state/ErrorState';
+import { saveErrorMessage } from '../../lib/saveError';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Loader2 } from 'lucide-react';
 import { useCreateSpecification, useUpdateSpecification } from './api';
@@ -15,6 +17,7 @@ interface SpecificationEditFormProps {
 
 export default function SpecificationEditForm({ specification, isNew }: SpecificationEditFormProps) {
     const navigate = useNavigate();
+    const [formError, setFormError] = useState<string | null>(null);
     const createMutation = useCreateSpecification();
     const updateMutation = useUpdateSpecification();
 
@@ -30,6 +33,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
 
         const payload = {
             name,
@@ -56,7 +60,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                 navigate(`/catalog/specifications/${specification.id}`);
             }
         } catch (err) {
-            console.error('Failed to save specification:', err);
+            setFormError(saveErrorMessage(err, 'Failed to save specification.'));
         }
     };
 
@@ -79,6 +83,12 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                     </button>
                 }
             />
+
+            {formError && (
+                <div style={{ marginBottom: '1rem' }}>
+                    <ErrorState message={formError} variant="card" />
+                </div>
+            )}
 
             <form id="spec-form" className="form-container" onSubmit={handleSubmit}>
                 <div className="card form-section">

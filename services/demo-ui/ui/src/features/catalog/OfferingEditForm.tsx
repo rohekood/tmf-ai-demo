@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ErrorState } from '../../components/state/ErrorState';
+import { saveErrorMessage } from '../../lib/saveError';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Loader2 } from 'lucide-react';
 import { useCreateOffering, useUpdateOffering, useSpecifications } from './api';
@@ -17,6 +19,7 @@ interface OfferingEditFormProps {
 
 export default function OfferingEditForm({ offering, isNew }: OfferingEditFormProps) {
     const navigate = useNavigate();
+    const [formError, setFormError] = useState<string | null>(null);
     const createMutation = useCreateOffering();
     const updateMutation = useUpdateOffering();
 
@@ -38,6 +41,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
 
         const payload = {
             name,
@@ -67,7 +71,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 navigate(`/catalog/offerings/${offering.id}`);
             }
         } catch (err) {
-            console.error('Failed to save offering:', err);
+            setFormError(saveErrorMessage(err, 'Failed to save offering.'));
         }
     };
 
@@ -90,6 +94,12 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                     </button>
                 }
             />
+
+            {formError && (
+                <div style={{ marginBottom: '1rem' }}>
+                    <ErrorState message={formError} variant="card" />
+                </div>
+            )}
 
             <form id="offering-form" className="form-container" onSubmit={handleSubmit}>
                 <div className="card form-section">

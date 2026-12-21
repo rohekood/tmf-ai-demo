@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ErrorState } from '../../components/state/ErrorState';
+import { saveErrorMessage } from '../../lib/saveError';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { useUpdateCustomer } from './api';
@@ -16,6 +18,7 @@ interface CustomerEditFormProps {
 
 export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
     const navigate = useNavigate();
+    const [formError, setFormError] = useState<string | null>(null);
     const updateMutation = useUpdateCustomer();
 
     const [status, setStatus] = useState<CustomerStatus>(customer.status);
@@ -41,6 +44,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
 
         try {
             await updateMutation.mutateAsync({
@@ -57,7 +61,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
             });
             navigate(`/customers/${customer.id}`);
         } catch (err) {
-            console.error('Failed to update customer:', err);
+            setFormError(saveErrorMessage(err, 'Failed to update customer.'));
         }
     };
 
@@ -108,6 +112,12 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                     </button>
                 }
             />
+
+            {formError && (
+                <div style={{ marginBottom: '1rem' }}>
+                    <ErrorState message={formError} variant="card" />
+                </div>
+            )}
 
             <form id="edit-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Linked Party */}

@@ -174,9 +174,11 @@ describe('PartyFormPage repeatable sections', () => {
         expect(payload.taxExemptions[0].validFor.startDateTime).toContain('2026-06-1');
     });
 
-    it('updates an existing Organization (edit mode) and logs an error on failure', async () => {
-        const updateMock = vi.fn().mockRejectedValue(new Error('boom'));
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('updates an existing Organization (edit mode) and shows the server error on failure, then clears it', async () => {
+        const updateMock = vi
+            .fn()
+            .mockRejectedValueOnce({ response: { status: 400, data: { error: 'Party is archived' } } })
+            .mockResolvedValueOnce({});
         const org: Organization = {
             id: 'org-1',
             '@type': 'Organization',
@@ -192,9 +194,21 @@ describe('PartyFormPage repeatable sections', () => {
 
         expect(screen.getByDisplayValue('Globex')).toBeInTheDocument();
         submit();
-        await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to save party:', expect.any(Error)));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Party is archived');
+        expect(screen.getByDisplayValue('Globex')).toBeInTheDocument();
         expect(updateMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'org-1', '@type': 'Organization' }));
-        errorSpy.mockRestore();
+        expect(mockNavigate).not.toHaveBeenCalled();
+
+        submit();
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/parties'));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows a generic message when the party save fails without server text', async () => {
+        setup(vi.fn().mockRejectedValue(new Error('boom')), vi.fn());
+        renderNew();
+        submit();
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to save party.');
     });
 
     it('handles an Individual edit party with undefined sub-resource arrays', () => {

@@ -143,16 +143,39 @@ describe('CustomerEditForm', () => {
         expect(screen.getByText('No privacy consents')).toBeInTheDocument();
     });
 
-    it('updates related parties and logs an error on failed save', async () => {
-        const updateMock = vi.fn().mockRejectedValue(new Error('boom'));
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('updates related parties', async () => {
+        const updateMock = vi.fn().mockResolvedValue({});
         setup(updateMock);
         renderForm();
 
         fireEvent.click(screen.getByText('set-related'));
         fireEvent.submit(document.getElementById('edit-form')!);
-        await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to update customer:', expect.any(Error)));
-        errorSpy.mockRestore();
+        await waitFor(() => expect(updateMock).toHaveBeenCalled());
+    });
+
+    it('shows the server error, keeps the input, and clears the message on the next submit', async () => {
+        const updateMock = vi
+            .fn()
+            .mockRejectedValueOnce({ response: { status: 400, data: { error: 'Customer is locked' } } })
+            .mockResolvedValueOnce({});
+        setup(updateMock);
+        renderForm();
+        fireEvent.change(screen.getByLabelText('Customer Name'), { target: { value: 'Renamed' } });
+        fireEvent.submit(document.getElementById('edit-form')!);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Customer is locked');
+        expect(screen.getByLabelText('Customer Name')).toHaveValue('Renamed');
+        expect(mockNavigate).not.toHaveBeenCalled();
+
+        fireEvent.submit(document.getElementById('edit-form')!);
+        await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/customers/cust-1'));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows a generic message when the failure carries no server text', async () => {
+        setup(vi.fn().mockRejectedValue(new Error('boom')));
+        renderForm();
+        fireEvent.submit(document.getElementById('edit-form')!);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to update customer.');
     });
 
     it('disables save while pending', () => {
