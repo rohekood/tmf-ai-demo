@@ -1,7 +1,7 @@
 {
   "title": "Extract a shared StatusBadge for status/type/count chips",
   "description": "status-badge appears in 14 lines / 13 `.tsx` files (30 lines / 18 files counting 5 `.css` files; `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e status-badge src`) and is styled by three independent, differently coloured CSS definitions (SpecificationListPage.css:31-44, PartyDetailPage.css:96-130, CategoryPicker.css:207); party-type-badge, type-badge, bundle-badge and count-badge are further variants (REUSABLE_COMPONENTS.md D2). Recommendation: `<StatusBadge status tone? />` with a central status-to-tone map, using the .badge tokens in index.css:432-448.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D2. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -42,7 +42,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:58:00Z",
@@ -74,5 +73,12 @@
     "pr_number": 246,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/246",
     "pushed_at": "2026-12-20T23:59:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:00:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/246",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, lint:classes, build, build-storybook, coverage-gate ui (100%) pass. Recount: no status-badge/party-type-badge/type-badge in non-test source (only char-type-badge, justified). Tone map semantics checked per status against old CSS: none changed meaning (inactive on party list red->neutral is the only downgrade, matches party detail's old grey). The removed party-list <button> had no handler since its introduction. Tests retargeted, not weakened. Smoke: Auth0 bypassed without code changes by seeding the SDK localStorage cache in a preview build with VITE_AUTH0_* set, stubbing /api; customers, parties, catalog specifications, offerings screenshots reviewed, no console errors."
   }
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-component-status-badge review",
+  "description": "Non-blocking findings from the review of ui-component-status-badge (PR #246).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-status-badge"
+  ],
+  "checklist": [
+    {
+      "step": "Extend STATUS_TONES in components/StatusBadge/tones.ts with backend statuses that currently fall back to neutral (e.g. Published, Pending, InProgress, Obsolete, Closed, Deleted-pending variants, Cancelled, Failed); add tests/story entries",
+      "done": false
+    },
+    {
+      "step": "Decide whether party-list 'inactive' (was red there, grey on party detail) should be neutral or danger; record in decisions",
+      "done": false
+    },
+    {
+      "step": "Check CategoryPicker and other legacy chips for old 'draft' amber meaning; confirm neutral draft is intended everywhere",
+      "done": false
+    }
+  ]
+}
