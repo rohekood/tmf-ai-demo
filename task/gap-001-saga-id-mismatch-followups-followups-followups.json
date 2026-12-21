@@ -17,5 +17,11 @@
       "done": true
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-001-saga-id-mismatch-followups-followups-followups",
+    "pr_number": 390,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/390",
+    "pushed_at": "2026-12-21T22:52:44Z"
+  }
 }
