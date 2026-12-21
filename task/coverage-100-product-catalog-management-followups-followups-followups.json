@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:16:04Z",
@@ -41,5 +41,11 @@
       "decision": "Unify the error body: catalog handlers and party delete/purge now reply JSON {error, correlationId} through writeServiceReply, same as writeRPCFailure, instead of text/plain http.Error.",
       "rationale": "One shape for all RPC failures. saveErrorMessage already extracts both a plain string and an `error` field, so catalog forms are unaffected. Found PartyListPage delete-409 toast used response.data directly (would have shown an object); switched it to saveErrorMessage and added a JSON-body test. Rejected: keeping text/plain (two shapes forever, no correlation id)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-product-catalog-management-followups-followups-followups",
+    "pr_number": 369,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/369",
+    "pushed_at": "2026-12-21T14:16:14Z"
+  }
 }
