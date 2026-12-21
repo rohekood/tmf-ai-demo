@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:43:16Z",
@@ -65,5 +65,11 @@
       "decision": "definitions_guard_test.go now fails loudly on any reference to rabbitmq.NewConsumer(WithConnection) that is not a direct call or a package-level var initialiser (struct-field seam, function-local var, func value passed/returned, composite-literal field), instead of supporting those forms.",
       "rationale": "AST-only scanning cannot follow values through fields or locals reliably; failing loudly turns a silent hole into a visible guard failure with a pointer to the supported shapes. A wrapper under another name is still caught through its direct constructor call (non-literal queue then needs a dynamicConsumerCalls entry). Detected queue set on the repo is unchanged."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-014-qualification-outbox-followups-followups",
+    "pr_number": 316,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/316",
+    "pushed_at": "2026-12-21T12:43:35Z"
+  }
 }
