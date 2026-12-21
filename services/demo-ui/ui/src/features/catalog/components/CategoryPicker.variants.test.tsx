@@ -40,7 +40,8 @@ describe('CategoryPicker list variant', () => {
         const onChange = vi.fn()
         render(<CategoryPicker variant="list" selectedIds={['1', '3']} onChange={onChange} categories={cats} />)
         expect(screen.getByText('Alpha')).toBeInTheDocument()
-        fireEvent.click(screen.getAllByTitle('Unlink Category')[0])
+        expect(screen.getByRole('button', { name: 'Unlink category Gamma' })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: 'Unlink category Alpha' }))
         expect(onChange).toHaveBeenCalledWith(['3'])
     })
 

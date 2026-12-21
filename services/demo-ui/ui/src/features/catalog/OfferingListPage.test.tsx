@@ -49,6 +49,9 @@ describe('OfferingListPage', () => {
         expect(screen.getByText('2 offerings')).toBeInTheDocument()
         expect(screen.getAllByTitle('View')[0]).toHaveAttribute('href', '/catalog/offerings/' + (rows[0] as { id: string }).id)
         expect(screen.getAllByTitle('Edit')[0]).toHaveAttribute('href', '/catalog/offerings/' + (rows[0] as { id: string }).id + '/edit')
+        expect(screen.getByRole('link', { name: 'View Copper' })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Edit Fibre 100' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Delete Fibre 100' })).toBeInTheDocument()
     })
 
     it('filters by search and shows a no-match empty state without a CTA', () => {

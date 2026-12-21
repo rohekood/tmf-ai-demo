@@ -58,7 +58,7 @@ describe('RelatedPartiesForm', () => {
         const items = [{ relatedPartyId: '1', name: 'Test', role: 'Role' }];
         render(<RelatedPartiesForm items={items} onChange={onChange} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /remove/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove related party 1' }));
 
         expect(onChange).toHaveBeenCalledWith([]);
     });

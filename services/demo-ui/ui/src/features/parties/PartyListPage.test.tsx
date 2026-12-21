@@ -98,6 +98,11 @@ describe('PartyListPage', () => {
 
         // Rows (header + 2 items)
         expect(screen.getAllByRole('row')).toHaveLength(3);
+
+        // Row-specific icon-button names
+        expect(screen.getByRole('link', { name: 'View Acme Corp' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Edit John Doe' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Delete Acme Corp' })).toBeInTheDocument();
     });
 
     it('renders empty state', () => {

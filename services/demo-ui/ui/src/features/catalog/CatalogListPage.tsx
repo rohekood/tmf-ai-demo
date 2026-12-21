@@ -65,15 +65,18 @@ export default function CatalogListPage() {
                             to={`/catalog/catalogs/${info.row.original.id}`}
                             icon={<Eye size={16} />}
                             title="View"
+                            aria-label={`View ${info.row.original.name}`}
                         />
                         <IconButton
                             to={`/catalog/catalogs/${info.row.original.id}/edit`}
                             icon={<Edit size={16} />}
                             title="Edit"
+                            aria-label={`Edit ${info.row.original.name}`}
                         />
                         <IconButton
                             variant="danger"
                             title="Delete"
+                            aria-label={`Delete ${info.row.original.name}`}
                             onClick={() => handleDelete(info.row.original.id, info.row.original.name)}
                             disabled={deleteMutation.isPending}
                             icon={<Trash2 size={16} />}

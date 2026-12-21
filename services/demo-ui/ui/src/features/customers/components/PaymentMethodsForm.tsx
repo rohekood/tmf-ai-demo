@@ -74,7 +74,7 @@ export default function PaymentMethodsForm({ items, onChange }: PaymentMethodsFo
                                         type="button"
                                         className="btn-icon btn-icon--danger"
                                         onClick={() => remove(index)}
-                                        aria-label="Remove"
+                                        aria-label={`Remove payment method ${index + 1}`}
                                     >
                                         <Trash2 size={16} />
                                     </button>

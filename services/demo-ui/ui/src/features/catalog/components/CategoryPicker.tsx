@@ -127,6 +127,7 @@ export default function CategoryPicker({
                                         size="sm"
                                         onClick={() => handleRemove(cat.id)}
                                         title="Unlink Category"
+                                        aria-label={`Unlink category ${cat.name}`}
                                     />
                                 </div>
                             </div>

@@ -79,6 +79,11 @@ describe('CustomerListPage', () => {
 
         // Count rows (including header row)
         expect(screen.getAllByRole('row')).toHaveLength(3);
+
+        // Row-specific icon-button names
+        expect(screen.getByRole('link', { name: 'View Jane Smith' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Edit John Doe' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Delete John Doe' })).toBeInTheDocument();
     });
 
     it('handles mixed-case status values correctly', () => {

@@ -40,7 +40,7 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
             <div className="modal-content card">
                 <div className="modal-header">
                     <h3>Log Interaction</h3>
-                    <button type="button" className="btn-icon" onClick={onClose}>
+                    <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
                         <X size={20} />
                     </button>
                 </div>

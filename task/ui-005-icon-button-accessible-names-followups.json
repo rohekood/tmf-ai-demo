@@ -10,22 +10,22 @@
   "checklist": [
     {
       "step": "Number the generic aria-label=\"Remove\" buttons per row (e.g. `Remove payment method 2`) in PaymentMethodsForm.tsx:77, RelatedPartiesForm.tsx:84 and MarketSegmentsForm.tsx:68, with getByRole tests; they are named but indistinguishable",
-      "done": false
+      "done": true
     },
     {
       "step": "List-row IconButtons (OfferingListPage, CatalogListPage, SpecificationListPage, CustomerListPage, PartyListPage) are named only by title \"View\"/\"Edit\"/\"Delete\", identical on every row; include the row name (e.g. `Edit ${name}`) and test it",
-      "done": false
+      "done": true
     },
     {
       "step": "CategoryPicker.tsx:129 title \"Unlink Category\" and the Cat chip are named only generically; include the category name",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and add eslint-plugin-jsx-a11y (control-has-associated-label, anchor-has-content) or an equivalent unnamed-button guard; the grep for btn-icon missed IconButton users (PriceEditor), so a lint rule is the durable fix. Touches package.json/yarn.lock (sharedArea)",
       "done": false
     },
     {
-      "step": "LogInteractionModal close button (LogInteractionModal.tsx:43) is unnamed; confirmed covered by task ui-component-confirm-dialog (its last checklist item names it), so no new work beyond verifying it lands there",
+      "step": "LogInteractionModal close button (LogInteractionModal.tsx:43) is unnamed; confirmed covered by task ui-component-confirm-dialog (its last checklist item names it), so no new work beyond verifying it lands there (also fixed directly in ui-005 rework: aria-label=\"Close\")",
       "done": false
     },
     {
