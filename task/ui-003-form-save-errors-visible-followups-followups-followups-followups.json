@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-003-form-save-errors-visible-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible-followups-followups-followups (PR #389, https://github.com/rohekood/tmf-ai-demo/pull/389).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui",
+  "depends_on": [
+    "ui-003-form-save-errors-visible-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/demo-ui/ui global CSS (the input[type=...] selector list near src styles line ~357) lacks input[type=\"tel\"], so the Phone field on /complete-profile (CompleteProfilePage.tsx:117) renders as an unstyled white box (confirmed in the screenshots). Add tel to the selector list and a test/screenshot check.",
+      "done": false
+    },
+    {
+      "step": "services/shopping-cart/internal/adapter/rpc/qualification_client.go: ErrSessionUnavailable is returned but nothing checks it (usecase/manage_items.go:118 wraps it into a generic 'failed to get qualification session' error). Decide whether AddItem/the handler should errors.Is it and log/reply a distinct 'session expired' outcome, which would also give QualifyPage's SESSION_EXPIRED banner (which no Go code emits today) a source.",
+      "done": false
+    },
+    {
+      "step": "services/demo-ui/ui/src/features/ordering/api.ts: getQualificationSession/useQualificationSession are not used by any page (only by api.test.tsx). Remove them or wire them in, so the GET /api/qualification/session 404 mapping has a documented consumer.",
+      "done": false
+    }
+  ]
+}
