@@ -191,6 +191,33 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.qual.command.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.qual.rpc.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.mock.billing.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -312,14 +339,18 @@
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
-      "arguments": {}
+      "arguments": {
+        "x-dead-letter-exchange": "q.qual.command.dlx"
+      }
     },
     {
       "name": "q.qual.rpc",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
-      "arguments": {}
+      "arguments": {
+        "x-dead-letter-exchange": "q.qual.rpc.dlx"
+      }
     },
     {
       "name": "q.cart.commands",
@@ -413,6 +444,36 @@
     },
     {
       "name": "q.cart.rpc.v2.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.qual.command.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.qual.rpc.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.mock.billing",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.mock.billing.dlx"
+      }
+    },
+    {
+      "name": "q.mock.billing.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -810,6 +871,38 @@
       "destination": "q.cart.rpc.v2.dlq",
       "destination_type": "queue",
       "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.qual.command.dlx",
+      "vhost": "/",
+      "destination": "q.qual.command.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.qual.rpc.dlx",
+      "vhost": "/",
+      "destination": "q.qual.rpc.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.mock.billing.dlx",
+      "vhost": "/",
+      "destination": "q.mock.billing.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.mock.billing",
+      "destination_type": "queue",
+      "routing_key": "cmd.payment.transaction.authorize",
       "arguments": {}
     }
   ]
