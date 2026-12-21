@@ -49,36 +49,25 @@ func (m partyModel) toDomain() domain.Party {
 }
 
 // The child entities have the same fields as their models, so a struct conversion maps them (and
-// stops compiling if either side drifts).
+// stops compiling if either side drifts). The mappers keep ids as they are: the repository assigns
+// missing ids on the domain value first (updateSubResources), so a write returns them to the caller.
 
-func contactMediumToModel(c domain.ContactMedium) contactMediumModel {
-	m := contactMediumModel(c)
-	m.ID = newIDIfEmpty(m.ID)
-	return m
-}
+func contactMediumToModel(c domain.ContactMedium) contactMediumModel { return contactMediumModel(c) }
 
 func (m contactMediumModel) toDomain() domain.ContactMedium { return domain.ContactMedium(m) }
 
 func identificationToModel(i domain.Identification) identificationModel {
-	m := identificationModel(i)
-	m.ID = newIDIfEmpty(m.ID)
-	return m
+	return identificationModel(i)
 }
 
 func (m identificationModel) toDomain() domain.Identification { return domain.Identification(m) }
 
-func relatedPartyToModel(r domain.RelatedParty) relatedPartyModel {
-	m := relatedPartyModel(r)
-	m.ID = newIDIfEmpty(m.ID)
-	return m
-}
+func relatedPartyToModel(r domain.RelatedParty) relatedPartyModel { return relatedPartyModel(r) }
 
 func (m relatedPartyModel) toDomain() domain.RelatedParty { return domain.RelatedParty(m) }
 
 func characteristicToModel(c domain.PartyCharacteristic) partyCharacteristicModel {
-	m := partyCharacteristicModel(c)
-	m.ID = newIDIfEmpty(m.ID)
-	return m
+	return partyCharacteristicModel(c)
 }
 
 func (m partyCharacteristicModel) toDomain() domain.PartyCharacteristic {
@@ -86,27 +75,21 @@ func (m partyCharacteristicModel) toDomain() domain.PartyCharacteristic {
 }
 
 func externalReferenceToModel(e domain.ExternalReference) externalReferenceModel {
-	m := externalReferenceModel(e)
-	m.ID = newIDIfEmpty(m.ID)
-	return m
+	return externalReferenceModel(e)
 }
 
 func (m externalReferenceModel) toDomain() domain.ExternalReference {
 	return domain.ExternalReference(m)
 }
 
-func taxExemptionToModel(t domain.TaxExemption) taxExemptionModel {
-	m := taxExemptionModel(t)
-	m.ID = newIDIfEmpty(m.ID)
-	return m
-}
+func taxExemptionToModel(t domain.TaxExemption) taxExemptionModel { return taxExemptionModel(t) }
 
 func (m taxExemptionModel) toDomain() domain.TaxExemption { return domain.TaxExemption(m) }
 
 // attachmentToModel drops ContentData: the bytes live in attachment_contents, not on the row.
 func attachmentToModel(a domain.Attachment) attachmentModel {
 	return attachmentModel{
-		ID: newIDIfEmpty(a.ID), OwnerID: a.OwnerID, Name: a.Name, MimeType: a.MimeType,
+		ID: a.ID, OwnerID: a.OwnerID, Name: a.Name, MimeType: a.MimeType,
 		AttachmentType: a.AttachmentType, RefType: a.RefType, RefID: a.RefID,
 		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 	}
