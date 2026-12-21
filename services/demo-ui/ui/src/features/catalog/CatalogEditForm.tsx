@@ -6,6 +6,7 @@ import type { Catalog, LifecycleStatus, CreateCatalogPayload } from './types';
 import CategoryPicker from './components/CategoryPicker';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import '../parties/PartyFormPage.css';
+import { ErrorState } from '../../components/state/ErrorState';
 
 interface CatalogEditFormProps {
     catalog?: Catalog;
@@ -85,8 +86,8 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
             </div>
 
             {formError && (
-                <div className="card error-card" role="alert" style={{ marginBottom: '1rem' }}>
-                    <p>{formError}</p>
+                <div style={{ marginBottom: '1rem' }}>
+                    <ErrorState subject="catalog" message={formError} variant="card" />
                 </div>
             )}
 

@@ -197,18 +197,3 @@
     background: rgba(239, 68, 68, 0.1);
     color: #ef4444;
 }
-
-/* Loading State */
-.loading-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 4rem 2rem;
-    gap: 1rem;
-}
-
-.loading-state p {
-    color: #64748b;
-    margin: 0;
-}

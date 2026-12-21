@@ -8,7 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
-import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, Loader2, ShoppingCart } from 'lucide-react';
+import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, ShoppingCart } from 'lucide-react';
 import { EmptyState } from '../../design-system/components/common/EmptyState';
 import { useOfferings, useDeleteOffering } from './api';
 import type { ProductOffering } from './types';
@@ -16,6 +16,8 @@ import './SpecificationListPage.css'; // Reuse common catalog styles
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 const columnHelper = createColumnHelper<ProductOffering>();
 
@@ -131,14 +133,9 @@ export default function OfferingListPage() {
             </div>
 
             {error ? (
-                <div className="card error-card" role="alert">
-                    <p>Failed to load offerings: {error.message}</p>
-                </div>
+                <ErrorState subject="offerings" error={error} variant="card" />
             ) : isLoading ? (
-                <div className="card loading-card" role="status">
-                    <Loader2 className="spin" size={24} />
-                    <p>Loading offerings...</p>
-                </div>
+                <LoadingState subject="offerings" variant="card" />
             ) : filteredOfferings.length === 0 ? (
                 <EmptyState
                     icon={<ShoppingCart size={48} />}

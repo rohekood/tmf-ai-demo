@@ -1,0 +1,37 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Link } from 'react-router-dom';
+import { LoadingState } from './LoadingState';
+import { ErrorState } from './ErrorState';
+
+const meta = {
+    title: 'Components/State',
+    tags: ['autodocs'],
+    decorators: [(Story) => <div style={{ maxWidth: 640 }}><Story /></div>],
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const LoadingPage: Story = { render: () => <LoadingState subject="catalog" /> };
+export const LoadingCard: Story = { render: () => <LoadingState subject="customers" variant="card" /> };
+
+export const ErrorPage: Story = {
+    render: () => (
+        <ErrorState subject="catalog" error={new Error('Request failed with status code 500')}>
+            <Link to="/catalog/catalogs" className="btn btn-primary">Back to Catalogs</Link>
+        </ErrorState>
+    ),
+};
+export const NotFoundPage: Story = {
+    render: () => (
+        <ErrorState subject="catalog">
+            <Link to="/catalog/catalogs" className="btn btn-primary">Back to Catalogs</Link>
+        </ErrorState>
+    ),
+};
+export const ErrorCard: Story = {
+    render: () => <ErrorState subject="customers" error={new Error('Network Error')} variant="card" />,
+};
+export const CustomMessageCard: Story = {
+    render: () => <ErrorState subject="catalog" message="Name is required" variant="card" />,
+};

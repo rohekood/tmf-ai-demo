@@ -1,8 +1,10 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useCustomer } from './api';
 import CustomerEditForm from './CustomerEditForm';
 import '../parties/PartyFormPage.css';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function CustomerEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -11,10 +13,7 @@ export default function CustomerEditPage() {
     if (isLoading) {
         return (
             <div className="customer-edit-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading customer...</p>
-                </div>
+                <LoadingState subject="customer" />
             </div>
         );
     }
@@ -22,12 +21,11 @@ export default function CustomerEditPage() {
     if (!customer) {
         return (
             <div className="customer-edit-page">
-                <div className="error-state">
-                    <p>Customer not found</p>
+                <ErrorState subject="customer">
                     <Link to="/customers" className="btn btn-primary">
                         Back to Customers
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

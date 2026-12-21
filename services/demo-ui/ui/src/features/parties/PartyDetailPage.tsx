@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users, Loader2 } from 'lucide-react';
+import { ArrowLeft, Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users } from 'lucide-react';
 import { useParty, useDeleteParty } from './api';
 import { getPartyDisplayName, isIndividual } from './types';
 import { useNotification } from '../../design-system/components/common/Toast';
@@ -10,6 +10,8 @@ import { AttachmentsSection } from './components/AttachmentsSection';
 import { formatDate } from '../../lib/date';
 import './PartyDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function PartyDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -88,10 +90,7 @@ export default function PartyDetailPage() {
     if (isLoading) {
         return (
             <div className="party-detail-page">
-                <div className="loading-state" role="status">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading party details...</p>
-                </div>
+                <LoadingState subject="party details" />
             </div>
         );
     }
@@ -99,12 +98,11 @@ export default function PartyDetailPage() {
     if (error || !party) {
         return (
             <div className="party-detail-page">
-                <div className="error-state card" role="alert">
-                    <p>Failed to load party: {error?.message || 'Party not found'}</p>
+                <ErrorState subject="party" error={error}>
                     <Link to="/parties" className="btn btn-secondary">
                         Back to Parties
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

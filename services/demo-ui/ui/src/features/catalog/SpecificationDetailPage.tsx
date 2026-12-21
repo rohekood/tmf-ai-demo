@@ -1,10 +1,12 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Loader2, Tag, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { useSpecification } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './SpecificationListPage.css';
 import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function SpecificationDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -13,10 +15,7 @@ export default function SpecificationDetailPage() {
     if (isLoading) {
         return (
             <div className="specification-detail-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading specification...</p>
-                </div>
+                <LoadingState subject="specification" />
             </div>
         );
     }
@@ -24,13 +23,11 @@ export default function SpecificationDetailPage() {
     if (error || !spec) {
         return (
             <div className="specification-detail-page">
-                <div className="error-state">
-                    <AlertCircle size={48} className="error-icon" />
-                    <p>{error ? `Error: ${error.message}` : 'Specification not found'}</p>
+                <ErrorState subject="specification" error={error}>
                     <Link to="/catalog/specifications" className="btn btn-primary">
                         Back to Specifications
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

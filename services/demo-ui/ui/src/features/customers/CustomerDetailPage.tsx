@@ -1,7 +1,7 @@
 
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit, Trash2, CreditCard, Shield, Loader2, ExternalLink, MessageSquarePlus } from 'lucide-react';
+import { ArrowLeft, Edit, Trash2, CreditCard, Shield, ExternalLink, MessageSquarePlus } from 'lucide-react';
 import LogInteractionModal from './components/LogInteractionModal';
 import RelatedPartiesList from './components/RelatedPartiesList';
 import PaymentMethodsList from './components/PaymentMethodsList';
@@ -12,6 +12,8 @@ import { useCustomer, useDeleteCustomer } from './api';
 import '../parties/PartyDetailPage.css';
 import './CustomerDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function CustomerDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -23,10 +25,7 @@ export default function CustomerDetailPage() {
     if (isLoading) {
         return (
             <div className="customer-detail-page">
-                <div className="loading-state" role="status">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading customer details...</p>
-                </div>
+                <LoadingState subject="customer details" />
             </div>
         );
     }
@@ -34,12 +33,11 @@ export default function CustomerDetailPage() {
     if (error || !customer) {
         return (
             <div className="customer-detail-page">
-                <div className="error-state card" role="alert">
-                    <p>Failed to load customer: {error?.message || 'Customer not found'}</p>
+                <ErrorState subject="customer" error={error}>
                     <Link to="/customers" className="btn btn-secondary">
                         Back to Customers
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

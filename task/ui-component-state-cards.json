@@ -1,7 +1,7 @@
 {
   "title": "Extract shared LoadingState and ErrorState components",
   "description": "Loading and error blocks are re-typed in list pages (loading-card/error-card, e.g. CatalogListPage.tsx:127-135) and detail/edit pages (loading-state/error-state in 11/10 `.tsx` files (13/11 counting .css; `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e loading-state src`), e.g. CatalogDetailPage.tsx:20-36) with varying wording and duplicated CSS (PartyDetailPage.css:344, PartyFormPage.css:202). Recommendation: LoadingState and ErrorState with role=status/alert, reusing PageLoader and existing icons (REUSABLE_COMPONENTS.md D4). Per-page missing states (UI_ANALYSIS section 7 counts) are issue tasks, not this task.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D4. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -11,35 +11,71 @@
   "checklist": [
     {
       "step": "LoadingState and ErrorState created (card and page variants, role=status / role=alert)",
-      "done": false
+      "done": true
     },
     {
       "step": "All loading-card, error-card, loading-state, error-state call sites migrated with a single message convention; duplicate CSS removed",
-      "done": false
+      "done": true
     },
     {
       "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
-      "done": false
+      "done": true
     },
     {
       "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T00:13:57Z",
+      "recorded_by": "task-worker",
+      "decision": "LoadingState/ErrorState take a `subject` and generate one message convention: 'Loading <subject>...', 'Failed to load <subject>: <message>', '<Subject> not found'; ErrorState accepts an explicit `message` override and children for the recovery action.",
+      "rationale": "Replaces ~7 wordings ('Error: x', 'Failed to load x: ...', bare 'x not found'). Rejected a free-form message prop only: it would not enforce a convention. Detail-page errors now read 'Failed to load <subject>: <msg>' instead of 'Error: <msg>' (existing tests updated)."
+    },
+    {
+      "timestamp": "2026-12-21T00:13:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Two variants: `card` (list pages, 24px spinner, no icon, 3rem padding) and `page` (detail/edit pages, 32px spinner, 48px alert icon, 4rem padding). Both render a .card surface; error uses the former red tint.",
+      "rationale": "Keeps list pages visually equivalent. Visual changes: page-variant error states now always show the alert icon (previously only catalog detail pages) and always have the card border/background (previously only customer/party detail had the card class); catalog edit-page 'not found' now gets the same tint as the rest."
+    },
+    {
+      "timestamp": "2026-12-21T00:13:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not reuse PageLoader; LoadingState reuses the lucide Loader2/AlertCircle icons already used at the call sites, with its own .state-spinner animation.",
+      "rationale": "PageLoader is the route-level Suspense fallback with its own full-page markup/CSS and no role; folding it in would change the app-wide route fallback, out of scope. Own keyframes avoid depending on .spin from PartyListPage.css/CategoryEditPage.css (left in place; still used by buttons)."
+    },
+    {
+      "timestamp": "2026-12-21T00:13:57Z",
+      "recorded_by": "task-worker",
+      "decision": "CatalogEditForm's save-failure banner (error-card) now uses ErrorState card variant with an explicit message; empty-text and per-page missing states left out.",
+      "rationale": "Task scope is loading/error; empty-text (20 files) is a separate recommendation. Removed dead .empty-card CSS together with loading/error-card from PartyListPage.css."
+    },
+    {
+      "timestamp": "2026-12-21T00:13:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Recount: `grep -rln --include=*.tsx --exclude=*.test.* --exclude=*.stories.* -e loading-state src` now 0 files (was 11); loading-card/error-card/error-state also 0 outside src/components/state.",
+      "rationale": "Duplicate CSS removed from PartyDetailPage.css, PartyFormPage.css, PartyListPage.css; single State.css remains. Smoke: stubbed-API Playwright runs in loading (7 pages, role=status), error (500, role=alert) and empty states plus the six Storybook stories were screenshotted and looked at; only console errors were the intentional 500s. An 'empty' detail-page stub returning [] crashed pages, which is a fixture artifact, not product behavior."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-state-cards"
+  }
 }

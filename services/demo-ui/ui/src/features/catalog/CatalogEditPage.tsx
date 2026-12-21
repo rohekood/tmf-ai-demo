@@ -1,8 +1,10 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useCatalog } from './api';
 import CatalogEditForm from './CatalogEditForm';
 import '../parties/PartyFormPage.css';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 export default function CatalogEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -12,10 +14,7 @@ export default function CatalogEditPage() {
     if (!isNew && isLoading) {
         return (
             <div className="catalog-edit-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading catalog...</p>
-                </div>
+                <LoadingState subject="catalog" />
             </div>
         );
     }
@@ -23,12 +22,11 @@ export default function CatalogEditPage() {
     if (!isNew && !catalog) {
         return (
             <div className="catalog-edit-page">
-                <div className="error-state">
-                    <p>Catalog not found</p>
+                <ErrorState subject="catalog">
                     <Link to="/catalog/catalogs" className="btn btn-primary">
                         Back to Catalogs
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

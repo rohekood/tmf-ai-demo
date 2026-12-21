@@ -1,11 +1,13 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Loader2, Tag, Clock, CheckCircle, XCircle, AlertCircle, Coins, Paperclip, Layers } from 'lucide-react';
+import { ArrowLeft, Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle, Coins, Paperclip, Layers } from 'lucide-react';
 import { useOffering } from './api';
 import type { ProductOfferingPrice } from './types';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './SpecificationListPage.css';
 import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 const PRICE_TYPE_LABELS: Record<ProductOfferingPrice['priceType'], string> = {
     recurring: 'Recurring',
@@ -29,10 +31,7 @@ export default function OfferingDetailPage() {
     if (isLoading) {
         return (
             <div className="specification-detail-page">
-                <div className="loading-state">
-                    <Loader2 className="spin" size={32} />
-                    <p>Loading offering...</p>
-                </div>
+                <LoadingState subject="offering" />
             </div>
         );
     }
@@ -40,13 +39,11 @@ export default function OfferingDetailPage() {
     if (error || !offering) {
         return (
             <div className="specification-detail-page">
-                <div className="error-state">
-                    <AlertCircle size={48} className="error-icon" />
-                    <p>{error ? `Error: ${error.message}` : 'Offering not found'}</p>
+                <ErrorState subject="offering" error={error}>
                     <Link to="/catalog/offerings" className="btn btn-primary">
                         Back to Offerings
                     </Link>
-                </div>
+                </ErrorState>
             </div>
         );
     }

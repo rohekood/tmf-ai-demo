@@ -1,0 +1,23 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { LoadingState } from './LoadingState';
+
+describe('LoadingState', () => {
+    it('renders a status region with the subject message (page by default)', () => {
+        render(<LoadingState subject="catalog" />);
+        const el = screen.getByRole('status');
+        expect(el).toHaveTextContent('Loading catalog...');
+        expect(el).toHaveClass('state', 'state-loading', 'state-page');
+    });
+
+    it('renders the card variant with a smaller spinner', () => {
+        const { container } = render(<LoadingState subject="parties" variant="card" />);
+        expect(screen.getByRole('status')).toHaveClass('card', 'state-card');
+        expect(container.querySelector('svg')).toHaveAttribute('width', '24');
+    });
+
+    it('uses a larger spinner for the page variant', () => {
+        const { container } = render(<LoadingState subject="party" />);
+        expect(container.querySelector('svg')).toHaveAttribute('width', '32');
+    });
+});

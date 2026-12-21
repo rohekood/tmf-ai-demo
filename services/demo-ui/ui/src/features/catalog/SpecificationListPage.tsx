@@ -8,7 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
-import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, Loader2, Package } from 'lucide-react';
+import { Plus, Search, ChevronUp, ChevronDown, Eye, Edit, Trash2, Package } from 'lucide-react';
 import { EmptyState } from '../../design-system/components/common/EmptyState';
 import { useSpecifications, useDeleteSpecification } from './api';
 import type { ProductSpecification } from './types';
@@ -16,6 +16,8 @@ import './SpecificationListPage.css';
 import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 
 const columnHelper = createColumnHelper<ProductSpecification>();
 
@@ -138,14 +140,9 @@ export default function SpecificationListPage() {
             </div>
 
             {error ? (
-                <div className="card error-card" role="alert">
-                    <p>Failed to load specifications: {error.message}</p>
-                </div>
+                <ErrorState subject="specifications" error={error} variant="card" />
             ) : isLoading ? (
-                <div className="card loading-card" role="status">
-                    <Loader2 className="spin" size={24} />
-                    <p>Loading specifications...</p>
-                </div>
+                <LoadingState subject="specifications" variant="card" />
             ) : filteredSpecs.length === 0 ? (
                 <EmptyState
                     icon={<Package size={48} />}
