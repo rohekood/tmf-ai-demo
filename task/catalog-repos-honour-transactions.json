@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:22:31Z",
@@ -33,5 +33,11 @@
       "decision": "Tests live in the repository_test package (real Postgres) and drive the catalog use cases with a failing publisher; the other three aggregates are covered at repository level (create/update/delete/get/list inside tm.Run) via one table-driven test. Also added OutboxEventModel to the repository test migration and enabled TranslateError in the worker test DB.",
       "rationale": "Use cases for category/spec/offering share the identical tm.Run pattern, so repository-level rollback proves atomicity for them without duplicating four use-case fixtures; rejected per-aggregate use-case tests as redundant. The worker TranslateError change was trivial and listed as a follow-up."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions",
+    "pr_number": 294,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/294",
+    "pushed_at": "2026-12-21T11:22:47Z"
+  }
 }
