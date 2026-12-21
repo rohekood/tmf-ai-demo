@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-bff-followups-followups (PR #377, https://github.com/rohekood/tmf-ai-demo/pull/377).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:41:05Z",
@@ -57,5 +56,12 @@
     "pr_number": 402,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/402",
     "pushed_at": "2026-12-21T23:41:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:47:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/402",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "BFF and pkg 100% coverage under -race; pkg rabbitmq -count=3 green (no flake reproduced); e2e 7/7; fmt/vet/lint/standalone clean; helm lint+template bff and tmf-platform clean. Probes unauthenticated, not exposed by gitops ingress. Non-blocking findings filed in coverage-100-bff-followups-followups-followups-followups."
   }
 }
