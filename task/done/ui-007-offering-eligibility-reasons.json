@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, lint, lint:classes, build pass. Smoke (vite preview + Playwright, mixed eligibilities, anon and authenticated): non-qualified cards show reason + constraints with aria-describedby resolving to the reason text; anon shows 'Sign in to add to cart' and click still goes to the Auth0 login redirect; authenticated add navigates to cart; no console errors. axe: no new violations (only pre-existing muted-text contrast). Backend claim verified: check_eligibility.go emits only QUALIFIED and never sets constraints; filed qualification-not-available-offers. Non-blocking items in ui-007-offering-eligibility-reasons-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:09:28Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 4721342 cleanly in a throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Read the full diff (OfferingCard aria-describedby reason, anonymous sign-in label, QualifyPage prop and empty copy; tests cover each branch); no go.work.sum. Verified follow-up tasks qualification-not-available-offers and ui-007-offering-eligibility-reasons-followups are well formed; board validator reports no violations."
   }
 }
