@@ -87,8 +87,11 @@
       "rationale": "Those files had pre-existing uncovered code (log.Fatalf paths, websocket routes, default wrappers); the ratchet demands 100% for touched files. BFF module total rose from 86.2% to 91.3%; other modules untouched."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/dev-local-token-issuer"
+    "branch": "task/dev-local-token-issuer",
+    "pr_number": 281,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/281",
+    "pushed_at": "2026-12-21T10:17:22Z"
   }
 }
