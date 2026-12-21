@@ -74,6 +74,33 @@ describe('AuthProvider', () => {
         })
     })
 
+    it('onRedirectCallback only follows same-origin paths, else goes to /', () => {
+        setWindowConfig(full)
+        render(<AuthProvider><Probe /></AuthProvider>)
+        const cb = auth0.props!.onRedirectCallback as (s?: { returnTo?: string }) => void
+        const replace = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
+        cb({ returnTo: '/customers?x=1' })
+        expect(replace).toHaveBeenLastCalledWith({}, document.title, '/customers?x=1')
+        for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com']) {
+            cb({ returnTo: bad })
+            expect(replace).toHaveBeenLastCalledWith({}, document.title, '/')
+        }
+        cb(undefined)
+        expect(replace).toHaveBeenLastCalledWith({}, document.title, '/')
+    })
+
+    it('onRedirectCallback falls back to / when replaceState throws', () => {
+        setWindowConfig(full)
+        render(<AuthProvider><Probe /></AuthProvider>)
+        const cb = auth0.props!.onRedirectCallback as (s?: { returnTo?: string }) => void
+        const replace = vi.spyOn(window.history, 'replaceState')
+            .mockImplementationOnce(() => { throw new DOMException('nope', 'SecurityError') })
+            .mockImplementation(() => {})
+        cb({ returnTo: '/customers' })
+        expect(replace).toHaveBeenCalledTimes(2)
+        expect(replace).toHaveBeenLastCalledWith({}, document.title, '/')
+    })
+
     it('uses the dev local login, never Auth0, when the build-time flag is on', () => {
         vi.stubEnv('VITE_DEV_LOCAL_AUTH', 'true')
         setWindowConfig(full)

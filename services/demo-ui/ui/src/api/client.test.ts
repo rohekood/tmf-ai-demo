@@ -3,6 +3,7 @@ import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import {
     apiClient,
     configureAuthBridge,
+    AUTH_READY_TIMEOUT_MS,
     holdRequestsUntilAuthReady,
     markAuthReady,
     setAuthToken,
@@ -117,6 +118,33 @@ describe('apiClient interceptors', () => {
             markAuthReady()
             await pending
             expect(seen?.headers.Authorization).toBeUndefined()
+        })
+
+        describe('timeout', () => {
+            beforeEach(() => vi.useFakeTimers())
+            afterEach(() => vi.useRealTimers())
+
+            it('releases held requests unauthenticated and logs after the timeout', async () => {
+                const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+                holdRequestsUntilAuthReady()
+                const pending = apiClient.get('/api/public')
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS - 1)
+                expect(seen).toBeUndefined()
+                await vi.advanceTimersByTimeAsync(1)
+                await pending
+                expect(seen?.headers.Authorization).toBeUndefined()
+                expect(err).toHaveBeenCalledWith(expect.stringContaining('not ready'))
+                err.mockRestore()
+            })
+
+            it('does not fire the timeout once auth became ready', async () => {
+                const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+                holdRequestsUntilAuthReady()
+                markAuthReady()
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS * 2)
+                expect(err).not.toHaveBeenCalled()
+                err.mockRestore()
+            })
         })
 
         it('markAuthReady without a gate is a no-op', () => {

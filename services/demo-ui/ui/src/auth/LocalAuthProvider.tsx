@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AuthContext, type AuthClient } from './context';
+import { safeReturnTo } from './returnTo';
 import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAuth';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
@@ -51,7 +52,7 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loginWithRedirect = useCallback<AuthClient['loginWithRedirect']>(async (options) => {
-    returnTo.current = options?.appState?.returnTo ?? '/';
+    returnTo.current = safeReturnTo(options?.appState?.returnTo);
     setPickerOpen(true);
   }, []);
 
@@ -82,7 +83,8 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
     // Like the Auth0 redirect flow: a full navigation to where the user was headed.
     setRole(picked);
     setPickerOpen(false);
-    window.location.assign(returnTo.current);
+    // Re-validated right before navigating (defence in depth).
+    window.location.assign(safeReturnTo(returnTo.current));
   };
 
   return (

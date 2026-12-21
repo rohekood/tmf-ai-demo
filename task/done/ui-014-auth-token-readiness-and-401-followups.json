@@ -1,0 +1,84 @@
+{
+  "title": "Follow-ups from ui-014-auth-token-readiness-and-401",
+  "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401 (PR https://github.com/rohekood/tmf-ai-demo/pull/293).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/main.tsx",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401"
+  ],
+  "checklist": [
+    {
+      "step": "Gate has no timeout: if the Auth0 SDK never resolves isLoading or getAccessTokenSilently hangs, every API request (including public pages that call the API) waits forever. The SDK has its own ~60s token timeout and the unconfigured/insecure fallback releases immediately (verified), so low risk; consider a bounded gate (e.g. 10s) that releases anonymously.",
+      "done": true
+    },
+    {
+      "step": "Window between isAuthenticated turning true (in-page login, no reload) and the effect calling holdRequestsUntilAuthReady() lets a request go out without the token; main.tsx only holds the initial load. Consider re-holding synchronously or in the bridge.",
+      "done": true
+    },
+    {
+      "step": "redirectToLogin cooldown (30s sessionStorage) also suppresses a legitimate second re-login within 30s, and concurrent 401s after the first redirect only log an error; acceptable but worth a note in docs.",
+      "done": true
+    },
+    {
+      "step": "Auth0Provider has no onRedirectCallback validating appState.returnTo (default replaceState behaviour, same-origin enforced by the browser); consider an explicit same-origin path check (starts with '/' and not '//') as defence in depth. Pre-existing, not introduced here.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Gate timeout is 15 s (AUTH_READY_TIMEOUT_MS), on expiry it logs console.error and releases requests unauthenticated.",
+      "rationale": "10 s (the review's example) risks releasing a slow but healthy silent token refresh; the Auth0 SDK's own timeout is ~60 s, which is too long for a public page. 15 s balances both. Rejected: no timeout (hangs forever) and failing requests instead of releasing (public pages must still work)."
+    },
+    {
+      "timestamp": "2026-12-21T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-hold in AuthTokenSync during render (state syncedFor), not in the bridge.",
+      "rationale": "The bridge is itself registered from an effect, so a bridge-side check would have the same window. Holding synchronously in the render in which isAuthenticated turns true (idempotent call, state not a ref because react-hooks/refs forbids reading refs in render) closes it before any passive effect or request. Rejected: derive readiness in the request interceptor (needs the bridge to know authentication, and would hang after a 401 clears the token)."
+    },
+    {
+      "timestamp": "2026-12-21T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "redirectToLogin 30 s cooldown: documented, no code change.",
+      "rationale": "Its purpose is to stop a redirect loop when the backend rejects valid tokens; a shorter or smarter cooldown reopens that risk while the redirect leaves the page anyway. Documented in docs/analysis/UI_ISSUES.md under UI-014."
+    },
+    {
+      "timestamp": "2026-12-21T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "returnTo validation lives in auth/returnTo.ts (safeReturnTo), used by Auth0Provider.onRedirectCallback (replaceState, as the SDK default) and by LocalAuthProvider; missing or invalid returnTo goes to '/'.",
+      "rationale": "One shared helper keeps the production and dev paths consistent and keeps dev-login strings out of the production bundle (verified by grep)."
+    },
+    {
+      "timestamp": "2026-12-21T13:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "safeReturnTo resolves the value with new URL(value, location.origin), requires a leading '/' and the same origin, and returns pathname+search+hash; Auth0 onRedirectCallback wraps replaceState in try/catch falling back to '/'.",
+      "rationale": "Review found '/\\t/evil.com' (also LF/CR) passes string prefix checks but the URL parser strips them, giving an off-origin redirect. Resolving the way the browser does closes the class instead of enumerating characters. '/%2F%2Fevil.com' stays same-origin (kept as a path), so it is a keep case, not a reject case."
+    },
+    {
+      "timestamp": "2026-12-21T13:12:27Z",
+      "recorded_by": "task-worker",
+      "decision": "safeReturnTo validates the resolved OUTPUT and rejects (returns '/') rather than rewriting: candidate must start with a single '/' (second char not '/' or '\\\\'), resolve to the same origin, and be a fixed point of re-resolution. LocalAuthProvider also re-applies safeReturnTo immediately before location.assign.",
+      "rationale": "Dot segments (/.//evil.com) resolve to //evil.com, so input checks alone are insufficient. Rejecting is simpler and safer than collapsing leading slashes, which could silently change the destination; legitimate returnTo values never start with '//'. Encoded U+2028 inside a path (/%E2%80%A8//evil.com) stays same-origin and is kept."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups",
+    "pr_number": 321,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
+    "pushed_at": "2026-12-21T12:52:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:15:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/321",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. 20046 generated inputs (bypass list, dot chains, unicode slashes, NUL, tab inside %2e, random mixes) through safeReturnTo in headless Chromium: none start with // or /\\ and none leave the origin; 196 real location.assign + history.replaceState navigations stayed on origin. /catalog/catalogs?x=1#y and /parties/123 unchanged. Coverage gate 100%, lint, lint:classes, build pass; dist has no dev-login strings. Non-blocking: two URL-stub tests exercise defensive fixed-point branches (kept as defence in depth); LocalAuthProvider has no customer-ready gating itself (unit test covers /customers?x=1 assign)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:18:38Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (clean, no conflicts): coverage-gate ui 100%, lint, lint:classes, build pass; dist grep for dev-login strings empty. Read returnTo.ts and grepped src for returnTo/appState/location.assign/href/replaceState: only Auth0 onRedirectCallback and LocalAuthProvider navigate externally, both via safeReturnTo; RequireAuth/AuthTokenSync/QualifyPage only set appState; CompleteProfilePage uses react-router navigate on an internal location.state set by ProvisioningGate (not an external redirect); logout returnTo is a fixed origin. returnTo.test.ts 28 pass. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator clean."
+  }
+}

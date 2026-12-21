@@ -31,8 +31,20 @@ export const configureAuthBridge = (next: AuthBridge | null) => {
 // ---- Token readiness gate -------------------------------------------------
 // While held, every request waits so nothing goes out before the token is
 // known. With no gate (tests, or before main.tsx holds it) requests flow freely.
-type Gate = { promise: Promise<void>; release: () => void };
+type Gate = { promise: Promise<void>; release: () => void; timer: ReturnType<typeof setTimeout> };
 let gate: Gate | null = null;
+
+// If the identity provider never settles (hung SDK, stuck token call) the gate
+// opens anyway so public pages that call the API do not hang; requests then go
+// out unauthenticated (a protected one gets a 401 and the 401 handling applies).
+export const AUTH_READY_TIMEOUT_MS = 15_000;
+
+export const markAuthReady = () => {
+    if (!gate) return;
+    clearTimeout(gate.timer);
+    gate.release();
+    gate = null;
+};
 
 export const holdRequestsUntilAuthReady = () => {
     if (gate) return;
@@ -40,12 +52,11 @@ export const holdRequestsUntilAuthReady = () => {
     const promise = new Promise<void>((resolve) => {
         release = resolve;
     });
-    gate = { promise, release };
-};
-
-export const markAuthReady = () => {
-    gate?.release();
-    gate = null;
+    const timer = setTimeout(() => {
+        console.error(`Auth not ready after ${AUTH_READY_TIMEOUT_MS} ms; sending requests unauthenticated.`);
+        markAuthReady();
+    }, AUTH_READY_TIMEOUT_MS);
+    gate = { promise, release, timer };
 };
 
 // ---- 401 handling -----------------------------------------------------------

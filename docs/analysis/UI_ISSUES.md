@@ -139,6 +139,20 @@ endpoint (no `health` in `services/demo-ui/bff`). UI_ANALYSIS F8, UX L1, request
 **UI-014 Token injected from an effect (possible race) and 401 only logs.** Evidence: `api/client.ts:7-12,26-28,38-41`,
 `components/auth/AuthTokenSync.tsx:8-23`, `main.tsx:15-16,23-27`. *Unverified* (no Auth0 here; UI_ANALYSIS F5/F6).
 Task: `ui-014-auth-token-readiness-and-401` (M3; first step is a failing test).
+Behaviour of the fix (follow-ups in `ui-014-auth-token-readiness-and-401-followups`):
+- The readiness gate (`holdRequestsUntilAuthReady` / `markAuthReady`) is bounded: after 15 s
+  (`AUTH_READY_TIMEOUT_MS`) it opens, logs an error and requests go out unauthenticated, so public pages never hang on a
+  stuck identity provider. `AuthTokenSync` also re-holds during the render in which the session turns authenticated
+  (in-page login), so no request leaves between that state change and the token sync.
+- 401 handling: an authenticated request that gets a 401 refreshes the token once and retries; if that fails or the retry
+  is 401 again, `redirectToLogin` starts the login once. It is guarded by a 30 s cooldown (sessionStorage key
+  `auth.401-login-redirect-at`) so a backend that rejects valid tokens cannot cause a redirect loop. Consequences, accepted
+  on purpose: a second legitimate re-login within 30 s of the first is suppressed (the 401 is only logged as
+  `Unauthorized after re-login; not redirecting again.`), and concurrent 401s that arrive after the first redirect only log.
+  No code change: the redirect leaves the page anyway, and a shorter or smarter cooldown would reopen the loop risk.
+- After the Auth0 login callback `onRedirectCallback` (`auth/client.tsx`) only follows `appState.returnTo` when it is a
+  same-origin path (starts with `/`, not `//`, not `/\`; `auth/returnTo.ts`), otherwise it goes to `/`. The dev
+  local login uses the same check.
 
 **UI-017 Developer-facing copy, unformatted prices, mixed locales.** Evidence: `components/layout/Layout.tsx:51-52`
 (`Managed via Golang BFF & RabbitMQ`), prices `OfferingCard.tsx:15-18`, `CartPage.tsx:64`, `CheckoutPage.tsx:84,89`
