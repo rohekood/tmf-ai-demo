@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useDebugWebSocket } from './useDebugWebSocket';
 import { DebugFilters } from './components/DebugFilters';
 import { MessageFeed } from './components/MessageFeed';
@@ -7,6 +7,13 @@ import type { DebugFilterState } from './types';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Wifi, WifiOff } from 'lucide-react';
 import './DebugConsolePage.css';
+
+const NARROW_QUERY = '(max-width: 1024px)';
+
+/** At <=1024px the detail pane is a drawer (see DebugConsolePage.css); above it, a column. */
+function isNarrow(): boolean {
+    return typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches;
+}
 
 export default function DebugConsolePage() {
     const { messages, isConnected, status, reconnectAttempt, clearMessages, reconnect } = useDebugWebSocket();
@@ -49,6 +56,31 @@ export default function DebugConsolePage() {
         () => messages.find((m) => m.id === selectedId) || null,
         [messages, selectedId]
     );
+
+    const detailsRef = useRef<HTMLDivElement>(null);
+    const returnIdRef = useRef<string | null>(null);
+
+    // Drawer focus management (<=1024px only): into the pane on open, back to the message on close.
+    useEffect(() => {
+        if (!isNarrow()) return;
+        if (selectedId !== null) {
+            returnIdRef.current = selectedId;
+            detailsRef.current?.focus();
+        } else if (returnIdRef.current !== null) {
+            const id = returnIdRef.current;
+            returnIdRef.current = null;
+            document.querySelector<HTMLElement>(`[data-message-id="${id}"]`)?.focus();
+        }
+    }, [selectedId]);
+
+    useEffect(() => {
+        if (selectedId === null) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && isNarrow()) setSelectedId(null);
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [selectedId]);
 
     return (
         <div className="debug-console">
@@ -100,7 +132,18 @@ export default function DebugConsolePage() {
                 </div>
 
                 {/* Right: Details */}
-                <div className="console-details">
+                <div
+                    className={`console-details-scrim${selectedMessage ? ' is-open' : ''}`}
+                    aria-hidden="true"
+                    onClick={() => setSelectedId(null)}
+                />
+                <div
+                    ref={detailsRef}
+                    className={`console-details${selectedMessage ? ' is-open' : ''}`}
+                    role="region"
+                    aria-label="Message details"
+                    tabIndex={-1}
+                >
                     <MessageDetail
                         message={selectedMessage}
                         onClose={() => setSelectedId(null)}

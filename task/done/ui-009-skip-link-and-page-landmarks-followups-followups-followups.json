@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #335 (task ui-009-skip-link-and-page-landmarks-followups-followups).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+  "depends_on": [
+    "ui-009-skip-link-and-page-landmarks-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Debug console at <=1024px: the message detail pane is translated off-screen (position: fixed, translateX(100%)) with no way to open it, so selecting a message shows nothing on tablets and phones (reviewer saw this at 769 and 900px; stacking breakpoint now 1024px makes the range wider). Add a toggle or open-on-select behaviour for the detail pane, or stack it below the feed; remove the stale \"could add class via JS\" comment in DebugConsolePage.css",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:40:11Z",
+      "recorded_by": "task-worker",
+      "decision": "At <=1024px the detail pane is an overlay drawer opened by selecting a message (is-open class), closed by Close, Escape or a scrim click; focus moves to the pane on open and back to the feed item on close. Feed items became keyboard-focusable (tabIndex 0, Enter/Space) so there is something to return focus to. The closed drawer is visibility:hidden so its buttons leave the tab order.",
+      "rationale": "Rejected stacking the pane below the feed (the feed already stacks under the filters and would need much scrolling) and a separate toggle button (selection is the natural trigger). Escape, focus handling and Close-clears-selection apply only when matchMedia reports <=1024px so wider layouts are unchanged."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups-followups",
+    "pr_number": 343,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/343",
+    "pushed_at": "2026-12-21T13:41:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:45:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/343",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Debug feed: every message is tabIndex=0 (up to 100 tab stops) and the MessageFeed list container is also tabIndex=0 (from #335), a double focus stop. Use a roving tabindex or a listbox/option pattern with one tab stop and arrow-key navigation; drop the container tabIndex",
+        "file": "services/demo-ui/ui/src/features/debug/components/MessageFeed.tsx",
+        "line": 24
+      },
+      {
+        "summary": "Debug console drawer (<=1024px): no aria-modal, inert on the rest or focus trap; Tab past Close leaves to the page chrome and Shift+Tab reaches the feed behind the scrim. Make the rest inert (or trap focus) while the drawer is open, as the app-shell drawer does",
+        "file": "services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
+        "line": 132
+      },
+      {
+        "summary": "Debug console above 1024px: Close clears the selection and focus drops to BODY; return focus to the previously selected feed item (or the feed) on desktop too",
+        "file": "services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
+        "line": 63
+      }
+    ],
+    "notes": "Coverage 100%, lint/classes/build pass, new tests fail 9/9 on old code, smoke at 769/1440 with axe clean. Non-blocking findings tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:49:04Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in throwaway worktree: coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Read the TSX/CSS diff: drawer, scrim, Escape, focus in/out only under matchMedia <=1024px. Feed items as tab stops judged non-blocking: feed capped at 100 messages (useDebugWebSocket slice(0,100)), previously items were unreachable by keyboard; roving tabindex/inert/desktop focus follow-ups filed. No go.work.sum, root yarn.lock or humanMergePaths in diff."
+  }
+}
