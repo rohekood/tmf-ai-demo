@@ -26,6 +26,7 @@ describe('Sidebar', () => {
             collapsed: false,
             mobileOpen: false,
             onToggleCollapse: () => { },
+            onClose: () => { },
         };
 
         render(
@@ -43,7 +44,7 @@ describe('Sidebar', () => {
     it('renders user avatar but hides info when collapsed', () => {
         render(
             <MemoryRouter>
-                <Sidebar collapsed={true} mobileOpen={false} onToggleCollapse={() => { }} />
+                <Sidebar collapsed={true} mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
             </MemoryRouter>
         );
 
@@ -59,7 +60,7 @@ describe('Sidebar', () => {
         it('renders "Ordering" section heading and both nav links', () => {
             render(
                 <MemoryRouter>
-                    <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} />
+                    <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
                 </MemoryRouter>
             );
 
@@ -71,7 +72,7 @@ describe('Sidebar', () => {
         it('renders "Check Availability" link pointing to /order/qualify', () => {
             render(
                 <MemoryRouter>
-                    <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} />
+                    <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
                 </MemoryRouter>
             );
 
@@ -82,7 +83,7 @@ describe('Sidebar', () => {
         it('renders "Shopping Cart" link pointing to /order/cart', () => {
             render(
                 <MemoryRouter>
-                    <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} />
+                    <Sidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => { }} onClose={() => { }} />
                 </MemoryRouter>
             );
 

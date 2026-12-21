@@ -13,7 +13,7 @@ vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 const renderSidebar = (props: { collapsed?: boolean; mobileOpen?: boolean; at?: string } = {}) =>
     render(
         <MemoryRouter initialEntries={[props.at ?? '/']}>
-            <Sidebar collapsed={props.collapsed ?? false} mobileOpen={props.mobileOpen ?? false} onToggleCollapse={() => {}} />
+            <Sidebar collapsed={props.collapsed ?? false} mobileOpen={props.mobileOpen ?? false} onToggleCollapse={() => {}} onClose={() => {}} />
         </MemoryRouter>,
     )
 

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell (PR https://github.com/rohekood/tmf-ai-demo/pull/244).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout, task/",
   "depends_on": [
@@ -9,20 +9,20 @@
   ],
   "checklist": [
     {
-      "step": "The 'API online' dot in components/layout/Sidebar.tsx is still hard-coded and the decision says it is split to a ui-NNN task, but no such task exists on the board (analysis-ui-issues does not cover F8). Add a ui-NNN issue task (real health check / useApiHealth, UI_ANALYSIS F8) or fold it into analysis-ui-issues",
+      "step": "The 'API online' dot in components/layout/Sidebar.tsx is still hard-coded and the decision says it is split to a ui-NNN task, but no such task exists on the board (analysis-ui-issues does not cover F8). Add a ui-NNN issue task (real health check / useApiHealth, UI_ANALYSIS F8) or fold it into analysis-ui-issues [Resolved: covered by existing task ui-013-api-health-indicator]",
       "done": true
     },
     {
       "step": "Update task/ui-component-button.json: its description says the design-system ButtonArea 'is unused'; ButtonArea was deleted by ui-component-app-shell, so reword it (and docs/analysis/REUSABLE_COMPONENTS.md C9 'decide fate of ButtonArea' is now resolved)",
-      "done": false
+      "done": true
     },
     {
       "step": "Sidebar.stories.tsx MobileOpen story is not distinguishable on a fullscreen desktop viewport; set a mobile viewport parameter so it shows the off-canvas state",
-      "done": false
+      "done": true
     },
     {
       "step": "UI-002 (docs/analysis/UI_ISSUES.md, UX_ANALYSIS H3): fix the mobile drawer. Failing test first: on a narrow viewport, activating a nav link closes the drawer, and a close control is available while it is open. Layout.tsx:41-45 passes no close callback to Sidebar, NavItem (Sidebar.tsx:17-32) has no onClick, and the toggle is hidden while the drawer is open (Layout.tsx:54-62). Add `onNavigate`/`onClose` to Sidebar, close on navigation and on Escape, return focus to the toggle, keep the toggle (aria-expanded) visible",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -31,6 +31,25 @@
       "recorded_by": "task-worker",
       "decision": "Merged the mobile-drawer defect (UI-002) into this task instead of creating a separate ui-NNN task; item 1 (API online) is resolved by the new task ui-013-api-health-indicator, which depends on this task.",
       "rationale": "This task already owns components/layout (Layout.tsx, Sidebar.tsx, Sidebar.stories.tsx) and the mobile story item, so a second task on the same files would only serialise behind it. Rejected: a separate ui-002 task with depends_on, which adds a PR for the same files."
+    },
+    {
+      "timestamp": "2026-12-21T11:14:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Drawer behaviour: Sidebar gets a required onClose prop, wired to every NavItem onClick and to a new 'Close menu' X button rendered inside the drawer only while open (CSS-hidden above 768px). Layout keeps the header toggle always rendered with aria-expanded/aria-controls=app-sidebar, closes on Escape via a document keydown listener active only while open, and returns focus to the toggle on every close (nav, close button, Escape, backdrop). Focus moves to the close button when the drawer opens.",
+      "rationale": "Required (not optional) onClose avoids an untested optional-call branch under the 100% gate; closing on nav is harmless on desktop where mobileOpen is already false. The backdrop already existed and is kept. Rejected: a focus trap/inert main content (larger change, not in the checklist) and unmounting the toggle while open (the original bug)."
+    },
+    {
+      "timestamp": "2026-12-21T11:14:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Added `transition: transform .3s, visibility 0s` for .sidebar--open so the drawer becomes visible immediately.",
+      "rationale": "Smoke at 390px showed focus() on the close button failed because the existing visibility transition kept the drawer hidden at t=0. Rejected: requestAnimationFrame/timeout in JS, which is timing-dependent."
+    },
+    {
+      "timestamp": "2026-12-21T11:14:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist items 2 and 3 done in this PR: reworded ButtonArea in task/ui-component-button.json and REUSABLE_COMPONENTS.md C9; MobileOpen story sets globals.viewport to mobile1 (Storybook 11 built-in viewports).",
+      "rationale": "Smallest edits that satisfy the items; story verified only by type check/build, Storybook not run."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
