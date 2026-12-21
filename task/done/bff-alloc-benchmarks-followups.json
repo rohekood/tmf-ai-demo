@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from bff-alloc-benchmarks review",
+  "description": "Non-blocking findings from the review of PR #373 (https://github.com/rohekood/tmf-ai-demo/pull/373), parent task bff-alloc-benchmarks.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/docs/BFF_ALLOC_BASELINE.md",
+  "depends_on": [
+    "bff-alloc-benchmarks"
+  ],
+  "checklist": [
+    {
+      "step": "BFF_ALLOC_BASELINE.md: add a broker-free reproduce command (-bench 'ListOfferings|GetCustomer|BroadcastRequest|BroadcastReply', no TESTCONTAINERS_* needed); the pattern 'Broadcast' also matches BenchmarkCallRPCWithBroadcaster, which fails without a broker. Note the rabbitmq package TestMain still starts a container even with -bench filtering",
+      "done": true
+    },
+    {
+      "step": "BFF_ALLOC_BASELINE.md: ns/op figures were measured on a loaded machine and are 3-5x higher than on a quiet one (reviewer saw GetCustomer ~13 us vs 65 us, CallRPC ~2 ms vs 4 ms); state the load or re-measure on an idle host, alongside the unchanged allocs/op",
+      "done": true
+    },
+    {
+      "step": "Parent task checklist item 1 says 'no broker' for the CallRPC benchmarks while they use the testcontainers broker (explained in the decisions entry); reword in future tasks that reuse this wording",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:17:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-measured only the broker-free rows on a quieter host and added them as a note; left the original table unchanged. Recorded the parent-task wording issue as a caveat in the doc instead of editing the closed parent task.",
+      "rationale": "Rewriting the table would mix hosts and Go states with the c306d8d baseline; re-measuring CallRPC needs the broker and was not asked. Closed tasks in done/ must not be edited."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-alloc-benchmarks-followups",
+    "pr_number": 395,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/395",
+    "pushed_at": "2026-12-21T23:17:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:17:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/395",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Ran the documented broker-free command for ./internal/transport/http/ without TESTCONTAINERS_HOST_OVERRIDE: no container needed, ListOfferings 9, GetCustomer 105, GetCustomerNoEnrichment 29 allocs/op, ns/op ~0.9/13/3.6 us, matching the doc. The +3 allocs drift is most likely from #389 (writeServiceReply envelope check added to GetCustomer; commit 17ee007), which the doc words only as 'main having moved'; not blocking, no follow-up filed (end of chain). Validator clean. Coverage/lint not applicable (no code change)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:18:24Z",
+    "verdict": "merge",
+    "notes": "Docs-only diff read in full; no go.work.sum or humanMergePaths in diff; git merge-tree with origin/main clean; board validator clean. Re-ran broker-free http benchmarks: ListOfferings 9, GetCustomer 105, GetCustomerNoEnrichment 29 allocs/op, matching the doc. Wording note and ns/op caveat are accurate; no code change so coverage/lint n/a."
+  }
+}
