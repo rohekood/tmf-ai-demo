@@ -63,5 +63,11 @@
       "rationale": "Auth0 itself is not available, so /oauth/token and /authorize were stubbed via Playwright routes."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401",
+    "pr_number": 293,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/293",
+    "pushed_at": "2026-12-21T11:15:25Z"
+  }
 }
