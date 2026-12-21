@@ -3,7 +3,7 @@
   "mainBranch": "main",
   "branchPrefix": "task/",
   "worktreeDir": "../.worktrees/tmf-ai-demo",
-  "maxParallel": 3,
+  "maxParallel": 10,
   "maxReviewRounds": 3,
   "mergeMethod": "squash",
   "humanMergePaths": [
