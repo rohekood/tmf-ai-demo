@@ -1,7 +1,7 @@
 {
   "title": "Fix BFF/POCV saga id mismatch so checkout status resolves",
   "description": "Blocker. The BFF generates a sagaId and puts it in the SubmitOrder command (services/demo-ui/bff/internal/transport/http/order_handlers.go:317-320), but SubmitOrderCommand has no such field (services/pocv/internal/core/domain/models.go:39-43) and POCV creates its own UUID (services/pocv/internal/usecase/saga_lifecycle.go:45). GetSagaStatus queries {\"id\": sagaId} (order_handlers.go:357) while the POCV RPC handler decodes sagaId (services/pocv/internal/adapter/handler/rpc_handler.go:30-33). So GET /api/orders/saga/{sagaId} can never resolve the saga that was started and the checkout status page is dead (docs/design/04_order_capture_saga.md s.3-4, plan 4.1). Anything that relies on saga status (timeout monitor, e2e) depends on this fix. Source: docs/analysis/GAP_ANALYSIS.md GAP-001 (CS-F1). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/pocv",
   "skill": "harness:spec-review",
@@ -36,7 +36,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-20T23:57:47Z",
@@ -100,21 +99,10 @@
     "pushed_at": "2026-12-21T00:16:28Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T00:01:00Z",
+    "reviewed_at": "2026-12-21T00:21:56Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/245",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: a repeat checkout for a cart that already has a saga returns a fresh BFF sagaId that can never resolve. StartSaga returns nil when GetByCartID finds a saga, discarding the incoming id; the BFF still returns 202 with the new id and the status page polls an id POCV never stored (GetSagaStatus replies 200 {\"error\":\"saga not found\"}). This is reachable today: CheckoutPage.tsx hardcodes cartId 'default-cart' and nothing clears it, so every second Place Order (or double click after the first 202) hits this. It reintroduces GAP-001 for that path. Fix in this PR: e.g. POCV records the incoming id as an alias of the existing saga, or the BFF reuses a stable id per cart, or the duplicate is rejected with a reply the BFF surfaces; add a failing-first test.",
-        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
-        "line": 35
-      },
-      {
-        "summary": "BLOCKING: checklist step 4 unchecked. BFF Checkout is 90.3% because of the unreachable json.Marshal error branch on checkoutResponse (three string fields cannot fail). Remove the branch (e.g. json.NewEncoder(w).Encode(resp) with ignored error, or write via a helper) so Checkout/GetSagaStatus are 100%, then check the step. Module totals did not drop (bff 87.6% -> 87.9%, pocv 81.0% -> 81.1%) and POCV touched files are 100%; the other order_handlers.go gaps are pre-existing and owned by coverage-100-bff.",
-        "file": "services/demo-ui/bff/internal/transport/http/order_handlers.go",
-        "line": 340
-      }
-    ],
-    "notes": "Ran: go test with coverage for bff and pocv on the branch and on 18f3055 (pass), gofmt, go vet, go build, golangci-lint on both modules (clean); UI/helm checks not run (no UI/chart files changed). Spec conformance with docs/design/04 s.3-4 (sagaId on every command, status by sagaId) holds for the happy path. Smoke: reviewed worker's .smoke/drive.log (BFF handlers over real RabbitMQ; id resolves); did not re-run compose because Auth0 blocks the real BFF and the blocker is determinable from code. Follow-ups filed in gap-001-saga-id-mismatch-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Both round-1 blockers fixed. Ran: go test -count=1 with coverage for pocv (83.4%, main 81.0) and bff (87.9%, main 87.6): pass; touched POCV usecase/handler/repository/domain 100%, BFF Checkout/GetSagaStatus 100%; app.go Run 87.5% with only pre-existing RabbitMQ-construction error branches uncovered (migrate call covered): accepted under the ratchet (totals did not drop, every changed statement covered). All harness checks pass (gofmt, vet, golangci-lint, build, yarn lint, yarn build, helm lint); scripts/coverage-gate.sh ui 100% on 3 consecutive runs (earlier one-off UI failure not reproduced). Integration tests assert the partial unique index behaviourally (second active saga rejected) on SQL migrations, fresh AutoMigrate and legacy-constraint upgrade. merge-tree against origin/main dd8f63f is clean. Smoke: reviewed worker's .smoke logs (first checkout resolves, repeat resolves to first saga via alias, unknown 404, terminal then new saga with old id still resolving; db-state confirms); did not re-run compose. Compensating-holds-cart is covered by gap-004. Non-blocking findings filed in gap-001-saga-id-mismatch-followups."
   }
 }
