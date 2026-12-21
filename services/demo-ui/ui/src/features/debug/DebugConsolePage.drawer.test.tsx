@@ -4,6 +4,7 @@ import DebugConsolePage from './DebugConsolePage'
 import { useDebugWebSocket } from './useDebugWebSocket'
 import type { DebugMessage } from './types'
 import { MessageFeed } from './components/MessageFeed'
+import { AppChromeInertContext } from '../../components/layout/appChromeInert'
 
 vi.mock('./useDebugWebSocket')
 
@@ -167,5 +168,44 @@ describe('MessageFeed keyboard selection', () => {
         fireEvent.keyDown(first, { key: ' ' })
         fireEvent.keyDown(first, { key: 'x' })
         expect(onSelect).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('debug console drawer asks the shell to inert the app chrome (<=1024px)', () => {
+    const request = vi.fn()
+    const release = vi.fn()
+    const wrap = (ui: React.ReactElement) => <AppChromeInertContext.Provider value={{ request }}>{ui}</AppChromeInertContext.Provider>
+    beforeEach(() => { request.mockReset(); release.mockReset(); request.mockReturnValue(release) })
+
+    it('requests while the drawer is open and releases on close', () => {
+        setNarrow(true)
+        render(wrap(<DebugConsolePage />))
+        expect(request).not.toHaveBeenCalled()
+        fireEvent.click(item('tmf.party.created'))
+        expect(request).toHaveBeenCalledTimes(1)
+        expect(release).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        expect(release).toHaveBeenCalledTimes(1)
+    })
+
+    it('never requests above 1024px', () => {
+        setNarrow(false)
+        render(wrap(<DebugConsolePage />))
+        fireEvent.click(item('tmf.party.created'))
+        expect(request).not.toHaveBeenCalled()
+    })
+})
+
+describe('focus restore with ids that need CSS escaping', () => {
+    it('returns focus to a message whose id contains quotes and brackets', () => {
+        const odd: DebugMessage[] = [{ ...messages[0], id: 'a"]b[c' }]
+        vi.mocked(useDebugWebSocket).mockReturnValue({
+            messages: odd, isConnected: true, status: 'live', reconnectAttempt: 0, clearMessages: vi.fn(), reconnect: vi.fn(), error: null,
+        } as never)
+        setNarrow(false)
+        render(<DebugConsolePage />)
+        fireEvent.click(item('tmf.party.created'))
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        expect(item('tmf.party.created')).toHaveFocus()
     })
 })

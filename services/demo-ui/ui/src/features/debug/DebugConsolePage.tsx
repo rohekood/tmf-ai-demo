@@ -4,6 +4,8 @@ import { DebugFilters } from './components/DebugFilters';
 import { MessageFeed } from './components/MessageFeed';
 import { MessageDetail } from './components/MessageDetail';
 import type { DebugFilterState } from './types';
+import { findMessageElement } from './focusMessage';
+import { useInertAppChrome } from '../../components/layout/appChromeInert';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Wifi, WifiOff } from 'lucide-react';
 import './DebugConsolePage.css';
@@ -72,6 +74,8 @@ export default function DebugConsolePage() {
     const narrow = useIsNarrow();
     // While the drawer is open the rest of the page is inert (as Layout does for its mobile drawer).
     const pageInert = narrow && selectedMessage !== null;
+    // ...and so is the app shell (skip link, sidebar, header), which is outside this page: ask Layout.
+    useInertAppChrome(pageInert);
 
     const detailsRef = useRef<HTMLDivElement>(null);
     const returnIdRef = useRef<string | null>(null);
@@ -85,7 +89,7 @@ export default function DebugConsolePage() {
         } else if (returnIdRef.current !== null) {
             const id = returnIdRef.current;
             returnIdRef.current = null;
-            document.querySelector<HTMLElement>(`[data-message-id="${id}"]`)?.focus();
+            findMessageElement(document, id)?.focus();
         }
     }, [selectedId]);
 

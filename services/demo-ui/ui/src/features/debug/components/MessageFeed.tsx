@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { DebugMessage } from '../types';
 import { ArrowRight, Activity, Database, Terminal } from 'lucide-react';
+import { findMessageElement } from '../focusMessage';
 import './MessageFeed.css';
 
 interface MessageFeedProps {
@@ -16,6 +17,34 @@ interface MessageFeedProps {
  */
 export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps) {
     const [activeId, setActiveId] = useState<string | null>(null);
+    const feedRef = useRef<HTMLDivElement>(null);
+    // The option that has focus, and the ids as of the last commit, so that when it is evicted or
+    // filtered out we know where it was and can hand focus to its nearest surviving neighbour.
+    const focusedId = useRef<string | null>(null);
+    const prevIds = useRef<string[]>([]);
+
+    useLayoutEffect(() => {
+        const ids = messages.map((m) => m.id);
+        const lost = focusedId.current;
+        if (lost !== null && !ids.includes(lost) && !feedRef.current?.contains(document.activeElement)) {
+            const at = prevIds.current.indexOf(lost);
+            const alive = new Set(ids);
+            let next: string | undefined;
+            for (let d = 1; next === undefined && d < prevIds.current.length; d++) {
+                next = [prevIds.current[at - d], prevIds.current[at + d]].find((id) => id !== undefined && alive.has(id));
+            }
+            // Nothing from before survived (a burst replaced the whole list): keep the same position.
+            next ??= ids[Math.min(at, ids.length - 1)];
+            if (next === undefined) {
+                focusedId.current = null;
+            } else {
+                focusedId.current = next;
+                setActiveId(next);
+                findMessageElement(feedRef.current as HTMLElement, next)?.focus();
+            }
+        }
+        prevIds.current = ids;
+    }, [messages]);
 
     if (messages.length === 0) {
         return (
@@ -32,7 +61,7 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
     const moveTo = (index: number, list: HTMLElement) => {
         const target = messages[index];
         setActiveId(target.id);
-        list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.id)}"]`)?.focus();
+        findMessageElement(list, target.id)?.focus();
     };
 
     const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, msg: DebugMessage, index: number) => {
@@ -64,7 +93,7 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
     };
 
     return (
-        <div className="message-feed" role="listbox" aria-label="Captured messages">
+        <div className="message-feed" role="listbox" aria-label="Captured messages" ref={feedRef}>
             {messages.map((msg, index) => (
                 <div
                     key={msg.id}
@@ -75,6 +104,8 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
                         setActiveId(msg.id);
                         onSelect(msg);
                     }}
+                    onFocus={() => { focusedId.current = msg.id; }}
+                    onBlur={(e) => { if (e.target.isConnected) focusedId.current = null; }}
                     onKeyDown={(e) => onKeyDown(e, msg, index)}
                     role="option"
                     aria-selected={selectedId === msg.id}
