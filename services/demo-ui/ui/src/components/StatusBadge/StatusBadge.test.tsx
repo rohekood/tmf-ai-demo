@@ -41,4 +41,25 @@ describe('StatusBadge', () => {
         expect(el).toHaveClass('badge-info', 'badge-upper');
         expect(el).not.toHaveClass('badge-capitalize');
     });
+
+    it.each([
+        ['Published', 'success'],
+        ['PENDING', 'warning'],
+        ['IN_PROGRESS', 'info'],
+        ['InProgress', 'info'],
+        ['Obsolete', 'danger'],
+        ['Closed', 'neutral'],
+        ['DeletionPending', 'warning'],
+        ['Cancelled', 'danger'],
+        ['FAILED', 'danger'],
+        ['Error', 'danger'],
+        ['Qualified', 'success'],
+    ])('maps backend status %s to %s', (status, tone) => {
+        expect(toneFor(status)).toBe(tone);
+    });
+
+    it('renders draft and inactive neutral (no legacy amber/red meaning)', () => {
+        expect(toneFor('Draft')).toBe('neutral');
+        expect(toneFor('inactive')).toBe('neutral');
+    });
 });

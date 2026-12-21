@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from ui-component-status-badge review",
+  "description": "Non-blocking findings from the review of ui-component-status-badge (PR #246).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/StatusBadge, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-status-badge"
+  ],
+  "checklist": [
+    {
+      "step": "Extend STATUS_TONES in components/StatusBadge/tones.ts with backend statuses that currently fall back to neutral (e.g. Published, Pending, InProgress, Obsolete, Closed, Deleted-pending variants, Cancelled, Failed); add tests/story entries",
+      "done": true
+    },
+    {
+      "step": "Decide whether party-list 'inactive' (was red there, grey on party detail) should be neutral or danger; record in decisions",
+      "done": true
+    },
+    {
+      "step": "Check CategoryPicker and other legacy chips for old 'draft' amber meaning; confirm neutral draft is intended everywhere",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:26:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Added backend statuses to STATUS_TONES: success=published/paid/completed/qualified; warning=pending/compensating/deletionpending (+ spaced/underscore/hyphen variants); info=new/in_progress/inprogress/'in progress'/in_flight/inventory_reserved/pricing; danger=failed/cancelled/canceled/error/obsolete; neutral=closed/created/unqualified.",
+      "rationale": "Set derived from the Go domain status enums (party, customer, cart, catalog, qualification, pocv order/saga, outbox). Closed/Created/Unqualified are terminal or initial non-error states so they stay neutral like draft; failures and cancellations are danger like retired/deleted. Rejected adding every key per service as a separate map: the lookup is global and lowercase."
+    },
+    {
+      "timestamp": "2026-12-21T13:26:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Party-list 'inactive' stays neutral (not danger); documented in tones.ts and tested.",
+      "rationale": "Inactive is a deliberate off state like draft, not a failure; party detail already rendered it grey and one tone per status keeps every page consistent. Danger is reserved for retired/deleted/failed. The legacy customers getStatusColor red is unused by StatusBadge and out of scope."
+    },
+    {
+      "timestamp": "2026-12-21T13:26:52Z",
+      "recorded_by": "task-worker",
+      "decision": "No change needed for the old amber 'draft' meaning; neutral draft confirmed everywhere.",
+      "rationale": "CategoryPicker, catalog list/detail pages and edit forms all go through StatusBadge (draft neutral) or use text-muted icons; grep of features and components found no amber/draft-specific CSS."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge-followups",
+    "pr_number": 337,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/337",
+    "pushed_at": "2026-12-21T13:27:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:31:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/337",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%; yarn lint, lint:classes, build pass. Tone map checked against every Go status constant (party, customer, cart, catalog, qualification, pocv order/saga, outbox): none missing; checked_out/acknowledged/held do not exist in any backend. Axe on catalog and parties lists is identical on origin/main and the PR (pre-existing: .btn contrast, .table-count, .text-muted, empty th), covered by ui-006-contrast-tokens and ui-008. Screenshots of catalog and parties lists inspected: tones render as decided. Non-blocking findings recorded in ui-component-status-badge-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:34:01Z",
+    "verdict": "merge",
+    "notes": "Read tones.ts (inactive neutral, draft neutral, backend statuses added). Trial-merged with origin/main in throwaway worktree: coverage-gate ui 100%, yarn lint, lint:classes, build pass. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Tone tests in StatusBadge.test.tsx check the map; follow-ups task exists. Board validator run."
+  }
+}
