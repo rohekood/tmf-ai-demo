@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups review",
   "description": "Non-blocking findings from review of PR #295 (task coverage-100-party-management-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -10,19 +10,34 @@
   "checklist": [
     {
       "step": "Fix -count>1 test isolation in services/party-management/internal/infrastructure/postgres: go test -count=2 fails (e.g. TestTransactionManager_Run_Success, duplicate key on parties_pkey / uq_party_contact_mediums_email) because tests reuse fixed IDs/emails against a shared container DB. Pre-existing, not touched by PR #295; use unique IDs per run or truncate tables",
-      "done": false
+      "done": true
     },
     {
       "step": "ConnectionManager.Connect holds m.mu across the dial and channel open (network I/O), so Close and GetConnection/GetChannel block for the whole dial timeout during a reconnect. Not a deadlock, but consider dialling outside the lock and re-checking closed under the lock before installing (closing the new conn if closed)",
-      "done": false
+      "done": true
     },
     {
       "step": "handleReconnect uses time.Sleep(retryDelay), which ignores m.ctx; Close can leave the goroutine sleeping up to retryDelay. Use select on ctx.Done() and time.After",
-      "done": false
+      "done": true
     },
     {
       "step": "A second external Connect call replaces m.conn/m.ch without closing the previous ones and leaves the old handleReconnect goroutine running; decide whether Connect should close the superseded connection",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "A second Connect closes the superseded channel and connection (and the old watcher exits) instead of being idempotent or an error.",
+      "rationale": "Connect is also the reconnect primitive, so it must be callable when connected; erroring or no-op would break reconnect after a half-dead connection and diverges from pkg/rabbitmq RPCClient, which replaces and closes the stale connection. Rejected: idempotent/no-op (could keep a dead connection), error (breaks external re-Connect callers). Additionally a reconnect loop whose connection was superseded stops (isStale) rather than replacing the newer connection."
+    },
+    {
+      "timestamp": "2026-12-21T13:01:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Postgres test isolation: truncate all data tables (RESTART IDENTITY CASCADE) the first time each *testing.T calls setupTestDB.",
+      "rationale": "Tests use fixed IDs/emails against one shared container; a per-test truncate makes every -count iteration start clean. Rejected: unique IDs per test (153 fixed literals, many asserted by value), and truncating on every setupTestDB call (would wipe data when a test calls newFaultDB after seeding)."
     }
   ]
 }

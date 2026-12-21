@@ -369,3 +369,154 @@ func TestConnectionManager_Reconnect(t *testing.T) {
 		return stable() == before
 	}, 10*time.Second, 10*time.Millisecond)
 }
+
+// waitWatchers fails unless every connection watcher goroutine exits in time.
+func waitWatchers(t *testing.T, mgr *ConnectionManager) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { mgr.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("connection watcher goroutine did not exit")
+	}
+}
+
+// TestConnectionManager_Close_DoesNotWaitForDial proves Connect dials outside the lock: Close
+// returns while a dial is still in flight, and the connection that dial eventually produces is
+// closed instead of installed.
+func TestConnectionManager_Close_DoesNotWaitForDial(t *testing.T) {
+	url := setupRabbitMQ(t)
+	if url == "" {
+		return
+	}
+
+	dialing := make(chan struct{})
+	release := make(chan struct{})
+	dialed := make(chan *amqp.Connection, 1)
+	dialFn := func(u string) (*amqp.Connection, error) {
+		close(dialing)
+		<-release
+		conn, err := amqp.Dial(u)
+		dialed <- conn
+		return conn, err
+	}
+
+	mgr := NewConnectionManager(url, dialFn)
+	connectErr := make(chan error, 1)
+	go func() { connectErr <- mgr.Connect() }()
+	<-dialing
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- mgr.Close() }()
+	select {
+	case err := <-closeDone:
+		assert.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("Close blocked on the in-flight dial")
+	}
+	assert.Nil(t, mgr.GetConnection())
+
+	close(release)
+	require.ErrorIs(t, <-connectErr, errManagerClosed)
+	conn := <-dialed
+	require.NotNil(t, conn)
+	assert.True(t, conn.IsClosed(), "connection dialled after Close must be closed")
+	assert.Nil(t, mgr.GetConnection())
+	assert.Nil(t, mgr.GetChannel())
+}
+
+// TestConnectionManager_Close_DuringBackoff proves the retry wait honours Close: with a very long
+// retryDelay, Close still ends the watcher goroutine promptly.
+func TestConnectionManager_Close_DuringBackoff(t *testing.T) {
+	url := setupRabbitMQ(t)
+	if url == "" {
+		return
+	}
+
+	mgr := NewConnectionManager(url)
+	mgr.retryDelay = time.Hour
+	require.NoError(t, mgr.Connect())
+	first := mgr.GetConnection()
+
+	killConnections(t)
+	require.Eventually(t, first.IsClosed, 30*time.Second, 20*time.Millisecond)
+	// Let the watcher reach the backoff wait.
+	time.Sleep(200 * time.Millisecond)
+
+	start := time.Now()
+	_ = mgr.Close() // the broker already dropped the connection, so this reports an error
+	waitWatchers(t, mgr)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+// TestConnectionManager_Connect_SupersedesPrevious records the decision for a second Connect:
+// it succeeds, installs the new connection, and closes the old channel and connection; the old
+// watcher goroutine exits instead of leaking.
+func TestConnectionManager_Connect_SupersedesPrevious(t *testing.T) {
+	url := setupRabbitMQ(t)
+	if url == "" {
+		return
+	}
+
+	mgr := NewConnectionManager(url)
+	require.NoError(t, mgr.Connect())
+	oldConn, oldCh := mgr.GetConnection(), mgr.GetChannel()
+
+	require.NoError(t, mgr.Connect())
+	newConn := mgr.GetConnection()
+	assert.NotSame(t, oldConn, newConn)
+	assert.True(t, oldConn.IsClosed())
+	assert.True(t, oldCh.IsClosed())
+	assert.False(t, newConn.IsClosed())
+	assert.False(t, mgr.GetChannel().IsClosed())
+
+	// The old watcher exits on its own once its connection is closed; only the new one is left,
+	// and Close ends that too.
+	require.NoError(t, mgr.Close())
+	waitWatchers(t, mgr)
+}
+
+// TestConnectionManager_Reconnect_SupersededByConnect: a reconnect loop whose connection was
+// replaced by an external Connect stops instead of replacing the newer connection.
+func TestConnectionManager_Reconnect_SupersededByConnect(t *testing.T) {
+	url := setupRabbitMQ(t)
+	if url == "" {
+		return
+	}
+
+	var mu sync.Mutex
+	dials := 0
+	dialFn := func(u string) (*amqp.Connection, error) {
+		mu.Lock()
+		dials++
+		mu.Unlock()
+		return amqp.Dial(u)
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return dials
+	}
+
+	mgr := NewConnectionManager(url, dialFn)
+	mgr.retryDelay = time.Second
+	require.NoError(t, mgr.Connect())
+	first := mgr.GetConnection()
+
+	killConnections(t)
+	require.Eventually(t, first.IsClosed, 30*time.Second, 20*time.Millisecond)
+	// The watcher is now waiting out its retry delay; an external Connect takes over.
+	require.NoError(t, mgr.Connect())
+	second := mgr.GetConnection()
+	require.NotSame(t, first, second)
+
+	// Wait past the retry delay: the old loop must neither dial nor replace the connection.
+	time.Sleep(1500 * time.Millisecond)
+	assert.Equal(t, 2, count())
+	assert.Same(t, second, mgr.GetConnection())
+	assert.False(t, second.IsClosed())
+	require.NoError(t, mgr.Close())
+	waitWatchers(t, mgr)
+}
