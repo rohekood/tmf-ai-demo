@@ -72,9 +72,12 @@ export default function QualifyPage() {
         if (!isAuthenticated) {
             sessionStorage.setItem(QUALIFY_RESUME_KEY, JSON.stringify(address));
             setRedirectingToSignIn(true);
-            void loginWithRedirect({
+            loginWithRedirect({
                 appState: { returnTo: '/order/qualify' },
                 authorizationParams: { screen_hint: 'login' },
+            }).catch(() => {
+                setRedirectingToSignIn(false);
+                showToast('Could not start sign in – try again', 'error');
             });
             return;
         }

@@ -53,6 +53,7 @@ beforeEach(() => {
     sessionStorage.clear();
     authState.isAuthenticated = true;
     authState.enabled = true;
+    mockLoginWithRedirect.mockResolvedValue(undefined);
 });
 
 describe('QualifyPage', () => {
@@ -225,6 +226,61 @@ describe('QualifyPage', () => {
             expect.objectContaining({ appState: { returnTo: '/order/qualify' } })
         );
         expect(sessionStorage.getItem('qualifyResumeAddress')).not.toBeNull();
+    });
+
+    it('keeps the redirect status region mounted and empty before sign-in starts', () => {
+        authState.isAuthenticated = false;
+        vi.mocked(api.useCheckQualification).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+            reset: vi.fn(),
+            data: sessionWithOfferings,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        vi.mocked(api.useAddCartItem).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        render(
+            <NotificationProvider>
+                <MemoryRouter>
+                    <QualifyPage />
+                </MemoryRouter>
+            </NotificationProvider>
+        );
+
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('resets the redirect status and shows an error toast when loginWithRedirect rejects', async () => {
+        authState.isAuthenticated = false;
+        mockLoginWithRedirect.mockRejectedValueOnce(new Error('popup closed'));
+        const user = userEvent.setup();
+
+        vi.mocked(api.useCheckQualification).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+            reset: vi.fn(),
+            data: sessionWithOfferings,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        vi.mocked(api.useAddCartItem).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        render(
+            <NotificationProvider>
+                <MemoryRouter>
+                    <QualifyPage />
+                </MemoryRouter>
+            </NotificationProvider>
+        );
+
+        await user.click(screen.getByRole('button', { name: 'Sign in to add to cart' }));
+
+        const toast = await screen.findByRole('alert');
+        expect(toast).toHaveTextContent('Could not start sign in – try again');
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
     it('shows session expired banner when 422 SESSION_EXPIRED error is returned', async () => {

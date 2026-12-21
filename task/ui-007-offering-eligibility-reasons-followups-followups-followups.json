@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups-followups (PR #304).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering",
+  "depends_on": [
+    "ui-007-offering-eligibility-reasons-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a shared .sr-only utility to the shared styles (only Sidebar.css has one today) so pages can use visually-hidden live regions without coupling to the sidebar stylesheet",
+      "done": false
+    },
+    {
+      "step": "QualifyPage test 'keeps the redirect status region mounted and empty' also passes on origin/main (DOM was already empty; jsdom ignores CSS). Strengthen it or cover the display/min-height behaviour in a browser-level check",
+      "done": false
+    },
+    {
+      "step": "RequireAuth.tsx (`void loginWithRedirect`) and LoginButton.tsx (onClick) still have no .catch on loginWithRedirect; a rejection is an unhandled promise rejection. Handle consistently with QualifyPage (toast)",
+      "done": false
+    }
+  ]
+}
