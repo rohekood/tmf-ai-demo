@@ -3,6 +3,7 @@ package publisher
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,8 +38,8 @@ func (m *MockRabbitMQPublisher) Close() error {
 func TestRabbitMQPublisher_Events(t *testing.T) {
 	mockPub := new(MockRabbitMQPublisher)
 	exchange := "test_exchange"
-	pub, err := NewRabbitMQPublisher(mockPub, exchange)
-	assert.NoError(t, err)
+	pub := NewRabbitMQPublisher(mockPub, exchange)
+	var err error
 
 	ctx := context.Background()
 
@@ -120,5 +121,18 @@ func TestRabbitMQPublisher_Events(t *testing.T) {
 	err = pub.PublishRaw(ctx, "test.raw", rawBody)
 	assert.NoError(t, err)
 
+	mockPub.AssertExpectations(t)
+}
+
+func TestRabbitMQPublisher_PublishRaw_ReturnsBrokerError(t *testing.T) {
+	mockPub := new(MockRabbitMQPublisher)
+	pub := NewRabbitMQPublisher(mockPub, "test_exchange")
+	ctx := context.Background()
+	boom := errors.New("broker down")
+	mockPub.On("Publish", ctx, "test_exchange", "test.raw", json.RawMessage(`{}`)).Return(boom).Once()
+
+	err := pub.PublishRaw(ctx, "test.raw", []byte(`{}`))
+
+	assert.ErrorIs(t, err, boom)
 	mockPub.AssertExpectations(t)
 }

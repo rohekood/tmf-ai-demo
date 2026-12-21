@@ -40,10 +40,7 @@ func (p *OutboxPublisher) saveEvent(ctx context.Context, routingKey string, even
 		headers["Authorization"] = auth
 	}
 
-	headerBytes, err := json.Marshal(headers)
-	if err != nil {
-		return err
-	}
+	headerBytes, _ := json.Marshal(headers) // a map[string]string always marshals
 
 	outboxEvent := &repository.OutboxEventModel{
 		RoutingKey: routingKey,

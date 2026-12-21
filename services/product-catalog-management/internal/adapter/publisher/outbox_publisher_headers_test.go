@@ -1,0 +1,87 @@
+package publisher_test
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/product-catalog-management/internal/adapter/publisher"
+	"tmf/services/product-catalog-management/internal/adapter/repository"
+	"tmf/services/product-catalog-management/internal/core/domain"
+)
+
+type plainStringKey string
+
+func lastEvent(t *testing.T) repository.OutboxEventModel {
+	t.Helper()
+	var ev repository.OutboxEventModel
+	require.NoError(t, sharedDB.Order("created_at desc").First(&ev).Error)
+	return ev
+}
+
+func storedHeaders(t *testing.T, ev repository.OutboxEventModel) map[string]string {
+	t.Helper()
+	var h map[string]string
+	require.NoError(t, json.Unmarshal(ev.Headers, &h))
+	return h
+}
+
+func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
+	pub := publisher.NewOutboxPublisher(sharedDB)
+	event := domain.CatalogDeletedEvent{ID: "hdr-1"}
+
+	t.Run("typed domain context keys", func(t *testing.T) {
+		ctx := context.WithValue(context.Background(), domain.UserContextKey, "alice")
+		ctx = context.WithValue(ctx, domain.AuthContextKey, "Bearer typed")
+
+		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+
+		assert.Equal(t, map[string]string{"user": "alice", "Authorization": "Bearer typed"}, storedHeaders(t, lastEvent(t)))
+	})
+
+	t.Run("plain string context keys", func(t *testing.T) {
+		ctx := context.WithValue(context.Background(), "user", "bob") //nolint:staticcheck // legacy callers use plain string keys
+		ctx = context.WithValue(ctx, "Authorization", "Bearer plain") //nolint:staticcheck // legacy callers use plain string keys
+
+		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+
+		assert.Equal(t, map[string]string{"user": "bob", "Authorization": "Bearer plain"}, storedHeaders(t, lastEvent(t)))
+	})
+
+	t.Run("no identity yields empty headers", func(t *testing.T) {
+		require.NoError(t, pub.PublishCatalogDeleted(context.Background(), event))
+
+		assert.Empty(t, storedHeaders(t, lastEvent(t)))
+	})
+
+	t.Run("unrelated key type is ignored", func(t *testing.T) {
+		ctx := context.WithValue(context.Background(), plainStringKey("user"), "carol")
+
+		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+
+		assert.Empty(t, storedHeaders(t, lastEvent(t)))
+	})
+}
+
+func TestOutboxPublisher_UnserializableEventIsRejectedAndNothingStored(t *testing.T) {
+	require.NoError(t, sharedDB.Exec("TRUNCATE TABLE outbox_events").Error)
+	pub := publisher.NewOutboxPublisher(sharedDB)
+	bad := domain.ProductOfferingCreatedEvent{ProductOffering: &domain.ProductOffering{
+		ID: "nan",
+		ProductOfferingPrice: []domain.ProductOfferingPrice{{
+			Price: domain.Money{Unit: "EUR", Value: math.NaN()},
+		}},
+	}}
+
+	err := pub.PublishProductOfferingCreated(context.Background(), bad)
+
+	var jsonErr *json.UnsupportedValueError
+	assert.ErrorAs(t, err, &jsonErr)
+	var count int64
+	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&count).Error)
+	assert.Zero(t, count)
+}

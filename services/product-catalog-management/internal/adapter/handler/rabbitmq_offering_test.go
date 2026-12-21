@@ -29,7 +29,7 @@ func TestRabbitMQHandler_CreateProductOffering(t *testing.T) {
 
 	sharedPub, err := rabbitmq.NewPublisherWithConnection(rabbitConn)
 	require.NoError(t, err)
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
@@ -87,7 +87,7 @@ func TestRabbitMQHandler_Offering_AdvancedFeatures(t *testing.T) {
 
 	sharedPub, err := rabbitmq.NewPublisherWithConnection(rabbitConn)
 	require.NoError(t, err)
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	createOfferingUC := offering.NewCreateProductOffering(offeringRepo, specRepo, pub, &repository.NoOpTransactionManager{})

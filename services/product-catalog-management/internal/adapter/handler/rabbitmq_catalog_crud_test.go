@@ -26,7 +26,7 @@ func TestRabbitMQHandler_Catalog_CRUD(t *testing.T) {
 	err = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	require.NoError(t, err)
 
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
@@ -114,7 +114,7 @@ func TestRabbitMQHandler_Catalog_Errors(t *testing.T) {
 	repo := repository.NewCatalogRepo(sharedDB)
 	sharedPub, _ := rabbitmq.NewPublisherWithConnection(rabbitConn)
 	_ = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
-	pub, _ := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 
 	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
 	updateUC := catalog.NewUpdateCatalogUseCase(repo, pub, &repository.NoOpTransactionManager{})

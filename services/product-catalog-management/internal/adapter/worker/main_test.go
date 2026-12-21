@@ -18,6 +18,7 @@ import (
 
 var (
 	sharedDB    *gorm.DB
+	sharedConn  string
 	pgContainer *postgres.PostgresContainer
 )
 
@@ -44,6 +45,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatalf("failed to get postgres connection string: %v", err)
 	}
+
+	sharedConn = connStr
 
 	// 2. Connect to DB
 	sharedDB, err = gorm.Open(gormPostgres.Open(connStr), &gorm.Config{})

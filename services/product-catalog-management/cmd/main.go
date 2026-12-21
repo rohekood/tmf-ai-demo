@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -27,57 +28,78 @@ import (
 	"tmf/services/product-catalog-management/internal/usecase/specification"
 )
 
+// Seams for tests: production wiring uses the real implementations, tests substitute them to
+// reach failure paths a healthy broker or database cannot produce.
+var (
+	exit               = os.Exit
+	dialRabbit         = amqp.Dial
+	rabbitRetryDelay   = 2 * time.Second
+	migrationsSource   = "file://internal/adapter/repository/migrations"
+	newSharedPublisher = rabbitmq.NewPublisherWithConnection
+	newConsumerFunc    = rabbitmq.NewConsumerWithConnection
+)
+
+func getenvDefault(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
 func main() {
-	// Init logger
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx, logger); err != nil {
+		logger.Error("Product Catalog Management Service failed", "error", err)
+		stop()
+		exit(1)
+	}
+}
+
+// run wires the service and blocks until ctx is cancelled. It returns an error instead of
+// exiting so every startup failure path is testable.
+func run(ctx context.Context, logger *slog.Logger) error {
 	// 1. Config
-	dbDSN := os.Getenv("POSTGRES_URL")
-	if dbDSN == "" {
-		dbDSN = "host=localhost user=postgres password=postgres dbname=tmf port=5432 sslmode=disable"
-	}
-	rabbitURL := os.Getenv("RABBITMQ_URL")
-	if rabbitURL == "" {
-		rabbitURL = "amqp://guest:guest@localhost:5672/"
-	}
+	dbDSN := getenvDefault("POSTGRES_URL", "host=localhost user=postgres password=postgres dbname=tmf port=5432 sslmode=disable")
+	rabbitURL := getenvDefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
 
 	// 2. Database
-	db, err := gorm.Open(postgres.Open(dbDSN), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dbDSN), &gorm.Config{TranslateError: true})
 	if err != nil {
-		logger.Error("Failed to connect to database", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 
 	// Database Migrations
 	logger.Info("Running database migrations...")
 	m, err := migrate.New(
-		"file://internal/adapter/repository/migrations",
+		migrationsSource,
 		dbDSN,
 	)
 	if err != nil {
-		logger.Error("Failed to initialize migrations", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to initialize migrations: %w", err)
 	}
 
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		logger.Error("Failed to run migrations", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 	logger.Info("Database migrations applied successfully")
 
 	// 3. RabbitMQ
 	var conn *amqp.Connection
 	for i := range 10 {
-		conn, err = amqp.Dial(rabbitURL)
+		conn, err = dialRabbit(rabbitURL)
 		if err == nil {
 			break
 		}
 		logger.Warn("Failed to connect to RabbitMQ, retrying in 2s...", "error", err, "attempt", i+1)
-		time.Sleep(2 * time.Second)
+		time.Sleep(rabbitRetryDelay)
 	}
 	if err != nil {
-		logger.Error("Failed to connect to RabbitMQ after retries", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to connect to RabbitMQ after retries: %w", err)
 	}
 	defer func() {
 		if err := conn.Close(); err != nil {
@@ -93,17 +115,12 @@ func main() {
 
 	// 5. Init Publisher & Transaction Manager
 	// Create shared Publisher from pkg/rabbitmq
-	sharedPublisher, err := rabbitmq.NewPublisherWithConnection(conn)
+	sharedPublisher, err := newSharedPublisher(conn)
 	if err != nil {
-		logger.Error("Failed to initialize shared rabbitmq publisher", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to initialize shared rabbitmq publisher: %w", err)
 	}
 	// Wrap it in adapter
-	rabbitPublisher, err := publisher.NewRabbitMQPublisher(sharedPublisher, "catalog_events")
-	if err != nil {
-		logger.Error("Failed to initialize RabbitMQ publisher adapter", "error", err)
-		os.Exit(1)
-	}
+	rabbitPublisher := publisher.NewRabbitMQPublisher(sharedPublisher, "catalog_events")
 
 	tm := repository.NewTransactionManager(db)
 	outboxPublisher := publisher.NewOutboxPublisher(db)
@@ -161,55 +178,44 @@ func main() {
 	)
 
 	// 7.1 Create CRUD consumers
-	cmdConsumer, err := rabbitmq.NewConsumerWithConnection(conn, "catalog_events", "catalog_commands")
+	cmdConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_commands")
 	if err != nil {
-		logger.Error("Failed to create command consumer", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to create command consumer: %w", err)
 	}
 	defer func() { _ = cmdConsumer.Close() }()
 
-	queryConsumer, err := rabbitmq.NewConsumerWithConnection(conn, "catalog_events", "catalog_queries")
+	queryConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_queries")
 	if err != nil {
-		logger.Error("Failed to create query consumer", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to create query consumer: %w", err)
 	}
 	defer func() { _ = queryConsumer.Close() }()
 
 	if err := rabbitHandler.BindHandlers(cmdConsumer, queryConsumer); err != nil {
-		logger.Error("Failed to bind CRUD handlers", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to bind CRUD handlers: %w", err)
 	}
 
 	// 7.2 Init RPC Handler for pricing queries
 	rpcHandler := handler.NewCatalogRPCHandler(offeringRepo, sharedPublisher, logger)
 
 	// 7.3 Create RPC consumer
-	rpcConsumer, err := rabbitmq.NewConsumerWithConnection(conn, "catalog_events", "catalog_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
+	rpcConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
 	if err != nil {
-		logger.Error("Failed to create RPC consumer", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to create RPC consumer: %w", err)
 	}
 	defer func() { _ = rpcConsumer.Close() }()
 
 	// 7.4 Bind RPC handlers
 	if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
-		logger.Error("Failed to bind RPC handlers", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to bind RPC handlers: %w", err)
 	}
 
 	// 8. Start
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	go outboxWorker.Start(ctx)
 
 	logger.Info("Product Catalog Management Service Started")
 
-	// 8. Graceful Shutdown
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
-	<-c
-
+	// 9. Graceful shutdown: cleanup happens via defers once ctx is cancelled.
+	<-ctx.Done()
 	logger.Info("Shutting down...")
-	// Cleanup happens via defers (conn.Close, etc.) and ctx cancellation
+	return nil
 }

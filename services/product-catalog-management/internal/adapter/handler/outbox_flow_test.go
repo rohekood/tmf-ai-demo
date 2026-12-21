@@ -35,7 +35,7 @@ func TestOutboxFlow_CreateOffering(t *testing.T) {
 	// Create Publisher
 	sharedPub, err := rabbitmq.NewPublisherWithConnection(rabbitConn)
 	require.NoError(t, err)
-	pub, err := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
+	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
 	outboxWorker := worker.NewOutboxWorker(sharedDB, pub)
