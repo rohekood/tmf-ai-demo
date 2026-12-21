@@ -52,5 +52,11 @@
       "rationale": "Other agents share the host and old tmf-* containers exist; Auth0 needs a secure origin (localhost). Rejected: editing docker-compose.yml (task is analysis only, no code changes)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/analysis-ux",
+    "pr_number": 275,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/275",
+    "pushed_at": "2026-12-21T10:07:33Z"
+  }
 }
