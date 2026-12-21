@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:03:24Z",
@@ -55,5 +55,11 @@
       "decision": "Items 1 and 2: h3 became h2 in CatalogEditForm and CategoryEditPage; no CSS change was needed because .form-section h2 already shares the h3 rule in PartyFormPage.css (both pages import it). CategoryPicker keeps its h3, which now sits under h2 sections in all parents.",
       "rationale": "Verified by a unit test with the real picker (h1,h2,h2,h3) and by axe in the browser."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-005-icon-button-accessible-names-followups-followups",
+    "pr_number": 327,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/327",
+    "pushed_at": "2026-12-21T13:03:48Z"
+  }
 }
