@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Removed the 'give responder time to start' sleeps (queues are declared before requests so messages wait for the consumer); replaced the 'pending registered' sleeps with require.Eventually on a test-only RPCClient.PendingCount in export_test.go. Kept the absence-check sleeps (consumer_retry x3, 1500ms no-redial) with explanatory comments.",
       "rationale": "Absence cannot be polled; an injectable backoff would change production code/public API. consumer_integration_test.go:162 sleep no longer exists on main."
+    },
+    {
+      "timestamp": "2026-12-21T13:19:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Merged the connClose and chClose select cases into one empty branch (case closeErr = <-connClose / <-chClose) and moved oldConn.Close() outside the connMu write lock.",
+      "rationale": "A connection close also closes its channels, so which case wins the select is random; separate bodies left one uncovered at random. Sharing one branch makes coverage deterministic. Rejected: bare 'case <-ch' (errcheck) and 'case _ = <-ch' (staticcheck S1005). The old conn is captured under the lock before connect() assigns the new one, so the new conn is never closed; the pool is already drained so publishers get a clean error; Close() takes no connMu while closing so no deadlock."
     }
   ],
   "git": {
@@ -57,5 +63,5 @@
     ],
     "notes": "Race x5 on RPC tests clean; failing-first confirmed (test fails with close removed); PendingCount only in export_test.go; trial merge with origin/main: standalone modules, bff/customer-management/qualification tests pass; fmt/vet/lint clean. Non-blocking: coverage of reconnectLoop connClose select case is nondeterministic (one of three runs showed 99.7%); conn.Close() is called under connMu write lock. PR-decision override: both non-blocking items are blocking. The coverage drop is introduced by this PR (main is 100% x3, PR+main 99.7% x3), and the Close-under-lock is a small fix in new code."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
