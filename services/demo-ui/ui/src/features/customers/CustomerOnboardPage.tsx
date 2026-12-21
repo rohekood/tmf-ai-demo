@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ErrorState } from '../../components/state/ErrorState';
+import { saveErrorMessage } from '../../lib/saveError';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { UserPlus, Loader2 } from 'lucide-react';
 import { useOnboardCustomer } from './api';
@@ -21,6 +23,7 @@ import MarketSegmentsForm from './components/MarketSegmentsForm';
 
 export default function CustomerOnboardPage() {
     const navigate = useNavigate();
+    const [formError, setFormError] = useState<string | null>(null);
     const onboardMutation = useOnboardCustomer();
 
     const [selectedParty, setSelectedParty] = useState<PartyUnion | null>(null);
@@ -38,6 +41,7 @@ export default function CustomerOnboardPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
 
         if (!selectedParty || !customerName) {
             alert('Please select a party and enter a customer name');
@@ -64,7 +68,7 @@ export default function CustomerOnboardPage() {
             await onboardMutation.mutateAsync(payload);
             navigate('/customers');
         } catch (err) {
-            console.error('Failed to onboard customer:', err);
+            setFormError(saveErrorMessage(err, 'Failed to onboard customer.'));
         }
     };
 
@@ -116,6 +120,12 @@ export default function CustomerOnboardPage() {
                     </button>
                 }
             />
+
+            {formError && (
+                <div style={{ marginBottom: '1rem' }}>
+                    <ErrorState message={formError} variant="card" />
+                </div>
+            )}
 
             <form id="onboard-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Party Selection */}
