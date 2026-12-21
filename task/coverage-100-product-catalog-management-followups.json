@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management (PR https://github.com/rohekood/tmf-ai-demo/pull/288).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Handler error replies are free text (map{error: err.Error()}); with TranslateError on, duplicates now say 'record already exists' but there is no machine-readable code (ErrAlreadyExists/ErrNotFound/ErrInvalidInput are indistinguishable to callers). Decide whether to add an error code to replies. Note: IDs are server-generated UUIDs and no unique constraints exist besides the PK, so ErrAlreadyExists is practically unreachable today.",
-      "done": false
+      "done": true
     },
     {
       "step": "internal/adapter/worker/main_test.go opens gorm without TranslateError while production and repository tests do; align for consistency",
@@ -18,7 +18,16 @@
     },
     {
       "step": "create_*.go use cases carry a duplicated '// 3. Persist' comment line",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:01:04Z",
+      "recorded_by": "task-worker",
+      "decision": "RPC error replies carry a machine-readable code next to the unchanged error field: {\"error\": <safe message>, \"code\": <CODE>}. Code set: INVALID_INPUT (ErrInvalidInput), NOT_FOUND (ErrNotFound), ALREADY_EXISTS (ErrAlreadyExists), CONFLICT (ErrSpecificationUsed), INTERNAL (everything else, including ErrInternal and unknown errors). Domain errors reply with the sentinel's own text (wrapped detail dropped); INTERNAL replies use the generic text 'internal error' and the detail is logged with correlation_id. Other services should follow this code set.",
+      "rationale": "Adding code (not renaming error) keeps the BFF, which shows the error text as 422, working unchanged while no longer leaking raw DB/gorm text. Rejected: replying err.Error() for wrapped domain errors (a wrapper can append SQL text); a separate CONFLICT-less mapping of ErrSpecificationUsed to INVALID_INPUT (callers cannot tell a bad payload from a state conflict); changing the reply shape to a nested object (breaks the BFF). Note: ALREADY_EXISTS is practically unreachable via create today because IDs are server-generated UUIDs, so the smoke run exercised INVALID_INPUT, NOT_FOUND and INTERNAL live instead."
     }
   ]
 }

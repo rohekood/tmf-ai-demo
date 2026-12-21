@@ -24,7 +24,7 @@ func (h *RabbitMQHandler) handleGetCatalog(ctx context.Context, payload []byte) 
 	result, err := h.getCatalogUC.Execute(ctx, ports.GetCatalogInput{ID: p.ID})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing GetCatalog", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -38,7 +38,7 @@ func (h *RabbitMQHandler) handleListCatalogs(ctx context.Context, _ []byte) erro
 	results, err := h.listCatalogsUC.Execute(ctx, ports.ListCatalogsInput{Filters: nil})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing ListCatalogs", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, results)
@@ -52,7 +52,7 @@ func (h *RabbitMQHandler) handleListCategories(ctx context.Context, _ []byte) er
 	results, err := h.listCategoriesUC.Execute(ctx, ports.ListCategoriesInput{Filters: nil})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing ListCategories", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, results)
@@ -73,7 +73,7 @@ func (h *RabbitMQHandler) handleGetCategory(ctx context.Context, payload []byte)
 	result, err := h.getCategoryUC.Execute(ctx, ports.GetCategoryInput{ID: p.ID})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing GetCategory", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -87,7 +87,7 @@ func (h *RabbitMQHandler) handleListProductSpecifications(ctx context.Context, _
 	results, err := h.listProductSpecificationsUC.Execute(ctx, ports.ListProductSpecificationsInput{Filters: nil})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing ListProductSpecifications", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, results)
@@ -108,7 +108,7 @@ func (h *RabbitMQHandler) handleGetProductSpecification(ctx context.Context, pay
 	result, err := h.getProductSpecificationUC.Execute(ctx, ports.GetProductSpecificationInput{ID: p.ID})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing GetProductSpecification", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)
@@ -141,7 +141,7 @@ func (h *RabbitMQHandler) handleListProductOfferings(ctx context.Context, payloa
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing ListProductOfferings", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, results)
@@ -169,7 +169,7 @@ func (h *RabbitMQHandler) handleGetProductOffering(ctx context.Context, payload 
 	result, err := h.getProductOfferingUC.Execute(ctx, ports.GetProductOfferingInput{ID: id, Enrich: p.Enrich})
 	if err != nil {
 		slog.ErrorContext(ctx, "Error executing GetProductOffering", "error", err)
-		h.reply(ctx, map[string]string{"error": err.Error()})
+		h.replyError(ctx, err)
 		return nil
 	}
 	h.reply(ctx, result)

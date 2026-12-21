@@ -227,7 +227,7 @@ func TestCatalogRPCHandler_HandleGetOffering_Error(t *testing.T) {
 
 	repo.On("Get", ctx, "off1").Return((*domain.ProductOffering)(nil), errors.New("not found"))
 
-	pub.On("PublishToQueue", ctx, "reply_queue", "corr-123", map[string]string{"error": "not found"}).Return(nil)
+	pub.On("PublishToQueue", ctx, "reply_queue", "corr-123", map[string]string{"error": "internal error", "code": "INTERNAL"}).Return(nil)
 
 	err := handler.HandleGetOffering(ctx, payload)
 	assert.NoError(t, err)
