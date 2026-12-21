@@ -29,5 +29,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs/board only; contract verified against topics.go, POCV handler, e2e Test1, pocv ARCHITECTURE.md. gap-002 otherwise untouched. Validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:53:37Z",
+    "verdict": "merge",
+    "notes": "Docs/board only. Read full diff; HandleOrderCreated (services/pocv rabbitmq_handler.go:149) matches the documented {sagaId, orderId} contract (drops empty sagaId or non-UUID orderId). merge-tree with origin/main clean; no go.work.sum or humanMergePaths; board validator clean (248 files). No tests needed."
   }
 }
