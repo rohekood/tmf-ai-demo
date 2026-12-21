@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -28,8 +29,9 @@ func NewSagaUseCase(repo ports.SagaRepository, cartClient ports.CartClient) port
 
 func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) error {
 	if sagaID != "" {
-		// Redelivery of a command whose saga was already created.
-		if dup, err := u.repo.Get(ctx, sagaID); err != nil || dup != nil {
+		// Redelivery of a command whose saga was already created, under its own
+		// id or as an alias (the saga may have become terminal since).
+		if dup, err := u.GetSaga(ctx, sagaID); err != nil || dup != nil {
 			return err
 		}
 	}
@@ -78,9 +80,12 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 	}
 
 	if err := u.repo.Create(ctx, saga, events); err != nil {
-		// A concurrent checkout may have won the cart's single active slot.
-		if active, lookupErr := u.repo.GetActiveByCartID(ctx, cartID); lookupErr == nil && active != nil {
-			return u.aliasToExisting(ctx, active, sagaID)
+		// Only a lost race for the cart's single active slot is folded into the
+		// running saga; any other failure is returned so the command is retried.
+		if errors.Is(err, domain.ErrActiveSagaExists) {
+			if active, lookupErr := u.repo.GetActiveByCartID(ctx, cartID); lookupErr == nil && active != nil {
+				return u.aliasToExisting(ctx, active, sagaID)
+			}
 		}
 		return err
 	}

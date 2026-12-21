@@ -1,46 +1,52 @@
 import type { SagaStatusResponse } from './types';
 import './ordering.css';
 
-type StepId = 'inventory' | 'payment' | 'order';
 type StepStatus = 'pending' | 'current' | 'completed' | 'failed';
 
-const STEPS: { id: StepId; label: string }[] = [
+const STEPS: { id: string; label: string }[] = [
     { id: 'inventory', label: 'Inventory' },
     { id: 'payment', label: 'Payment' },
     { id: 'order', label: 'Order Created' },
 ];
 
-const INVENTORY_COMPLETED_STATES = ['INVENTORY_RESERVED', 'PAYMENT_AUTHORIZED', 'PAYMENT_FAILED', 'COMPLETED'] as const;
-const PAYMENT_COMPLETED_STATES = ['PAYMENT_AUTHORIZED', 'COMPLETED'] as const;
+// Position of each step in the saga; INIT precedes every step.
+const STEP_INDEX: Record<SagaStatusResponse['currentStep'], number> = {
+    INIT: -1,
+    INVENTORY: 0,
+    PAYMENT: 1,
+    ORDER_CREATION: 2,
+};
 
-function getStepStatus(stepId: StepId, sagaStatus: SagaStatusResponse['status'] | undefined): StepStatus {
-    if (!sagaStatus) return 'pending';
+/**
+ * Progress comes from POCV's (status, currentStep): steps before currentStep are
+ * completed, currentStep is in progress, and the rest are pending. COMPLETED
+ * completes every step. FAILED and COMPENSATING mark currentStep as the step that
+ * failed (a declined payment leaves currentStep at PAYMENT through compensation).
+ */
+function getStepStatus(
+    index: number,
+    sagaStatus: SagaStatusResponse['status'] | undefined,
+    currentStep: SagaStatusResponse['currentStep'] | undefined,
+): StepStatus {
+    if (!sagaStatus || !currentStep) return 'pending';
+    if (sagaStatus === 'COMPLETED') return 'completed';
 
-    switch (stepId) {
-        case 'inventory':
-            if ((INVENTORY_COMPLETED_STATES as readonly string[]).includes(sagaStatus)) return 'completed';
-            if (sagaStatus === 'INVENTORY_FAILED') return 'failed';
-            return sagaStatus === 'STARTED' ? 'current' : 'pending';
-        case 'payment':
-            if ((PAYMENT_COMPLETED_STATES as readonly string[]).includes(sagaStatus)) return 'completed';
-            if (sagaStatus === 'PAYMENT_FAILED') return 'failed';
-            return sagaStatus === 'INVENTORY_RESERVED' ? 'current' : 'pending';
-        default:
-            if (sagaStatus === 'COMPLETED') return 'completed';
-            if (sagaStatus === 'FAILED') return 'failed';
-            return sagaStatus === 'PAYMENT_AUTHORIZED' ? 'current' : 'pending';
-    }
+    const at = STEP_INDEX[currentStep];
+    if (index < at) return 'completed';
+    if (index > at) return 'pending';
+    return sagaStatus === 'FAILED' || sagaStatus === 'COMPENSATING' ? 'failed' : 'current';
 }
 
 interface Props {
     sagaStatus?: SagaStatusResponse['status'];
+    currentStep?: SagaStatusResponse['currentStep'];
 }
 
-export default function OrderStepTracker({ sagaStatus }: Props) {
+export default function OrderStepTracker({ sagaStatus, currentStep }: Props) {
     return (
         <div className="step-tracker">
-            {STEPS.map((step) => {
-                const status = getStepStatus(step.id, sagaStatus);
+            {STEPS.map((step, index) => {
+                const status = getStepStatus(index, sagaStatus, currentStep);
                 return (
                     <div key={step.id} className="step">
                         <div

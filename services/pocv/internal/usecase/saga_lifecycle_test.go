@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"tmf/pkg/rabbitmq"
 
@@ -652,7 +653,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return existing, nil
 			},
 			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
-				return errors.New("unique violation")
+				return fmt.Errorf("insert: %w", domain.ErrActiveSagaExists)
 			},
 			createAlias: func(_ context.Context, _, s string) error { aliasTo = s; return nil },
 		}
@@ -661,6 +662,51 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 		}
 		if aliasTo != "existing-id" {
 			t.Errorf("aliased to %q, want existing-id", aliasTo)
+		}
+	})
+
+	t.Run("create fails for another reason while a saga is active: error returned, not aliased", func(t *testing.T) {
+		calls := 0
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) {
+				calls++
+				if calls == 1 {
+					return nil, nil
+				}
+				return existing, nil
+			},
+			create:      func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db down") },
+			createAlias: func(context.Context, string, string) error { t.Error("must not alias"); return nil },
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+			t.Error("expected error")
+		}
+	})
+
+	t.Run("create loses the race but the winner is gone again: error returned", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return domain.ErrActiveSagaExists },
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); !errors.Is(err, domain.ErrActiveSagaExists) {
+			t.Errorf("err = %v, want ErrActiveSagaExists", err)
+		}
+	})
+
+	t.Run("redelivered command whose id is an alias is a no-op", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			getByAlias: func(_ context.Context, a string) (*domain.SagaInstance, error) {
+				if a == "alias-id" {
+					return existing, nil
+				}
+				return nil, nil
+			},
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+				t.Error("must not create")
+				return nil
+			},
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "alias-id"); err != nil {
+			t.Errorf("StartSaga: %v", err)
 		}
 	})
 

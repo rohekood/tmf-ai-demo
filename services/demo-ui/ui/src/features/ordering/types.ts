@@ -85,10 +85,20 @@ export interface CheckoutRequest {
     };
 }
 
+/** Saga statuses and steps as POCV reports them (services/pocv/internal/core/domain/saga.go). */
+export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'COMPENSATING';
+export type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
+
+/**
+ * Body of GET /api/orders/saga/{sagaId}: the POCV saga instance. `status` is the
+ * lifecycle, `currentStep` the step the saga is at (or failed at). POCV does not
+ * report a failure reason. `orderId` is optional: POCV does not return one today, and
+ * OrderStatusPage redirects to the confirmation page only when it is present.
+ */
 export interface SagaStatusResponse {
     id: string;
     cartId: string;
-    status: 'STARTED' | 'INVENTORY_RESERVED' | 'INVENTORY_FAILED' | 'PAYMENT_AUTHORIZED' | 'PAYMENT_FAILED' | 'COMPLETED' | 'FAILED';
+    status: SagaStatus;
+    currentStep: SagaStep;
     orderId?: string;
-    errorReason?: string;
 }

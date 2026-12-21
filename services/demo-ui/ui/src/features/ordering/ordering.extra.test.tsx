@@ -140,7 +140,7 @@ describe('OrderStatusPage while refetching with data', () => {
     })
 
     it('does not show the full-page loader once data exists', () => {
-        vi.mocked(api.useSagaStatus).mockReturnValue({ data: { status: 'STARTED' }, isLoading: true, error: null } as never)
+        vi.mocked(api.useSagaStatus).mockReturnValue({ data: { status: 'IN_PROGRESS', currentStep: 'INVENTORY' }, isLoading: true, error: null } as never)
         render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
         expect(screen.getByText('Processing Order')).toBeInTheDocument()
     })
@@ -148,13 +148,13 @@ describe('OrderStatusPage while refetching with data', () => {
 
 describe('OrderStepTracker', () => {
     it('marks the order step by saga progress', () => {
-        const { rerender } = render(<OrderStepTracker sagaStatus="PAYMENT_AUTHORIZED" />)
+        const { rerender } = render(<OrderStepTracker sagaStatus="IN_PROGRESS" currentStep="ORDER_CREATION" />)
         expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'current')
-        rerender(<OrderStepTracker sagaStatus="COMPLETED" />)
+        rerender(<OrderStepTracker sagaStatus="COMPLETED" currentStep="ORDER_CREATION" />)
         expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'completed')
-        rerender(<OrderStepTracker sagaStatus="FAILED" />)
+        rerender(<OrderStepTracker sagaStatus="FAILED" currentStep="ORDER_CREATION" />)
         expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'failed')
-        rerender(<OrderStepTracker sagaStatus="STARTED" />)
+        rerender(<OrderStepTracker sagaStatus="IN_PROGRESS" currentStep="INVENTORY" />)
         expect(screen.getByTestId('step-order')).toHaveAttribute('data-status', 'pending')
     })
 })

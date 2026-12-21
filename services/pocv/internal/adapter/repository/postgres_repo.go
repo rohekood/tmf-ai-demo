@@ -3,9 +3,11 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"tmf/services/pocv/internal/core/domain"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -57,12 +59,29 @@ func (r *SagaRepository) GetActiveByCartID(ctx context.Context, cartID string) (
 	return toDomainSaga(&dao), nil
 }
 
+const (
+	pgUniqueViolation = "23505"
+	activeCartIndex   = "uq_saga_instances_active_cart"
+)
+
+// isActiveCartViolation reports whether err is the unique violation on the
+// cart's single active-saga slot (not any other unique constraint).
+func isActiveCartViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation && pgErr.ConstraintName == activeCartIndex
+}
+
+// Create stores the saga and its outbox events. It returns an error wrapping
+// domain.ErrActiveSagaExists when the cart already has an active saga.
 func (r *SagaRepository) Create(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 	dao := toDAOSaga(saga)
 	outbox := toDAOOutbox(events)
 
 	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(dao).Error; err != nil {
+			if isActiveCartViolation(err) {
+				return fmt.Errorf("%w: %w", domain.ErrActiveSagaExists, err)
+			}
 			return err
 		}
 		if len(outbox) > 0 {

@@ -57,7 +57,7 @@ describe('OrderStatusPage', () => {
 
     it('renders failure state when saga fails', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({
-            data: { status: 'FAILED', errorReason: 'Payment rejected' },
+            data: { status: 'FAILED', currentStep: 'PAYMENT' },
             isLoading: false,
         } as unknown as ReturnType<typeof api.useSagaStatus>);
 
@@ -70,9 +70,50 @@ describe('OrderStatusPage', () => {
         );
 
         expect(screen.getByText('Order processing failed')).toBeInTheDocument();
-        expect(screen.getByText('Payment rejected')).toBeInTheDocument();
+        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'failed');
+        expect(screen.getByText('FAILED')).toHaveClass('badge-danger');
         const modifyCartLink = screen.getByRole('link', { name: /Modify Cart/i });
         expect(modifyCartLink).toBeInTheDocument();
         expect(modifyCartLink).toHaveAttribute('href', '/order/cart');
+    });
+
+    function renderPage(result: object) {
+        vi.mocked(api.useSagaStatus).mockReturnValue(result as unknown as ReturnType<typeof api.useSagaStatus>);
+        render(
+            <MemoryRouter initialEntries={['/order/status/saga1']}>
+                <Routes>
+                    <Route path="/order/status/:sagaId" element={<OrderStatusPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+    }
+
+    it('shows a waiting state while the saga is not registered yet (404 retry window)', () => {
+        renderPage({ data: undefined, isLoading: true, error: null, failureReason: { response: { status: 404 } } });
+        expect(screen.getByText('Waiting for order to be registered')).toBeInTheDocument();
+        expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+        expect(screen.queryByText('Error fetching status.')).not.toBeInTheDocument();
+    });
+
+    it('keeps the plain loader for a first load that has not failed yet', () => {
+        renderPage({ data: undefined, isLoading: true, error: null, failureReason: null });
+        expect(screen.getByText('Loading...')).toBeInTheDocument();
+    });
+
+    it('keeps the plain loader while retrying a non-404 failure', () => {
+        renderPage({ data: undefined, isLoading: true, error: null, failureReason: { response: { status: 500 } } });
+        expect(screen.getByText('Loading...')).toBeInTheDocument();
+    });
+
+    it('shows the saga status as a badge and tracks progress', () => {
+        renderPage({ data: { status: 'IN_PROGRESS', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        expect(screen.getByText('IN_PROGRESS')).toHaveClass('badge-info');
+        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'current');
+    });
+
+    it('explains the rollback while COMPENSATING', () => {
+        renderPage({ data: { status: 'COMPENSATING', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        expect(screen.getByText('COMPENSATING')).toHaveClass('badge-warning');
+        expect(screen.getByText(/rolling back/i)).toBeInTheDocument();
     });
 });
