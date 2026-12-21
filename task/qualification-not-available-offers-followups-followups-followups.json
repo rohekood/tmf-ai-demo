@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-not-available-offers-followups-followups review",
   "description": "Non-blocking findings from the review of qualification-not-available-offers-followups-followups (PR #385, https://github.com/rohekood/tmf-ai-demo/pull/385).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -9,28 +9,55 @@
   ],
   "checklist": [
     {
-      "step": "Qualification matches offerings by literal category strings (Internet, Fiber) instead of category ids, which forces the catalog seed to put names in categoryIds next to the id: decide whether qualification and the UI filter should resolve category names to ids (or the catalog should expose a name lookup) and drop the literal-string workaround from scripts/seed/seed-catalog.sh",
-      "done": false
+      "step": "Qualification matches offerings by literal category strings (Internet, Fiber) instead of category ids, which forces the catalog seed to put names in categoryIds next to the id: decide whether qualification and the UI filter should resolve category names to ids (or the catalog should expose a name lookup) and drop the literal-string workaround from scripts/seed/seed-catalog.sh (decided: see decisions; implementation split into qualification-resolve-category-names-to-ids, so the seed workaround stays until that lands)",
+      "done": true
     },
     {
       "step": "scripts/seed/seed-catalog.sh lookup(): sleep between retries when rpc fails fast (unrouted publish while the catalog service has not declared its bindings), instead of busy-looping the management API until SEED_TIMEOUT",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/seed/seed-catalog.sh: create the reply queue with arguments {\"x-expires\": ...} so a killed seed (SIGKILL, or SIGTERM where the EXIT trap does not run) leaves no queue behind, and add trap on TERM and INT",
-      "done": false
+      "done": true
     },
     {
       "step": "Extend scripts/seed/seed-catalog.test.sh to cover the ensure/lookup/create logic against a stub management API (curl shim or tiny HTTP server), including the already-exists and create-failed paths; today only the opt-out and unreachable paths are tested",
-      "done": false
+      "done": true
     },
     {
       "step": "Note or guard concurrent catalog-seed runs (check-then-create can duplicate the offering if two seeds race); e.g. document it in the script header or take a lock via an exclusive queue",
-      "done": false
+      "done": true
     },
     {
       "step": "Pass MGMT_AUTH to the catalog-seed compose service from env (default guest:guest) so non-default RabbitMQ credentials in docker-compose do not need a script change",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:24:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the literal category-name matching by resolving names to ids inside services/qualification (and the UI filter sending names), using the catalog's existing query.catalog.category.list RPC with a short TTL cache, then calling query.catalog.offering.by_category with the id. Implementation is a follow-up task (qualification-resolve-category-names-to-ids), not done here.",
+      "rationale": "Rejected: a catalog-side name lookup or by-name by_category, because it needs product-catalog-management (and possibly pkg/rabbitmq), which PR #393 has open; keeping ids as the catalog's identity and translating at the consumer keeps the catalog contract unchanged. The seed's literal names in categoryIds must stay until the follow-up lands, so this PR only records the decision."
+    },
+    {
+      "timestamp": "2026-12-21T23:24:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrent seeds are documented in the script header, not guarded with a lock.",
+      "rationale": "A lock through RabbitMQ needs an exclusive queue owned by an AMQP connection, which the management HTTP API cannot hold; a non-exclusive lock queue would itself be check-then-create. The compose service is one-shot, so the race only appears for manual extra runs."
+    },
+    {
+      "timestamp": "2026-12-21T23:24:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Added shopt -s inherit_errexit to seed-catalog.sh.",
+      "rationale": "The new stub tests showed ensure/lookup failures inside $(...) (for example a non-array list reply) were swallowed because set -e is off in command substitutions; the script continued with an empty id."
+    },
+    {
+      "timestamp": "2026-12-21T23:24:55Z",
+      "recorded_by": "task-worker",
+      "decision": "TERM/INT traps call exit 143/130 so the EXIT cleanup runs; x-expires is 600000 ms.",
+      "rationale": "Bash defers a trap until its foreground child (a $(...) subshell) ends, bounded by one rpc wait; x-expires backs up SIGKILL. A shorter expiry risks deleting the queue during the 120 s readiness wait, which only counts idle consumers/gets (each rpc polls it), so 10 minutes is safe."
     }
   ]
 }

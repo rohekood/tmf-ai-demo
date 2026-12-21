@@ -12,9 +12,19 @@
 # Idempotent: every entity is looked up by exact name first and created only when missing.
 # Opt out with SEED_CATALOG=false (the compose service then exits 0 at once).
 #
+# Signals: TERM and INT delete the reply queue and exit 143/130 (after the request in flight
+# ends, at most one rpc wait); a SIGKILL is covered by the queue's x-expires.
+#
+# Concurrency: do not run two seeds against the same RabbitMQ at once. Each entity is looked
+# up and then created (check-then-create), so two racing runs can both miss and create a
+# duplicate. The compose `catalog-seed` service is one-shot and runs once per `up`; if you
+# start extra runs by hand (docker compose run catalog-seed), wait for the first to finish.
+#
 # Environment: MGMT_URL (default http://rabbitmq:15672), MGMT_AUTH (guest:guest),
 # SEED_TIMEOUT seconds to wait for the catalog service (default 120).
 set -euo pipefail
+# Command substitutions (ensure, lookup) must fail the script too, not swallow errors.
+shopt -s inherit_errexit
 
 if [ "${SEED_CATALOG:-true}" = "false" ]; then
   echo "seed-catalog: SEED_CATALOG=false, skipping"
@@ -34,10 +44,14 @@ log() { echo "seed-catalog: $*"; }
 
 cleanup() { api -X DELETE "$mgmt/api/queues/$vhost/$queue" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
+# EXIT does not run for an unhandled TERM/INT: exit explicitly (128+signal) so it does.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
-# Wait for the management API (RabbitMQ healthy) and create the reply queue.
+# Wait for the management API (RabbitMQ healthy) and create the reply queue. x-expires (10
+# minutes idle) removes it even when the seed is SIGKILLed and no trap can run.
 deadline=$((SECONDS + timeout))
-until api -X PUT "$mgmt/api/queues/$vhost/$queue" -d '{"durable":false,"auto_delete":false}' >/dev/null 2>&1; do
+until api -X PUT "$mgmt/api/queues/$vhost/$queue" -d '{"durable":false,"auto_delete":false,"arguments":{"x-expires":600000}}' >/dev/null 2>&1; do
   [ "$SECONDS" -lt "$deadline" ] || { echo "seed-catalog: RabbitMQ management API not reachable at $mgmt" >&2; exit 1; }
   sleep 2
 done
@@ -69,6 +83,8 @@ lookup() {
   local reply
   until reply="$(rpc "$1" '{}' 5)"; do
     [ "$SECONDS" -lt "$deadline" ] || { echo "seed-catalog: catalog service did not answer $1" >&2; return 1; }
+    # rpc fails fast on an unrouted publish (bindings not declared yet): do not spin on the API.
+    sleep 2
   done
   jq -r --arg n "$2" 'if type == "array" then (map(select(.name == $n)) | first | .id // empty) else error("unexpected reply: \(.)") end' <<<"$reply"
 }
