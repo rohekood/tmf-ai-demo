@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups review",
   "description": "Non-blocking findings from the review of PR #303 (task ui-009-skip-link-and-page-landmarks-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:22:49Z",
@@ -27,5 +26,12 @@
     "pr_number": 335,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/335",
     "pushed_at": "2026-12-21T13:22:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:28:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/335",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Contrast verified on the real dark backgrounds (#0b1120/#0f172a/#1e293b): #94a3b8 gives 7.34/6.96/5.71:1 (old #64748b 3.96/3.75/3.07). coverage-gate ui 100%, lint, lint:classes, build pass. Smoke at 769/900/1023/1024/1440 with local-auth dev server and 25 stubbed WS messages: axe 0 violations, skip link moves focus to main#main-content, landmarks aside/nav/header/main, feed gets a visible 2px focus ring, no horizontal overflow; feed 509/640/763/764px wide when stacked, 3 columns at 1440. One follow-up filed (detail pane unreachable at <=1024px)."
   }
 }
