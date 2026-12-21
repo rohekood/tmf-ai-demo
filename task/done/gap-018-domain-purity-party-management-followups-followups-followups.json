@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups review",
   "description": "Non-blocking findings from the review of PR #378 (https://github.com/rohekood/tmf-ai-demo/pull/378), task gap-018-domain-purity-party-management-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:35:27Z",
@@ -57,5 +56,12 @@
     "pr_number": 400,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/400",
     "pushed_at": "2026-12-21T23:35:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:39:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/400",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage, concurrency+migration tests x5 pass, gofmt/vet/golangci-lint/standalone modules clean. Non-blocking: cross-party opposite-order deadlock, residual oracle undocumented in notes, detection query untested (see followups task)."
   }
 }
