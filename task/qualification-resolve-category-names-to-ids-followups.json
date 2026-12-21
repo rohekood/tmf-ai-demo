@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:46:56Z",
@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Miss refresh interval is a 3s constant (missRefreshInterval), measured from the last successful fetch with the injected clock; empty lists and lists lacking the name are served from cache only within that window, known names for the full TTL.",
       "rationale": "Within the 2-5s range asked for. Rejected a separate lastAttempt timestamp: failed lists are already not cached and are shared via singleflight, so extra state was not worth it."
+    },
+    {
+      "timestamp": "2026-12-21T23:54:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Bound the detached list RPC with context.WithTimeout(context.WithoutCancel(ctx), listTimeout), created inside the singleflight function; listTimeout defaults to 5s and is injectable via the WithListTimeout option. The flight function re-checks the cache before refreshing.",
+      "rationale": "Review round 1. The timeout context is created inside the flight (not in resolve) so a returning leader caller does not cancel the RPC for the other waiters. Rejected a setter in export_test.go: a variadic option is simpler and keeps the constructor call sites unchanged. 5s matches outboxMarkTimeout, the other short RPC-style bound in qualification."
     }
   ],
   "git": {

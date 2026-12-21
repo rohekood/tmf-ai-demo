@@ -209,3 +209,72 @@ func TestCategoryResolvingCatalogClientConcurrency(t *testing.T) {
 		assert.EqualValues(t, 1, req.calls.Load())
 	})
 }
+
+// A caller that missed the cache before an earlier flight stored its result starts a second
+// flight; that flight must find the fresh list and skip the RPC. The scripted clock makes the
+// caller's first cache check see a stale list and the flight's re-check a fresh one.
+func TestCategoryResolvingCatalogClientSecondFlightHitsCache(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	script := []time.Time{t0} // the first refresh stamps fetchedAt = t0
+	clock := func() time.Time {
+		if len(script) == 0 {
+			return t0
+		}
+		now := script[0]
+		script = script[1:]
+		return now
+	}
+	next := new(stubCatalog)
+	next.On("GetOffersByCategory", mock.Anything, "id-fiber").Return([]domain.EligibleCategory{{ID: "o1"}}, nil)
+	req := &blockingRequester{started: make(chan struct{}, 8), release: make(chan struct{})}
+	close(req.release)
+	c := rpc.NewCategoryResolvingCatalogClient(next, req, time.Minute, clock)
+
+	_, err := c.GetOffersByCategory(ctx, "Fiber")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, req.calls.Load())
+
+	script = []time.Time{t0.Add(2 * time.Hour), t0} // stale on the first check, fresh in the flight
+	_, err = c.GetOffersByCategory(ctx, "Fiber")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, req.calls.Load())
+}
+
+// hangingRequester never answers: it returns only when the request context is done.
+type hangingRequester struct {
+	calls atomic.Int32
+	hang  atomic.Bool
+}
+
+func (h *hangingRequester) Request(ctx context.Context, _ string, _ any) ([]byte, error) {
+	h.calls.Add(1)
+	if h.hang.Load() {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return []byte(categoryListJSON), nil
+}
+
+func TestCategoryResolvingCatalogClientListTimeout(t *testing.T) {
+	ctx := context.Background()
+	offers := []domain.EligibleCategory{{ID: "o1"}}
+	clock := func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
+	next := new(stubCatalog)
+	next.On("GetOffersByCategory", mock.Anything, "id-fiber").Return(offers, nil)
+	req := &hangingRequester{}
+	req.hang.Store(true)
+	c := rpc.NewCategoryResolvingCatalogClient(next, req, time.Minute, clock, rpc.WithListTimeout(50*time.Millisecond))
+
+	// a caller with no deadline of its own is released when the detached RPC times out
+	_, err := c.GetOffersByCategory(ctx, "Fiber")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.EqualValues(t, 1, req.calls.Load())
+
+	// the key is free again: a later call starts a new flight and succeeds
+	req.hang.Store(false)
+	got, err := c.GetOffersByCategory(ctx, "Fiber")
+	require.NoError(t, err)
+	assert.Equal(t, offers, got)
+	assert.EqualValues(t, 2, req.calls.Load())
+}

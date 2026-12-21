@@ -17,6 +17,11 @@ import (
 // (an empty list, or a name the cached list lacks).
 const missRefreshInterval = 3 * time.Second
 
+// defaultListTimeout bounds the detached category list RPC: WithoutCancel drops the
+// caller's deadline and the RPC client has none of its own, so a lost reply would
+// otherwise keep the singleflight key busy forever.
+const defaultListTimeout = 5 * time.Second
+
 // CategoryResolvingCatalogClient decorates a CatalogClient so callers can pass a category
 // name (the qualification default "Fiber", a categoryFilter entry): the name is resolved to
 // the category id through query.catalog.category.list, and offerings are then queried by id
@@ -28,6 +33,8 @@ type CategoryResolvingCatalogClient struct {
 	ttl  time.Duration
 	now  func() time.Time
 
+	listTimeout time.Duration
+
 	flight singleflight.Group
 
 	mu        sync.Mutex
@@ -35,8 +42,20 @@ type CategoryResolvingCatalogClient struct {
 	fetchedAt time.Time
 }
 
-func NewCategoryResolvingCatalogClient(next ports.CatalogClient, rpc Requester, ttl time.Duration, now func() time.Time) *CategoryResolvingCatalogClient {
-	return &CategoryResolvingCatalogClient{next: next, rpc: rpc, ttl: ttl, now: now}
+// CategoryResolverOption customizes a CategoryResolvingCatalogClient.
+type CategoryResolverOption func(*CategoryResolvingCatalogClient)
+
+// WithListTimeout overrides the deadline of the category list RPC (default 5s).
+func WithListTimeout(d time.Duration) CategoryResolverOption {
+	return func(c *CategoryResolvingCatalogClient) { c.listTimeout = d }
+}
+
+func NewCategoryResolvingCatalogClient(next ports.CatalogClient, rpc Requester, ttl time.Duration, now func() time.Time, opts ...CategoryResolverOption) *CategoryResolvingCatalogClient {
+	c := &CategoryResolvingCatalogClient{next: next, rpc: rpc, ttl: ttl, now: now, listTimeout: defaultListTimeout}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 // GetOffersByCategory returns no offers (not an error) for a name no category carries, and
@@ -58,9 +77,19 @@ func (c *CategoryResolvingCatalogClient) resolve(ctx context.Context, name strin
 	}
 	// One list RPC is shared by every caller that misses at the same time. The RPC runs on
 	// a context detached from any single caller (so one caller's cancellation does not fail
-	// the others) and each caller stops waiting as soon as its own ctx is done.
-	listCtx := context.WithoutCancel(ctx)
-	ch := c.flight.DoChan("category.list", func() (any, error) { return nil, c.refresh(listCtx) })
+	// the others) but bounded by listTimeout so a lost reply cannot hold the key forever;
+	// each caller stops waiting as soon as its own ctx is done.
+	detached := context.WithoutCancel(ctx)
+	ch := c.flight.DoChan("category.list", func() (any, error) {
+		// A caller that missed the cache before an earlier flight stored its result can
+		// start a second flight after the key was released: re-check so it is a no-op.
+		if _, ok := c.cached(name); ok {
+			return nil, nil
+		}
+		listCtx, cancel := context.WithTimeout(detached, c.listTimeout)
+		defer cancel()
+		return nil, c.refresh(listCtx)
+	})
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
