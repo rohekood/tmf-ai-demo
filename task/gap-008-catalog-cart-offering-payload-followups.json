@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "go.work.sum grew by 577 lines in this PR (go work sync noise unrelated to the change); revert or land it separately.",
-      "done": false
-    },
-    {
       "step": "No test covers a mixed-currency or multiple recurring prices case (first recurring wins silently); decide and pin the behaviour, ideally when Pricing owns it.",
       "done": false
     }
