@@ -83,5 +83,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Range-diff vs round 1: first three commits identical; only the pr-decision commit and the HTML-fallback fix are new. New tests fail against the round 1 saveError.ts (HTML, 201-char, form-level HTML 502) and pass with the fix. Edge cases verified: whitespace-leading HTML, XML body, HTML in a JSON field (later field still tried), 201-char detail. Coverage gate 100%, yarn lint, lint:classes, build pass; board validator clean; no go.work.sum. Worker screenshot shows generic 'Failed to update customer.' alert for the HTML 502. Non-blocking: BFF err.Error() pass-through and CatalogEditForm wording remain in ui-003-form-save-errors-visible-followups; the saveError.ts doc comment line is long."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:17:28Z",
+    "verdict": "merge",
+    "notes": "Round 2. Read saveError.ts (empty, HTML-looking, >200 char fall back to generic). Trial-merged with origin/main 606e361 cleanly: coverage-gate ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff vs merge-base; no go.work.sum. Board validator clean."
   }
 }
