@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups review",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/338).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:45:31Z",
@@ -47,5 +46,12 @@
     "pr_number": 346,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/346",
     "pushed_at": "2026-12-21T13:47:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:49:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/346",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100%, lint/build/dist grep clean, merge state CLEAN. invalidateQueries refetches active queries only; listener is a single-slot setter fired once per timeout; logout does not re-arm the hold. One non-blocking follow-up filed."
   }
 }
