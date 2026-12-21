@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/346).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:57:28Z",
@@ -27,5 +26,12 @@
     "pr_number": 350,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/350",
     "pushed_at": "2026-12-21T13:57:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:00:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/350",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass; dist grep empty; new test fails on origin/main (1 failed, 11 passed) and passes on the PR. Render-phase noteAuthState is idempotent per state (StrictMode safe); logout clears timedOut without arming a hold, so #346 behaviour holds. Non-blocking findings tracked in the followups task."
   }
 }
