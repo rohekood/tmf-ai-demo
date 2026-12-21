@@ -36,5 +36,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shellcheck 0.10.0 clean on scripts/*.sh and scripts/seed/*.sh; check-dockerfile-go-version.test.sh passes. coverage-gate.sh go (shimmed to pkg) passes at 100% WITH TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal and TESTCONTAINERS_RYUK_DISABLED=true, on the PR script and on origin/main's script, so the '|| exit 1' change is neutral (the worker's pkg/rabbitmq failure was missing testcontainers env). Missing shellcheck: run-checks reports an uninstalled command as 'not run', not pass/fail, so not blocking; follow-up to install it in the devcontainer. Not a smoke-visible change. Needs human merge (.claude/ is a humanMergePaths entry)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:35:24Z",
+    "verdict": "merge",
+    "notes": "Read full diff. harness.json parses and the only change is the new blocking shellcheck check. shellcheck 0.10.0 -x on scripts/*.sh scripts/seed/*.sh clean; check-dockerfile-go-version.test.sh passes. coverage-gate '|| exit 1' change is behaviour-neutral. git merge-tree is clean against origin/main and against origin/chore/max-parallel-3 (PR #382, only changes maxParallel); #382 and main also merge cleanly, so the two harness.json PRs do not conflict. Board validator: 253 files, no violations. Follow-up task for devcontainer shellcheck install exists. Human merge required (humanMergePaths)."
   }
 }
