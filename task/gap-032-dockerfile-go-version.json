@@ -48,5 +48,11 @@
       "rationale": "go.work/go.mod say 1.26.2 and the devcontainer has 1.26.3, so the 1.27.x tag was the outlier; bumping the modules would touch the shared go.work for no benefit. Dependabot's docker ecosystem would re-bump the golang tag (it was the source of 1.27.x), so it is ignored there and the ARG is a single edit point guarded by the script. Rejected: bumping go.work to 1.27 (not what dev uses); pinning to 1.26.3 (go.work says 1.26.2, the check compares to it). Not done: wiring the script into CI/.claude/harness.json checks, both humanMergePaths; the existing ci-modules-standalone-guard task is the place for that."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version",
+    "pr_number": 355,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/355",
+    "pushed_at": "2026-12-21T14:07:03Z"
+  }
 }
