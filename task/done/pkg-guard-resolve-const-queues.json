@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Range-assign now marked as a write; exported vars never resolved. Probes on PR head merged with origin/main: package var written via range assign, via closure, via init() in another file, via multi-value return q, err = f(), all flagged dynamic; unwritten unexported var and const resolve. Local shadows (range :=, if-init, switch-init, type-switch-init, func param, closure param) are all flagged dynamic (Obj resolution). The worker's ':= range resolves as literal' claim is true only of the fixture's package-level defineQ used outside the loop; the fixture does not call the consumer inside a := range loop, so shadowing by range-define was verified by my probe, not by the committed test (follow-up). go test -race ./rabbitmq/ passes, pkg coverage 100%, gofmt/vet/golangci-lint clean, no go.work.sum in diff, board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:10:46Z",
+    "verdict": "merge",
+    "notes": "Read resolve/markAssigned/refersToPackageLevel code and fixture. Trial-merged PR head with current origin/main in a throwaway worktree: go test -race ./rabbitmq/ passes, pkg go test -cover 100.0%. Diff is only the guard test plus task files; no go.work.sum. Board validator clean."
   }
 }
