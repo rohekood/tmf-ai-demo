@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
+
 	"tmf/pkg/rabbitmq"
 	"tmf/services/demo-ui/bff/internal/auth"
 	"tmf/services/demo-ui/bff/internal/config"
@@ -43,10 +45,10 @@ func (m *mockConsumer) Close() error {
 // and restores the originals when the test ends.
 func stubDeps(t *testing.T) {
 	t.Helper()
-	oc, ocons, ov, od, ol, osd, of := newClientFunc, newConsumerFunc, newAuthValidatorFunc, startDebugConsumerFunc, listenAndServeFunc, shutdownFunc, fatalf
+	oc, ocons, ov, od, ol, osd, of, odl := newClientFunc, newConsumerFunc, newAuthValidatorFunc, startDebugConsumerFunc, listenAndServeFunc, shutdownFunc, fatalf, debugLostFunc
 	t.Cleanup(func() {
 		newClientFunc, newConsumerFunc, newAuthValidatorFunc = oc, ocons, ov
-		startDebugConsumerFunc, listenAndServeFunc, shutdownFunc, fatalf = od, ol, osd, of
+		startDebugConsumerFunc, listenAndServeFunc, shutdownFunc, fatalf, debugLostFunc = od, ol, osd, of, odl
 	})
 	t.Setenv("PORT", "0") // use random port
 	t.Setenv("AUTH_ISSUER_MODE", "")
@@ -54,8 +56,8 @@ func stubDeps(t *testing.T) {
 		// A client with a nil RPCClient: it would panic if used, but run() does not use it.
 		return &bffrmq.Client{}, nil
 	}
-	newConsumerFunc = func(url, exchange, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
-		return &mockConsumer{}, nil
+	newConsumerFunc = func(url, exchange, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
+		return &mockConsumer{}, make(chan *amqp.Error), nil
 	}
 	newAuthValidatorFunc = func(_ *config.Config) (auth.TokenValidator, error) {
 		return &mockTokenValidator{}, nil
@@ -152,7 +154,9 @@ func TestRun_FailurePaths(t *testing.T) {
 			newAuthValidatorFunc = func(*config.Config) (auth.TokenValidator, error) { return nil, boom }
 		}, "failed to initialize auth validator"},
 		{"consumer", func() {
-			newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) { return nil, boom }
+			newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
+				return nil, nil, boom
+			}
 		}, "failed to create event consumer"},
 	}
 	for _, tc := range cases {
@@ -241,4 +245,65 @@ func TestNewAuthValidator(t *testing.T) {
 	if _, err := newAuthValidator(&config.Config{AuthIssuerMode: config.IssuerModeLocal, AuthIssuerURL: "http://issuer:9000/", Auth0Audience: "aud"}); err != nil {
 		t.Fatalf("local validator: %v", err)
 	}
+}
+
+func TestRun_EventConsumerLoss_ExitsWithReason(t *testing.T) {
+	stubDeps(t)
+	lost := make(chan *amqp.Error, 1)
+	newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
+		return &mockConsumer{}, lost, nil
+	}
+	listenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
+	lost <- &amqp.Error{Code: amqp.ConnectionForced, Reason: "CONNECTION_FORCED - broker shutdown"}
+	select {
+	case err := <-runAsync():
+		if err == nil || !strings.Contains(err.Error(), "events consumer") || !strings.Contains(err.Error(), "CONNECTION_FORCED - broker shutdown") {
+			t.Fatalf("run() = %v, want the events consumer loss with its reason", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not exit on event consumer loss")
+	}
+}
+
+func TestRun_EventConsumerClosedWithoutReason(t *testing.T) {
+	stubDeps(t)
+	lost := make(chan *amqp.Error)
+	close(lost)
+	newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
+		return &mockConsumer{}, lost, nil
+	}
+	listenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
+	select {
+	case err := <-runAsync():
+		if err == nil || !strings.Contains(err.Error(), "without a reason") {
+			t.Fatalf("run() = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not exit")
+	}
+}
+
+func TestRun_DebugConsumerLoss_Exits(t *testing.T) {
+	stubDeps(t)
+	listenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
+	dropped := errors.New("debug consumer: broker closed the channel: Exception (320) Reason: \"CONNECTION_FORCED\"")
+	debugLostFunc = func(*bffrmq.DebugConsumer) <-chan error {
+		c := make(chan error, 1)
+		c <- dropped
+		return c
+	}
+	select {
+	case err := <-runAsync():
+		if !errors.Is(err, dropped) {
+			t.Fatalf("run() = %v, want %v", err, dropped)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not exit on debug consumer loss")
+	}
+}
+
+func runAsync() <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	return done
 }

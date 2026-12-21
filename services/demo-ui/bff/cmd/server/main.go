@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+
 	rabbitmqpkg "tmf/pkg/rabbitmq"
 	"tmf/services/demo-ui/bff/internal/auth"
 	"tmf/services/demo-ui/bff/internal/config"
@@ -20,15 +24,48 @@ import (
 )
 
 var (
-	newClientFunc   = rabbitmq.NewClient
-	newConsumerFunc = func(url, exchange, queue string, opts ...rabbitmqpkg.ConsumerOption) (rabbitmqpkg.Consumer, error) {
-		return rabbitmqpkg.NewConsumer(url, exchange, queue, append(opts, rabbitmqpkg.WithMessageTimeout(30*time.Second))...)
-	}
+	newClientFunc          = rabbitmq.NewClient
+	newConsumerFunc        = newEventConsumer
 	listenAndServeFunc     = func(srv *http.Server) error { return srv.ListenAndServe() }
 	shutdownFunc           = func(srv *http.Server, ctx context.Context) error { return srv.Shutdown(ctx) }
 	newAuthValidatorFunc   = newAuthValidator
+	debugLostFunc          = func(dc *rabbitmq.DebugConsumer) <-chan error { return dc.Lost() }
 	startDebugConsumerFunc = func(dc *rabbitmq.DebugConsumer, exchange string) error { return dc.StartSubscribing(exchange) }
 )
+
+// connConsumer is a consumer that owns its dedicated AMQP connection: Close
+// releases both.
+type connConsumer struct {
+	rabbitmqpkg.Consumer
+	conn *amqp.Connection
+}
+
+func (c *connConsumer) Close() error {
+	err := c.Consumer.Close()
+	if cerr := c.conn.Close(); err == nil && !errors.Is(cerr, amqp.ErrClosed) {
+		err = cerr
+	}
+	return err
+}
+
+// newEventConsumer opens a dedicated connection for the events consumer so a
+// broker drop can be observed: the shared consumer's delivery loop ends
+// silently when the broker closes the connection, and the BFF does not retry.
+// The returned channel receives the connection's close error (nil when the
+// connection is closed by Close) so run() can exit and let the orchestrator
+// restart the pod.
+func newEventConsumer(url, exchange, queue string, opts ...rabbitmqpkg.ConsumerOption) (rabbitmqpkg.Consumer, <-chan *amqp.Error, error) {
+	conn, err := amqp.Dial(url)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := rabbitmqpkg.NewConsumerWithConnection(conn, exchange, queue, append(opts, rabbitmqpkg.WithMessageTimeout(30*time.Second))...)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	return &connConsumer{Consumer: c, conn: conn}, conn.NotifyClose(make(chan *amqp.Error, 1)), nil
+}
 
 // newAuthValidator builds the JWT validator for the configured issuer: Auth0 by
 // default, the dev-only local issuer when AUTH_ISSUER_MODE=local.
@@ -85,10 +122,11 @@ func run() error {
 	eventHub := events.NewHub()
 
 	// 4c. Start RabbitMQ Consumer for Events
-	eventConsumer, err := newConsumerFunc(cfg.RabbitMQURL, "catalog_events", "q.bff.events")
+	eventConsumer, eventLost, err := newConsumerFunc(cfg.RabbitMQURL, "catalog_events", "q.bff.events")
 	if err != nil {
 		return fmt.Errorf("failed to create event consumer: %w", err)
 	}
+	defer func() { _ = eventConsumer.Close() }()
 	go eventHub.StartConsumer(eventConsumer)
 
 	// 5. Set broadcaster on RPC client for debug reply forwarding
@@ -98,7 +136,7 @@ func run() error {
 	debugConsumer := rabbitmq.NewDebugConsumer(rpcClient, hub)
 	// Read the seam before spawning: a goroutine must not race with a test
 	// restoring the package variable.
-	startDebugConsumer := startDebugConsumerFunc
+	startDebugConsumer, debugLost := startDebugConsumerFunc, debugLostFunc(debugConsumer)
 	go func() {
 		if err := startDebugConsumer(debugConsumer, "tmf.events"); err != nil {
 			log.Printf("Failed to start debug subscriber: %v", err)
@@ -166,8 +204,21 @@ func run() error {
 		}
 	}()
 
-	// Listen for the interrupt signal.
-	<-ctx.Done()
+	// Wait for the interrupt signal or for the broker to drop one of the
+	// consumers. There is no in-process reconnect for them (the RPC client
+	// reconnects itself), so a loss exits non-zero: the orchestrator restarts the
+	// pod, which re-establishes every subscription, and the /ws clients reconnect.
+	var brokerLost error
+	select {
+	case <-ctx.Done():
+	case e := <-eventLost:
+		brokerLost = brokerLoss("events consumer", e)
+	case err := <-debugLost:
+		brokerLost = err
+	}
+	if brokerLost != nil {
+		slog.Error("broker connection lost, exiting so the orchestrator restarts the BFF", "error", brokerLost)
+	}
 
 	// Restore default behavior on the interrupt signal and notify user of shutdown.
 	stop()
@@ -186,5 +237,14 @@ func run() error {
 	}
 
 	log.Println("Server exiting")
-	return nil
+	return brokerLost
+}
+
+// brokerLoss names what was lost and the amqp NotifyClose reason (nil when the
+// notify channel was closed without one).
+func brokerLoss(what string, reason *amqp.Error) error {
+	if reason == nil {
+		return fmt.Errorf("%s: broker connection closed without a reason", what)
+	}
+	return fmt.Errorf("%s: broker connection lost: %w", what, reason)
 }
