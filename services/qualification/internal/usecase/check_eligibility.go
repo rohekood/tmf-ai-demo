@@ -191,6 +191,11 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 	sessionID := cmd.SessionID
 	if sessionID == "" {
 		sessionID = deriveSessionID(cmd.CorrelationID)
+		if cmd.CorrelationID == "" {
+			// Nothing stable to derive from: a redelivery of this command will create
+			// a second session and event (see docs/design/02_qualification_flow.md).
+			logger.Warn("Command has neither sessionId nor correlationId; a redelivery will duplicate the session and event", "sessionId", sessionID)
+		}
 	}
 	session := &domain.QualificationSession{
 		ID:              sessionID,

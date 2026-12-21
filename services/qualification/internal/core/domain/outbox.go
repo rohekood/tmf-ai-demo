@@ -26,5 +26,8 @@ type OutboxEvent struct {
 	Payload    json.RawMessage
 	Headers    json.RawMessage
 	Status     string
+	// ClaimToken identifies the worker claim that loaded the event (empty when
+	// the event is new); the worker only marks or releases a row it still holds.
+	ClaimToken string
 	CreatedAt  time.Time
 }
