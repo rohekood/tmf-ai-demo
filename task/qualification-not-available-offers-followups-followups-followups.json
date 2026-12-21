@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from qualification-not-available-offers-followups-followups review",
+  "description": "Non-blocking findings from the review of qualification-not-available-offers-followups-followups (PR #385, https://github.com/rohekood/tmf-ai-demo/pull/385).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/qualification",
+  "depends_on": [
+    "qualification-not-available-offers-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Qualification matches offerings by literal category strings (Internet, Fiber) instead of category ids, which forces the catalog seed to put names in categoryIds next to the id: decide whether qualification and the UI filter should resolve category names to ids (or the catalog should expose a name lookup) and drop the literal-string workaround from scripts/seed/seed-catalog.sh",
+      "done": false
+    },
+    {
+      "step": "scripts/seed/seed-catalog.sh lookup(): sleep between retries when rpc fails fast (unrouted publish while the catalog service has not declared its bindings), instead of busy-looping the management API until SEED_TIMEOUT",
+      "done": false
+    },
+    {
+      "step": "scripts/seed/seed-catalog.sh: create the reply queue with arguments {\"x-expires\": ...} so a killed seed (SIGKILL, or SIGTERM where the EXIT trap does not run) leaves no queue behind, and add trap on TERM and INT",
+      "done": false
+    },
+    {
+      "step": "Extend scripts/seed/seed-catalog.test.sh to cover the ensure/lookup/create logic against a stub management API (curl shim or tiny HTTP server), including the already-exists and create-failed paths; today only the opt-out and unreachable paths are tested",
+      "done": false
+    },
+    {
+      "step": "Note or guard concurrent catalog-seed runs (check-then-create can duplicate the offering if two seeds race); e.g. document it in the script header or take a lock via an exclusive queue",
+      "done": false
+    },
+    {
+      "step": "Pass MGMT_AUTH to the catalog-seed compose service from env (default guest:guest) so non-default RabbitMQ credentials in docker-compose do not need a script change",
+      "done": false
+    }
+  ]
+}

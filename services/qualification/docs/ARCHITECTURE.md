@@ -279,12 +279,18 @@ to `Unqualified` (session-level reason `No offering could be ordered at this add
 their constraints are still persisted, so the UI can explain each one; the cart and any other
 consumer can rely on the session status alone instead of re-scanning the offers.
 
-**Catalog seeding requirement.** Nothing seeds the catalog: the product-catalog migrations,
-`scripts/db-init.sql`, the compose stack and the `tmf-gitops` dev environment all start with an
-empty `product_offerings` table. Against an empty catalog every address is `Unqualified` (the
-demo shows "Service Not Available"), so a demo or environment must first create at least one
-sellable, `Active` offering in the requested category (for example `Internet`) with a price, via
-`cmd.catalog.offering.create` (or the catalog UI/API). The e2e suite seeds one with
+**Catalog seeding requirement.** The product-catalog migrations and `scripts/db-init.sql` start
+with an empty `product_offerings` table, and against an empty catalog every address is
+`Unqualified` (the demo shows "Service Not Available"), so an environment must hold at least one
+sellable, `Active`, priced offering in the requested category (for example `Internet`).
+The docker compose stack seeds one: the one-shot `catalog-seed` service
+(`scripts/seed/seed-catalog.sh`) creates the `Internet` category, a specification and the offering
+`Fiber Internet 1000` through the catalog RPC commands (`cmd.catalog.category.create`,
+`cmd.catalog.specification.create`, `cmd.catalog.offering.create`), so the domain rules and outbox
+events run. Qualification matches offerings by the literal category string, so the offering lists
+`Internet` and `Fiber` (the default category) next to the category id. The seed is idempotent
+(lookup by name first) and opt-out with `SEED_CATALOG=false`. The `tmf-gitops` dev environment is
+not seeded yet (tracked on that repository's board). The e2e suite seeds its own offering with
 `seedProductOffering` before every qualification.
 
 Offers of an `Unqualified` session keep their (best-effort) price. The session-level
