@@ -19,14 +19,17 @@ func NewCustomerRepository(db *gorm.DB) *CustomerRepository {
 
 func (r *CustomerRepository) CreateCustomer(ctx context.Context, c *domain.Customer) error {
 	tx := GetTx(ctx, r.db)
-	if err := tx.Create(c).Error; err != nil {
+	m := customerToModel(*c)
+	if err := tx.Create(&m).Error; err != nil {
 		return fmt.Errorf("failed to create customer: %w", err)
 	}
+	// Hand back generated ids and timestamps, as the caller's value used to receive them.
+	*c = m.toDomain()
 	return nil
 }
 
 func (r *CustomerRepository) GetCustomer(ctx context.Context, id string) (*domain.Customer, error) {
-	var customer domain.Customer
+	var m customerModel
 	// GetTx isn't strictly necessary for reads but good for consistency if reading your own writes within tx
 	err := GetTx(ctx, r.db).
 		Preload("Accounts").
@@ -38,7 +41,7 @@ func (r *CustomerRepository) GetCustomer(ctx context.Context, id string) (*domai
 		Preload("PaymentMethods").
 		Preload("MarketSegments").
 		Preload("CustomerInteractions").
-		First(&customer, "id = ?", id).Error
+		First(&m, "id = ?", id).Error
 
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -47,90 +50,75 @@ func (r *CustomerRepository) GetCustomer(ctx context.Context, id string) (*domai
 		return nil, fmt.Errorf("failed to get customer: %w", err)
 	}
 
+	customer := m.toDomain()
 	return &customer, nil
+}
+
+// replaceAssociation replaces all rows of one customer sub-resource with the domain values in v.
+func replaceAssociation[D, M any](tx *gorm.DB, id string, v any, assoc, label string, toModel func(D) M) error {
+	items, ok := v.([]D)
+	if !ok {
+		return fmt.Errorf("invalid %s update: unexpected type %T", label, v)
+	}
+	if err := tx.Delete(new(M), "customer_id = ?", id).Error; err != nil {
+		return fmt.Errorf("failed to delete old %s: %w", label, err)
+	}
+	if err := tx.Model(&customerModel{ID: id}).Association(assoc).Replace(mapSlice(items, toModel)); err != nil {
+		return fmt.Errorf("failed to replace %s: %w", label, err)
+	}
+	return nil
+}
+
+type associationPatch struct {
+	key   string
+	apply func(tx *gorm.DB, id string, v any) error
+}
+
+// associationPatches lists the PatchCustomer update keys handled as sub-resource replacements, in
+// the order they are applied.
+var associationPatches = []associationPatch{
+	{"privacy_consents", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "PrivacyConsents", "privacy consents", privacyConsentToModel)
+	}},
+	{"accounts", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "Accounts", "accounts", accountToModel)
+	}},
+	{"credit_profiles", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "CreditProfiles", "credit profiles", creditProfileToModel)
+	}},
+	{"contact_mediums", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "ContactMediums", "contact mediums", contactMediumToModel)
+	}},
+	{"characteristics", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "Characteristics", "characteristics", characteristicToModel)
+	}},
+	{"related_parties", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "RelatedParties", "related parties", relatedPartyToModel)
+	}},
+	{"payment_methods", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "PaymentMethods", "payment methods", paymentMethodToModel)
+	}},
+	{"market_segments", func(tx *gorm.DB, id string, v any) error {
+		return replaceAssociation(tx, id, v, "MarketSegments", "market segments", marketSegmentToModel)
+	}},
 }
 
 func (r *CustomerRepository) PatchCustomer(ctx context.Context, id string, updates map[string]any) error {
 	tx := GetTx(ctx, r.db)
 
 	// Handle associations separately
-
-	if privacy, ok := updates["privacy_consents"]; ok {
-		if err := tx.Delete(&domain.PrivacyConsent{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old privacy consents: %w", err)
+	for _, p := range associationPatches {
+		if v, ok := updates[p.key]; ok {
+			if err := p.apply(tx, id, v); err != nil {
+				return err
+			}
+			delete(updates, p.key)
 		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("PrivacyConsents").Replace(privacy); err != nil {
-			return fmt.Errorf("failed to replace privacy consents: %w", err)
-		}
-		delete(updates, "privacy_consents")
-	}
-	if accounts, ok := updates["accounts"]; ok {
-		if err := tx.Delete(&domain.CustomerAccount{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old accounts: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("Accounts").Replace(accounts); err != nil {
-			return fmt.Errorf("failed to replace accounts: %w", err)
-		}
-		delete(updates, "accounts")
-	}
-	if creditProfiles, ok := updates["credit_profiles"]; ok {
-		if err := tx.Delete(&domain.CreditProfile{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old credit profiles: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("CreditProfiles").Replace(creditProfiles); err != nil {
-			return fmt.Errorf("failed to replace credit profiles: %w", err)
-		}
-		delete(updates, "credit_profiles")
-	}
-	if contacts, ok := updates["contact_mediums"]; ok {
-		if err := tx.Delete(&domain.ContactMedium{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old contact mediums: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("ContactMediums").Replace(contacts); err != nil {
-			return fmt.Errorf("failed to replace contact mediums: %w", err)
-		}
-		delete(updates, "contact_mediums")
-	}
-	if chars, ok := updates["characteristics"]; ok {
-		if err := tx.Delete(&domain.CustomerCharacteristic{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old characteristics: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("Characteristics").Replace(chars); err != nil {
-			return fmt.Errorf("failed to replace characteristics: %w", err)
-		}
-		delete(updates, "characteristics")
-	}
-	if related, ok := updates["related_parties"]; ok {
-		if err := tx.Delete(&domain.RelatedParty{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old related parties: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("RelatedParties").Replace(related); err != nil {
-			return fmt.Errorf("failed to replace related parties: %w", err)
-		}
-		delete(updates, "related_parties")
-	}
-	if payments, ok := updates["payment_methods"]; ok {
-		if err := tx.Delete(&domain.PaymentMethod{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old payment methods: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("PaymentMethods").Replace(payments); err != nil {
-			return fmt.Errorf("failed to replace payment methods: %w", err)
-		}
-		delete(updates, "payment_methods")
-	}
-	if segments, ok := updates["market_segments"]; ok {
-		if err := tx.Delete(&domain.MarketSegment{}, "customer_id = ?", id).Error; err != nil {
-			return fmt.Errorf("failed to delete old market segments: %w", err)
-		}
-		if err := tx.Model(&domain.Customer{ID: id}).Association("MarketSegments").Replace(segments); err != nil {
-			return fmt.Errorf("failed to replace market segments: %w", err)
-		}
-		delete(updates, "market_segments")
 	}
 
 	// Update scalar fields if any remain
 	if len(updates) > 0 {
-		result := tx.Model(&domain.Customer{}).Where("id = ?", id).Updates(updates)
+		result := tx.Model(&customerModel{}).Where("id = ?", id).Updates(updates)
 		if result.Error != nil {
 			return fmt.Errorf("failed to patch customer: %w", result.Error)
 		}
@@ -143,7 +131,7 @@ func (r *CustomerRepository) PatchCustomer(ctx context.Context, id string, updat
 
 func (r *CustomerRepository) DeleteCustomer(ctx context.Context, id string) error {
 	tx := GetTx(ctx, r.db)
-	result := tx.Delete(&domain.Customer{}, "id = ?", id)
+	result := tx.Delete(&customerModel{}, "id = ?", id)
 	if result.Error != nil {
 		return fmt.Errorf("failed to delete customer: %w", result.Error)
 	}
@@ -154,7 +142,7 @@ func (r *CustomerRepository) DeleteCustomer(ctx context.Context, id string) erro
 }
 
 func (r *CustomerRepository) SearchCustomers(ctx context.Context, criteria map[string]any) ([]domain.Customer, error) {
-	var customers []domain.Customer
+	var models []customerModel
 	query := r.db.WithContext(ctx).Preload("Accounts")
 
 	for key, value := range criteria {
@@ -177,14 +165,16 @@ func (r *CustomerRepository) SearchCustomers(ctx context.Context, criteria map[s
 		}
 	}
 
-	err := query.Find(&customers).Error
-	return customers, err
+	err := query.Find(&models).Error
+	return mapSlice(models, customerModel.toDomain), err
 }
 
 func (r *CustomerRepository) AddInteraction(ctx context.Context, interaction *domain.CustomerInteraction) error {
 	tx := GetTx(ctx, r.db)
-	if err := tx.Create(interaction).Error; err != nil {
+	m := interactionToModel(*interaction)
+	if err := tx.Create(&m).Error; err != nil {
 		return fmt.Errorf("failed to add interaction: %w", err)
 	}
+	*interaction = m.toDomain()
 	return nil
 }

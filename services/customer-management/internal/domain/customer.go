@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"time"
-
-	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 type contextKey string
@@ -24,29 +21,25 @@ const (
 
 // Customer represents a party playing a customer role.
 type Customer struct {
-	ID                   string                   `gorm:"primaryKey" json:"id"`
+	ID                   string                   `json:"id"`
 	Name                 string                   `json:"name"` // Display name
-	Status               CustomerStatus           `gorm:"not null" json:"status"`
+	Status               CustomerStatus           `json:"status"`
 	StatusReason         string                   `json:"statusReason,omitempty"`
 	ValidForStart        time.Time                `json:"validForStart"`
 	ValidForEnd          *time.Time               `json:"validForEnd,omitempty"`
-	PartyID              string                   `gorm:"not null;index" json:"partyId"`
+	PartyID              string                   `json:"partyId"`
 	PartyType            string                   `json:"partyType"` // Individual or Organization
 	CreatedAt            time.Time                `json:"createdAt"`
 	UpdatedAt            time.Time                `json:"updatedAt"`
-	Accounts             []CustomerAccount        `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"accounts,omitempty"`
-	CreditProfiles       []CreditProfile          `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"creditProfiles,omitempty"`
-	ContactMediums       []ContactMedium          `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"contactMediums,omitempty"`
-	Characteristics      []CustomerCharacteristic `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"characteristics,omitempty"`
-	PrivacyConsents      []PrivacyConsent         `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"privacyConsents,omitempty"`
-	RelatedParties       []RelatedParty           `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"relatedParties,omitempty"`
-	PaymentMethods       []PaymentMethod          `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"paymentMethods,omitempty"`
-	MarketSegments       []MarketSegment          `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"marketSegments,omitempty"`
-	CustomerInteractions []CustomerInteraction    `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"customerInteractions,omitempty"`
-}
-
-func (Customer) TableName() string {
-	return "customers"
+	Accounts             []CustomerAccount        `json:"accounts,omitempty"`
+	CreditProfiles       []CreditProfile          `json:"creditProfiles,omitempty"`
+	ContactMediums       []ContactMedium          `json:"contactMediums,omitempty"`
+	Characteristics      []CustomerCharacteristic `json:"characteristics,omitempty"`
+	PrivacyConsents      []PrivacyConsent         `json:"privacyConsents,omitempty"`
+	RelatedParties       []RelatedParty           `json:"relatedParties,omitempty"`
+	PaymentMethods       []PaymentMethod          `json:"paymentMethods,omitempty"`
+	MarketSegments       []MarketSegment          `json:"marketSegments,omitempty"`
+	CustomerInteractions []CustomerInteraction    `json:"customerInteractions,omitempty"`
 }
 
 // IsActive checks if the customer is active at the given time.
@@ -65,8 +58,8 @@ func (c *Customer) IsActive(t time.Time) bool {
 
 // CustomerAccount represents a billing or financial relationship.
 type CustomerAccount struct {
-	ID            string    `gorm:"primaryKey" json:"id"`
-	CustomerID    string    `gorm:"not null;index" json:"customerId"`
+	ID            string    `json:"id"`
+	CustomerID    string    `json:"customerId"`
 	Name          string    `json:"name"`
 	AccountStatus string    `json:"accountStatus"`
 	AccountType   string    `json:"accountType"`
@@ -76,21 +69,10 @@ type CustomerAccount struct {
 	BillingCycle  string    `json:"billingCycle"`
 }
 
-func (CustomerAccount) TableName() string {
-	return "customer_accounts"
-}
-
-func (c *CustomerAccount) BeforeCreate(tx *gorm.DB) error {
-	if c.ID == "" {
-		c.ID = uuid.New().String()
-	}
-	return nil
-}
-
 // CreditProfile provides information regarding the customer's creditworthiness.
 type CreditProfile struct {
-	ID                string     `gorm:"primaryKey" json:"id"`
-	CustomerID        string     `gorm:"not null;index" json:"customerId"`
+	ID                string     `json:"id"`
+	CustomerID        string     `json:"customerId"`
 	CreditProfileDate time.Time  `json:"creditProfileDate"`
 	CreditRiskScore   int        `json:"creditRiskScore"`
 	CreditScore       int        `json:"creditScore"`
@@ -100,21 +82,10 @@ type CreditProfile struct {
 	UpdatedAt         time.Time  `json:"updatedAt"`
 }
 
-func (CreditProfile) TableName() string {
-	return "credit_profiles"
-}
-
-func (c *CreditProfile) BeforeCreate(tx *gorm.DB) error {
-	if c.ID == "" {
-		c.ID = uuid.New().String()
-	}
-	return nil
-}
-
 // ContactMedium represents customer-specific contact information.
 type ContactMedium struct {
-	ID              string     `gorm:"primaryKey" json:"id"`
-	CustomerID      string     `gorm:"not null;index" json:"customerId"`
+	ID              string     `json:"id"`
+	CustomerID      string     `json:"customerId"`
 	MediumType      string     `json:"mediumType"` // e.g., Email, Phone
 	Preferred       bool       `json:"preferred"`
 	Value           string     `json:"value"`
@@ -130,21 +101,10 @@ type ContactMedium struct {
 	UpdatedAt       time.Time  `json:"updatedAt"`
 }
 
-func (ContactMedium) TableName() string {
-	return "contact_mediums"
-}
-
-func (c *ContactMedium) BeforeCreate(tx *gorm.DB) error {
-	if c.ID == "" {
-		c.ID = uuid.New().String()
-	}
-	return nil
-}
-
 // CustomerCharacteristic represents a dynamic attribute of a customer.
 type CustomerCharacteristic struct {
-	ID         string    `gorm:"primaryKey" json:"id"`
-	CustomerID string    `gorm:"not null;index" json:"customerId"`
+	ID         string    `json:"id"`
+	CustomerID string    `json:"customerId"`
 	Name       string    `json:"name"`
 	Value      string    `json:"value"`
 	ValueType  string    `json:"valueType,omitempty"`
@@ -152,20 +112,9 @@ type CustomerCharacteristic struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
-func (CustomerCharacteristic) TableName() string {
-	return "customer_characteristics"
-}
-
-func (c *CustomerCharacteristic) BeforeCreate(tx *gorm.DB) error {
-	if c.ID == "" {
-		c.ID = uuid.New().String()
-	}
-	return nil
-}
-
 type PrivacyConsent struct {
-	ID            string     `gorm:"primaryKey" json:"id"`
-	CustomerID    string     `gorm:"not null;index" json:"customerId"`
+	ID            string     `json:"id"`
+	CustomerID    string     `json:"customerId"`
 	ConsentType   string     `json:"consentType"`
 	Status        string     `json:"status"`
 	ValidForStart time.Time  `json:"validForStart"`
@@ -174,20 +123,9 @@ type PrivacyConsent struct {
 	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
-func (PrivacyConsent) TableName() string {
-	return "privacy_consents"
-}
-
-func (p *PrivacyConsent) BeforeCreate(tx *gorm.DB) error {
-	if p.ID == "" {
-		p.ID = uuid.New().String()
-	}
-	return nil
-}
-
 type RelatedParty struct {
-	ID             string     `gorm:"primaryKey" json:"id"`
-	CustomerID     string     `gorm:"not null;index" json:"customerId"`
+	ID             string     `json:"id"`
+	CustomerID     string     `json:"customerId"`
 	RelatedPartyID string     `json:"relatedPartyId"`
 	Role           string     `json:"role"`
 	Name           string     `json:"name"`
@@ -197,23 +135,12 @@ type RelatedParty struct {
 	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
-func (RelatedParty) TableName() string {
-	return "related_parties"
-}
-
-func (r *RelatedParty) BeforeCreate(tx *gorm.DB) error {
-	if r.ID == "" {
-		r.ID = uuid.New().String()
-	}
-	return nil
-}
-
 type PaymentMethod struct {
-	ID            string          `gorm:"primaryKey" json:"id"`
-	CustomerID    string          `gorm:"not null;index" json:"customerId"`
+	ID            string          `json:"id"`
+	CustomerID    string          `json:"customerId"`
 	Type          string          `json:"type"`
 	Token         string          `json:"-"` // Never expose via default JSON
-	Details       json.RawMessage `gorm:"type:jsonb" json:"details"`
+	Details       json.RawMessage `json:"details"`
 	IsDefault     bool            `json:"isDefault"`
 	ValidForStart time.Time       `json:"validForStart"`
 	ValidForEnd   *time.Time      `json:"validForEnd,omitempty"`
@@ -221,55 +148,22 @@ type PaymentMethod struct {
 	UpdatedAt     time.Time       `json:"updatedAt"`
 }
 
-func (PaymentMethod) TableName() string {
-	return "payment_methods"
-}
-
-func (p *PaymentMethod) BeforeCreate(tx *gorm.DB) error {
-	if p.ID == "" {
-		p.ID = uuid.New().String()
-	}
-	return nil
-}
-
 type MarketSegment struct {
-	ID         string `gorm:"primaryKey" json:"id"`
-	CustomerID string `gorm:"not null;index" json:"customerId"`
+	ID         string `json:"id"`
+	CustomerID string `json:"customerId"`
 	Name       string `json:"name"`
 	Category   string `json:"category"`
 }
 
-func (MarketSegment) TableName() string {
-	return "market_segments"
-}
-
-func (m *MarketSegment) BeforeCreate(tx *gorm.DB) error {
-	if m.ID == "" {
-		m.ID = uuid.New().String()
-	}
-	return nil
-}
-
 type CustomerInteraction struct {
-	ID              string    `gorm:"primaryKey" json:"id"`
-	CustomerID      string    `gorm:"not null;index" json:"customerId"`
+	ID              string    `json:"id"`
+	CustomerID      string    `json:"customerId"`
 	InteractionDate time.Time `json:"interactionDate"`
 	Channel         string    `json:"channel"`
 	Type            string    `json:"type"`
 	Description     string    `json:"description"`
 	AgentID         string    `json:"agentId"`
 	CreatedAt       time.Time `json:"createdAt"`
-}
-
-func (CustomerInteraction) TableName() string {
-	return "customer_interactions"
-}
-
-func (c *CustomerInteraction) BeforeCreate(tx *gorm.DB) error {
-	if c.ID == "" {
-		c.ID = uuid.New().String()
-	}
-	return nil
 }
 
 // Repository defines the interface for Customer storage.

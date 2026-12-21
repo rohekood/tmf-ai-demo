@@ -70,7 +70,7 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 	worker.processEvents(ctx)
 
 	// Verify event is marked processed
-	var updated domain.OutboxEvent
+	var updated outboxEventModel
 	err := sharedDB.First(&updated, "id = ?", event.ID).Error
 	require.NoError(t, err)
 	assert.Equal(t, "PUBLISHED", updated.Status)
@@ -91,7 +91,7 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 
 	worker.processEvents(ctx)
 
-	var updatedHeaders domain.OutboxEvent
+	var updatedHeaders outboxEventModel
 	err = sharedDB.First(&updatedHeaders, "id = ?", eventHeaders.ID).Error
 	require.NoError(t, err)
 	assert.Equal(t, "PUBLISHED", updatedHeaders.Status)
@@ -114,7 +114,7 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 
 	worker.processEvents(ctx)
 
-	var updatedPubErr domain.OutboxEvent
+	var updatedPubErr outboxEventModel
 	sharedDB.First(&updatedPubErr, "id = ?", eventPubErr.ID)
 	assert.Equal(t, "PENDING", updatedPubErr.Status) // Publish failed
 

@@ -16,22 +16,23 @@ func NewOutboxRepository(db *gorm.DB) *OutboxRepository {
 }
 
 func (r *OutboxRepository) Save(ctx context.Context, event *domain.OutboxEvent) error {
-	return GetTx(ctx, r.db).Create(event).Error
+	m := outboxEventToModel(*event)
+	return GetTx(ctx, r.db).Create(&m).Error
 }
 
 func (r *OutboxRepository) FetchPending(ctx context.Context, limit int) ([]domain.OutboxEvent, error) {
-	var events []domain.OutboxEvent
+	var models []outboxEventModel
 	err := r.db.WithContext(ctx).
 		Where("status = ?", "PENDING").
 		Order("created_at ASC").
 		Limit(limit).
-		Find(&events).Error
-	return events, err
+		Find(&models).Error
+	return mapSlice(models, outboxEventModel.toDomain), err
 }
 
 func (r *OutboxRepository) MarkAsProcessed(ctx context.Context, id string) error {
 	return r.db.WithContext(ctx).
-		Model(&domain.OutboxEvent{}).
+		Model(&outboxEventModel{}).
 		Where("id = ?", id).
 		Updates(map[string]any{
 			"status":       "PUBLISHED",
