@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useRemoveCartItem } from './api';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../design-system/components/common/EmptyState';
@@ -34,12 +35,7 @@ export default function CartPage() {
 
     return (
         <div className="page page--narrow">
-            <div className="page-header">
-                <div>
-                    <h1 className="page-title">Shopping Cart</h1>
-                    <p className="page-subtitle">Review your selected services.</p>
-                </div>
-            </div>
+            <PageHeader title="Shopping Cart" subtitle="Review your selected services." />
 
             {isEmpty ? (
                 <EmptyState

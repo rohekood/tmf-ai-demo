@@ -84,7 +84,8 @@ describe('PartyDetailPage', () => {
 
         renderWithProviders(<PartyDetailPage />);
 
-        expect(screen.getByRole('heading', { name: 'John Doe' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'John Doe' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Back to Parties' })).toHaveAttribute('href', '/parties');
         expect(screen.getAllByText('Individual')[0]).toBeVisible();
         expect(screen.getByText('john@example.com')).toBeInTheDocument();
     });

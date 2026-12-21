@@ -1,0 +1,77 @@
+{
+  "title": "Extract a shared PageHeader",
+  "description": "Every list page re-types page-header / page-header-content / h1.page-title with a primary action (CatalogListPage.tsx:105-114, OfferingListPage.tsx:112-121, SpecificationListPage.tsx:119-128, CustomerListPage.tsx:124-133, PartyListPage.tsx:247-256) and detail pages repeat title-with-badge blocks (CatalogDetailPage.tsx:54, SpecificationDetailPage.tsx:57, OfferingDetailPage.tsx:75, CategoryDetailPage.tsx:59); REUSABLE_COMPONENTS.md D3, D8. Recommendation: `<PageHeader title subtitle? actions? badges? backTo? />`.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D3, D8. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/PageHeader, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-state-cards"
+  ],
+  "checklist": [
+    {
+      "step": "PageHeader created (title as h1, optional subtitle/actions/badges/back link)",
+      "done": true
+    },
+    {
+      "step": "List pages and detail pages using page-header / title-with-badge migrated",
+      "done": true
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": true
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": true
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T00:29:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Unified header look: PageHeader.css is the single owner of .page-header/.page-header-content/.page-actions/.back-link; detail and form pages now render the title as h1.page-title (was h2, some with a gradient text effect or card background from page-local CSS) and header badges as StatusBadge (Bundle/Root info, Sellable success, customer status) instead of bundle-badge/badge-success-outline/status-badge.",
+      "rationale": "The old page-header CSS was defined four times with conflicting looks (index.css, PartyListPage.css, PartyDetailPage.css, CategoryEditPage.css) and which won depended on lazy-chunk load order, so no single pre-existing look could be preserved; chose the plain index.css/CatalogDetail look. Rejected variants/props for each legacy look as over-engineering. Visual changes: h2 gradient titles become plain h1, party/customer detail header loses its card background, customer status uses the shared badge."
+    },
+    {
+      "timestamp": "2026-12-21T00:29:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Migrated all page-header users (5 lists, 6 detail, 6 edit/onboard forms, Cart/Checkout/Qualify/CompleteProfile). Left CategoryListPage (own category-header with a button, no page-header), OrderStatus/OrderConfirmation (centered, no page-header) and count-badge section headings (belongs to the DetailSection task C10) as is.",
+      "rationale": "Remaining markup is a different pattern, not the duplicated one; forcing it into PageHeader would change layout. .page-title/.page-subtitle stay in index.css because the uncovered pages still use them."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-page-header",
+    "pr_number": 250,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/250",
+    "pushed_at": "2026-12-21T00:29:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:33:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/250",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, lint:classes, tsc -b, build, build-storybook pass; coverage gate ui 100%; no merge conflicts with origin/main. Smoke (stub Auth0, before/after vs main): one h1 per migrated page, no skipped levels, no console errors. Unification is justified: old page-header CSS was defined in index.css, PartyListPage.css, PartyDetailPage.css, CategoryEditPage.css (load-order dependent). Gradient/card removal makes party/customer detail match catalog pages; customer status now renders as a real badge (previously unstyled text). Follow-ups tracked in ui-component-page-header-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T00:36:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, yarn lint, yarn build (dist removed), coverage-gate ui (100%; first run had 1 load-related test failure, rerun green), validate_tasks.py (no violations), gh pr checks all pass, git merge-tree vs origin/main clean. Skimmed PageHeader and diff stat; compared before/after screenshots for customer detail, customer edit, offering detail. Lost indigo secondary buttons on party/customer detail now match neutral buttons on catalog pages (consistent); edit-form subtitle spacing ~16-20px tighter but still clear. Both acceptable as the filed follow-ups."
+  }
+}

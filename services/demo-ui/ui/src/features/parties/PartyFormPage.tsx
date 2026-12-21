@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Save, Plus, Trash2, Loader2 } from 'lucide-react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
+import { Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { useParty, useCreateParty, useUpdateParty } from './api';
 import type { PartyType, PartyUnion, CreatePartyPayload, UpdatePartyPayload, ContactMedium, Identification, TaxExemption, ExternalReference, Attachment, RelatedParty } from './types';
 import PartyPicker from './components/PartyPicker';
@@ -237,27 +238,22 @@ export default function PartyFormPage() {
 
     return (
         <div className="party-form-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/parties" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Parties</span>
-                    </Link>
-                    <h2>{isEdit ? 'Edit Party' : 'Create Party'}</h2>
-                    <p className="page-description">
-                        {isEdit ? `Editing party ${id}` : 'Register a new Individual or Organization'}
-                    </p>
-                </div>
-                <button
-                    type="submit"
-                    form="party-form"
-                    className="btn btn-primary"
-                    disabled={isPending}
-                >
-                    {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
-                    <span>{isEdit ? 'Save Changes' : 'Create Party'}</span>
-                </button>
-            </div>
+            <PageHeader
+                title={isEdit ? 'Edit Party' : 'Create Party'}
+                subtitle={isEdit ? `Editing party ${id}` : 'Register a new Individual or Organization'}
+                backTo={{ to: '/parties', label: 'Back to Parties' }}
+                actions={
+                    <button
+                        type="submit"
+                        form="party-form"
+                        className="btn btn-primary"
+                        disabled={isPending}
+                    >
+                        {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+                        <span>{isEdit ? 'Save Changes' : 'Create Party'}</span>
+                    </button>
+                }
+            />
 
             <form id="party-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Party Type Selector */}

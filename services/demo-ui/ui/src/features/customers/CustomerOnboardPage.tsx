@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, UserPlus, Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
+import { UserPlus, Loader2 } from 'lucide-react';
 import { useOnboardCustomer } from './api';
 import PartyPicker from '../parties/components/PartyPicker';
 import { getPartyDisplayName } from '../parties/types';
@@ -99,25 +100,22 @@ export default function CustomerOnboardPage() {
 
     return (
         <div className="customer-onboard-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/customers" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Customers</span>
-                    </Link>
-                    <h2>Onboard Customer</h2>
-                    <p className="page-description">Create a new customer linked to an existing party</p>
-                </div>
-                <button
-                    type="submit"
-                    form="onboard-form"
-                    className="btn btn-primary"
-                    disabled={onboardMutation.isPending || !selectedParty || !customerName}
-                >
-                    {onboardMutation.isPending ? <Loader2 className="spin" size={18} /> : <UserPlus size={18} />}
-                    <span>Onboard Customer</span>
-                </button>
-            </div>
+            <PageHeader
+                title="Onboard Customer"
+                subtitle="Create a new customer linked to an existing party"
+                backTo={{ to: '/customers', label: 'Back to Customers' }}
+                actions={
+                    <button
+                        type="submit"
+                        form="onboard-form"
+                        className="btn btn-primary"
+                        disabled={onboardMutation.isPending || !selectedParty || !customerName}
+                    >
+                        {onboardMutation.isPending ? <Loader2 className="spin" size={18} /> : <UserPlus size={18} />}
+                        <span>Onboard Customer</span>
+                    </button>
+                }
+            />
 
             <form id="onboard-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Party Selection */}

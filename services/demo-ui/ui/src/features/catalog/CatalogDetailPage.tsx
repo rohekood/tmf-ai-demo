@@ -1,5 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Edit, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCatalog } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './CatalogDetail.css';
@@ -42,23 +43,16 @@ export default function CatalogDetailPage() {
 
     return (
         <div className="specification-detail-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/catalog/catalogs" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Catalogs</span>
+            <PageHeader
+                title={catalog.name}
+                backTo={{ to: '/catalog/catalogs', label: 'Back to Catalogs' }}
+                actions={
+                    <Link to={`/catalog/catalogs/${id}/edit`} className="btn btn-secondary">
+                        <Edit size={18} />
+                        <span>Edit Catalog</span>
                     </Link>
-                    <div className="header-title-area mt-2">
-                        <div className="title-with-badge">
-                            <h2>{catalog.name}</h2>
-                        </div>
-                    </div>
-                </div>
-                <Link to={`/catalog/catalogs/${id}/edit`} className="btn btn-secondary">
-                    <Edit size={18} />
-                    <span>Edit Catalog</span>
-                </Link>
-            </div>
+                }
+            />
 
             <div className="detail-grid mt-4">
                 <div className="main-content">

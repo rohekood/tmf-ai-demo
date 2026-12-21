@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
     getCoreRowModel,
@@ -122,16 +123,16 @@ export default function CustomerListPage() {
 
     return (
         <div className="customer-list-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <h1 className="page-title">Customers</h1>
-                    <p className="page-description">Manage customer relationships</p>
-                </div>
-                <Link to="/customers/new" className="btn btn-primary">
-                    <Plus size={18} />
-                    <span>Onboard Customer</span>
-                </Link>
-            </div>
+            <PageHeader
+                title="Customers"
+                subtitle="Manage customer relationships"
+                actions={
+                    <Link to="/customers/new" className="btn btn-primary">
+                        <Plus size={18} />
+                        <span>Onboard Customer</span>
+                    </Link>
+                }
+            />
 
             <form className="search-bar card" onSubmit={handleSearch}>
                 <Search size={20} className="search-icon" />

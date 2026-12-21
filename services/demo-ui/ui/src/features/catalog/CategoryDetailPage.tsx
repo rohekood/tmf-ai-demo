@@ -1,5 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Clock, CheckCircle, XCircle, AlertCircle, FolderTree } from 'lucide-react';
+import { Edit, Clock, CheckCircle, XCircle, AlertCircle, FolderTree } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCategory, useCategories } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './CatalogDetail.css';
@@ -47,24 +48,17 @@ export default function CategoryDetailPage() {
 
     return (
         <div className="specification-detail-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/catalog/categories" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Categories</span>
+            <PageHeader
+                title={category.name}
+                badges={category.isRoot && <StatusBadge status="Root" tone="info" />}
+                backTo={{ to: '/catalog/categories', label: 'Back to Categories' }}
+                actions={
+                    <Link to={`/catalog/categories/${id}/edit`} className="btn btn-secondary">
+                        <Edit size={18} />
+                        <span>Edit Category</span>
                     </Link>
-                    <div className="header-title-area mt-2">
-                        <div className="title-with-badge">
-                            <h2>{category.name}</h2>
-                            {category.isRoot && <span className="bundle-badge">Root</span>}
-                        </div>
-                    </div>
-                </div>
-                <Link to={`/catalog/categories/${id}/edit`} className="btn btn-secondary">
-                    <Edit size={18} />
-                    <span>Edit Category</span>
-                </Link>
-            </div>
+                }
+            />
 
             <div className="detail-grid mt-4">
                 <div className="main-content">

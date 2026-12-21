@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
     getCoreRowModel,
@@ -240,16 +241,16 @@ export default function PartyListPage() {
 
     return (
         <div className="party-list-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <h1 className="page-title">Parties</h1>
-                    <p className="page-description">Manage Individuals and Organizations</p>
-                </div>
-                <Link to="/parties/new" className="btn btn-primary">
-                    <Plus size={18} />
-                    <span>Add Party</span>
-                </Link>
-            </div>
+            <PageHeader
+                title="Parties"
+                subtitle="Manage Individuals and Organizations"
+                actions={
+                    <Link to="/parties/new" className="btn btn-primary">
+                        <Plus size={18} />
+                        <span>Add Party</span>
+                    </Link>
+                }
+            />
 
             <div className="search-bar card" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <Search size={20} className="search-icon" />

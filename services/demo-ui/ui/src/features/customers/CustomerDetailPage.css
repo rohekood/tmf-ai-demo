@@ -4,13 +4,6 @@
     gap: 1.5rem;
 }
 
-.customer-meta {
-    display: flex;
-    gap: 1rem;
-    margin-top: 0.5rem;
-    align-items: center;
-}
-
 .party-ref {
     display: inline-flex;
     align-items: center;

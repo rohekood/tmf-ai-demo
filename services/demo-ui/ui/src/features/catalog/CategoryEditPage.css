@@ -1,25 +1,3 @@
-.page-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    margin-bottom: 2rem;
-}
-
-.page-header-content h2 {
-    font-size: 1.875rem;
-    font-weight: 700;
-    margin: 0 0 0.5rem 0;
-    background: linear-gradient(to right, #fff, #94a3b8);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-}
-
-.page-header-content p {
-    color: #94a3b8;
-    margin: 0;
-}
-
 /* Corrections for missing bootstrap classes if any */
 .me-1 {
     margin-right: 0.25rem;

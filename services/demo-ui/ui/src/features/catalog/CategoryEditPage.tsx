@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Loader2, ArrowLeft } from 'lucide-react';
 import { useCategory, useCreateCategory, useUpdateCategory, useCategories } from './api';
 import type { Category, CreateCategoryPayload, LifecycleStatus } from './types';
@@ -194,23 +195,21 @@ export default function CategoryEditPage() {
                 </button>
             </div>
 
-            <div className="page-header">
-                <div className="page-header-content mb-3">
-                    <h2>{isNew ? 'New Category' : 'Edit Category'}</h2>
-                    <p className="lead text-muted mb-0">
-                        {isNew ? 'Create a product category' : `Editing ${category?.name}`}
-                    </p>
-                </div>
-                <button
-                    type="submit"
-                    form="category-form"
-                    className="btn btn-primary"
-                    disabled={isPending}
-                >
-                    {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
-                    <span>{isNew ? 'Create Category' : 'Save Changes'}</span>
-                </button>
-            </div>
+            <PageHeader
+                title={isNew ? 'New Category' : 'Edit Category'}
+                subtitle={isNew ? 'Create a product category' : `Editing ${category?.name}`}
+                actions={
+                    <button
+                        type="submit"
+                        form="category-form"
+                        className="btn btn-primary"
+                        disabled={isPending}
+                    >
+                        {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+                        <span>{isNew ? 'Create Category' : 'Save Changes'}</span>
+                    </button>
+                }
+            />
 
             {formError && (
                 <div className="alert alert-danger" role="alert" style={{ marginBottom: '1rem' }}>
