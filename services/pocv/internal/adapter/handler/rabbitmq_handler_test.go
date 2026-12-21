@@ -105,8 +105,9 @@ func TestHandleSubmitOrder(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"cartId": "c1"}`), nil, false},
-		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
+		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"}`), nil, false},
 		{"UnmarshalError", []byte(`invalid`), nil, false}, // Returns nil on unmarshal err
+		{"MalformedSagaIdDropped", []byte(`{"cartId": "c1", "sagaId": "not-a-uuid"}`), errors.New("must not be called"), false},
 		{"UseCaseError", []byte(`{"cartId": "c1"}`), errors.New("err"), true},
 	}
 

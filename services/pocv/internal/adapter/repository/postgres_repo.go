@@ -7,6 +7,7 @@ import (
 	"tmf/services/pocv/internal/core/domain"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type txContextKey struct{}
@@ -23,6 +24,8 @@ func DBFromContext(ctx context.Context) (*gorm.DB, bool) {
 	}
 	return nil, false
 }
+
+var terminalStatuses = []string{string(domain.SagaStatusCompleted), string(domain.SagaStatusFailed)}
 
 type SagaRepository struct {
 	db *gorm.DB
@@ -41,9 +44,11 @@ func (r *SagaRepository) getDB(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx)
 }
 
-func (r *SagaRepository) GetByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
+// GetActiveByCartID returns the cart's saga that has not reached a terminal
+// status. Finished sagas do not hold the cart, so a new checkout may start.
+func (r *SagaRepository) GetActiveByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
 	var dao SagaTable
-	if err := r.getDB(ctx).First(&dao, "cart_id = ?", cartID).Error; err != nil {
+	if err := r.getDB(ctx).First(&dao, "cart_id = ? AND status NOT IN ?", cartID, terminalStatuses).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -95,4 +100,38 @@ func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, 
 		}
 		return nil
 	})
+}
+
+func (r *SagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {
+	return r.getDB(ctx).Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&SagaAliasTable{AliasID: aliasID, SagaID: sagaID}).Error
+}
+
+func (r *SagaRepository) GetByAlias(ctx context.Context, aliasID string) (*domain.SagaInstance, error) {
+	var alias SagaAliasTable
+	if err := r.getDB(ctx).First(&alias, "alias_id = ?", aliasID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return r.Get(ctx, alias.SagaID)
+}
+
+// legacyCartConstraints are the unique constraints on saga_instances.cart_id
+// that older schemas (SQL migration 000001 and the earlier GORM tag) created.
+// They allowed only one saga per cart ever, which would make a new checkout
+// impossible once a saga is terminal.
+var legacyCartConstraints = []string{"saga_instances_cart_id_key", "uni_saga_instances_cart_id"}
+
+// Migrate brings the schema up to date: it drops the legacy per-cart unique
+// constraint, then auto-migrates the tables (which creates the partial unique
+// index allowing one non-terminal saga per cart, and saga_aliases).
+func Migrate(db *gorm.DB) error {
+	for _, name := range legacyCartConstraints {
+		if err := db.Exec("ALTER TABLE IF EXISTS saga_instances DROP CONSTRAINT IF EXISTS " + name).Error; err != nil {
+			return err
+		}
+	}
+	return db.AutoMigrate(&SagaTable{}, &SagaAliasTable{}, &OutboxTable{})
 }

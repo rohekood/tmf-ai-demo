@@ -43,6 +43,9 @@ func (h *RPCHandler) HandleGetSaga(ctx context.Context, payload []byte) error {
 		h.logger.ErrorContext(ctx, "Failed to get saga", "sagaId", req.SagaID, "error", err)
 		return h.replyError(ctx, "saga not found")
 	}
+	if saga == nil {
+		return h.replyError(ctx, "saga not found")
+	}
 
 	replyTo, correlationID, err := h.rpcContextValues(ctx)
 	if err != nil {

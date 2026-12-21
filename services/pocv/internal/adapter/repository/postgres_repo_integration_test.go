@@ -81,9 +81,9 @@ func setupIntegrationDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// TestSagaRepository_GetByCartID_DBError covers the unexpected DB error branch
+// TestSagaRepository_GetActiveByCartID_DBError covers the unexpected DB error branch
 // (not ErrRecordNotFound) by closing the DB connection.
-func TestSagaRepository_GetByCartID_DBError(t *testing.T) {
+func TestSagaRepository_GetActiveByCartID_DBError(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
 		return
@@ -99,7 +99,7 @@ func TestSagaRepository_GetByCartID_DBError(t *testing.T) {
 	}
 	_ = sqlDB.Close()
 
-	_, err = repo.GetByCartID(ctx, uuid.New().String())
+	_, err = repo.GetActiveByCartID(ctx, uuid.New().String())
 	if err == nil {
 		t.Error("expected error when DB is closed, got nil")
 	}
@@ -346,5 +346,104 @@ func TestSagaRepository_Update_OutboxInsertError(t *testing.T) {
 	found, _ := repo.Get(ctx, sagaID)
 	if found != nil && found.CurrentStep != domain.StepInventory {
 		t.Errorf("saga step should not have changed after update failure; got %v", found.CurrentStep)
+	}
+}
+
+// assertRepeatCheckoutSchema proves the schema: one active saga per cart, a
+// new saga allowed once the old one is terminal, and aliases resolving to the
+// running saga.
+func assertRepeatCheckoutSchema(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	cart := uuid.New().String()
+	mk := func(status string) *domain.SagaInstance {
+		return &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, CurrentStep: domain.StepInventory, Status: domain.SagaStatus(status), CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	}
+
+	first := mk("IN_PROGRESS")
+	if err := repo.Create(ctx, first, nil); err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+	if err := repo.Create(ctx, mk("IN_PROGRESS"), nil); err == nil {
+		t.Fatal("a second active saga for the cart must violate the unique index")
+	}
+
+	alias := uuid.New().String()
+	if err := repo.CreateAlias(ctx, alias, first.ID); err != nil {
+		t.Fatalf("alias: %v", err)
+	}
+	if got, err := repo.GetByAlias(ctx, alias); err != nil || got == nil || got.ID != first.ID {
+		t.Fatalf("GetByAlias = %v, %v", got, err)
+	}
+
+	first.Status = domain.SagaStatusFailed
+	if err := repo.Update(ctx, first, nil); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if got, err := repo.GetActiveByCartID(ctx, cart); err != nil || got != nil {
+		t.Fatalf("terminal saga must not be active: %v, %v", got, err)
+	}
+	if err := repo.Create(ctx, mk("IN_PROGRESS"), nil); err != nil {
+		t.Fatalf("new saga after terminal: %v", err)
+	}
+}
+
+// TestMigrations_RepeatCheckoutSchema covers the SQL migrations.
+func TestMigrations_RepeatCheckoutSchema(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	assertRepeatCheckoutSchema(t, db)
+}
+
+// TestMigrate_FreshDatabase covers what the service does on first start: no
+// SQL migrations, only Migrate (GORM AutoMigrate).
+func TestMigrate_FreshDatabase(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	if err := db.Exec("DROP TABLE saga_aliases, saga_instances, outbox_events CASCADE").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	assertRepeatCheckoutSchema(t, db)
+}
+
+// TestMigrate_UpgradesLegacySchema covers an existing deployment whose
+// saga_instances still carries the old one-saga-per-cart unique constraint.
+func TestMigrate_UpgradesLegacySchema(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	for _, stmt := range []string{
+		"DROP TABLE saga_aliases",
+		"DROP INDEX uq_saga_instances_active_cart",
+		"ALTER TABLE saga_instances ADD CONSTRAINT uni_saga_instances_cart_id UNIQUE (cart_id)",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	assertRepeatCheckoutSchema(t, db)
+}
+
+func TestMigrate_DBError(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	sqlDB, _ := db.DB()
+	_ = sqlDB.Close()
+	if err := Migrate(db); err == nil {
+		t.Error("expected error when DB is closed")
 	}
 }

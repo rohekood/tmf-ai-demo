@@ -17,3 +17,18 @@ func TestOutboxEvent_TableName(t *testing.T) {
 		t.Errorf("expected outbox_events, got %s", o.TableName())
 	}
 }
+
+func TestSagaStatus_IsTerminal(t *testing.T) {
+	cases := map[SagaStatus]bool{
+		SagaStatusPending:      false,
+		SagaStatusInProgress:   false,
+		SagaStatusCompensating: false,
+		SagaStatusCompleted:    true,
+		SagaStatusFailed:       true,
+	}
+	for st, want := range cases {
+		if got := st.IsTerminal(); got != want {
+			t.Errorf("%s.IsTerminal() = %v, want %v", st, got, want)
+		}
+	}
+}

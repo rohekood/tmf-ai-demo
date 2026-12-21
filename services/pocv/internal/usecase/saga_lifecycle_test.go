@@ -11,12 +11,28 @@ import (
 
 type mockSagaRepository struct {
 	getByCartID func(ctx context.Context, cartID string) (*domain.SagaInstance, error)
+	createAlias func(ctx context.Context, aliasID, sagaID string) error
+	getByAlias  func(ctx context.Context, aliasID string) (*domain.SagaInstance, error)
 	create      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	get         func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	update      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 }
 
-func (m *mockSagaRepository) GetByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
+func (m *mockSagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {
+	if m.createAlias != nil {
+		return m.createAlias(ctx, aliasID, sagaID)
+	}
+	return nil
+}
+
+func (m *mockSagaRepository) GetByAlias(ctx context.Context, aliasID string) (*domain.SagaInstance, error) {
+	if m.getByAlias != nil {
+		return m.getByAlias(ctx, aliasID)
+	}
+	return nil, nil
+}
+
+func (m *mockSagaRepository) GetActiveByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
 	if m.getByCartID != nil {
 		return m.getByCartID(ctx, cartID)
 	}
@@ -95,7 +111,7 @@ func TestStartSaga(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name: "GetByCartID Error",
+			name: "GetActiveByCartID Error",
 			repo: &mockSagaRepository{
 				getByCartID: func(ctx context.Context, cartID string) (*domain.SagaInstance, error) {
 					return nil, errors.New("db error")
@@ -483,4 +499,137 @@ func TestStartSaga_SagaID(t *testing.T) {
 			t.Error("expected a generated saga ID")
 		}
 	})
+}
+
+func TestStartSaga_RepeatCheckout(t *testing.T) {
+	ctx := context.Background()
+	existing := &domain.SagaInstance{ID: "existing-id", CartID: "cart-1", Status: domain.SagaStatusInProgress}
+	cc := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
+		return map[string]any{"items": []any{}}, nil
+	}}
+
+	t.Run("active saga: incoming id becomes an alias, no new saga", func(t *testing.T) {
+		var aliasID, aliasTo string
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
+			createAlias: func(_ context.Context, a, s string) error { aliasID, aliasTo = a, s; return nil },
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+				t.Error("must not create a saga")
+				return nil
+			},
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+			t.Fatalf("StartSaga: %v", err)
+		}
+		if aliasID != "new-id" || aliasTo != "existing-id" {
+			t.Errorf("alias = %q -> %q, want new-id -> existing-id", aliasID, aliasTo)
+		}
+	})
+
+	t.Run("active saga: no incoming id or the same id records no alias", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
+			createAlias: func(context.Context, string, string) error { t.Error("must not alias"); return nil },
+		}
+		uc := NewSagaUseCase(repo, cc)
+		for _, id := range []string{"", "existing-id"} {
+			if err := uc.StartSaga(ctx, "cart-1", id); err != nil {
+				t.Errorf("StartSaga(%q): %v", id, err)
+			}
+		}
+	})
+
+	t.Run("alias error is returned", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
+			createAlias: func(context.Context, string, string) error { return errors.New("db") },
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+			t.Error("expected error")
+		}
+	})
+
+	t.Run("redelivered command for an existing saga is a no-op", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			get: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+				t.Error("must not create")
+				return nil
+			},
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "existing-id"); err != nil {
+			t.Errorf("StartSaga: %v", err)
+		}
+	})
+
+	t.Run("lookup of the incoming id fails", func(t *testing.T) {
+		repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) { return nil, errors.New("db") }}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+			t.Error("expected error")
+		}
+	})
+
+	t.Run("create loses the race to a concurrent checkout: aliased", func(t *testing.T) {
+		calls := 0
+		var aliasTo string
+		repo := &mockSagaRepository{
+			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) {
+				calls++
+				if calls == 1 {
+					return nil, nil
+				}
+				return existing, nil
+			},
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+				return errors.New("unique violation")
+			},
+			createAlias: func(_ context.Context, _, s string) error { aliasTo = s; return nil },
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+			t.Fatalf("StartSaga: %v", err)
+		}
+		if aliasTo != "existing-id" {
+			t.Errorf("aliased to %q, want existing-id", aliasTo)
+		}
+	})
+
+	t.Run("create fails for another reason: error returned", func(t *testing.T) {
+		repo := &mockSagaRepository{
+			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db down") },
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+			t.Error("expected error")
+		}
+	})
+
+	t.Run("terminal saga does not hold the cart (repo returns only active)", func(t *testing.T) {
+		var created *domain.SagaInstance
+		repo := &mockSagaRepository{
+			create: func(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error { created = s; return nil },
+		}
+		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+			t.Fatalf("StartSaga: %v", err)
+		}
+		if created == nil || created.ID != "new-id" {
+			t.Errorf("expected a new saga new-id, got %v", created)
+		}
+	})
+}
+
+func TestGetSaga_ResolvesAlias(t *testing.T) {
+	ctx := context.Background()
+	target := &domain.SagaInstance{ID: "real"}
+	repo := &mockSagaRepository{getByAlias: func(_ context.Context, a string) (*domain.SagaInstance, error) {
+		if a == "alias" {
+			return target, nil
+		}
+		return nil, nil
+	}}
+	uc := NewSagaUseCase(repo, nil)
+	if got, err := uc.GetSaga(ctx, "alias"); err != nil || got != target {
+		t.Errorf("GetSaga(alias) = %v, %v", got, err)
+	}
+	if got, err := uc.GetSaga(ctx, "none"); err != nil || got != nil {
+		t.Errorf("GetSaga(none) = %v, %v", got, err)
+	}
 }

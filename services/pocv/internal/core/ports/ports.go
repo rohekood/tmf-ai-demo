@@ -25,10 +25,16 @@ type OrderUseCase interface {
 }
 
 type SagaRepository interface {
-	GetByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error)
+	// GetActiveByCartID returns the non-terminal saga for the cart, or nil.
+	GetActiveByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error)
 	Create(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	Get(ctx context.Context, id string) (*domain.SagaInstance, error)
 	Update(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
+	// CreateAlias records aliasID as another id under which sagaID can be queried.
+	// It is idempotent.
+	CreateAlias(ctx context.Context, aliasID, sagaID string) error
+	// GetByAlias returns the saga that aliasID points to, or nil.
+	GetByAlias(ctx context.Context, aliasID string) (*domain.SagaInstance, error)
 }
 
 type CartClient interface {

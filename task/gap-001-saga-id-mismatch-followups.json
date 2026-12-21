@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "POCV StartSaga does not validate sagaId: a non-UUID value only fails at the Postgres insert (saga_instances.id is UUID), the handler returns an error and pkg/rabbitmq/consumer.go Nacks without requeue, so the saga is silently dropped. Validate with uuid.Parse in HandleSubmitOrder/StartSaga (reject or log and drop explicitly) and add a test for a malformed id.",
-      "done": false
+      "done": true
     },
     {
       "step": "UI SagaStatusResponse.status (services/demo-ui/ui/src/features/ordering/types.ts:91: STARTED, INVENTORY_RESERVED, ...) does not match POCV's saga statuses (PENDING, IN_PROGRESS, COMPLETED, FAILED, COMPENSATING) plus currentStep; OrderStepTracker/OrderStatusPage cannot show progress. No existing gap-* task covers it (gap-026 is billing/event contract drift). Align the BFF response or UI mapping and add a contract test.",
@@ -18,7 +18,7 @@
     },
     {
       "step": "query.pocv.saga.get for an unknown id replies 200 {\"error\":\"saga not found\"}; the BFF passes it through as 200, so the UI sees a status-less body instead of a 404 and polls forever. Map not-found to 404 in the BFF GetSagaStatus.",
-      "done": false
+      "done": true
     }
   ]
 }

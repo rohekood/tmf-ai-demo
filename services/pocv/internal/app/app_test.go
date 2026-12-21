@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 func TestRun_StartsAndShutdownsCleanly(t *testing.T) {
@@ -243,5 +246,34 @@ func TestRun_AnotherRabbitError(t *testing.T) {
 	err := app.Run(ctx, cfg)
 	if err == nil {
 		t.Error("expected error from Run when using unreachable AMQP, got nil")
+	}
+}
+
+// TestRun_MigrateFails covers the schema-migration error path: saga_instances
+// is a view, so the legacy-constraint drop cannot run.
+func TestRun_MigrateFails(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	db, err := gorm.Open(gormPostgres.Open(pgConnStr), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	for _, stmt := range []string{
+		"DROP TABLE saga_aliases, saga_instances CASCADE",
+		"CREATE VIEW saga_instances AS SELECT 1 AS id",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+
+	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: "amqp://guest:guest@127.0.0.1:65504/", Exchange: "ex", QueueName: "q"}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err = app.Run(ctx, cfg)
+	if err == nil || !strings.Contains(err.Error(), "auto migrate") {
+		t.Errorf("expected a migrate error, got %v", err)
 	}
 }

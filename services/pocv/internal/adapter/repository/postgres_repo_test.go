@@ -16,14 +16,14 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
-	err = db.AutoMigrate(&SagaTable{}, &OutboxTable{})
+	err = db.AutoMigrate(&SagaTable{}, &SagaAliasTable{}, &OutboxTable{})
 	if err != nil {
 		t.Fatalf("Failed to migrate test database: %v", err)
 	}
 	return db
 }
 
-func TestSagaRepository_GetByCartID(t *testing.T) {
+func TestSagaRepository_GetActiveByCartID(t *testing.T) {
 	db := setupTestDB(t)
 	repo := NewSagaRepository(db)
 	ctx := context.Background()
@@ -44,7 +44,7 @@ func TestSagaRepository_GetByCartID(t *testing.T) {
 	db.Create(dao)
 
 	t.Run("found", func(t *testing.T) {
-		res, err := repo.GetByCartID(ctx, "cart-1")
+		res, err := repo.GetActiveByCartID(ctx, "cart-1")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -54,7 +54,7 @@ func TestSagaRepository_GetByCartID(t *testing.T) {
 	})
 
 	t.Run("not found", func(t *testing.T) {
-		res, err := repo.GetByCartID(ctx, "cart-2")
+		res, err := repo.GetActiveByCartID(ctx, "cart-2")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -67,7 +67,7 @@ func TestSagaRepository_GetByCartID(t *testing.T) {
 	tx := db.Begin()
 	ctxTx := WithTx(ctx, tx)
 	t.Run("with transaction context", func(t *testing.T) {
-		res, err := repo.GetByCartID(ctxTx, "cart-1")
+		res, err := repo.GetActiveByCartID(ctxTx, "cart-1")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -292,5 +292,74 @@ func TestSagaRepository_CreateAndUpdate_WithoutOutbox(t *testing.T) {
 	}
 	if outboxCount != initialOutboxCount {
 		t.Fatalf("expected outbox count to remain %d after update, got %d", initialOutboxCount, outboxCount)
+	}
+}
+
+func TestSagaRepository_GetActiveByCartID_IgnoresTerminal(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	now := time.Now()
+	for i, st := range []string{"COMPLETED", "FAILED", "COMPENSATING"} {
+		db.Create(&SagaTable{ID: "term-" + st, CartID: "cart-term-" + st, CurrentStep: "PAYMENT", Status: st, CreatedAt: now.Add(time.Duration(i)), UpdatedAt: now})
+	}
+	for _, c := range []struct {
+		st     string
+		active bool
+	}{{"COMPLETED", false}, {"FAILED", false}, {"COMPENSATING", true}} {
+		res, err := repo.GetActiveByCartID(ctx, "cart-term-"+c.st)
+		if err != nil {
+			t.Fatalf("%s: %v", c.st, err)
+		}
+		if (res != nil) != c.active {
+			t.Errorf("%s: active = %v, want %v", c.st, res != nil, c.active)
+		}
+	}
+}
+
+func TestSagaRepository_Aliases(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	db.Create(&SagaTable{ID: "real-saga", CartID: "cart-alias", CurrentStep: "INVENTORY", Status: "IN_PROGRESS", CreatedAt: time.Now(), UpdatedAt: time.Now()})
+
+	if err := repo.CreateAlias(ctx, "alias-1", "real-saga"); err != nil {
+		t.Fatalf("CreateAlias: %v", err)
+	}
+	if err := repo.CreateAlias(ctx, "alias-1", "real-saga"); err != nil {
+		t.Fatalf("CreateAlias must be idempotent: %v", err)
+	}
+	got, err := repo.GetByAlias(ctx, "alias-1")
+	if err != nil || got == nil || got.ID != "real-saga" {
+		t.Fatalf("GetByAlias = %v, %v", got, err)
+	}
+	if got, err := repo.GetByAlias(ctx, "missing"); err != nil || got != nil {
+		t.Errorf("GetByAlias(missing) = %v, %v", got, err)
+	}
+}
+
+// setupPrivateTestDB returns an in-memory database no other test shares, for
+// tests that break the schema on purpose.
+func setupPrivateTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to open test database: %v", err)
+	}
+	return db
+}
+
+func TestSagaRepository_GetByAlias_DBError(t *testing.T) {
+	repo := NewSagaRepository(setupPrivateTestDB(t)) // no tables at all
+	if _, err := repo.GetByAlias(context.Background(), "x"); err == nil {
+		t.Error("expected error when the alias table is missing")
+	}
+}
+
+func TestSagaRepository_Update_SaveError(t *testing.T) {
+	repo := NewSagaRepository(setupPrivateTestDB(t)) // no tables at all
+	err := repo.Update(context.Background(), &domain.SagaInstance{ID: "x", CartID: "c"}, nil)
+	if err == nil {
+		t.Error("expected save error when table is missing")
 	}
 }

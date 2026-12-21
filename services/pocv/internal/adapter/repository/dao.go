@@ -8,7 +8,7 @@ import (
 // DAO Definitions
 type SagaTable struct {
 	ID          string  `gorm:"primaryKey;type:uuid"`
-	CartID      string  `gorm:"not null;unique;type:uuid"`
+	CartID      string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED'"`
 	CustomerID  *string `gorm:"type:uuid"` // Pointer for NULL support
 	CurrentStep string  `gorm:"not null"`
 	Status      string  `gorm:"not null"`
@@ -20,6 +20,17 @@ type SagaTable struct {
 
 func (SagaTable) TableName() string {
 	return "saga_instances"
+}
+
+// SagaAliasTable maps an extra saga id (issued to a caller whose checkout was
+// folded into an already-running saga) to that saga.
+type SagaAliasTable struct {
+	AliasID string `gorm:"primaryKey;type:uuid"`
+	SagaID  string `gorm:"not null;type:uuid;index"`
+}
+
+func (SagaAliasTable) TableName() string {
+	return "saga_aliases"
 }
 
 type OutboxTable struct {

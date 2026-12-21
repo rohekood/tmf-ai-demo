@@ -8,6 +8,8 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
 	"tmf/services/pocv/internal/core/ports"
+
+	"github.com/google/uuid"
 )
 
 type RabbitMQHandler struct {
@@ -46,6 +48,13 @@ func (h *RabbitMQHandler) HandleSubmitOrder(ctx context.Context, payload []byte)
 	if err := json.Unmarshal(payload, &cmd); err != nil {
 		log.Printf("POCV: Error unmarshaling order command: %v", err)
 		return nil // Don't retry malformed
+	}
+
+	if cmd.SagaID != "" {
+		if _, err := uuid.Parse(cmd.SagaID); err != nil {
+			log.Printf("POCV: Dropping order command with malformed sagaId %q: %v", cmd.SagaID, err)
+			return nil // Don't retry malformed
+		}
 	}
 
 	// Start Saga

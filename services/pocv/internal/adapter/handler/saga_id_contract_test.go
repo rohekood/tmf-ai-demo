@@ -9,19 +9,36 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
+	"tmf/services/pocv/internal/core/ports"
 	"tmf/services/pocv/internal/usecase"
 )
 
 // memSagaRepo is a minimal in-memory SagaRepository for the contract test.
-type memSagaRepo struct{ byID map[string]*domain.SagaInstance }
+type memSagaRepo struct {
+	byID    map[string]*domain.SagaInstance
+	aliases map[string]string
+}
 
-func (r *memSagaRepo) GetByCartID(_ context.Context, cartID string) (*domain.SagaInstance, error) {
+func newMemSagaRepo() *memSagaRepo {
+	return &memSagaRepo{byID: map[string]*domain.SagaInstance{}, aliases: map[string]string{}}
+}
+
+func (r *memSagaRepo) GetActiveByCartID(_ context.Context, cartID string) (*domain.SagaInstance, error) {
 	for _, s := range r.byID {
-		if s.CartID == cartID {
+		if s.CartID == cartID && !s.Status.IsTerminal() {
 			return s, nil
 		}
 	}
 	return nil, nil
+}
+
+func (r *memSagaRepo) CreateAlias(_ context.Context, aliasID, sagaID string) error {
+	r.aliases[aliasID] = sagaID
+	return nil
+}
+
+func (r *memSagaRepo) GetByAlias(_ context.Context, aliasID string) (*domain.SagaInstance, error) {
+	return r.byID[r.aliases[aliasID]], nil
 }
 
 func (r *memSagaRepo) Create(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {
@@ -50,7 +67,7 @@ func (stubCartClient) GetCart(context.Context, string) (map[string]any, error) {
 // exact shapes produced by the BFF Checkout and GetSagaStatus handlers.
 func TestSagaIDRoundTrip_BFFPayloads(t *testing.T) {
 	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
-	repo := &memSagaRepo{byID: map[string]*domain.SagaInstance{}}
+	repo := newMemSagaRepo()
 	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
 
 	cmd := RabbitMQHandler{useCase: uc}
@@ -81,5 +98,83 @@ func TestSagaIDRoundTrip_BFFPayloads(t *testing.T) {
 	_ = json.Unmarshal(b, &out)
 	if out["id"] != sagaID || out["cartId"] != "cart-1" {
 		t.Errorf("unexpected saga reply: %s", b)
+	}
+}
+
+// queryStatus performs the BFF status query against the real RPC handler and
+// returns the saga reply (nil when POCV answered "saga not found").
+func queryStatus(t *testing.T, uc ports.SagaUseCase, id string) *domain.SagaInstance {
+	t.Helper()
+	var reply any
+	pub := &mockPublisher{publishToQueue: func(_ context.Context, _, _ string, body any) error {
+		reply = body
+		return nil
+	}}
+	rpc := NewRPCHandler(uc, pub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "reply")
+	if err := rpc.HandleGetSaga(ctx, []byte(`{"sagaId":"`+id+`"}`)); err != nil {
+		t.Fatalf("HandleGetSaga: %v", err)
+	}
+	saga, _ := reply.(*domain.SagaInstance)
+	return saga
+}
+
+func submit(t *testing.T, uc ports.SagaUseCase, cartID, sagaID string) {
+	t.Helper()
+	cmd := RabbitMQHandler{useCase: uc}
+	payload := `{"cartId":"` + cartID + `","sagaId":"` + sagaID + `"}`
+	if err := cmd.HandleSubmitOrder(context.Background(), []byte(payload)); err != nil {
+		t.Fatalf("HandleSubmitOrder: %v", err)
+	}
+}
+
+// TestRepeatCheckout_ActiveSaga guards the double submit: a second checkout on
+// a cart with a running saga gets its own BFF id, and that id must resolve to
+// the saga that is actually running.
+func TestRepeatCheckout_ActiveSaga(t *testing.T) {
+	const first, second = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11", "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
+	repo := newMemSagaRepo()
+	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+
+	submit(t, uc, "cart-1", first)
+	submit(t, uc, "cart-1", second)
+
+	if len(repo.byID) != 1 {
+		t.Fatalf("expected a single saga for the cart, got %d", len(repo.byID))
+	}
+	for _, id := range []string{first, second} {
+		saga := queryStatus(t, uc, id)
+		if saga == nil || saga.ID != first {
+			t.Errorf("id %s must resolve to the running saga %s, got %v", id, first, saga)
+		}
+	}
+}
+
+// TestRepeatCheckout_AfterTerminalSaga: a finished saga no longer holds the
+// cart, so a new checkout starts a new saga under its own id.
+func TestRepeatCheckout_AfterTerminalSaga(t *testing.T) {
+	const first, second = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11", "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
+	repo := newMemSagaRepo()
+	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+
+	submit(t, uc, "cart-1", first)
+	repo.byID[first].Status = domain.SagaStatusFailed
+	submit(t, uc, "cart-1", second)
+
+	if len(repo.byID) != 2 {
+		t.Fatalf("expected a new saga after the terminal one, got %d sagas", len(repo.byID))
+	}
+	if saga := queryStatus(t, uc, second); saga == nil || saga.ID != second || saga.Status != domain.SagaStatusInProgress {
+		t.Errorf("second id must resolve to its own running saga, got %v", saga)
+	}
+	if saga := queryStatus(t, uc, first); saga == nil || saga.Status != domain.SagaStatusFailed {
+		t.Errorf("first id must still resolve to the failed saga, got %v", saga)
+	}
+}
+
+func TestQueryUnknownSaga_RepliesNotFound(t *testing.T) {
+	uc := usecase.NewSagaUseCase(newMemSagaRepo(), stubCartClient{})
+	if saga := queryStatus(t, uc, "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a99"); saga != nil {
+		t.Errorf("expected a not-found error reply, got saga %v", saga)
 	}
 }

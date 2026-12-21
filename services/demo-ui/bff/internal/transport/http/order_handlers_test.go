@@ -540,6 +540,30 @@ func TestOrderHandler_GetSagaStatus(t *testing.T) {
 		}
 	})
 
+	t.Run("UnknownSaga_Returns404", func(t *testing.T) {
+		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+			return []byte(`{"error":"saga not found"}`), nil
+		}
+		req := httptest.NewRequest("GET", "/api/orders/saga/unknown", nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("Expected status NotFound, got %v", w.Code)
+		}
+	})
+
+	t.Run("NonJSONReply_PassedThrough", func(t *testing.T) {
+		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+			return []byte(`not json`), nil
+		}
+		req := httptest.NewRequest("GET", "/api/orders/saga/saga1", nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || w.Body.String() != "not json" {
+			t.Errorf("Expected passthrough, got %v %q", w.Code, w.Body.String())
+		}
+	})
+
 	t.Run("RPCError_Returns500", func(t *testing.T) {
 		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 			return nil, errors.New("rpc error")
