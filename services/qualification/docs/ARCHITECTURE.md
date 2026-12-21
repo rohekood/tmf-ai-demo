@@ -255,9 +255,28 @@ type QualifiedOffer struct {
     OfferingID      string                 `json:"offeringId"`
     OfferingName    string                 `json:"offeringName"`
     Price           Price                  `json:"price"` // Customer-specific
-    Eligibility     string                 `json:"eligibility"`
-    Constraints     []string               `json:"constraints,omitempty"`
+    Eligibility     string                 `json:"eligibility"` // "QUALIFIED" | "NOT_AVAILABLE"
+    Constraints     []string               `json:"constraints,omitempty"` // why NOT_AVAILABLE
 }
+```
+
+**NOT_AVAILABLE offers.** `qualifiedOffers` lists every catalog offer for the requested
+category, never only the orderable ones. An offer is `QUALIFIED` when the address is inside
+the service area, has free ports and the offer could be priced; otherwise it is
+`NOT_AVAILABLE` with human-readable `constraints`:
+
+| Cause | Constraint | Session status |
+|:------|:-----------|:---------------|
+| Outside the GIS service area | `Address outside service area` | `Unqualified` |
+| No free ports | `No free ports at this address` | `Unqualified` |
+| Pricing failed for that offer | `Pricing unavailable` (appended; price is zero, currency empty) | unchanged (`Qualified` if the address qualifies) |
+
+Offers of an `Unqualified` session keep their (best-effort) price. The session-level
+`unavailabilityReason` stays on the `evt.qual.checked` event result for event consumers; it is
+not persisted on the session, so the per-offer `constraints` are the reason the BFF/UI read.
+Consumers must treat only `eligibility == "QUALIFIED"` as orderable (the shopping cart does).
+
+```go
 
 type Price struct {
     Amount          float64                `json:"amount"`

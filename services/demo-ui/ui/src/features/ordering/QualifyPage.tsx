@@ -146,6 +146,19 @@ export default function QualifyPage() {
                     <p className="muted">
                         {result.unavailabilityReason ?? 'The service is not available at the provided address.'}
                     </p>
+                    {result.qualifiedOffers.length > 0 && (
+                        <div className="grid-auto">
+                            {result.qualifiedOffers.map((off) => (
+                                <OfferingCard
+                                    key={off.offeringId}
+                                    offering={off}
+                                    onAddToCart={handleSelectOffering}
+                                    isAddingToCart={isAddingToCart}
+                                    isAuthenticated={isAuthenticated}
+                                />
+                            ))}
+                        </div>
+                    )}
                     <button onClick={handleRecheck} className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
                         Check Another Address
                     </button>

@@ -151,6 +151,25 @@ describe('OfferingCard', () => {
         );
     });
 
+    it('hides the price of a non-qualified offer that could not be priced', () => {
+        render(
+            <OfferingCard
+                offering={{
+                    ...qualifiedOffer,
+                    price: { amount: 0, currency: '', taxIncluded: false },
+                    eligibility: 'NOT_AVAILABLE',
+                    constraints: ['Pricing unavailable'],
+                }}
+                onAddToCart={vi.fn()}
+                isAddingToCart={false}
+                isAuthenticated
+            />
+        );
+
+        expect(screen.queryByText('0')).not.toBeInTheDocument();
+        expect(screen.getByText('Pricing unavailable')).toBeInTheDocument();
+    });
+
     it('shows no reason or description for a qualified offer', () => {
         render(<OfferingCard offering={qualifiedOffer} onAddToCart={vi.fn()} isAddingToCart={false} isAuthenticated />);
 

@@ -18,10 +18,12 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenti
         <div className="card card--hover offering-card">
             <div>
                 <h3 className="offering-card__name">{offering.offeringName}</h3>
-                <p className="offering-card__price">
-                    {offering.price.amount}
-                    <span className="offering-card__price-currency">{offering.price.currency}</span>
-                </p>
+                {(eligible || offering.price.currency !== '') && (
+                    <p className="offering-card__price">
+                        {offering.price.amount}
+                        <span className="offering-card__price-currency">{offering.price.currency}</span>
+                    </p>
+                )}
                 {offering.price.taxIncluded && (
                     <p className="offering-card__tax">Tax included</p>
                 )}
