@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/346).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "On login after a gate timeout, AuthTokenSync's render-phase holdRequestsUntilAuthReady is a no-op because timedOut is only reset in the effect, so requests sent between that render and the effect leave without a token. Consider resetting the timeout at render time (idempotently, keyed on the auth-state change) or accept and document it; the late-auth refetch already covers recovery.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:57:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Reset the timeout at render time through a new client.ts noteAuthState(authenticated), which compares against the last-seen settled state held in client module state.",
+      "rationale": "A ref written in render is rejected by the react-hooks/refs lint rule (not weakened), and setState in render doubled the holds. A module-level last-seen state is idempotent per state, so repeated or discarded renders change nothing. Removed the effect's equivalent reset; resetAuthTimeout also clears the last-seen state so tests can start clean."
     }
   ]
 }

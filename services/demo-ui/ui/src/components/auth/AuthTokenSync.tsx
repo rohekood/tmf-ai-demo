@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
     configureAuthBridge,
     holdRequestsUntilAuthReady,
     markAuthReady,
-    resetAuthTimeout,
+    noteAuthState,
     setAuthToken,
 } from "../../api/client";
 import { useAuth } from "../../auth/context";
@@ -21,7 +21,15 @@ export const AuthTokenSync = () => {
     // the state change, instead of waiting for the effect below: passive effects can run
     // after a request already left without the token. holdRequestsUntilAuthReady is
     // idempotent, so repeated or discarded renders are harmless.
+    //
+    // A change of the (settled) authentication state starts a new session: if the previous
+    // one timed out waiting for the identity provider, forget that first, so the hold
+    // below is a fresh one and not a no-op. Keyed on the state the client last saw
+    // (not setState, which re-renders and doubled the holds, and not a ref, which
+    // react-hooks/refs forbids writing in render), so a repeated or discarded
+    // render sees the same state and does nothing more.
     const [syncedFor, setSyncedFor] = useState<boolean | null>(null);
+    if (!isLoading) noteAuthState(isAuthenticated);
     if (!isLoading && isAuthenticated && syncedFor !== true) holdRequestsUntilAuthReady();
 
     useEffect(() => {
@@ -33,19 +41,9 @@ export const AuthTokenSync = () => {
         return () => configureAuthBridge(null);
     }, [getAccessTokenSilently, loginWithRedirect]);
 
-    // The authentication state the effect below last ran for. A change of it starts a new
-    // session: if the previous one timed out waiting for the identity provider, forget
-    // that so this one gets a fresh hold. (Done in the effect, not in render, so the
-    // render-phase hold above stays a single idempotent call per render.)
-    const lastAuth = useRef<boolean | null>(null);
-
     useEffect(() => {
         // Still resolving the session (e.g. handling the login callback): keep holding.
         if (isLoading) return;
-        if (lastAuth.current !== isAuthenticated) {
-            lastAuth.current = isAuthenticated;
-            resetAuthTimeout();
-        }
         let cancelled = false;
         const getToken = async () => {
             if (isAuthenticated) {
