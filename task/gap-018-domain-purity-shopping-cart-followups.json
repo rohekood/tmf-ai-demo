@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:22:29Z",
@@ -25,5 +25,11 @@
       "decision": "Derive the gorm-tag check by walking the domain directory tree with go/parser (ParseFile per .go file) and inspecting every struct type; fixed the stale outbox_worker.go comment.",
       "rationale": "Rejected reflect over exported types: reflect still needs a hand-written type list and cannot see subpackages or unexported structs. Rejected parser.ParseDir: deprecated (staticcheck SA1019). party-management and customer-management purity tests only check go list -deps, so there was no gorm-tag precedent to match; the go list -deps check keeps the same forbidden-prefix style as before, now with /...."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-shopping-cart-followups",
+    "pr_number": 397,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/397",
+    "pushed_at": "2026-12-21T23:22:36Z"
+  }
 }
