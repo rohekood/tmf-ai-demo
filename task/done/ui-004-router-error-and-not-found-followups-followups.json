@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups (PR #297, https://github.com/rohekood/tmf-ai-demo/pull/297).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:30:36Z",
@@ -57,5 +56,16 @@
     "pr_number": 309,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/309",
     "pushed_at": "2026-12-21T12:30:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:33:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/309",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Sidebar (components/layout/Sidebar.tsx:178) `user?.name?.charAt(0)` throws when the Auth0 name claim is not a string, taking down the whole shell; tracked as a follow-up task."
+      }
+    ],
+    "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass; validator clean. Own smoke on a stub-Auth0 production preview: 404 at 390 and 1280 has a sensible gap under the header; numeric name claim reproduces RootErrorPage with heading, message and Reload page only, no stack trace. New blocked task harness-rules-cross-task-checklist-edits is well formed (open question, suggested wording, area CLAUDE.md)."
   }
 }
