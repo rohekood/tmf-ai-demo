@@ -119,6 +119,8 @@ func TestOutboxWorker_ProcessEvent_Errors(t *testing.T) {
 	var failEvent repository.OutboxEventModel
 	sharedDB.First(&failEvent, "id = ?", eventPublishFail.ID)
 	assert.Equal(t, repository.StatusFailed, failEvent.Status)
+	assert.Equal(t, 1, failEvent.Attempts)
+	assert.NotNil(t, failEvent.NextAttemptAt)
 
 	mockPub.AssertExpectations(t)
 }
