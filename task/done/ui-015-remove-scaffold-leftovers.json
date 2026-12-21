@@ -1,0 +1,80 @@
+{
+  "title": "Remove Vite scaffold leftovers and the orphaned LoginPage",
+  "description": "features/auth/LoginPage.tsx (+ .css and two tests) is not referenced by the router or anything else (UI_ANALYSIS F13; grep `LoginPage` finds only its own files); src/assets/react.svg and public/vite.svg are scaffold leftovers, index.html has `<title>ui</title>` and the vite favicon (index.html:5,7), the README is the unmodified Vite template, and package-lock.json coexists with yarn.lock though packageManager is yarn@4.0.2 (F11).\n\nSource: docs/analysis/UI_ISSUES.md (UI-015). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/auth/, services/demo-ui/ui/src/assets/, services/demo-ui/ui/public/vite.svg, services/demo-ui/ui/index.html, services/demo-ui/ui/package-lock.json, services/demo-ui/ui/README.md",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Decide (record) that LoginPage is dead and delete it with its css and tests; coverage stays 100%",
+      "done": true
+    },
+    {
+      "step": "Remove react.svg and vite.svg, set a real <title> and favicon; delete package-lock.json (and add it to .gitignore if useful)",
+      "done": true
+    },
+    {
+      "step": "README.md describes dev/build/test/lint/storybook commands and the runtime config for this project",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-21T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "LoginPage (+css, 2 tests) is dead and deleted.",
+      "rationale": "Grep over the repo (excluding node_modules/.git) finds LoginPage only in its own files, plans/docs prose and UX docs; router.tsx has no import or lazy() of it, no stories reference it. Kept disabledReason in auth context: still used by auth/client.tsx. Rejected keeping it: nothing renders it."
+    },
+    {
+      "timestamp": "2026-12-21T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "package-lock.json deleted and added to .gitignore.",
+      "rationale": "yarn.lock is the real lockfile (packageManager yarn@4.0.2); the Dockerfile uses corepack + `yarn install --immutable`; no CI or script uses `npm ci`. The only `npm install -g corepack` in the Dockerfile installs corepack itself, not project deps."
+    },
+    {
+      "timestamp": "2026-12-21T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Title is 'TMF Demo Dashboard'; favicon is a new original SVG public/favicon.svg.",
+      "rationale": "Title matches the app header brand. Favicon: indigo rounded square (app --primary colour) with simple white signal arcs, no third-party logo. Rejected renaming package.json name 'ui' (out of scope, shared area)."
+    },
+    {
+      "timestamp": "2026-12-21T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "README rewritten for this project.",
+      "rationale": "Only commands present in package.json are listed; runtime config documented from src/config/runtime.ts (__APP_CONFIG__ over VITE_* over empty) and the entrypoint script."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-015-remove-scaffold-leftovers",
+    "pr_number": 290,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/290",
+    "pushed_at": "2026-12-21T11:13:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:16:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/290",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, yarn lint, lint:classes, build pass; board validator clean. LoginPage has no code references; package-lock.json has no consumers (Dockerfile uses corepack/yarn --immutable, dependabot npm entry points at /services/demo-ui/ui). README commands and runtime config match package.json, runtime.ts and the entrypoint script. favicon.svg is valid original SVG, lands in dist/ and is served by nginx try_files from /usr/share/nginx/html. Non-blocking: stale doc references tracked in ui-015-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:18:26Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (f394d1e); coverage-gate ui 100%; yarn install --immutable, lint, lint:classes, build pass; dist has favicon.svg. No remaining imports/references to LoginPage, react.svg, vite.svg outside docs/task. No go.work.sum in diff. ui-015-followups well formed (stale doc refs, non-blocking). Board validator clean."
+  }
+}
