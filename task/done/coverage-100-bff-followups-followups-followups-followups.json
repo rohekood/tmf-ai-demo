@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-bff-followups-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-bff-followups-followups-followups (PR #402, https://github.com/rohekood/tmf-ai-demo/pull/402).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:52:45Z",
@@ -35,5 +34,12 @@
     "pr_number": 404,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/404",
     "pushed_at": "2026-12-21T23:52:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:53:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/404",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Probes render only with probes.enabled=true; Chart.lock valid; gitops values do not enable probes; no follow-ups."
   }
 }
