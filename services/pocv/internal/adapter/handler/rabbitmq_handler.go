@@ -147,15 +147,26 @@ func (h *RabbitMQHandler) HandleInventoryReleased(ctx context.Context, payload [
 }
 
 func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte) error {
+	// Order Management echoes the saga id of cmd.order.management.create and adds
+	// the id of the order it created.
 	type OrderCreatedEvent struct {
+		SagaID  string `json:"sagaId"`
 		OrderID string `json:"orderId"`
 	}
 	var evt OrderCreatedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		return nil
 	}
+	if evt.SagaID == "" {
+		log.Printf("POCV: Dropping order created event without a sagaId")
+		return nil // Don't retry malformed
+	}
+	if _, err := uuid.Parse(evt.OrderID); err != nil {
+		log.Printf("POCV: Dropping order created event for saga %s with malformed orderId %q: %v", evt.SagaID, evt.OrderID, err)
+		return nil // Don't retry malformed
+	}
 
-	if err := h.useCase.HandleOrderCreated(ctx, evt.OrderID); err != nil {
+	if err := h.useCase.HandleOrderCreated(ctx, evt.SagaID, evt.OrderID); err != nil {
 		return err
 	}
 	return nil

@@ -465,7 +465,7 @@ func TestHandleOrderCreated(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			uc := NewSagaUseCase(tt.repo, nil)
-			err := uc.HandleOrderCreated(ctx, sagaID)
+			err := uc.HandleOrderCreated(ctx, sagaID, "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22")
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleOrderCreated() error = %v, expectError %v", err, tt.expectError)
 			}
@@ -798,7 +798,7 @@ func TestSagaHandlers_LockSagaInsideTransaction(t *testing.T) {
 		"PaymentAuthorized": func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") },
 		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") },
 		"InventoryReleased": func(u *sagaUseCase) error { return u.HandleInventoryReleased(ctx, "s") },
-		"OrderCreated":      func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s") },
+		"OrderCreated":      func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") },
 	}
 	for name, call := range handlers {
 		t.Run(name, func(t *testing.T) {
@@ -816,8 +816,71 @@ func TestSagaHandlers_LockSagaInsideTransaction(t *testing.T) {
 
 	t.Run("transaction error is returned", func(t *testing.T) {
 		repo := &mockSagaRepository{inTx: func(context.Context, func(context.Context) error) error { return errors.New("begin failed") }}
-		if err := NewSagaUseCase(repo, nil).HandleOrderCreated(ctx, "s"); err == nil {
+		if err := NewSagaUseCase(repo, nil).HandleOrderCreated(ctx, "s", "o"); err == nil {
 			t.Error("expected the transaction error")
 		}
 	})
+}
+
+// The order id the Order Management reply reports is stored on the saga when it
+// completes, so the saga query can return it.
+func TestHandleOrderCreated_RecordsOrderID(t *testing.T) {
+	const orderID = "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
+	var stored *domain.SagaInstance
+	repo := &mockSagaRepository{
+		get: func(context.Context, string) (*domain.SagaInstance, error) {
+			return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: domain.StepOrderCreation}, nil
+		},
+		update: func(_ context.Context, saga *domain.SagaInstance, _ []domain.OutboxEvent) error {
+			stored = saga
+			return nil
+		},
+	}
+	if err := NewSagaUseCase(repo, nil).HandleOrderCreated(context.Background(), "s", orderID); err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || stored.Status != domain.SagaStatusCompleted {
+		t.Fatalf("saga = %+v, want COMPLETED", stored)
+	}
+	if stored.OrderID == nil || *stored.OrderID != orderID {
+		t.Errorf("OrderID = %v, want %s", stored.OrderID, orderID)
+	}
+}
+
+// The order command carries the saga id so Order Management can echo it in
+// evt.order.management.created and POCV can match the reply to the saga.
+func TestHandlePaymentAuthorized_OrderCommandCarriesSagaID(t *testing.T) {
+	for name, payload := range map[string][]byte{
+		"cart payload": []byte(`{"cartId":"c1","items":[]}`),
+		"null payload": []byte(`null`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var events []domain.OutboxEvent
+			repo := &mockSagaRepository{
+				get: func(context.Context, string) (*domain.SagaInstance, error) {
+					return &domain.SagaInstance{ID: "saga-9", CurrentStep: domain.StepPayment, Payload: payload}, nil
+				},
+				update: func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error {
+					events = e
+					return nil
+				},
+			}
+			if err := NewSagaUseCase(repo, nil).HandlePaymentAuthorized(context.Background(), "saga-9"); err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 1 {
+				t.Fatalf("events = %d, want 1", len(events))
+			}
+			var cmd map[string]any
+			if err := json.Unmarshal(events[0].Payload, &cmd); err != nil {
+				t.Fatal(err)
+			}
+			if cmd["sagaId"] != "saga-9" {
+				t.Errorf("order command sagaId = %v, want saga-9 (payload %s)", cmd["sagaId"], events[0].Payload)
+			}
+			if name == "cart payload" && cmd["cartId"] != "c1" {
+				t.Errorf("cart fields must be kept, got %s", events[0].Payload)
+			}
+		})
+	}
 }

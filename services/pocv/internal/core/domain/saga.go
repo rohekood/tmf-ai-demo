@@ -36,9 +36,13 @@ func (s SagaStatus) IsTerminal() bool {
 }
 
 type SagaInstance struct {
-	ID          string          `gorm:"primaryKey;type:uuid" json:"id"`
-	CartID      string          `gorm:"not null;type:uuid" json:"cartId"`
-	CustomerID  *string         `gorm:"type:uuid" json:"customerId"` // Pointer for NULL support
+	ID         string  `gorm:"primaryKey;type:uuid" json:"id"`
+	CartID     string  `gorm:"not null;type:uuid" json:"cartId"`
+	CustomerID *string `gorm:"type:uuid" json:"customerId"` // Pointer for NULL support
+	// OrderID is the id of the order Order Management created for this saga,
+	// recorded from evt.order.management.created. Set only once the saga is
+	// COMPLETED; the saga query returns it so the UI can open the order.
+	OrderID     *string         `gorm:"type:uuid" json:"orderId,omitempty"`
 	CurrentStep SagaStep        `gorm:"not null" json:"currentStep"`
 	Status      SagaStatus      `gorm:"not null" json:"status"`
 	Payload     json.RawMessage `gorm:"type:jsonb" json:"payload"`

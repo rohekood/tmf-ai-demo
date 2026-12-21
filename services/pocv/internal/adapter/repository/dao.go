@@ -10,6 +10,7 @@ type SagaTable struct {
 	ID          string  `gorm:"primaryKey;type:uuid"`
 	CartID      string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED'"`
 	CustomerID  *string `gorm:"type:uuid"` // Pointer for NULL support
+	OrderID     *string `gorm:"type:uuid"` // Set when Order Management created the order
 	CurrentStep string  `gorm:"not null"`
 	Status      string  `gorm:"not null"`
 	Payload     []byte  `gorm:"type:jsonb"`
@@ -53,6 +54,7 @@ func toDomainSaga(t *SagaTable) *domain.SagaInstance {
 		ID:          t.ID,
 		CartID:      t.CartID,
 		CustomerID:  t.CustomerID,
+		OrderID:     t.OrderID,
 		CurrentStep: domain.SagaStep(t.CurrentStep),
 		Status:      domain.SagaStatus(t.Status),
 		Payload:     t.Payload,
@@ -67,6 +69,7 @@ func toDAOSaga(d *domain.SagaInstance) *SagaTable {
 		ID:          d.ID,
 		CartID:      d.CartID,
 		CustomerID:  d.CustomerID,
+		OrderID:     d.OrderID,
 		CurrentStep: string(d.CurrentStep),
 		Status:      string(d.Status),
 		Payload:     d.Payload,

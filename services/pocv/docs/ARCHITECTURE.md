@@ -31,7 +31,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.payment.transaction.authorized` | `PaymentAuthorizedEvt` | Billing | Payment captured. |
 | `evt.payment.transaction.declined` | `PaymentDeclinedEvt` | Billing | Payment rejected. |
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
-| `evt.order.management.created` | `OrderCreatedEvt` | ProductOrdering | Final order persisted. |
+| `evt.order.management.created` | `{"sagaId", "orderId"}` | ProductOrdering | Final order persisted. Completes the saga; `orderId` is stored on it (`saga_instances.order_id`) and returned by `query.pocv.saga.get`. |
 
 #### Egress (Commands to Domains)
 | Topic / Subject | Payload Schema | Target | Description |
@@ -39,7 +39,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `cmd.inventory.resource.reserve` | `ReserveStockCmd` | Inventory | Request to lock stock. |
 | `cmd.inventory.resource.release` | `ReleaseStockCmd` | Inventory | **Compensation**: Undo lock. |
 | `cmd.payment.transaction.authorize` | `AuthPaymentCmd` | Billing | Request to charge card. |
-| `cmd.order.management.create` | `CreateOrderCmd` | ProductOrdering | Request to store final order. |
+| `cmd.order.management.create` | cart payload plus `sagaId` | ProductOrdering | Request to store final order; the reply must echo `sagaId`. |
 | `evt.saga.lifecycle.update` | `SagaStatus` | BFF/UI | WebSocket progress updates. |
 
 ## 3. State Machine (The Workflow)

@@ -432,3 +432,33 @@ func TestSchemaMatchesModels(t *testing.T) {
 		}
 	}
 }
+
+// TestSagaRepository_OrderID_RoundTrip: the order id recorded when the saga
+// completes is persisted and read back; a saga without one reads back nil.
+func TestSagaRepository_OrderID_RoundTrip(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+
+	saga := &domain.SagaInstance{ID: uuid.New().String(), CartID: uuid.New().String(), CurrentStep: domain.StepOrderCreation, Status: domain.SagaStatusInProgress, Payload: []byte(`{}`)}
+	if err := repo.Create(ctx, saga, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.Get(ctx, saga.ID); err != nil || got == nil || got.OrderID != nil {
+		t.Fatalf("before completion: saga = %+v, err = %v, want no order id", got, err)
+	}
+
+	orderID := uuid.New().String()
+	saga.Status = domain.SagaStatusCompleted
+	saga.OrderID = &orderID
+	if err := repo.Update(ctx, saga, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Get(ctx, saga.ID)
+	if err != nil || got == nil || got.OrderID == nil || *got.OrderID != orderID {
+		t.Fatalf("after completion: saga = %+v, err = %v, want order id %s", got, err, orderID)
+	}
+}

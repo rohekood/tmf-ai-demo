@@ -183,11 +183,19 @@ func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.
 	saga.UpdatedAt = time.Now().UTC()
 
 	// Command: Create Order
-	// Pass full cart payload to Ordering Service
+	// Pass the full cart payload to Order Management, plus the saga id it must
+	// echo in evt.order.management.created so the reply finds this saga.
+	cart := map[string]any{}
+	_ = json.Unmarshal(saga.Payload, &cart)
+	if cart == nil { // a "null" payload
+		cart = map[string]any{}
+	}
+	cart["sagaId"] = saga.ID
+	orderJSON, _ := json.Marshal(cart)
 	events := []domain.OutboxEvent{{
 		ID:        uuid.New().String(),
 		Topic:     rabbitmq.CmdOrderManagementCreate,
-		Payload:   saga.Payload, // Cart is the order payload
+		Payload:   orderJSON,
 		Status:    "PENDING",
 		CreatedAt: time.Now().UTC(),
 	}}
@@ -240,13 +248,18 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 	return u.repo.Update(ctx, saga, nil)
 }
 
-func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, u.handleOrderCreated)
+// HandleOrderCreated completes the saga with the order Order Management created
+// and records its id, so the saga query can hand it to the caller.
+func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderID string) error {
+	return u.inLockedTx(ctx, sagaID, func(ctx context.Context, saga *domain.SagaInstance) error {
+		return u.handleOrderCreated(ctx, saga, orderID)
+	})
 }
 
-func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaInstance) error {
+func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaInstance, orderID string) error {
 
 	saga.Status = domain.SagaStatusCompleted
+	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
 
 	return u.repo.Update(ctx, saga, nil)

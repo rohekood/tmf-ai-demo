@@ -1,0 +1,12 @@
+{
+  "id": "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11",
+  "cartId": "cart-1",
+  "customerId": null,
+  "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22",
+  "currentStep": "ORDER_CREATION",
+  "status": "COMPLETED",
+  "payload": { "items": [] },
+  "history": null,
+  "createdAt": "2026-01-01T00:00:00Z",
+  "updatedAt": "2026-01-01T00:05:00Z"
+}

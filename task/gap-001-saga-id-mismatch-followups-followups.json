@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-001-saga-id-mismatch-followups review",
   "description": "Non-blocking findings from the review of task gap-001-saga-id-mismatch-followups (PR #379, https://github.com/rohekood/tmf-ai-demo/pull/379).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/pocv",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "POCV GET saga response (query.pocv.saga.get) returns no orderId, so OrderStatusPage never redirects to /order/confirmation/:orderId after COMPLETED (the UI keeps orderId optional). Make POCV include the created order id (or have the BFF resolve it) and add a UI/BFF contract test for the redirect.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/demo-ui/docs/ANALYSIS_ORDERING.md (~line 696-705) documents the saga response with sagaId, orderId and failureReason; the real body has id and no failureReason/orderId. Align the doc with the actual contract (or with whatever the orderId item above delivers).",
-      "done": false
+      "done": true
     },
     {
       "step": "TestStartSaga_RedeliveredAliasAfterTerminal fails against the old Get-only check by nil-pointer panic (saga_lifecycle.go:47, nil cart client) rather than a clean assertion. Give the test a cart client that fails the test (t.Fatal) if called, so a regression reports clearly.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T22:39:59Z",
+      "recorded_by": "task-worker",
+      "decision": "POCV persists the order id: Order Management's evt.order.management.created now carries {sagaId, orderId}; POCV stores orderId on saga_instances (new nullable UUID column order_id, migration 000006, golang-migrate) when it completes the saga and returns it as `orderId` (omitted until then) in query.pocv.saga.get. The BFF forwards the body unchanged.",
+      "rationale": "POCV does not create orders (gap-002 builds a real Order Management service), so the id can only come from that reply; there is no order step or event to read it from earlier. Rejected: the BFF resolving the id (it has no order data source and would need a second RPC per poll); POCV minting an id itself (contradicts the owner decision that POCV does not create orders)."
+    },
+    {
+      "timestamp": "2026-12-21T22:39:59Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd.order.management.create now carries the saga id (cart payload plus sagaId) and HandleOrderCreated requires sagaId and a UUID orderId in the reply; replies missing either are dropped (logged, not retried) like malformed checkout commands. HandleOrderCreated(ctx, sagaID, orderID) replaces the old signature that treated orderId as the saga id.",
+      "rationale": "The reply must name the saga it belongs to; the old code conflated orderId with sagaId, which cannot work once an order has its own id. Rejected: keeping a fallback that reads orderId as sagaId (would store a wrong order id and hide a bad producer)."
+    },
+    {
+      "timestamp": "2026-12-21T22:39:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The cross-layer contract is a shared fixture, services/demo-ui/docs/contracts/saga-status-completed.json, asserted by the POCV reply test (handler package, full flow through the real handlers), the BFF handler test (forwarded unchanged) and a UI test that runs the real useSagaStatus/OrderStatusPage against it and expects the redirect to /order/confirmation/:orderId.",
+      "rationale": "One file means a change to any layer's view of the response fails the other two layers' tests. Rejected: three independent literals that can drift."
+    },
+    {
+      "timestamp": "2026-12-21T22:39:59Z",
+      "recorded_by": "task-worker",
+      "decision": "tests/e2e Test1 now plays Order Management (replies evt.order.management.created with the command's sagaId and a new orderId) and asserts the saga ends COMPLETED with that order_id in the pocv database.",
+      "rationale": "There is no order service yet (gap-002), so the test supplies the reply; this proves the real POCV binary completes the saga and persists the id."
     }
   ]
 }
