@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
 	"tmf/services/shopping-cart/internal/core/ports"
 
@@ -20,40 +21,25 @@ func NewCartRepository(db *gorm.DB) ports.CartRepository {
 	return &postgresCartRepo{db: db}
 }
 
-// GetTx extracts the transaction from context or returns the DB
-func GetTx(ctx context.Context, db *gorm.DB) *gorm.DB {
-	if tx, ok := ctx.Value("tx").(*gorm.DB); ok {
-		return tx
-	}
-	return db.WithContext(ctx)
-}
-
 // WithUser executes the function within a transaction context that has app.current_user set.
 func (r *postgresCartRepo) WithUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
-	userID, _ := ctx.Value("X-User-ID").(string)
+	// The consumer stores the X-User-ID header under the typed rabbitmq.ContextKeyUserID.
+	userID, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
 	if userID == "" {
 		userID = "system"
 	}
 
-	runWithUser := func(tx *gorm.DB) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", userID).Error; err != nil {
 			return err
 		}
 		return fn(tx)
-	}
-
-	if existingTx, ok := ctx.Value("tx").(*gorm.DB); ok {
-		return runWithUser(existingTx)
-	}
-
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return runWithUser(tx)
 	})
 }
 
 func (r *postgresCartRepo) Get(ctx context.Context, id string) (*domain.Cart, error) {
 	var dao CartTable
-	err := GetTx(ctx, r.db).Preload("Items").First(&dao, "id = ?", id).Error
+	err := r.db.WithContext(ctx).Preload("Items").First(&dao, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -113,7 +99,7 @@ func (r *postgresCartRepo) UpsertPrice(ctx context.Context, price *domain.Produc
 
 func (r *postgresCartRepo) GetPrice(ctx context.Context, offeringID string) (*domain.ProductPrice, error) {
 	var dao ProductPriceTable
-	err := GetTx(ctx, r.db).First(&dao, "id = ?", offeringID).Error
+	err := r.db.WithContext(ctx).First(&dao, "id = ?", offeringID).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

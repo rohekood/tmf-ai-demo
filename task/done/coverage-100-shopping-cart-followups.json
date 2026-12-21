@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from coverage-100-shopping-cart review",
+  "description": "Non-blocking findings from the review of coverage-100-shopping-cart (PR #279, https://github.com/rohekood/tmf-ai-demo/pull/279).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "coverage-100-shopping-cart"
+  ],
+  "checklist": [
+    {
+      "step": "BUG (pre-existing): context keys never match in production. pkg/rabbitmq consumer stores typed keys (ContextKeyUser, ContextKeyCorrelationID, ContextKeyUserID), but shopping-cart repository reads plain strings (\"tx\", \"X-User-ID\", \"user\", \"X-Correlation-ID\"; postgres_repo.go:25,33,45, cart_repo.go:55,58), and nothing sets them. Result: app.current_user is always \"system\" (audit trigger never records the real user), outbox headers never carry user/correlation, and the \"tx\" propagation branch is dead. Introduce typed keys (shared with pkg/rabbitmq, fixes staticcheck SA1029) and read ContextKeyUserID/ContextKeyCorrelationID; add an end-to-end test that a consumed message's user reaches the audit row and outbox headers; drop the //nolint:staticcheck string-key tests",
+      "done": true
+    },
+    {
+      "step": "cmd/server TestMain panics before terminating an already started Postgres/RabbitMQ container if the other fails to start; terminate in a defer or on the failure path",
+      "done": true
+    },
+    {
+      "step": "error_paths_test: the 'item insert fails' subtest does not assert nothing was persisted (name claims it); add the count check as in the outbox case",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:37:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Read the consumer's typed keys (rabbitmq.ContextKeyUserID for app.current_user, ContextKeyUserID/ContextKeyCorrelationID for outbox headers) directly from pkg/rabbitmq; no pkg/ change. Outbox headers are now emitted as the standard X-User-ID / X-Correlation-ID names (HeaderUserID / HeaderCorrelationID) instead of the old 'user' name.",
+      "rationale": "pkg/rabbitmq already exports the keys and header constants; a new shopping-cart-local key type would not match what the consumer stores. ContextKeyUser (header 'user') is never set by the consumer, so it was rejected as the source."
+    },
+    {
+      "timestamp": "2026-12-21T12:37:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the dead 'tx' propagation (GetTx and the WithUser existing-tx branch) instead of wiring it with an unexported key.",
+      "rationale": "Nothing sets a transaction in the context and no use case needs cross-repository transactions (Save is already one atomic transaction); wiring would add an untested-by-production extension point. GetTx was only used inside the package."
+    },
+    {
+      "timestamp": "2026-12-21T12:37:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'outbox headers' half of the bug is fixed only for extractHeaders (legacy AddItem path), tested through ExtractHeaders; no end-to-end header assertion in the DB.",
+      "rationale": "OutboxEventModel.Headers is gorm:\"-\" and the outbox_events table has no headers column, and the production path (Save with domain.OutboxEvent, OutboxWorker) carries no headers at all. Persisting/publishing headers is a schema and contract change beyond this follow-up; flagged for the reviewer."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-shopping-cart-followups",
+    "pr_number": 312,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/312",
+    "pushed_at": "2026-12-21T12:38:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:42:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/312",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shopping-cart 100.0% on all packages (-race); TestRun_ConsumedUserReachesAuditRow passes and fails first (audit user 'system' instead of 'alice') with the WithUser fix reverted; gofmt/vet/golangci-lint clean; check-modules-standalone clean; pkg TestDefinitions/TestConsumerScanner pass; no go.work.sum in diff. Header rename: no service reads evt.cart.updated headers (grep of services/ and pkg/; hub.go reads ctx keys only), and headers are not persisted, so no consumer expects the old 'user' key. GetTx was package-internal (customer/party GetTx are their own packages); Save atomicity unchanged. Compose smoke accepted from worker. Outbox-header gap filed as new task shopping-cart-outbox-store-request-headers (kept separate from the pocv task: different service/schema, avoids two workers in one task; depends on gap-012, cross-references pocv). Other non-blocking item in coverage-100-shopping-cart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:45:02Z",
+    "verdict": "merge",
+    "notes": "Read production diff (WithUser/extractHeaders now use typed rabbitmq keys; dead GetTx/tx branch removed). Trial-merged with origin/main: shopping-cart go test -race -cover 100.0% every package; pkg rabbitmq TestDefinitions/TestConsumerScanner pass; check-modules-standalone clean; board validator clean; no go.work.sum in diff. Board fix: legacy CartRepository follow-up item reworded to DELETE the dead code (CartRepository, NewLegacyCartRepository, AddItemUseCase are never constructed in production) rather than test/wire it."
+  }
+}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/core/domain"
 
@@ -82,9 +83,16 @@ func TestLegacyCartRepository_AddItem_ErrorPaths(t *testing.T) {
 		cartID := seedCart(t, db)
 		failWhen(t, db, "create", "cart_items")
 
-		err := repository.NewLegacyCartRepository(db).AddItem(ctx, cartID, newItem())
+		item := newItem()
+
+		err := repository.NewLegacyCartRepository(db).AddItem(ctx, cartID, item)
 
 		assert.ErrorIs(t, err, errInjected)
+		var n int64
+		require.NoError(t, setupDB(t).Table("cart_items").Where("id = ?", item.ID).Count(&n).Error)
+		assert.Zero(t, n)
+		require.NoError(t, setupDB(t).Table("outbox_events").Where("payload->>'cartId' = ?", cartID).Count(&n).Error)
+		assert.Zero(t, n)
 	})
 
 	t.Run("outbox payload that cannot be encoded fails the transaction", func(t *testing.T) {
@@ -117,14 +125,16 @@ func TestLegacyCartRepository_AddItem_ErrorPaths(t *testing.T) {
 
 func TestExtractHeaders(t *testing.T) {
 	t.Run("copies correlation id and user from the context", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), "X-Correlation-ID", "corr-1") //nolint:staticcheck // production code reads plain string keys
-		ctx = context.WithValue(ctx, "user", "alice")                                //nolint:staticcheck
-		assert.Equal(t, map[string]string{"X-Correlation-ID": "corr-1", "user": "alice"}, repository.ExtractHeaders(ctx))
+		// The keys the RabbitMQ consumer stores for the X-Correlation-ID and X-User-ID headers.
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "corr-1")
+		ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "alice")
+		assert.Equal(t, map[string]string{rabbitmq.HeaderCorrelationID: "corr-1", rabbitmq.HeaderUserID: "alice"}, repository.ExtractHeaders(ctx))
 	})
 
 	t.Run("ignores missing or non-string values", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), "user", 42) //nolint:staticcheck
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, 42)
 		assert.Empty(t, repository.ExtractHeaders(ctx))
+		assert.Empty(t, repository.ExtractHeaders(context.Background()))
 	})
 }
 
@@ -146,30 +156,13 @@ func TestNewOutboxEvent(t *testing.T) {
 	})
 }
 
-func TestGetTx(t *testing.T) {
-	db := setupDB(t)
-
-	t.Run("returns the transaction stored in the context", func(t *testing.T) {
-		tx := db.Begin()
-		defer tx.Rollback()
-		ctx := context.WithValue(context.Background(), "tx", tx) //nolint:staticcheck
-		assert.Same(t, tx, repository.GetTx(ctx, db))
-	})
-
-	t.Run("falls back to the context-bound db", func(t *testing.T) {
-		got := repository.GetTx(context.Background(), db)
-		assert.NotSame(t, db, got)
-		assert.NotNil(t, got.Statement.Context)
-	})
-}
-
 func TestPostgresRepo_WithUser(t *testing.T) {
-	t.Run("uses the X-User-ID from the context for app.current_user", func(t *testing.T) {
+	t.Run("uses the consumer's user id from the context for app.current_user", func(t *testing.T) {
 		db := setupDB(t)
 		repo := repository.NewCartRepository(db).(interface {
 			WithUser(context.Context, func(*gorm.DB) error) error
 		})
-		ctx := context.WithValue(context.Background(), "X-User-ID", "carol") //nolint:staticcheck
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "carol")
 		var got string
 		err := repo.WithUser(ctx, func(tx *gorm.DB) error {
 			return tx.Raw("SELECT current_setting('app.current_user')").Scan(&got).Error
@@ -178,18 +171,17 @@ func TestPostgresRepo_WithUser(t *testing.T) {
 		assert.Equal(t, "carol", got)
 	})
 
-	t.Run("joins an existing transaction from the context", func(t *testing.T) {
+	t.Run("falls back to system without a user in the context", func(t *testing.T) {
 		db := setupDB(t)
 		repo := repository.NewCartRepository(db).(interface {
 			WithUser(context.Context, func(*gorm.DB) error) error
 		})
-		tx := db.Begin()
-		defer tx.Rollback()
-		ctx := context.WithValue(context.Background(), "tx", tx) //nolint:staticcheck
-		var seen *gorm.DB
-		err := repo.WithUser(ctx, func(inner *gorm.DB) error { seen = inner; return nil })
+		var got string
+		err := repo.WithUser(context.Background(), func(tx *gorm.DB) error {
+			return tx.Raw("SELECT current_setting('app.current_user')").Scan(&got).Error
+		})
 		require.NoError(t, err)
-		assert.Same(t, tx, seen)
+		assert.Equal(t, "system", got)
 	})
 
 	t.Run("returns the set_config failure without running fn", func(t *testing.T) {

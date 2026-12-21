@@ -135,17 +135,6 @@ func TestPostgresRepo_UpsertAndGetPrice(t *testing.T) {
 	})
 }
 
-func TestPostgresRepo_GetTxWithContext(t *testing.T) {
-	db := setupDB(t)
-	repo := repository.NewCartRepository(db)
-	type ctxKey string
-	var txKey ctxKey = "tx"
-	ctx := context.WithValue(context.Background(), txKey, db)
-	retrieved, err := repo.Get(ctx, uuid.New().String())
-	assert.NoError(t, err)
-	assert.Nil(t, retrieved)
-}
-
 func TestPostgresRepo_SaveError(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewCartRepository(db)

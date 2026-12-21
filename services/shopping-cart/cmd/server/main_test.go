@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	prabbit "tmf/pkg/rabbitmq"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -26,8 +28,15 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	os.Exit(runTests(m))
+}
+
+// runTests starts the containers and runs the tests. The containers are terminated by defers,
+// so one that already started is cleaned up even when the other fails to start.
+func runTests(m *testing.M) int {
 	if err := os.Chdir("../../"); err != nil {
-		panic("Failed to chdir: " + err.Error())
+		log.Printf("Failed to chdir: %v", err)
+		return 1
 	}
 
 	ctx := context.Background()
@@ -41,6 +50,12 @@ func TestMain(m *testing.M) {
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).WithStartupTimeout(30*time.Second)),
 	)
+	// Terminate even when Run returns an error: it may still hand back the started container.
+	defer func() {
+		if pgContainer != nil {
+			_ = pgContainer.Terminate(ctx)
+		}
+	}()
 	if err == nil {
 		connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
 		if err == nil {
@@ -55,6 +70,11 @@ func TestMain(m *testing.M) {
 			"RABBITMQ_DEFAULT_PASS": "admin",
 		}),
 	)
+	defer func() {
+		if rmqContainer != nil {
+			_ = rmqContainer.Terminate(ctx)
+		}
+	}()
 	if err == nil {
 		amqpURL, err := rmqContainer.AmqpURL(ctx)
 		if err == nil {
@@ -62,19 +82,11 @@ func TestMain(m *testing.M) {
 		}
 	}
 	if testDBURL == "" || testRabbitURL == "" {
-		panic("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
+		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
+		return 1
 	}
 
-	code := m.Run()
-
-	if pgContainer != nil {
-		_ = pgContainer.Terminate(ctx)
-	}
-	if rmqContainer != nil {
-		_ = rmqContainer.Terminate(ctx)
-	}
-
-	os.Exit(code)
+	return m.Run()
 }
 
 func TestMainExecution(t *testing.T) {
@@ -296,4 +308,51 @@ func TestRun_ConsumerFailures(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
+}
+
+// TestRun_ConsumedUserReachesAuditRow publishes a real cart command carrying a user header and
+// checks that the consumer's context carries it to app.current_user, so the audit trigger
+// records the caller instead of "system".
+func TestRun_ConsumedUserReachesAuditRow(t *testing.T) {
+	dbURL := newDatabase(t, "audit_e2e")
+	env := func(k string) string {
+		if k == "DB_URL" {
+			return dbURL
+		}
+		return testEnv(k)
+	}
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	// Publishing to a missing exchange closes the channel, so declare it (as the service does).
+	require.NoError(t, pub.DeclareTopicExchange("ex.domain.commerce", true, false, false, false))
+
+	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderUserID), "alice")
+	cmd := map[string]any{"cartId": cartID, "offeringId": offeringID, "quantity": 1}
+
+	var users []string
+	// The service binds its queue asynchronously, so republish until the cart row shows up.
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(pubCtx, "ex.domain.commerce", prabbit.CmdCartItemAdd, cmd)
+		err := db.Raw(`SELECT DISTINCT user_name FROM audit.logged_actions
+			WHERE table_name = 'carts' AND new_data->>'id' = ?`, cartID).Scan(&users).Error
+		return err == nil && len(users) > 0
+	}, 30*time.Second, 500*time.Millisecond)
+
+	assert.Equal(t, []string{"alice"}, users)
 }
