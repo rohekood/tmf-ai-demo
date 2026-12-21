@@ -2,8 +2,12 @@ package domain_test
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os/exec"
-	"reflect"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,8 +45,9 @@ func TestCartItem_MarshalJSON(t *testing.T) {
 
 // The domain must stay free of persistence and messaging frameworks
 // (docs/ARCHITECTURE.md s.2.2, docs/architecture/POSTGRES_STANDARDS.md s.2).
+// The pattern is recursive so future subpackages are covered too.
 func TestDomainPackageHasNoInfrastructureDependencies(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "tmf/services/shopping-cart/internal/core/domain").CombinedOutput()
+	out, err := exec.Command("go", "list", "-deps", "tmf/services/shopping-cart/internal/core/domain/...").CombinedOutput()
 	require.NoError(t, err, string(out))
 	for _, dep := range strings.Fields(string(out)) {
 		for _, banned := range []string{"gorm.io", "amqp", "github.com/gin-gonic"} {
@@ -51,14 +56,34 @@ func TestDomainPackageHasNoInfrastructureDependencies(t *testing.T) {
 	}
 }
 
+// The struct types are discovered by parsing the domain sources (this package
+// and every subpackage), so new types are covered without editing this test.
 func TestDomainHasNoGormTags(t *testing.T) {
-	for _, typ := range []reflect.Type{
-		reflect.TypeOf(domain.Cart{}), reflect.TypeOf(domain.CartItem{}),
-		reflect.TypeOf(domain.ProductPrice{}), reflect.TypeOf(domain.OutboxEvent{}),
-		reflect.TypeOf(domain.CartUpdatedEvent{}),
-	} {
-		for i := 0; i < typ.NumField(); i++ {
-			assert.Empty(t, typ.Field(i).Tag.Get("gorm"), "%s.%s", typ.Name(), typ.Field(i).Name)
+	fset := token.NewFileSet()
+	structs := 0
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
 		}
-	}
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			st, ok := n.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			structs++
+			for _, f := range st.Fields.List {
+				if f.Tag != nil {
+					assert.NotContains(t, f.Tag.Value, "gorm:", "%s: gorm tag on %v", fset.Position(f.Pos()), f.Names)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	require.NoError(t, err)
+	assert.NotZero(t, structs, "no struct types found; the walk is broken")
 }
