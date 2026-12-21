@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 type TestUser = { name?: string; email?: string; picture?: string }
 let auth: { isAuthenticated: boolean; isLoading: boolean; user?: TestUser } = { isAuthenticated: false, isLoading: false }
@@ -12,9 +13,11 @@ vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 const renderSidebar = (props: { collapsed?: boolean; mobileOpen?: boolean; at?: string } = {}) =>
     render(
-        <MemoryRouter initialEntries={[props.at ?? '/']}>
-            <Sidebar collapsed={props.collapsed ?? false} mobileOpen={props.mobileOpen ?? false} onToggleCollapse={() => {}} onClose={() => {}} />
-        </MemoryRouter>,
+        <NotificationProvider>
+            <MemoryRouter initialEntries={[props.at ?? '/']}>
+                <Sidebar collapsed={props.collapsed ?? false} mobileOpen={props.mobileOpen ?? false} onToggleCollapse={() => {}} onClose={() => {}} />
+            </MemoryRouter>
+        </NotificationProvider>,
     )
 
 describe('Sidebar states', () => {

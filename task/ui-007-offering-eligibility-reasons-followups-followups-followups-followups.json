@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-007-offering-eligibility-reasons-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-007-offering-eligibility-reasons-followups-followups-followups (PR #329).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering",
+  "depends_on": [
+    "ui-007-offering-eligibility-reasons-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Remove the duplicate .sr-only rule in Sidebar.css now that index.css has a shared one (after PR #327 merges)",
+      "done": false
+    },
+    {
+      "step": "Make the QualifyPage redirect status `<p>` drop redundant aria-live=polite (implied by role=status) or document why it is kept for older AT; keep aria-atomic",
+      "done": false
+    }
+  ]
+}

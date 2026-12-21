@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { IndexRedirect } from './IndexRedirect'
 import { RequireAuth } from './RequireAuth'
 import { ProvisioningGate } from './ProvisioningGate'
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 const prov = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
@@ -16,7 +17,7 @@ function Where() {
 }
 
 const login = vi.fn()
-beforeEach(() => { login.mockReset() })
+beforeEach(() => { login.mockReset(); login.mockResolvedValue(undefined) })
 
 describe('IndexRedirect', () => {
     const renderIt = () => render(
@@ -46,14 +47,16 @@ describe('IndexRedirect', () => {
 
 describe('RequireAuth', () => {
     const renderIt = () => render(
-        <MemoryRouter initialEntries={['/secret?x=1']}>
-            <Routes>
-                <Route element={<RequireAuth />}>
-                    <Route path="/secret" element={<div>secret</div>} />
-                </Route>
-                <Route path="*" element={<Where />} />
-            </Routes>
-        </MemoryRouter>)
+        <NotificationProvider>
+            <MemoryRouter initialEntries={['/secret?x=1']}>
+                <Routes>
+                    <Route element={<RequireAuth />}>
+                        <Route path="/secret" element={<div>secret</div>} />
+                    </Route>
+                    <Route path="*" element={<Where />} />
+                </Routes>
+            </MemoryRouter>
+        </NotificationProvider>)
 
     it('shows a loader and does not log in while loading', () => {
         auth.value = { isLoading: true, isAuthenticated: false, enabled: true, loginWithRedirect: login }
@@ -72,6 +75,16 @@ describe('RequireAuth', () => {
         renderIt()
         expect(login).toHaveBeenCalledWith({ appState: { returnTo: '/secret?x=1' } })
         expect(screen.getByText('Loading...')).toBeInTheDocument()
+    })
+    it('logs and shows an error toast when starting login rejects', async () => {
+        const err = new Error('authorize failed')
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        login.mockRejectedValueOnce(err)
+        auth.value = { isLoading: false, isAuthenticated: false, enabled: true, loginWithRedirect: login }
+        renderIt()
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start sign in – try again')
+        await waitFor(() => expect(spy).toHaveBeenCalledWith('Error starting sign in', err))
+        spy.mockRestore()
     })
     it('falls back to the public page when auth is unavailable', () => {
         auth.value = { isLoading: false, isAuthenticated: false, enabled: false, loginWithRedirect: login }

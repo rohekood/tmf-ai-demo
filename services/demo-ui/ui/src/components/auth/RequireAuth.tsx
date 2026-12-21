@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../auth/context';
+import { useNotification } from '../../design-system/components/common/Toast';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 
 /**
@@ -12,14 +13,18 @@ import { PageLoader } from '../../design-system/components/common/PageLoader';
 export function RequireAuth() {
     const { isAuthenticated, isLoading, enabled, loginWithRedirect } = useAuth();
     const location = useLocation();
+    const { showToast } = useNotification();
 
     useEffect(() => {
         if (!isLoading && !isAuthenticated && enabled) {
-            void loginWithRedirect({
+            loginWithRedirect({
                 appState: { returnTo: location.pathname + location.search },
+            }).catch((err: unknown) => {
+                console.error('Error starting sign in', err);
+                showToast('Could not start sign in – try again', 'error');
             });
         }
-    }, [isLoading, isAuthenticated, enabled, loginWithRedirect, location]);
+    }, [isLoading, isAuthenticated, enabled, loginWithRedirect, location, showToast]);
 
     if (isLoading) {
         return <PageLoader />;

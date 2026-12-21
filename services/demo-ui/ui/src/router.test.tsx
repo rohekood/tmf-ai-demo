@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { NotificationProvider } from './design-system/components/common/ToastProvider'
 
 const { stub, ctl } = vi.hoisted(() => ({
     ctl: { fail: false, layoutFail: false, authenticated: true },
@@ -95,7 +96,7 @@ describe('router', () => {
         const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
         render(
             <QueryClientProvider client={new QueryClient()}>
-                <RouterProvider router={memory} />
+                <NotificationProvider><RouterProvider router={memory} /></NotificationProvider>
             </QueryClientProvider>,
         )
         expect(await screen.findByTestId('page')).toHaveTextContent(page)
@@ -105,7 +106,7 @@ describe('router', () => {
         const memory = createMemoryRouter(router.routes, { initialEntries: ['/'] })
         render(
             <QueryClientProvider client={new QueryClient()}>
-                <RouterProvider router={memory} />
+                <NotificationProvider><RouterProvider router={memory} /></NotificationProvider>
             </QueryClientProvider>,
         )
         expect(await screen.findByTestId('page')).toHaveTextContent('PartyListPage')
@@ -117,7 +118,7 @@ describe('router', () => {
             const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
             render(
                 <QueryClientProvider client={new QueryClient()}>
-                    <RouterProvider router={memory} />
+                    <NotificationProvider><RouterProvider router={memory} /></NotificationProvider>
                 </QueryClientProvider>,
             )
             return memory

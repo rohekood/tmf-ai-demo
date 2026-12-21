@@ -1,7 +1,9 @@
 import { useAuth } from "../../auth/context";
+import { useNotification } from "../../design-system/components/common/Toast";
 
 export const LoginButton = () => {
     const { loginWithRedirect, enabled } = useAuth();
+    const { showToast } = useNotification();
 
     return (
         <button
@@ -10,6 +12,9 @@ export const LoginButton = () => {
                 authorizationParams: {
                     screen_hint: 'login'
                 }
+            }).catch((err: unknown) => {
+                console.error('Error starting sign in', err);
+                showToast('Could not start sign in – try again', 'error');
             })}
             className="btn btn-primary btn--block"
         >
