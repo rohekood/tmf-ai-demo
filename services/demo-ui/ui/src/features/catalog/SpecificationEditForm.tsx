@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Loader2 } from 'lucide-react';
 import { useCreateSpecification, useUpdateSpecification } from './api';
 import type { ProductSpecification, LifecycleStatus, ProductSpecCharacteristic, CreateProductSpecificationPayload } from './types';
@@ -63,23 +64,21 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
 
     return (
         <>
-            <div className="page-header">
-                <div className="page-header-content mb-3">
-                    <h2>{isNew ? 'New Product Specification' : 'Edit Specification'}</h2>
-                    <p className="lead text-muted mb-0">
-                        {isNew ? 'Create a new technical blueprint' : `Editing ${specification?.name}`}
-                    </p>
-                </div>
-                <button
-                    type="submit"
-                    form="spec-form"
-                    className="btn btn-primary"
-                    disabled={isPending}
-                >
-                    {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
-                    <span>{isNew ? 'Create Specification' : 'Save Changes'}</span>
-                </button>
-            </div>
+            <PageHeader
+                title={isNew ? 'New Product Specification' : 'Edit Specification'}
+                subtitle={isNew ? 'Create a new technical blueprint' : `Editing ${specification?.name}`}
+                actions={
+                    <button
+                        type="submit"
+                        form="spec-form"
+                        className="btn btn-primary"
+                        disabled={isPending}
+                    >
+                        {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+                        <span>{isNew ? 'Create Specification' : 'Save Changes'}</span>
+                    </button>
+                }
+            />
 
             <form id="spec-form" className="form-container" onSubmit={handleSubmit}>
                 <div className="card form-section">

@@ -57,7 +57,9 @@ describe('OfferingDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByRole('heading', { name: 'Premium Fiber Plan' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Premium Fiber Plan' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Back to Offerings' })).toHaveAttribute('href', '/catalog/offerings');
+        expect(document.querySelector('.page-header-title')).toHaveTextContent('Sellable');
         expect(screen.getByText('Active')).toBeInTheDocument();
         expect(screen.getByText('Recurring')).toBeInTheDocument();
         expect(screen.getByText('Internet')).toBeInTheDocument();

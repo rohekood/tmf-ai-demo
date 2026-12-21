@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { useUpdateCustomer } from './api';
 import type { Customer, CustomerStatus, PrivacyConsent, CreditProfile, CustomerAccount, RelatedParty } from './types';
@@ -92,21 +93,21 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
 
     return (
         <>
-            <div className="page-header">
-                <div className="page-header-content mb-3">
-                    <h2>Edit Customer</h2>
-                    <p className="lead text-muted mb-0">Editing {customer.name}</p>
-                </div>
-                <button
-                    type="submit"
-                    form="edit-form"
-                    className="btn btn-primary"
-                    disabled={updateMutation.isPending}
-                >
-                    {updateMutation.isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
-                    <span>Save Changes</span>
-                </button>
-            </div>
+            <PageHeader
+                title="Edit Customer"
+                subtitle={`Editing ${customer.name}`}
+                actions={
+                    <button
+                        type="submit"
+                        form="edit-form"
+                        className="btn btn-primary"
+                        disabled={updateMutation.isPending}
+                    >
+                        {updateMutation.isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+                        <span>Save Changes</span>
+                    </button>
+                }
+            />
 
             <form id="edit-form" className="form-container" onSubmit={handleSubmit}>
                 {/* Linked Party */}

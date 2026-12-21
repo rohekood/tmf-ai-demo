@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
+import { Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users } from 'lucide-react';
 import { useParty, useDeleteParty } from './api';
 import { getPartyDisplayName, isIndividual } from './types';
 import { useNotification } from '../../design-system/components/common/Toast';
@@ -109,33 +110,32 @@ export default function PartyDetailPage() {
 
     return (
         <div className="party-detail-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/parties" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Parties</span>
-                    </Link>
-                    <h2>{getPartyDisplayName(party)}</h2>
-                    <div className="party-meta">
+            <PageHeader
+                title={getPartyDisplayName(party)}
+                badges={
+                    <>
                         <StatusBadge status={party['@type']} />
                         <StatusBadge status={party.status} />
-                    </div>
-                </div>
-                <div className="page-actions">
-                    <Link to={`/parties/${id}/edit`} className="btn btn-secondary">
-                        <Edit size={18} />
-                        <span>Edit</span>
-                    </Link>
-                    <button
-                        className="btn btn-danger"
-                        onClick={handleDelete}
-                        disabled={deleteMutation.isPending || isDeleting}
-                    >
-                        <Trash2 size={18} />
-                        <span>Delete</span>
-                    </button>
-                </div>
-            </div>
+                    </>
+                }
+                backTo={{ to: '/parties', label: 'Back to Parties' }}
+                actions={
+                    <>
+                        <Link to={`/parties/${id}/edit`} className="btn btn-secondary">
+                            <Edit size={18} />
+                            <span>Edit</span>
+                        </Link>
+                        <button
+                            className="btn btn-danger"
+                            onClick={handleDelete}
+                            disabled={deleteMutation.isPending || isDeleting}
+                        >
+                            <Trash2 size={18} />
+                            <span>Delete</span>
+                        </button>
+                    </>
+                }
+            />
 
             <div className="detail-grid">
                 {/* Basic Info Card */}

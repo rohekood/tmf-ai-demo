@@ -1,5 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle, Coins, Paperclip, Layers } from 'lucide-react';
+import { Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle, Coins, Paperclip, Layers } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useOffering } from './api';
 import type { ProductOfferingPrice } from './types';
 import { formatDate, formatDateTime } from '../../lib/date';
@@ -63,28 +64,23 @@ export default function OfferingDetailPage() {
 
     return (
         <div className="specification-detail-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/catalog/offerings" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Offerings</span>
+            <PageHeader
+                title={offering.name}
+                subtitle={offering.productSpecification?.name}
+                badges={
+                    <>
+                        {offering.isBundle && <StatusBadge status="Bundle" tone="info" />}
+                        {offering.isSellable && <StatusBadge status="Sellable" tone="success" />}
+                    </>
+                }
+                backTo={{ to: '/catalog/offerings', label: 'Back to Offerings' }}
+                actions={
+                    <Link to={`/catalog/offerings/${id}/edit`} className="btn btn-secondary">
+                        <Edit size={18} />
+                        <span>Edit Offering</span>
                     </Link>
-                    <div className="header-title-area mt-2">
-                        <div className="title-with-badge">
-                            <h2>{offering.name}</h2>
-                            {offering.isBundle && <span className="bundle-badge">Bundle</span>}
-                            {offering.isSellable && <span className="badge badge-success-outline">Sellable</span>}
-                        </div>
-                        {offering.productSpecification && (
-                            <p className="lead text-muted">{offering.productSpecification.name}</p>
-                        )}
-                    </div>
-                </div>
-                <Link to={`/catalog/offerings/${id}/edit`} className="btn btn-secondary">
-                    <Edit size={18} />
-                    <span>Edit Offering</span>
-                </Link>
-            </div>
+                }
+            />
 
             <div className="detail-grid mt-4">
                 <div className="main-content">

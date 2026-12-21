@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
     getCoreRowModel,
@@ -110,16 +111,16 @@ export default function OfferingListPage() {
 
     return (
         <div className="specification-list-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <h1 className="page-title">Product Offerings</h1>
-                    <p className="page-description">Commercial versions of your products available to customers</p>
-                </div>
-                <Link to="/catalog/offerings/new" className="btn btn-primary">
-                    <Plus size={18} />
-                    <span>New Offering</span>
-                </Link>
-            </div>
+            <PageHeader
+                title="Product Offerings"
+                subtitle="Commercial versions of your products available to customers"
+                actions={
+                    <Link to="/catalog/offerings/new" className="btn btn-primary">
+                        <Plus size={18} />
+                        <span>New Offering</span>
+                    </Link>
+                }
+            />
 
             <div className="search-bar card">
                 <Search size={20} className="search-icon" />

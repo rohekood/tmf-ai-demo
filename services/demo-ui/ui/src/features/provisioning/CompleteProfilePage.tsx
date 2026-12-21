@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../auth/context';
 import { useNotification } from '../../design-system/components/common/Toast';
@@ -56,14 +57,10 @@ export default function CompleteProfilePage() {
 
     return (
         <div className="page page--narrow">
-            <div className="page-header">
-                <div>
-                    <h1 className="page-title">Complete your profile</h1>
-                    <p className="page-subtitle">
-                        We need a few details to set up your customer account before you continue.
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                title="Complete your profile"
+                subtitle="We need a few details to set up your customer account before you continue."
+            />
 
             <div className="card">
                 <form onSubmit={handleSubmit} className="form">

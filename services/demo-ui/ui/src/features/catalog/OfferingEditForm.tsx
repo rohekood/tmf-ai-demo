@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Loader2 } from 'lucide-react';
 import { useCreateOffering, useUpdateOffering, useSpecifications } from './api';
 import type { ProductOffering, LifecycleStatus, ProductOfferingPrice, CreateProductOfferingPayload } from './types';
@@ -74,23 +75,21 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
 
     return (
         <>
-            <div className="page-header">
-                <div className="page-header-content mb-3">
-                    <h2>{isNew ? 'New Product Offering' : 'Edit Offering'}</h2>
-                    <p className="lead text-muted mb-0">
-                        {isNew ? 'Create a commercial offering' : `Editing ${offering?.name}`}
-                    </p>
-                </div>
-                <button
-                    type="submit"
-                    form="offering-form"
-                    className="btn btn-primary"
-                    disabled={isPending}
-                >
-                    {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
-                    <span>{isNew ? 'Create Offering' : 'Save Changes'}</span>
-                </button>
-            </div>
+            <PageHeader
+                title={isNew ? 'New Product Offering' : 'Edit Offering'}
+                subtitle={isNew ? 'Create a commercial offering' : `Editing ${offering?.name}`}
+                actions={
+                    <button
+                        type="submit"
+                        form="offering-form"
+                        className="btn btn-primary"
+                        disabled={isPending}
+                    >
+                        {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+                        <span>{isNew ? 'Create Offering' : 'Save Changes'}</span>
+                    </button>
+                }
+            />
 
             <form id="offering-form" className="form-container" onSubmit={handleSubmit}>
                 <div className="card form-section">

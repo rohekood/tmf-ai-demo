@@ -1,5 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useSpecification } from './api';
 import { formatDate, formatDateTime } from '../../lib/date';
 import './SpecificationListPage.css';
@@ -45,25 +46,18 @@ export default function SpecificationDetailPage() {
 
     return (
         <div className="specification-detail-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/catalog/specifications" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Specifications</span>
+            <PageHeader
+                title={spec.name}
+                subtitle={spec.productNumber}
+                badges={spec.isBundle && <StatusBadge status="Bundle" tone="info" />}
+                backTo={{ to: '/catalog/specifications', label: 'Back to Specifications' }}
+                actions={
+                    <Link to={`/catalog/specifications/${id}/edit`} className="btn btn-secondary">
+                        <Edit size={18} />
+                        <span>Edit Specification</span>
                     </Link>
-                    <div className="header-title-area mt-2">
-                        <div className="title-with-badge">
-                            <h2>{spec.name}</h2>
-                            {spec.isBundle && <span className="bundle-badge">Bundle</span>}
-                        </div>
-                        <p className="lead text-muted">{spec.productNumber}</p>
-                    </div>
-                </div>
-                <Link to={`/catalog/specifications/${id}/edit`} className="btn btn-secondary">
-                    <Edit size={18} />
-                    <span>Edit Specification</span>
-                </Link>
-            </div>
+                }
+            />
 
             <div className="detail-grid mt-4">
                 <div className="main-content">

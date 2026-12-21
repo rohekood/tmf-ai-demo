@@ -67,7 +67,7 @@ describe('CategoryDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByRole('heading', { name: 'Fiber' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Fiber' })).toBeInTheDocument();
         expect(screen.getByText('Fiber broadband')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: /edit category/i })).toHaveAttribute(
             'href',

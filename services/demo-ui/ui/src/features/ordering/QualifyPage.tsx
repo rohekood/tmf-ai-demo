@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { isAxiosError } from 'axios';
 import { useCheckQualification, useAddCartItem } from './api';
 import { AddressForm, type AddressFormData } from './AddressForm';
@@ -104,12 +105,7 @@ export default function QualifyPage() {
 
     return (
         <div className="page page--narrow">
-            <div className="page-header">
-                <div>
-                    <h1 className="page-title">Service Qualification</h1>
-                    <p className="page-subtitle">Enter your address to see available services.</p>
-                </div>
-            </div>
+            <PageHeader title="Service Qualification" subtitle="Enter your address to see available services." />
 
             {sessionExpired && (
                 <div role="alert" className="alert alert-warning">

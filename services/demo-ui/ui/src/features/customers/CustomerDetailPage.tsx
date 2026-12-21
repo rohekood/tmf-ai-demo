@@ -1,7 +1,8 @@
 
 import { useState } from 'react';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Edit, Trash2, CreditCard, Shield, ExternalLink, MessageSquarePlus } from 'lucide-react';
+import { Edit, Trash2, CreditCard, Shield, ExternalLink, MessageSquarePlus } from 'lucide-react';
 import LogInteractionModal from './components/LogInteractionModal';
 import RelatedPartiesList from './components/RelatedPartiesList';
 import PaymentMethodsList from './components/PaymentMethodsList';
@@ -52,45 +53,40 @@ export default function CustomerDetailPage() {
 
     return (
         <div className="customer-detail-page">
-            <div className="page-header">
-                <div className="page-header-content">
-                    <Link to="/customers" className="back-link">
-                        <ArrowLeft size={18} />
-                        <span>Back to Customers</span>
+            <PageHeader
+                title={customer.name}
+                subtitle={
+                    <Link to={`/parties/${customer.partyId}`} className="party-ref">
+                        Party: {customer.partyName || customer.partyId.slice(0, 8)}
+                        <ExternalLink size={14} />
                     </Link>
-                    <h2>{customer.name}</h2>
-                    <div className="customer-meta">
-                        <span className={`status - badge ${customer.status} `}>
-                            {customer.status}
-                        </span>
-                        <Link to={`/parties/${customer.partyId}`} className="party-ref">
-                            Party: {customer.partyName || customer.partyId.slice(0, 8)}
-                            <ExternalLink size={14} />
-                        </Link>
-                    </div>
-                </div>
-                <div className="page-actions">
-                    <button
-                        className="btn btn-secondary"
-                        onClick={() => setShowLogInteraction(true)}
-                    >
-                        <MessageSquarePlus size={18} />
-                        <span>Log Interaction</span>
-                    </button>
-                    <Link to={`/customers/${id}/edit`} className="btn btn-secondary" >
-                        <Edit size={18} />
-                        <span>Edit</span>
-                    </Link >
-                    <button
-                        className="btn btn-danger"
-                        onClick={handleDelete}
-                        disabled={deleteMutation.isPending}
-                    >
-                        <Trash2 size={18} />
-                        <span>Delete</span>
-                    </button>
-                </div >
-            </div >
+                }
+                badges={<StatusBadge status={customer.status} />}
+                backTo={{ to: '/customers', label: 'Back to Customers' }}
+                actions={
+                    <>
+                        <button
+                            className="btn btn-secondary"
+                            onClick={() => setShowLogInteraction(true)}
+                        >
+                            <MessageSquarePlus size={18} />
+                            <span>Log Interaction</span>
+                        </button>
+                        <Link to={`/customers/${id}/edit`} className="btn btn-secondary" >
+                            <Edit size={18} />
+                            <span>Edit</span>
+                        </Link >
+                        <button
+                            className="btn btn-danger"
+                            onClick={handleDelete}
+                            disabled={deleteMutation.isPending}
+                        >
+                            <Trash2 size={18} />
+                            <span>Delete</span>
+                        </button>
+                    </>
+                }
+            />
 
             <div className="detail-grid">
                 {/* Basic Info */}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useCheckout } from './api';
 import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
@@ -46,9 +47,7 @@ export default function CheckoutPage() {
 
     return (
         <div className="page page--narrow">
-            <div className="page-header">
-                <h1 className="page-title">Checkout</h1>
-            </div>
+            <PageHeader title="Checkout" />
 
             <div className="checkout-grid">
                 <div className="card">

@@ -52,7 +52,7 @@ describe('CatalogDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByRole('heading', { name: 'Consumer Catalog' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Consumer Catalog' })).toBeInTheDocument();
         expect(screen.getByText('Catalog for consumer products')).toBeInTheDocument();
         expect(screen.getAllByText('Active').length).toBeGreaterThan(0);
         expect(screen.getByRole('link', { name: /edit catalog/i })).toHaveAttribute(

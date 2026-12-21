@@ -69,7 +69,8 @@ describe('CustomerDetailPage', () => {
             </MemoryRouter>
         );
 
-        expect(screen.getByRole('heading', { name: 'Test Customer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Test Customer' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Back to Customers' })).toHaveAttribute('href', '/customers');
         expect(screen.getByRole('heading', { name: 'Basic Information' })).toBeInTheDocument();
         // Check for specific term/definitions or just text presence if roles are too generic
         expect(screen.getByText('c1')).toBeInTheDocument();

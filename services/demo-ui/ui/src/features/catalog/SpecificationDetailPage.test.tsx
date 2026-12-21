@@ -63,7 +63,7 @@ describe('SpecificationDetailPage', () => {
         renderComponent();
 
         expect(screen.getByRole('heading', { name: 'Fiber Modem' })).toBeInTheDocument();
-        expect(document.querySelector('.bundle-badge')).toHaveTextContent('Bundle');
+        expect(document.querySelector('.page-header-title .badge')).toHaveTextContent('Bundle');
         expect(screen.getByText('Speed')).toBeInTheDocument();
         expect(screen.getByText('100Mbps')).toBeInTheDocument();
         expect(screen.getByText('Configurable')).toBeInTheDocument();
