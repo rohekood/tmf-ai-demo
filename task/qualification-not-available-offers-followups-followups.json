@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:21:30Z",
@@ -37,5 +37,11 @@
       "decision": "Checklist item 1 (tmf-gitops dev seed) and item 2 (Flux dependsOn ordering for RabbitMQ topology operator before RABBITMQ_PASSIVE_DECLARE services) move to the tmf-gitops board; this repository does not edit tmf-gitops. Both are marked done here with that note. Specs: (1) tmf-gitops dev seed: in clusters/dev, add a one-shot post-install Job (or Flux-applied Job after product-catalog-management is Ready) that runs the same logic as scripts/seed/seed-catalog.sh against the in-cluster RabbitMQ management API (set MGMT_URL, credentials from the existing secret): category Internet, specification and offering `Fiber Internet 1000`, Active, isSellable true, price 49.90 EUR recurring/month, categoryIds [<category id>, Internet, Fiber]; idempotent by name, ordered after product-catalog-management and the RabbitMQ topology; consider publishing the script as an image from this repo. Acceptance: on a fresh dev cluster qualifying any in-area address returns the offering as QUALIFIED. (2) Flux ordering check: for every HelmRelease whose service sets RABBITMQ_PASSIVE_DECLARE=true (at least customer-management; grep the charts for the variable), verify its Flux Kustomization/HelmRelease has dependsOn the Kustomization that applies the RabbitMQ topology operator resources (Queue, Exchange, Binding, Permission CRs, and the operator itself), and that the dependency waits for readiness (wait: true or healthChecks on the topology CRs, not just apply). Add the missing dependsOn; acceptance: first install on an empty cluster shows no CrashLoopBackOff from PRECONDITION_FAILED/NOT_FOUND passive declares.",
       "rationale": "Owner rule: each repository has its own board and tmf-gitops is edited only through it; the user will file these two items there."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-not-available-offers-followups-followups",
+    "pr_number": 385,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/385",
+    "pushed_at": "2026-12-21T22:21:51Z"
+  }
 }
