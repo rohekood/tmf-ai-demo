@@ -27,7 +27,6 @@ func TestDebugConsumer_HandleMessages(t *testing.T) {
 
 	// We don't need a real Client for this test as we only test handleMessages logic
 	consumer := &DebugConsumer{
-		client:      nil,
 		broadcaster: mockBroadcaster,
 	}
 
@@ -236,26 +235,5 @@ func TestDebugConsumer_NewDebugConsumer(t *testing.T) {
 	consumer := NewDebugConsumer(nil, mockBroadcaster)
 	if consumer == nil {
 		t.Errorf("Expected NewDebugConsumer to return a valid instance")
-	}
-}
-
-func TestDebugConsumer_StartSubscribing_ErrorNoClient(t *testing.T) {
-	mockBroadcaster := &MockBroadcaster{}
-
-	// Create client with no connection will fail
-	// But since `StartSubscribing` calls `dc.client.Connection().Channel()`, it will panic if client is nil.
-	// Let's create a dummy client or just recover.
-	consumer := &DebugConsumer{
-		client:      &Client{},
-		broadcaster: mockBroadcaster,
-	}
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic due to nil connection in dummy client")
-		}
-	}()
-	if err := consumer.StartSubscribing("test-exchange"); err == nil {
-		t.Fatal("expected panic before nil client could return an error")
 	}
 }

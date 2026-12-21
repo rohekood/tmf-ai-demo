@@ -1,7 +1,7 @@
 {
   "title": "Raise services/demo-ui/bff test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/demo-ui/bff measured 87.6% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,64 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the second ctx.Value(rabbitmq.Key(rabbitmq.HeaderUser)) branch in hub.go HandleEvent and customer_handlers.go getHeaders.",
+      "rationale": "Key(\"user\") is contextKey(\"user\"), identical to ContextKeyUser, so the else-if branch was unreachable dead code; removing it (rather than excluding it from coverage) follows the task rule."
+    },
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "debug_consumer.go: replaced the stored *Client with an injectable openChannel func and a small debugChannel interface.",
+      "rationale": "Broker-side failures (QueueDeclare/Bind/Consume errors) cannot be produced by a healthy broker; a seam is the minimal way to test them. Behaviour is unchanged. Rejected a full AMQP fake."
+    },
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "websocket.go: Hub.pingPeriod field (default 54s via defaultPingPeriod) replaces the hard-coded ticker.",
+      "rationale": "Lets tests cover the ping branch of writePump without a 54s wait. Default behaviour unchanged."
+    },
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "cmd/server/main.go: seam variables startDebugConsumerFunc, listenAndServeFunc and fatalf are read into locals before the goroutines start.",
+      "rationale": "Goroutines read package vars while tests restore them, which -race flagged. Consumer seam newConsumerFunc already existed and is untouched."
+    },
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Added testcontainers-go v0.45.0 and modules/rabbitmq v0.45.0 as test-only dependencies (go.mod/go.sum of the bff); no pkg/ edits.",
+      "rationale": "Same versions already used by shopping-cart, customer-management and others (MIT/Apache-2.0); the rabbitmq transport needs a real broker to be meaningfully tested. TestMain terminates the container in a defer. Rejected mocking amqp, which would not test the client."
+    },
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted websocket_manual_test.go; its pump scenarios are covered by the rewritten websocket_test.go.",
+      "rationale": "The file used time.Sleep and duplicated TestClient pump tests; coverage stays 100% without it."
+    },
+    {
+      "timestamp": "2026-12-21T11:46:26Z",
+      "recorded_by": "task-worker",
+      "decision": "TestHub_Run race root cause: the test read hub.clients (owned by the Run goroutine) from the test goroutine, not a Hub defect; no Hub change and no race-failing Hub test needed.",
+      "rationale": "Fixed by driving the hub only through its channels and proving registration via an in-order broadcast. go test -race passes."
+    }
+  ],
+  "stage": "implementing"
 }

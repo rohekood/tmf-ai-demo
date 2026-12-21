@@ -27,16 +27,30 @@ type Broadcaster interface {
 	Broadcast(msg any)
 }
 
+// debugChannel is the part of an AMQP channel the debug consumer uses. It lets
+// tests inject the broker failures a healthy broker never produces.
+type debugChannel interface {
+	QueueDeclare(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
+	QueueBind(name, key, exchange string, noWait bool, args amqp.Table) error
+	Consume(queue, consumer string, autoAck, exclusive, noLocal, noWait bool, args amqp.Table) (<-chan amqp.Delivery, error)
+}
+
 // DebugConsumer consumes all messages for debugging purposes
 type DebugConsumer struct {
-	client      *Client
 	broadcaster Broadcaster
+	openChannel func() (debugChannel, error)
 }
 
 func NewDebugConsumer(client *Client, broadcaster Broadcaster) *DebugConsumer {
 	return &DebugConsumer{
-		client:      client,
 		broadcaster: broadcaster,
+		openChannel: func() (debugChannel, error) {
+			ch, err := client.Connection().Channel()
+			if err != nil {
+				return nil, err
+			}
+			return ch, nil
+		},
 	}
 }
 
@@ -52,7 +66,7 @@ var debugExchanges = []string{
 
 // StartSubscribing sets up a queue to listen to everything on the topic exchange
 func (dc *DebugConsumer) StartSubscribing(exchangeName string) error {
-	ch, err := dc.client.Connection().Channel()
+	ch, err := dc.openChannel()
 	if err != nil {
 		return fmt.Errorf("failed updates channel: %w", err)
 	}

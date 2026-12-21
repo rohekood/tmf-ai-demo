@@ -21,7 +21,7 @@
       "done": false
     },
     {
-      "step": "Pre-existing, noticed during review: go test -race fails in services/demo-ui/bff/internal/transport/http TestHub_Run (data race), and customer-management internal/transport/rabbitmq test failed once in scripts/coverage-gate.sh go (outbox publish 'channel/connection is not open'); check whether they are flaky or real",
+      "step": "Pre-existing, noticed during review: go test -race fails in services/demo-ui/bff/internal/transport/http TestHub_Run (data race), and customer-management internal/transport/rabbitmq test failed once in scripts/coverage-gate.sh go (outbox publish 'channel/connection is not open'); check whether they are flaky or real (TestHub_Run race fixed in task coverage-100-bff: test-only race; customer-management flake item still open)",
       "done": false
     }
   ]

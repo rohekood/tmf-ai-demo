@@ -46,7 +46,12 @@ type Hub struct {
 	bufferSize  int
 	// Token validator for JWT authentication
 	tokenValidator auth.TokenValidator
+	// pingPeriod is how often writePump pings the peer (tests shorten it)
+	pingPeriod time.Duration
 }
+
+// defaultPingPeriod keeps connections alive well inside the 60s read deadline.
+const defaultPingPeriod = 54 * time.Second
 
 func NewHub() *Hub {
 	return &Hub{
@@ -56,6 +61,7 @@ func NewHub() *Hub {
 		clients:    make(map[*Client]bool),
 		buffer:     make([][]byte, 0, 50), // Keep last 50 messages
 		bufferSize: 50,
+		pingPeriod: defaultPingPeriod,
 	}
 }
 
@@ -209,7 +215,7 @@ func (c *Client) readPump() {
 
 // writePump pumps messages from the hub to the websocket connection.
 func (c *Client) writePump() {
-	ticker := time.NewTicker(54 * time.Second)
+	ticker := time.NewTicker(c.hub.pingPeriod)
 	defer func() {
 		ticker.Stop()
 		_ = c.conn.Close()
