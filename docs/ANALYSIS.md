@@ -71,7 +71,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Customer Management (TMF629), Party Management (TMF632) | Exists: `services/customer-management`, `services/party-management` |
 | Product Ordering Management (TMF622) | Board: `gap-002-order-management-step` (real service, saga keeps three steps) |
 | Pricing, Promotion Management (TMF677, campaigns), tax | Board: `gap-023-pricing-service`, `gap-023-tier-discounts-to-pricing`, `gap-023-tax-calculation` |
-| Mock billing (payment step of the saga) | Exists as mock (`mock-billing`); deployable via `gap-003-mock-billing-deployable`; real service in `gap-025-account-and-payment-management` |
+| Mock billing (payment step of the saga) | Exists as mock (`mock-billing`); compose-only deployable (`docker compose up mock-billing`, built from `services/pocv` with `CMD_PATH`; charts in `gap-028-mock-provider-charts`); real service in `gap-025-account-and-payment-management` |
 | Geographic Address Management (TMF673), Service Qualification (TMF645) | Mock `mock-gis` exists; new: `gap-025-geo-address-and-service-qualification` |
 | Resource Inventory (TMF639) | Mock `mock-inventory` exists; real service is a later split of `gap-025-resource-allocation` |
 | Product Configurator (C027), Policy Management (TMF644) | New: `gap-025-configurator-and-policy` |

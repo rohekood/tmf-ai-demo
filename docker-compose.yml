@@ -256,6 +256,24 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # Stand-in Billing provider: answers cmd.payment.transaction.authorize with
+  # evt.payment.transaction.authorized, or .declined for amounts above 1000. Same pocv
+  # image recipe as the saga, built from cmd/mock-billing. Compose-only (see
+  # docs/ANALYSIS.md); charts are gap-028-mock-provider-charts.
+  mock-billing:
+    build:
+      context: .
+      dockerfile: services/pocv/Dockerfile
+      args:
+        CMD_PATH: ./cmd/mock-billing/main.go
+    container_name: tmf-mock-billing
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
   shopping-cart:
     build:
       context: .
