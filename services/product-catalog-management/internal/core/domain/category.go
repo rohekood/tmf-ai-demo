@@ -18,7 +18,7 @@ type Category struct {
 
 func (c *Category) Validate() error {
 	if c.Name == "" {
-		return ErrInvalidInput
+		return NewValidationError("name is required")
 	}
 	return nil
 }

@@ -31,8 +31,11 @@ type ProductSpecCharacteristic struct {
 }
 
 func (s *ProductSpecification) Validate() error {
-	if s.Name == "" || s.ProductNumber == "" {
-		return ErrInvalidInput
+	if s.Name == "" {
+		return NewValidationError("name is required")
+	}
+	if s.ProductNumber == "" {
+		return NewValidationError("productNumber is required")
 	}
 	return nil
 }

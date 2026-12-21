@@ -69,7 +69,7 @@ func (uc *CreateProductOffering) Execute(ctx context.Context, input ports.Create
 			return nil, err // Spec must exist
 		}
 		if spec.LifecycleStatus == domain.SpecLifecycleStatusRetired {
-			return nil, domain.ErrInvalidInput // Cannot create offering for retired spec
+			return nil, domain.NewValidationError("cannot create an offering for a retired specification")
 		}
 	}
 

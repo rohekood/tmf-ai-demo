@@ -1,13 +1,45 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management-followups review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/325).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
-  "depends_on": ["coverage-100-product-catalog-management-followups"],
+  "depends_on": [
+    "coverage-100-product-catalog-management-followups"
+  ],
   "checklist": [
-    {"step": "BFF catalog handlers (services/demo-ui/bff/internal/transport/http/catalog_handlers.go ~L253 and ~L299) map every reply with an error field to 422, including code INTERNAL. Decide whether the BFF should read the new code field (INTERNAL -> 500, NOT_FOUND -> 404, CONFLICT -> 409) instead of always 422.", "done": false},
-    {"step": "Domain validation returns bare sentinels (ErrInvalidInput from domain/*.go and usecases, no field-level detail), so the catalog edit form can only show 'invalid input'. This predates PR 325 (nothing wrapped them), but consider domain-authored detail (e.g. a ValidationError carrying 'name is required') that classifyError may pass through safely.", "done": false},
-    {"step": "ALREADY_EXISTS is unreachable today (server-generated UUIDs, no unique constraint besides the PK); if a unique business key (e.g. catalog/spec name) is added, add a live test of the code.", "done": false}
+    {
+      "step": "BFF catalog handlers (services/demo-ui/bff/internal/transport/http/catalog_handlers.go ~L253 and ~L299) map every reply with an error field to 422, including code INTERNAL. Decide whether the BFF should read the new code field (INTERNAL -> 500, NOT_FOUND -> 404, CONFLICT -> 409) instead of always 422.",
+      "done": true
+    },
+    {
+      "step": "Domain validation returns bare sentinels (ErrInvalidInput from domain/*.go and usecases, no field-level detail), so the catalog edit form can only show 'invalid input'. This predates PR 325 (nothing wrapped them), but consider domain-authored detail (e.g. a ValidationError carrying 'name is required') that classifyError may pass through safely.",
+      "done": true
+    },
+    {
+      "step": "ALREADY_EXISTS is unreachable today (server-generated UUIDs, no unique constraint besides the PK); if a unique business key (e.g. catalog/spec name) is added, add a live test of the code.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF maps RPC reply code to HTTP: INVALID_INPUT 422, NOT_FOUND 404, ALREADY_EXISTS and CONFLICT 409, INTERNAL 502, missing/unknown code 422.",
+      "rationale": "INTERNAL is an upstream failure behind a gateway, so 502 rather than 500 (500 would imply a BFF bug); CONFLICT (spec in use) added to 409 since the service emits it; unknown code keeps the historic 422 for backward compatibility. Rejected: keeping a blanket 422."
+    },
+    {
+      "timestamp": "2026-12-21T13:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Added domain.ValidationError (via NewValidationError) with Is(ErrInvalidInput); classifyError passes through its detail only, e.g. 'invalid input: name is required'.",
+      "rationale": "A dedicated type keeps the pass-through safe: wrapped infrastructure text under a plain %w ErrInvalidInput is still stripped to the sentinel. Rejected: fmt.Errorf(\"%w: ...\") with classifyError printing err.Error(), which could leak wrapped DB text. The detail reaches the BFF unchanged because it forwards the reply error text."
+    },
+    {
+      "timestamp": "2026-12-21T13:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "ALREADY_EXISTS only documented as unreachable (service docs/ARCHITECTURE.md), no live test.",
+      "rationale": "No unique business key exists (server-generated UUIDs, only the PK), so no cheap way to trigger it through the use cases; the doc notes to add a live test when a unique key is introduced."
+    }
   ]
 }

@@ -246,7 +246,8 @@ func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 	var errCheck map[string]any
 	if json.Unmarshal(responseBytes, &errCheck) == nil {
 		if errMsg, ok := errCheck["error"].(string); ok {
-			http.Error(w, errMsg, http.StatusUnprocessableEntity)
+			code, _ := errCheck["code"].(string)
+			http.Error(w, errMsg, catalogReplyStatus(code))
 			return
 		}
 	}
@@ -291,7 +292,8 @@ func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Requ
 	var errCheck map[string]any
 	if json.Unmarshal(responseBytes, &errCheck) == nil {
 		if errMsg, ok := errCheck["error"].(string); ok {
-			http.Error(w, errMsg, http.StatusUnprocessableEntity)
+			code, _ := errCheck["code"].(string)
+			http.Error(w, errMsg, catalogReplyStatus(code))
 			return
 		}
 	}
@@ -341,4 +343,21 @@ func (h *CatalogHandler) handleDelete(w http.ResponseWriter, r *http.Request, to
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// catalogReplyStatus maps the machine-readable `code` of a catalog service error
+// reply to an HTTP status: INVALID_INPUT 422, NOT_FOUND 404, ALREADY_EXISTS and
+// CONFLICT 409, INTERNAL 502 (the BFF is a gateway and its upstream failed; the
+// reply text is already generic). A missing or unknown code keeps the historic 422.
+func catalogReplyStatus(code string) int {
+	switch code {
+	case "NOT_FOUND":
+		return http.StatusNotFound
+	case "ALREADY_EXISTS", "CONFLICT":
+		return http.StatusConflict
+	case "INTERNAL":
+		return http.StatusBadGateway
+	default:
+		return http.StatusUnprocessableEntity
+	}
 }
