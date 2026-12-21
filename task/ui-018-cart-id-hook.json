@@ -1,0 +1,48 @@
+{
+  "title": "Read the stored cart id through one reactive hook",
+  "description": "CartBadge, CartPage and QualifyPage read localStorage directly during render (CartBadge.tsx:6, CartPage.tsx:14, QualifyPage.tsx:80,86), so a cart created or cleared elsewhere does not re-render the badge (UI_ANALYSIS F14). A single `useCartId()` over storage.ts (useSyncExternalStore with the `storage` event) removes the duplication and is what ui-001 and CheckoutPage should share.\n\nSource: docs/analysis/UI_ISSUES.md (UI-018). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-001-checkout-uses-stored-cart",
+    "ui-007-offering-eligibility-reasons",
+    "ui-011-ordering-feedback-states",
+    "ui-012-checkout-review-details"
+  ],
+  "checklist": [
+    {
+      "step": "useCartId() returns the id and re-renders on set/clear in the same tab and via the storage event; tests for both",
+      "done": false
+    },
+    {
+      "step": "All four call sites use it; no direct `localStorage.getItem(CART_ID_KEY)` remains in non-test src",
+      "done": false
+    },
+    {
+      "step": "The non-null assertion `cartId!` in CartPage.handleRemove (also listed in coverage-100-demo-ui-followups) is removed by narrowing",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

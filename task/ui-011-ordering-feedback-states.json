@@ -1,0 +1,50 @@
+{
+  "title": "Cart and order-status pages: consistent error states with a way out, and a live status region",
+  "description": "CartPage shows a bare `Failed to load cart.` (CartPage.tsx:32) and OrderStatusPage `Error fetching status.` (OrderStatusPage.tsx:26): no next step, not the shared ErrorState. ErrorState has no retry action (components/state/ErrorState.tsx:33-43; only QualifyPage.tsx:127-134 and the debug page have Retry). The status page has no aria-live region and the step tracker no accessible text (OrderStepTracker.tsx has no role/aria); the failed state shows the backend errorReason (OrderStatusPage.tsx:38-46). List pages are already on ErrorState (see UI_ISSUES UI-032) but still show raw `Request failed with status code 500` text (UX M1).\n\nSource: docs/analysis/UI_ISSUES.md (UI-011). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStepTracker.tsx, services/demo-ui/ui/src/components/state/ErrorState.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-list-scaffold",
+    "ui-001-checkout-uses-stored-cart"
+  ],
+  "checklist": [
+    {
+      "step": "ErrorState gains an optional `onRetry` (button) rendered outside the live region; story and tests added",
+      "done": false
+    },
+    {
+      "step": "CartPage and OrderStatusPage use LoadingState/ErrorState with Retry and a link back (Cart / Check Availability)",
+      "done": false
+    },
+    {
+      "step": "Order status progress is announced (aria-live=polite region with the current step); tracker steps expose text, not only colour",
+      "done": false
+    },
+    {
+      "step": "Decide whether Axios error text is mapped to friendly copy in errorMessage() (variants.ts:26-29) and record it",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

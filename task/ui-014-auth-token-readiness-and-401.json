@@ -1,0 +1,42 @@
+{
+  "title": "Make API calls wait for the Auth0 token and handle 401 properly",
+  "description": "The bearer token is a module variable set from an effect after an async getAccessTokenSilently() (api/client.ts:7-12,26-28; components/auth/AuthTokenSync.tsx:8-23), and AuthTokenSync is a sibling rendered before the router (main.tsx:23-27), so the first queries after login can go out without Authorization; QueryClient `retry: 1` (main.tsx:15-16) may mask it (UI_ANALYSIS F5, unverified: no Auth0 here). The 401 interceptor only logs (client.ts:38-41): no re-login or refresh (F6).\n\nSource: docs/analysis/UI_ISSUES.md (UI-014). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/main.tsx",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": false
+    },
+    {
+      "step": "A test shows a request issued right after authentication either carries the token or is held until it resolves; decide the mechanism (request interceptor awaiting getAccessTokenSilently vs gating children until the token is set) and record the rejected alternative",
+      "done": false
+    },
+    {
+      "step": "A 401 response triggers one silent token refresh and retry, then a redirect to login preserving returnTo; tests cover both outcomes",
+      "done": false
+    },
+    {
+      "step": "Token still never persisted by this code beyond the Auth0 SDK cache",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

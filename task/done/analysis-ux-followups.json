@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from analysis-ux review",
+  "description": "Non-blocking findings from the review of PR #275 (https://github.com/rohekood/tmf-ai-demo/pull/275), parent task analysis-ux.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/UX_ANALYSIS.md",
+  "depends_on": [
+    "analysis-ux"
+  ],
+  "checklist": [
+    {
+      "step": "UX_ANALYSIS.md M7: replace 'which token yields #64748b was not traced' with the source: #64748b is hardcoded (not --text-muted, which is #94a3b8), e.g. services/demo-ui/ui/src/features/parties/PartyDetailPage.css:94-95 (.detail-item dt) and many per-feature CSS files",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Folded into analysis-ui-issues: docs/analysis/UX_ANALYSIS.md M7 now states that #64748b is hard-coded (not --text-muted #94a3b8), e.g. features/parties/PartyDetailPage.css:94-95, 38 occurrences in 17 CSS files; the fix itself is task ui-006-contrast-tokens.",
+      "rationale": "A one-line doc correction needs no PR of its own; the colour fix is tracked as UI-006 in UI_ISSUES.md. Closed here by explicit request of the orchestrator rather than via a separate review."
+    }
+  ]
+}

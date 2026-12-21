@@ -1,0 +1,50 @@
+{
+  "title": "Add a 404 route and an app-level error element inside the app shell",
+  "description": "router.tsx (createBrowserRouter at src/router.tsx:47) defines no `errorElement` and no `path: '*'` (grep), so an unknown URL or a render exception shows React Router's developer error page (\"Unexpected Application Error! 404 ... Hey developer\") outside the shell with no navigation and no <main> landmark (UX_ANALYSIS M2/L3, UI_ANALYSIS F6). The route-wrapper boilerplate in the same file is owned by ui-component-lazy-route; this task only adds the error/404 routes, so expect a trivial rebase.\n\nSource: docs/analysis/UI_ISSUES.md (UI-004). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/router.tsx, services/demo-ui/ui/src/features/errors/",
+  "skill": "ui-architecture-review",
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": false
+    },
+    {
+      "step": "NotFoundPage (h1, explanation, links to the start page and Check Availability) rendered by a catch-all route inside Layout",
+      "done": false
+    },
+    {
+      "step": "RouteErrorBoundary used as errorElement: friendly message, a reload action, details only in development; renders inside the shell with a <main> landmark",
+      "done": false
+    },
+    {
+      "step": "router.test.tsx covers the unknown URL and a throwing route",
+      "done": false
+    },
+    {
+      "step": "Decide whether unauthenticated visitors get the same 404 (vs the login redirect) and record it",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

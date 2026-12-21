@@ -1,0 +1,45 @@
+{
+  "title": "Add a skip-to-content link and give the Debug console a proper h1",
+  "description": "Keyboard users tab through 11 sidebar controls before the first field on every page; there is no skip link (grep `skip` finds none in src; UX_ANALYSIS M5). The Debug console has only an `<h2>` (DebugConsolePage.tsx:56) so axe reports page-has-heading-one (UX M8). `<main>` is at Layout.tsx:65.\n\nSource: docs/analysis/UI_ISSUES.md (UI-009). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/components/layout/Layout.css, services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-app-shell-followups"
+  ],
+  "checklist": [
+    {
+      "step": "A visible-on-focus `Skip to main content` link is the first focusable element and moves focus to <main> (tabIndex -1 target)",
+      "done": false
+    },
+    {
+      "step": "DebugConsolePage uses PageHeader (single h1); tests assert one h1 per page",
+      "done": false
+    },
+    {
+      "step": "Tab order test: the first Tab stop is the skip link; manual Tab pass recorded in the PR",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}

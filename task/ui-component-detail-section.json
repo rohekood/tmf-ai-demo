@@ -44,6 +44,18 @@
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
       "done": false
+    },
+    {
+      "step": "Section titles in the detail pages use h2 under the PageHeader h1 (axe `heading-order`: PartyDetailPage.tsx:143,199,232,258 use h3 directly under h1; UI_ISSUES UI-023); test asserts heading levels",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Added heading-order fix to this task (UI-023).",
+      "rationale": "DetailSection owns the section title markup, so the heading level is set once there rather than in a separate task."
     }
   ]
 }

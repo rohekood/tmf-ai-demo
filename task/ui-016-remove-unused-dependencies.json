@@ -1,0 +1,39 @@
+{
+  "title": "Drop unused UI dependencies (react-virtual, and Radix unless adopted)",
+  "description": "package.json lists @radix-ui/react-dialog, -dropdown-menu, -slot and @tanstack/react-virtual (package.json:18-20,23) but no file in src imports them (grep, UI_ANALYSIS F9). ui-component-confirm-dialog decides whether to use @radix-ui/react-dialog, so this task follows it. package.json is a sharedArea.\n\nSource: docs/analysis/UI_ISSUES.md (UI-016). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-confirm-dialog",
+    "ui-component-storybook-repair-followups",
+    "ui-015-remove-scaffold-leftovers"
+  ],
+  "checklist": [
+    {
+      "step": "Each unused dependency removed (grep of src proves no import); `yarn install --immutable` after the lockfile update",
+      "done": false
+    },
+    {
+      "step": "Docs mention in services/demo-ui/docs/ARCHITECTURE.md is left to gap-027-documentation-drift (link, do not edit twice)",
+      "done": false
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    }
+  ]
+}
