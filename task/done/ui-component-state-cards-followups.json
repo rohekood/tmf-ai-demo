@@ -1,0 +1,70 @@
+{
+  "title": "Follow-ups from ui-component-state-cards review",
+  "description": "Non-blocking findings from the review of PR #248 (https://github.com/rohekood/tmf-ai-demo/pull/248), parent task ui-component-state-cards.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/state, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-state-cards"
+  ],
+  "checklist": [
+    {
+      "step": "ErrorState requires `subject` even when `message` overrides it (CatalogEditForm passes subject=\"catalog\" for a save-failure banner that never uses it): make subject optional when message is given (discriminated props) or split a SaveError/alert banner variant.",
+      "done": true
+    },
+    {
+      "step": "Two visually different spinners remain for the same purpose: PageLoader (route Suspense fallback, 'Loading...') and LoadingState (.state-spinner). Unify, e.g. PageLoader wrapping LoadingState (REUSABLE_COMPONENTS C3 'may wrap PageLoader'), as part of ui-component-lazy-route.",
+      "done": true
+    },
+    {
+      "step": "ErrorState puts the recovery link (children) inside the role=alert region, so screen readers announce 'Back to ...' with the message; also a not-found state (no error) is announced as an alert. Consider role=status for not-found and moving children outside the live region.",
+      "done": true
+    },
+    {
+      "step": "A real API 404 on a detail page renders 'Failed to load catalog: Request failed with status code 404', never '<Subject> not found' (the not-found wording is reached only when the query returns no data). Map 404 to the not-found message (pre-existing behavior, surfaced by the new convention).",
+      "done": true
+    },
+    {
+      "step": "Other ad hoc error banners remain outside ErrorState (CategoryEditPage `alert alert-danger`, QualifyPage `alert alert-warning`); decide whether they belong to a form-error component (ui-component-form-field). Decision: deferred to ui-component-form-field (see decisions).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T09:53:21Z",
+      "recorded_by": "task-worker",
+      "decision": "PageLoader now wraps LoadingState (LoadingState.subject made optional, reads 'Loading...'), keeping the full-viewport wrapper; the separate spinner CSS is removed.",
+      "rationale": "One spinner implementation. Rejected a new subject such as 'page' because it would change the 'Loading...' text that many tests and users rely on. The ui-component-lazy-route task can still restructure the Suspense usage."
+    },
+    {
+      "timestamp": "2026-12-21T09:53:21Z",
+      "recorded_by": "task-worker",
+      "decision": "ErrorState props are a discriminated union (subject+error, or message alone), role moved onto the message paragraph, children left outside the live region; no-error and HTTP 404 render role=status 'X not found', other errors role=alert.",
+      "rationale": "Role on the <p> keeps the card layout intact and avoids announcing the recovery link; rejected a display:contents wrapper (extra element, fragile). 404 detected by duck-typing error.response.status so ErrorState does not depend on axios."
+    },
+    {
+      "timestamp": "2026-12-21T09:53:21Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryEditPage alert-danger and QualifyPage alert-warning banners are left as is and belong to ui-component-form-field's form-error component.",
+      "rationale": "They are form/validation or advisory banners with different semantics (warning vs load failure); folding them into ErrorState now would conflate them and overlap the form-field task."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-state-cards-followups",
+    "pr_number": 270,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/270",
+    "pushed_at": "2026-12-21T09:53:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:57:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/270",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, yarn lint, yarn build, storybook build pass. Smoke (stub Auth0 + Playwright, /api stubbed): 404 renders p[role=status] 'Catalog not found' with working Back link outside it; 500 renders p[role=alert] 'Failed to load catalog: ...'; route-level PageLoader renders centred spinner card 'Loading...'. Non-blocking findings tracked in ui-component-state-cards-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:58:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran coverage-gate ui (100%), yarn lint, yarn build, board validator (no violations). Skimmed full diff (ErrorState union, isNotFound, PageLoader wrapping LoadingState, call-site updates) and viewed rev-404.png. Branch is behind main but merge-tree is conflict-free vs e10b43c. List-endpoint 404 reading 'Customers not found' judged non-blocking: cosmetic/semantic only, error still shown, tracked in ui-component-state-cards-followups-followups."
+  }
+}
