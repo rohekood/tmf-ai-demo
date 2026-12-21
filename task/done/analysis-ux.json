@@ -1,0 +1,79 @@
+{
+  "title": "UX analysis of demo-ui flows (real browser walkthrough)",
+  "description": "Walk every user flow in a real browser with the playwright skill (docker compose up -d --build, http://localhost; Auth0 demo login as the skill describes; anonymous Check Availability flow too): landing, check availability/qualification, catalog browse, cart and pricing, checkout/order capture, login and customer provisioning, account pages. For each flow: steps, friction, unclear copy, missing feedback (loading, errors, empty states, confirmations), navigation dead ends, consistency, responsiveness (desktop + mobile viewport), accessibility (keyboard, focus, contrast, labels), against telecom self-service expectations. Screenshots saved under docs/analysis/ux-screenshots/. Output docs/analysis/UX_ANALYSIS.md with findings ranked by user impact. If the stack can't start (no container runtime), record a question instead of guessing. Every finding cites evidence (file:line, doc section, screenshot path). Write the report in English, Markdown, no invented facts: mark anything unverified as such.",
+  "status": "closed",
+  "milestone": "M1",
+  "area": "docs/analysis/UX_ANALYSIS.md",
+  "skill": "playwright",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Bring up the stack and log in",
+      "done": true
+    },
+    {
+      "step": "Walk every flow on desktop and mobile viewport with screenshots",
+      "done": true
+    },
+    {
+      "step": "Keyboard/focus/contrast pass",
+      "done": true
+    },
+    {
+      "step": "Rank findings by user impact",
+      "done": true
+    },
+    {
+      "step": "Write docs/analysis/UX_ANALYSIS.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T18:12:14Z",
+      "recorded_by": "manual",
+      "decision": "Analysis tasks depend on the three baseline tasks (go-format-lint-baseline, ui-lint-baseline, fix-ui-tests-node26-webstorage).",
+      "rationale": "The user chose full-repo blocking lint gates; until the baseline is green no PR, even docs-only, can pass the checks. Docs-only PRs do not change code, so the 100% coverage ratchet in .claude/harness.json is satisfied trivially."
+    },
+    {
+      "timestamp": "2026-12-21T10:07:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Logged in by seeding the Auth0 SPA localStorage cache and stubbing /api/** in the browser; flows behind login are marked not verified end-to-end in the report. Anonymous Check Availability ran against the real stack.",
+      "rationale": "No Auth0 tenant or credentials exist (the stub domain does not resolve), so a real login or a token the BFF accepts was impossible. Rejected: recording a blocking question, because the stack started fine and the UI can be analysed with fixtures if the limits are labelled."
+    },
+    {
+      "timestamp": "2026-12-21T10:07:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran the compose stack as project uxan with a temp override outside the repo (no container_name, remapped host ports, VITE_API_URL pointing at nginx) and reached it via a Chromium localhost host mapping.",
+      "rationale": "Other agents share the host and old tmf-* containers exist; Auth0 needs a secure origin (localhost). Rejected: editing docker-compose.yml (task is analysis only, no code changes)."
+    },
+    {
+      "timestamp": "2026-12-21T10:09:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-verified every file:line citation in UX_ANALYSIS.md against origin/main and corrected 15 of them; findings and ranking unchanged.",
+      "rationale": "Review round 1 found wrong line numbers. For the checkout radios I cited the whole block :56-75 rather than the suggested :58-68, which covers only part of the two radios."
+    }
+  ],
+  "git": {
+    "branch": "task/analysis-ux",
+    "pr_number": 275,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/275",
+    "pushed_at": "2026-12-21T10:07:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T10:11:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/275",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: all path:line citations re-checked against origin/main and correct (including 56-75 radios, OrderStatusPage:26/:31, OfferingCard:28/15-18, Sidebar:17-32/174-180, index.css ranges). H1 now states the no-default-cart-alias finding as verified from code (BFF GetCart passes id through; only CheckoutPage and a test mention default-cart); H4 now states eligibility !== 'QUALIFIED'. Diff vs round-1 head touches only 15 citations and those two statements; findings and ranking unchanged. Non-blocking: M7 says the provenance of #64748b was not traced; it is hardcoded in PartyDetailPage.css:94-95 (.detail-item dt) and per-feature CSS, not --text-muted (#94a3b8). The contrast claim itself remains valid; tracked in analysis-ux-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:11:07Z",
+    "verdict": "merge",
+    "notes": "Round 2. Spot-checked citations against origin/main: CheckoutPage.tsx:11,28,32; OrderStatusPage.tsx:31; order_handlers.go:248; Sidebar.tsx:174; index.css:127 all match. Viewed checkout-mobile.png and status-progress-desktop.png; consistent with the text. Screenshots 1.2M total. Board validator: no violations (125 files). Dry-run merge with origin/main 1f10e88 is clean. M7 colour provenance tracked in analysis-ux-followups. Docs-only change, no code to cover."
+  }
+}
