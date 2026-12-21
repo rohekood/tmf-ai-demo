@@ -65,5 +65,10 @@
       }
     ],
     "notes": "Ran seed-catalog.test.sh (ok), check-modules-standalone.sh (ok), shellcheck via podman stdin (clean, both scripts). No Go code changed, so Go coverage/lint checks unaffected. Compose smoke (temp copy without container_name/ports, project rv385, down -v after): first run created category, specification and offering, second and third runs created nothing; query.catalog.offering.list returned exactly 1 offering (categoryIds [id, Internet, Fiber], Active, sellable, 49.90 EUR recurring month); no leaked reply queues; seed failure (unreachable mgmt) exits 1 with a clear message and nothing depends on catalog-seed so up -d is unaffected. catalog-seed has no profile so it runs in the default stack (not dev-auth only). Screenshot qualify-seeded.png shows Fiber Internet 1000 49.9 EUR offered. Concurrent seeds could create duplicates (check-then-create, no lock): acceptable for a demo seed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:26:39Z",
+    "verdict": "merge",
+    "notes": "Read full diff (seed-catalog.sh, compose catalog-seed service, Dockerfile, docs). Trial-merged with origin/main (clean): seed-catalog.test.sh ok, check-modules-standalone.sh ok, docker compose config -q parses. No go.work.sum or humanMergePaths touched; board validator clean. lookup() busy-retry judged non-blocking (compose-start only, bounded by SEED_TIMEOUT, tracked in follow-up). Reviewer's compose smoke stands."
   }
 }
