@@ -70,5 +70,10 @@
       }
     ],
     "notes": "Full TestE2ESuite 7/7 pass with -race; qualification go test -race 100% coverage; gofmt, vet, golangci-lint (qualification, tests/e2e), shellcheck 0.10.0, seed-catalog.test.sh and check-modules-standalone all clean. Errors are not cached (ids only set on success). Race-safe (single mutex). Smoke: worker's compose RPC smoke accepted."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:43:27Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 381b787 with current origin/main (clean): qualification go test -race -count=1 -p 2 -cover ./... all 100%; gofmt -l empty; check-modules-standalone.sh ok; seed-catalog.test.sh ok. Diff has no go.work.sum and no humanMergePaths; go.work.sum restored after tests; board validator clean. Read the diff: resolver, seed, e2e, docs consistent. Follow-ups (empty-list caching, mutex across RPC) are tracked and non-blocking."
   }
 }
