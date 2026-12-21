@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-not-available-offers-followups-followups review",
   "description": "Non-blocking findings from the review of qualification-not-available-offers-followups-followups (PR #385, https://github.com/rohekood/tmf-ai-demo/pull/385).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:24:55Z",
@@ -65,5 +64,12 @@
     "pr_number": 398,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/398",
     "pushed_at": "2026-12-21T23:25:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:27:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/398",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "seed-catalog.test.sh ok; shellcheck 0.10.0 clean on both scripts; board validator clean. Compose smoke (project rv398, own lock, override without container_name/ports): rabbitmq+postgres+product-catalog-management+catalog-seed; first run created category/spec/offering and exited 0; second run (compose run) hit the already-exists path and exited 0; no seed.catalog queue remained afterwards, so inherit_errexit caused no abort on the real stack and the broker accepted the x-expires argument (PUT succeeded). x-expires itself was not directly observed on the live queue (the seed is too short-lived; the stub test asserts it). down -v done. Follow-up task qualification-resolve-category-names-to-ids is well-formed and not a duplicate. No Go change; no coverage/Go checks affected."
   }
 }
