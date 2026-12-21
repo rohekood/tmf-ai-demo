@@ -302,7 +302,7 @@ func TestMe_LookupAndCreateFailures(t *testing.T) {
 			queryCustomerSearch: []byte(`[]`),
 			cmdCustomerOnboard:  []byte(`{"error":"duplicate"}`),
 		}}
-		if c, body := provision(rpc, profile); c != 500 || !strings.Contains(body, "duplicate") {
+		if c, body := provision(rpc, profile); c != 422 || !strings.Contains(body, "duplicate") {
 			t.Errorf("status = %d body = %q", c, body)
 		}
 	})

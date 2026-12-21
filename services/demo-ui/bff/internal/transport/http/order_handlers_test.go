@@ -189,8 +189,8 @@ func TestOrderHandler_CheckQualification(t *testing.T) {
 		req := httptest.NewRequest("POST", "/api/qualification/check", strings.NewReader(`{"address":{"street":"Main St"},"customerId":"c1"}`))
 		w := httptest.NewRecorder()
 		handler.CheckQualification(w, req)
-		if w.Code != http.StatusInternalServerError {
-			t.Errorf("Expected status InternalServerError, got %v", w.Code)
+		if w.Code != http.StatusGatewayTimeout {
+			t.Errorf("Expected status GatewayTimeout, got %v", w.Code)
 		}
 	})
 }

@@ -90,8 +90,7 @@ func (h *OrderHandler) CheckQualification(w http.ResponseWriter, r *http.Request
 	defer cancel()
 
 	if err := h.rpcClient.PublishCommand(ctx, orderExchange, cmdQualEligibilityCheck, payload); err != nil {
-		slog.Error("error publishing qualification command", "error", err)
-		http.Error(w, "Failed to start qualification: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "start qualification", err)
 		return
 	}
 
@@ -102,7 +101,7 @@ func (h *OrderHandler) CheckQualification(w http.ResponseWriter, r *http.Request
 			http.Error(w, "Qualification timed out", http.StatusGatewayTimeout)
 			return
 		}
-		http.Error(w, "Failed to check qualification: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "check qualification", err)
 		return
 	}
 
@@ -183,7 +182,7 @@ func (h *OrderHandler) GetQualificationSession(w http.ResponseWriter, r *http.Re
 			http.Error(w, "Session lookup timed out", http.StatusGatewayTimeout)
 			return
 		}
-		http.Error(w, "Failed to get qualification session: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "get qualification session", err)
 		return
 	}
 
@@ -232,10 +231,7 @@ func (h *OrderHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
 	// cmd.cart.item.add is a fire-and-forget command; the cart service processes
 	// it asynchronously and does not publish an RPC reply.
 	if err := h.rpcClient.PublishCommand(ctx, cartExchange, cmdCartItemAdd, payload); err != nil {
-		slog.Error("error publishing add cart item command", "error", err)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		writeRPCFailure(w, "add cart item", err)
 		return
 	}
 
@@ -259,8 +255,7 @@ func (h *OrderHandler) GetCart(w http.ResponseWriter, r *http.Request) {
 
 	responseBytes, err := h.rpcClient.CallRPC(ctx, cartExchange, queryCartGet, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error getting cart", "error", err)
-		http.Error(w, "Failed to get cart: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "get cart", err)
 		return
 	}
 
@@ -296,8 +291,7 @@ func (h *OrderHandler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 
 	_, err := h.rpcClient.CallRPC(ctx, cartExchange, cmdCartItemRemove, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error removing cart item", "error", err)
-		http.Error(w, "Failed to remove cart item: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "remove cart item", err)
 		return
 	}
 
@@ -346,8 +340,7 @@ func (h *OrderHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 
 	// Fire-and-forget: publish the command without waiting for a reply.
 	if err := h.rpcClient.PublishCommand(ctx, pocvExchange, cmdOrderCheckoutSubmit, payload); err != nil {
-		slog.Error("error publishing checkout command", "error", err)
-		http.Error(w, "Failed to initiate checkout: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "initiate checkout", err)
 		return
 	}
 
@@ -377,8 +370,7 @@ func (h *OrderHandler) GetSagaStatus(w http.ResponseWriter, r *http.Request) {
 
 	responseBytes, err := h.rpcClient.CallRPC(ctx, pocvExchange, queryPocvSagaGet, payload, getHeaders(r))
 	if err != nil {
-		slog.Error("error getting saga status", "error", err)
-		http.Error(w, "Failed to get saga status: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "get saga status", err)
 		return
 	}
 

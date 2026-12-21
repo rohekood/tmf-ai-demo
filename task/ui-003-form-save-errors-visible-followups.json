@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-003-form-save-errors-visible review",
   "description": "Non-blocking findings from the review of ui-003-form-save-errors-visible (PR #286, https://github.com/rohekood/tmf-ai-demo/pull/286).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "BFF: stop returning err.Error() from CallRPC to clients in services/demo-ui/bff/internal/transport/http/*_handlers.go (http.Error(w, \"Failed to ...: \"+err.Error(), 500)); log it with slog (already done) and return a sanitised message or JSON {error} (rpc/AMQP/timeout strings such as 'context deadline exceeded' or 'failed to publish request: ...' now reach users, which the new UI alert displays)",
-      "done": false
+      "done": true
     },
     {
       "step": "Consider extending saveErrorMessage to CatalogEditForm (still shows err.message) and the remaining forms so every save error uses one wording path",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:47:53Z",
+      "recorded_by": "task-worker",
+      "decision": "BFF returns JSON {error, correlationId} via writeRPCFailure: 500 'Failed to <op>. Reference: <id>', 504 for context.DeadlineExceeded, 422 pass-through for service-authored {\"error\"} replies (rpcReplyError); the raw error is logged with the same correlation id.",
+      "rationale": "The RPC layer has no not-found/validation codes; only transport errors and {\"error\"} reply envelopes exist. Service replies are already passed as 422 by the catalog handlers, so the me/provision path now matches (was 500). Rejected plain text: the UI's saveErrorMessage reads the JSON `error` field first. Handlers that already map timeouts (qualification) keep their own messages. Also fixed the old 'Failed to updating catalog' wording by using imperative operation phrases."
+    },
+    {
+      "timestamp": "2026-12-21T12:47:53Z",
+      "recorded_by": "task-worker",
+      "decision": "saveErrorMessage applied to CatalogEditForm and CategoryEditPage (the only remaining save forms showing err.message). The delete toasts (PartyDetail/PartyList) and the checkout alert still show err.message.",
+      "rationale": "They are not save forms and the task scope is save errors; changing delete/checkout wording is a separate UX decision."
     }
   ]
 }
