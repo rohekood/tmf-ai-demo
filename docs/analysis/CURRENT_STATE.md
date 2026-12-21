@@ -92,7 +92,7 @@ Derived from `go.work` (9 modules), `services/`, `releases/charts/`, `.github/wo
 | Shared lib | `pkg/` | `tmf/pkg` | none (library) | no | no |
 | Customer Management | `services/customer-management` | `tmf/services/customer-management` | `cmd/server/main.go` | `tmf_customer_db` | Dockerfile, chart |
 | Party Management | `services/party-management` | `tmf/services/party-management` | `cmd/server/main.go` | `tmf_party_db` | Dockerfile, chart |
-| Product Catalog | `services/product-catalog-management` | `tmf/services/product-catalog-management` | `cmd/main.go` | `tmf_catalog_db` | Dockerfile, chart |
+| Product Catalog | `services/product-catalog-management` | `tmf/services/product-catalog-management` | `cmd/server/main.go` | `tmf_catalog_db` | Dockerfile, chart |
 | Qualification | `services/qualification` | `tmf/services/qualification` | `cmd/server`, `cmd/mock-gis`, `cmd/mock-inventory` | `tmf_qualification_db` + Redis/Valkey | one Dockerfile (`CMD_PATH` arg), chart (server only) |
 | Shopping Cart | `services/shopping-cart` | `tmf/services/shopping-cart` | `cmd/server/main.go` | `tmf_cart_db` | Dockerfile, chart |
 | POCV (saga) | `services/pocv` | `tmf/services/pocv` | `cmd/server`, `cmd/mock-billing` | `tmf_pocv_db` | Dockerfile (server only), chart |
@@ -162,7 +162,7 @@ Files: `consumer.go` (390 lines), `publisher.go` (123), `rpc.go` (393), `context
 | `tmf.events` | topic | party and customer domain events (`constants.go:5`; `party-management/.../outbox_worker.go:64`) |
 | `tmf.dlx` | fanout (party) | dead-letter exchange (party `listener.go:52`; customer `constants.go:6`) |
 | `customer.events` | topic | customer RPC `query.customer.get` for pricing (customer-management `cmd/server/main.go:48`; qualification `cmd/server/main.go` customer pricing RPC client) |
-| `catalog_events` | topic | all catalog commands, queries, RPC, events (`product-catalog-management/cmd/main.go`); cart catalog sync; BFF event hub; qualification catalog RPC |
+| `catalog_events` | topic | all catalog commands, queries, RPC, events (`product-catalog-management/cmd/server/main.go`); cart catalog sync; BFF event hub; qualification catalog RPC |
 | `ex.domain.market` | topic | qualification commands/events/RPC and GIS/inventory queries (`qualification/cmd/server/main.go`, mocks) |
 | `ex.domain.commerce` | topic | cart commands/events/RPC (`shopping-cart/cmd/server/main.go`); POCV cart RPC (`pocv/internal/app/app.go:59`) |
 | `ex.domain.order` | topic | checkout command, saga commands/events, POCV RPC (`pocv/internal/app/app.go:33`), mock billing and inventory |
@@ -285,7 +285,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 - **Purpose:** TMF620 Product Catalog: Catalog, Category, ProductSpecification, ProductOffering (with prices,
   attachments, lifecycle validation).
 - **Endpoints:** 12 command keys, 8 query keys, plus RPC dispatcher `query.catalog.offering.#` (4.2). Three consumer queues on
-  `catalog_events`: `catalog_commands`, `catalog_queries`, `catalog_rpc_queue` (`cmd/main.go:164-197`).
+  `catalog_events`: `catalog_commands`, `catalog_queries`, `catalog_rpc_queue` (`cmd/server/main.go:164-197`).
   The query queue binds `query.catalog.offering.{get,list}` and the RPC queue binds `query.catalog.offering.#`, so
   a `get`/`list` request is delivered to both queues; both handlers reply (`rabbitmq_handler.go:127`, `catalog_rpc_handler.go:142-161`).
   Duplicate replies are possible **[unverified at runtime]**; gitops binds `query.catalog.offering.#` to both as well.

@@ -5,7 +5,7 @@ COPY pkg ./pkg
 COPY services/product-catalog-management ./services/product-catalog-management
 WORKDIR /workspace/services/product-catalog-management
 RUN go mod download
-RUN CGO_ENABLED=0 GOOS=linux go build -o /workspace/server ./cmd/main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -o /workspace/server ./cmd/server
 
 # Run Stage
 FROM gcr.io/distroless/static-debian12

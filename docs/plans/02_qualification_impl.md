@@ -6,7 +6,7 @@
 **Architecture**: Clean Architecture (Standardized).
 
 - [ ] **Directory Structure**:
-    - `cmd/main.go`
+    - `cmd/server/main.go`
     - `internal/core/domain` (Structs)
     - `internal/core/ports` (Interfaces)
     - `internal/usecase` (Logic)
