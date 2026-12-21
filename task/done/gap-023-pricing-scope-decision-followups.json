@@ -29,5 +29,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Both follow-ups verified; only two Pricing Svc rows exist in docs/design/01 and both are covered. validate_tasks.py passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:45:47Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Skimmed full diff; confirmed only two Pricing Svc rows in docs/design/01 (lines 30-31) and both named in note; docs/design/03 note matches s.5 price_lookup replica. Board validator passes (117 files). Branch up to date with origin/main, clean merge-tree."
   }
 }
