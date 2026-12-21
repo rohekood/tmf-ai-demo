@@ -9,12 +9,13 @@
     "gap-045-testcontainers-cleanup",
     "gap-021-otel-tracing-metrics-all-services",
     "ui-component-lazy-route",
-    "gap-012-outbox-token-storage"
+    "gap-012-outbox-token-storage",
+    "dev-local-token-issuer"
   ],
   "checklist": [
     {
       "step": "Owner answer to Q3 recorded: roles/scopes, route-to-role matrix, who may delete parties and read /ws/debug",
-      "done": false
+      "done": true
     },
     {
       "step": "Role model documented in the service docs (services/demo-ui/docs, services/customer-management/docs, services/party-management/docs), not in docs/ARCHITECTURE.md",
@@ -50,7 +51,9 @@
       "timestamp": "2026-12-20T23:39:48Z",
       "raised_by": "task-worker",
       "question": "Q3: What roles/scopes exist and who may call which BFF route, delete parties or read /ws/debug? No doc defines a role model, so the target of GAP-010 (and the ownership rule of GAP-029) is undefined. Needed for this task: the role/scope model and the route/permission matrix to implement.",
-      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry.",
+      "answer": "A: roles come from an Auth0 custom claim; BFF checks them and backends re-check by validating the JWT. Routes check fine-grained scopes (e.g. catalog:write, party:purge, debug:read), grouped into roles. anonymous: address check, browse offers, read only the qualification session it started (bound by an HttpOnly cookie). customer: the above plus cart, checkout, read/edit only their own customer record (/api/me/*). catalog_manager: CRUD on catalogs, categories, specifications, offerings. customer_agent: search/edit customers and parties, log interactions, soft-delete. admin: everything, including party purge (DELETE /api/parties/{id}/purge) and /ws/debug.",
+      "answered_at": "2026-12-21T08:56:04Z"
     }
   ],
   "decisions": [
@@ -77,6 +80,18 @@
       "recorded_by": "task-worker",
       "decision": "Review round 3: role-model doc goes in service docs, not docs/ARCHITECTURE.md.",
       "rationale": "docs/ARCHITECTURE.md is a sharedArea; gap-010 is not ordered against gap-025/gap-027/gap-011 on it. Keeping the doc in services/*/docs avoids the shared area. Rejected: adding depends_on gap-027 (would make gap-010 wait on gap-027, itself blocked on Q1/Q2, for no reason)."
+    },
+    {
+      "timestamp": "2026-12-21T08:56:04Z",
+      "recorded_by": "owner (rainoko), recorded by Claude",
+      "decision": "Role model: anonymous, customer, catalog_manager, customer_agent, admin with scopes underneath (owner answer A to Q3).",
+      "rationale": "Owner choice 2026-12-21."
+    },
+    {
+      "timestamp": "2026-12-21T08:56:04Z",
+      "recorded_by": "owner (rainoko), recorded by Claude",
+      "decision": "Depends on dev-local-token-issuer.",
+      "rationale": "Owner answer B to Q5: role checks must be tested with tokens for every role; the local issuer provides them."
     }
   ]
 }

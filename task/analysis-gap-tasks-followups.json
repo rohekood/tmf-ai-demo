@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Q4 (gap-006-dlq-queue-topology-gitops, gap-009-customer-get-binding-gitops, gap-028-mock-provider-gitops) is a process question the worker could decide: workspace CLAUDE.md says each repository has its own board, so gitops changes belong on the tmf-gitops board. Reword as a decision or answer it so the S-sized gap-009 is not blocked on the user",
+      "step": "Q4 (gap-006-dlq-queue-topology-gitops (moved to the tmf-gitops board), gap-009-customer-get-binding-gitops (moved to the tmf-gitops board), gap-028-mock-provider-gitops (moved to the tmf-gitops board)) is a process question the worker could decide: workspace CLAUDE.md says each repository has its own board, so gitops changes belong on the tmf-gitops board. Reword as a decision or answer it so the S-sized gap-009 is not blocked on the user",
       "done": false
     },
     {

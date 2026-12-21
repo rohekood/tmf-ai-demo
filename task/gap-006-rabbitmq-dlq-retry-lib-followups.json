@@ -25,11 +25,11 @@
       "done": false
     },
     {
-      "step": "Operability of the new DLQs: nothing alerts on or replays dead-lettered messages (x-death header, shovel/replay procedure, queue-depth alert). Document or add a replay procedure and a metric/alert once gap-006-dlq-queue-topology-gitops lands.",
+      "step": "Operability of the new DLQs: nothing alerts on or replays dead-lettered messages (x-death header, shovel/replay procedure, queue-depth alert). Document or add a replay procedure and a metric/alert once gap-006-dlq-queue-topology-gitops (moved to the tmf-gitops board) lands.",
       "done": false
     },
     {
-      "step": "Until gap-006-dlq-queue-topology-gitops lands production queues have no DLX, so Nack(false,false) still drops exhausted/permanent messages (documented in pkg/rabbitmq/README.md). Verify in the gitops task that every pkg-consumed queue (incl. q.mock.billing if deployed) gets x-dead-letter-exchange <queue>.dlx, exchange, DLQ and binding, and that the recreate of existing queues is sequenced with a service rollout.",
+      "step": "Until gap-006-dlq-queue-topology-gitops (moved to the tmf-gitops board) lands production queues have no DLX, so Nack(false,false) still drops exhausted/permanent messages (documented in pkg/rabbitmq/README.md). Verify in the gitops task that every pkg-consumed queue (incl. q.mock.billing if deployed) gets x-dead-letter-exchange <queue>.dlx, exchange, DLQ and binding, and that the recreate of existing queues is sequenced with a service rollout.",
       "done": false
     }
   ]

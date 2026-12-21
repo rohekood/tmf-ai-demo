@@ -9,7 +9,7 @@
   "checklist": [
     {
       "step": "Owner answer to Q1 recorded on this task (answer, answered_at) and as a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "If in scope: one task per component created (ids, depends_on, milestone) and referenced here; if not: docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md marked as long-term vision with the real scope stated",
@@ -29,7 +29,17 @@
       "timestamp": "2026-12-20T23:39:48Z",
       "raised_by": "task-worker",
       "question": "Q1: Is the order-to-cash landscape in docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md (Order Decomposition, Billing, Quote, ... listed as in scope) a target for this repository, or a long-term vision with docs/plans/FINAL_IMPLEMENTATION_PLAN.md (stops at Phase 5 checkout) as the real scope? If a target: does the demo keep three saga steps with a minimal Order Management service (or a mock like mock-billing) answering cmd.order.management.create, or fold order creation into POCV? Needed for this task: scope of the order-to-cash landscape (target vs vision) and, if target, which components are in scope for this repository.",
-      "context": "Owner question Q1 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+      "context": "Owner question Q1 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry.",
+      "answer": "D: the order-to-cash landscape in docs/ANALYSIS.md and docs/ANALYSIS_BROADBAND.md is a real target for this repository, not only a long-term vision. docs/plans/FINAL_IMPLEMENTATION_PLAN.md (Phase 5 checkout) is the first slice, not the end. Order Management is a real TMF622 ProductOrder service (persists orders, REST API); the checkout saga keeps its three steps (inventory, payment, order) and POCV does not create orders itself.",
+      "answered_at": "2026-12-21T08:56:04Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T08:56:04Z",
+      "recorded_by": "owner (rainoko), recorded by Claude",
+      "decision": "Order-to-cash landscape is a target (owner answer D to Q1). Order Management is a real TMF622 service; saga keeps three steps.",
+      "rationale": "Owner choice 2026-12-21. Next: create one task per in-scope component from docs/ANALYSIS.md s.2 and docs/ANALYSIS_BROADBAND.md s.1.1 (harness:add-task), each sized to one PR."
     }
   ]
 }

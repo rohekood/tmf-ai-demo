@@ -11,7 +11,7 @@
   "checklist": [
     {
       "step": "Owner answer to Q3 recorded for session ownership (anonymous cookie/session token vs user id)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing test first: a different caller cannot read another's session; the anonymous owner still can",
@@ -39,7 +39,17 @@
       "timestamp": "2026-12-20T23:39:48Z",
       "raised_by": "task-worker",
       "question": "Q3: What roles/scopes exist and who may call which BFF route, delete parties or read /ws/debug? No doc defines a role model, so the target of GAP-010 (and the ownership rule of GAP-029) is undefined. Needed for this task: how an anonymous qualification session is bound to its owner.",
-      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+      "context": "Owner question Q3 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry.",
+      "answer": "A: roles come from an Auth0 custom claim; BFF checks them and backends re-check by validating the JWT. Routes check fine-grained scopes (e.g. catalog:write, party:purge, debug:read), grouped into roles. anonymous: address check, browse offers, read only the qualification session it started (bound by an HttpOnly cookie). customer: the above plus cart, checkout, read/edit only their own customer record (/api/me/*). catalog_manager: CRUD on catalogs, categories, specifications, offerings. customer_agent: search/edit customers and parties, log interactions, soft-delete. admin: everything, including party purge (DELETE /api/parties/{id}/purge) and /ws/debug. For this task: the anonymous session is bound to its creator by an HttpOnly session cookie; a logged-in customer's session is bound to their user id.",
+      "answered_at": "2026-12-21T08:56:04Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T08:56:04Z",
+      "recorded_by": "owner (rainoko), recorded by Claude",
+      "decision": "Role model: anonymous, customer, catalog_manager, customer_agent, admin with scopes underneath (owner answer A to Q3).",
+      "rationale": "Owner choice 2026-12-21."
     }
   ]
 }

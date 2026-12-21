@@ -9,7 +9,7 @@
   "checklist": [
     {
       "step": "Owner answer to Q2 recorded on this task and as a decisions entry",
-      "done": false
+      "done": true
     },
     {
       "step": "If kept in qualification: docs/design/03, docs/design/01 s.2.2 and the plan corrected, gap-023-pricing-service and gap-023-tax-calculation closed as not needed (or tax retargeted to qualification) with a decisions entry",
@@ -29,7 +29,17 @@
       "timestamp": "2026-12-20T23:39:48Z",
       "raised_by": "task-worker",
       "question": "Q2: Should pricing move to a separate Pricing service (docs/design/03_cart_pricing_flow.md, plan 3.2: cart reacts to evt.cart.session.updated, Pricing answers cmd.cart.price.update, with versions and tax) or is 'price comes from the qualification session' the accepted design (then the docs are corrected instead)? Needed for this task: whether to build a separate Pricing service or accept qualification-session pricing, and which docs to correct.",
-      "context": "Owner question Q2 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry."
+      "context": "Owner question Q2 in docs/analysis/GAP_ANALYSIS.md section 7. This task cannot be implemented until the user answers; record the answer (answer, answered_at) and a decisions entry.",
+      "answer": "A: build services/pricing as its own service as designed in docs/design/03_cart_pricing_flow.md and plan 3.2: local price replica fed from catalog events, reacts to evt.cart.session.updated, answers cmd.cart.price.update with versions (stale-price protection), tax and campaigns; customer-tier discounts move out of qualification.",
+      "answered_at": "2026-12-21T08:56:04Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T08:56:04Z",
+      "recorded_by": "owner (rainoko), recorded by Claude",
+      "decision": "Separate Pricing service (owner answer A to Q2). gap-023-pricing-service and gap-023-tax-calculation are the work; docs/design/03 stays the target.",
+      "rationale": "Owner choice 2026-12-21; consistent with Q1=D (Rating/Pricing in scope)."
     }
   ]
 }

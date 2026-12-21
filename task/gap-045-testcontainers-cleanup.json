@@ -1,8 +1,8 @@
 {
   "title": "Make Go integration tests clean up their containers and document cleanup",
-  "description": "Minor, leak unverified. TESTCONTAINERS_RYUK_DISABLED=true in /workspaces/tmf-solution/.devcontainer/devcontainer.json:78 because rootless Podman cannot run the privileged reaper, so containers can stay on the shared host after failed or interrupted runs. The leak was not reproduced on analysis day. Reproduce first; then ensure every test helper terminates its containers via t.Cleanup/defer/TestMain and document a cleanup command using the label org.testcontainers.lang=go. The devcontainer file is outside this repository (workspace level): do not edit it, only document. Source: docs/analysis/GAP_ANALYSIS.md GAP-045. Severity/size/dependencies as in the gap index there.",
+  "description": "Minor but raised by the owner; leak reproduced. TESTCONTAINERS_RYUK_DISABLED=true in /workspaces/tmf-solution/.devcontainer/devcontainer.json:78 because rootless Podman cannot run the privileged reaper, so containers can stay on the shared host after failed or interrupted runs. The leak was not reproduced on analysis day. Reproduce first; then ensure every test helper terminates its containers via t.Cleanup/defer/TestMain and document a cleanup command using the label org.testcontainers.lang=go. The devcontainer file is outside this repository (workspace level): do not edit it, only document. Source: docs/analysis/GAP_ANALYSIS.md GAP-045. Severity/size/dependencies as in the gap index there. Leak reproduced 2026-12-20/21: about 46 containers piled up in 45 minutes of parallel agent runs, and 21 (7 postgres:15, 14 rabbitmq:3.12-management) were left on 2026-12-21. Files with no cleanup at all: services/party-management/internal/infrastructure/postgres/party_repository_test.go and services/party-management/internal/transport/rabbitmq/listener_extended_test.go; TestMain functions that exit after a failure skip deferred Terminate. Owner answer (2026-12-21): tests must clean up their own containers, and also try re-enabling Ryuk on rootless Podman as a second safety net.",
   "status": "open",
-  "milestone": "M3",
+  "milestone": "M2",
   "area": "pkg, tests/e2e, services/*/internal (test helpers), docs",
   "skill": "go-test-coverage-validation",
   "depends_on": [
@@ -29,6 +29,26 @@
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
       "done": false
+    },
+    {
+      "step": "Every container is started through one shared helper that registers testcontainers.CleanupContainer / t.Cleanup; TestMain cleans up before os.Exit",
+      "done": false
+    },
+    {
+      "step": "A check (test or lint script run by harness:run-checks) fails when a test starts a container without registering cleanup",
+      "done": false
+    },
+    {
+      "step": "Each run labels its containers with a per-run id so an agent can remove only its own leftovers; documented command",
+      "done": false
+    },
+    {
+      "step": "Try re-enabling Ryuk on rootless Podman (e.g. TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=true); record works/doesn't as a decisions entry and, if it works, document the devcontainer setting for a human to apply (workspace file, not in this repo)",
+      "done": false
+    },
+    {
+      "step": "Running every module's tests leaves zero containers behind (podman ps before/after attached)",
+      "done": false
     }
   ],
   "decisions": [
@@ -37,6 +57,12 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: pkg/ test helpers are a shared area; sequenced after coverage-100-pkg and the gap-043 pkg changes.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-21T08:56:04Z",
+      "recorded_by": "owner (rainoko), recorded by Claude",
+      "decision": "Tests clean up their own containers; also try Ryuk (owner answer to Q6).",
+      "rationale": "Owner choice 2026-12-21; leftovers slow down parallel agent gate runs."
     }
   ]
 }
