@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shopping-cart go test -race 100% all packages; gofmt/vet/golangci-lint/check-modules-standalone clean; UI coverage gate 100%, lint, lint:classes, build pass. HandleAddItem returns the identical error, so ack/nack/requeue is unchanged (consumer decides from the returned error only). Decisions sound. No dangling export from the hook removal; QualificationSession type in types.ts is still exported but now unreferenced (harmless, not filed). Screenshot shows the tel Phone input styled like the others. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:14:11Z",
+    "verdict": "merge",
+    "notes": "Read full diff; HandleAddItem returns the AddItem error unchanged (log only on ErrSessionUnavailable, new test asserts ErrorIs). Trial-merged with origin/main (already up to date): shopping-cart go test -race -cover 100% all packages, gofmt clean, check-modules-standalone ok, coverage-gate ui 100%. No go.work.sum or humanMergePaths in diff; go.work.sum restored."
   }
 }
