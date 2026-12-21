@@ -8,7 +8,10 @@ review of `services/demo-ui/ui/src`; no code was changed. Paths starting with `s
 lines: `grep -rn $NT -e <pattern> src [--include=*.tsx]`; files: the same with `grep -rln`); "files" means
 distinct files. Each count says whether it covers all file types (`.tsx` plus `.css`) or `.tsx` only;
 where the two differ both are given. Everything under "Recommendation" is a recommendation of this
-analysis, not stated project intent. Anything not checked is marked **Unverified**.
+analysis, not stated project intent.
+**All counts and grep commands below reproduce only at the analysis commit 9d0dba4**; later merged
+ui-component tasks extracted several of the duplicated patterns, so the same greps return different
+(often 0) results on current `main` (see the **Status** lines under D1 to D4). Anything not checked is marked **Unverified**.
 
 ## 0. Prerequisites and constraints
 
@@ -49,6 +52,7 @@ Everything else is feature-local (`src/features/*/components/`).
 ## 2. Findings: duplicated patterns
 
 ### D1. Duplicated app shell and unused design-system pieces (F3)
+- **Status: extracted** by #244 (consolidated app shell); counts and paths below are as of 9d0dba4.
 - `src/design-system/components/layout/{Sidebar,TopBar,Footer}.tsx` are imported only by their
   stories and `layout.test.tsx`; the app uses `src/components/layout/Sidebar.tsx`, which imports the
   design-system `Sidebar.css` (`src/components/layout/Sidebar.tsx:7`, per F3). `ButtonArea` has no
@@ -57,6 +61,7 @@ Everything else is feature-local (`src/features/*/components/`).
   the same file.
 
 ### D2. Status / type badges re-implemented per feature
+- **Status: extracted** by #246 (shared `StatusBadge`, `src/components/StatusBadge/`); counts below are as of 9d0dba4, and the `status-badge` grep now returns 0.
 - `status-badge` appears in 14 lines / 13 files of `.tsx` (`grep -rn --include=*.tsx $NT -e status-badge src`)
   and, counting its 16 CSS lines in 5 `.css` files as well, in 30 lines / 18 files
   (same command without `--include`), e.g. `CustomerListPage.tsx:59`,
@@ -80,6 +85,7 @@ Everything else is feature-local (`src/features/*/components/`).
   `src/features/catalog/CatalogDetail.css:230,236`, not in `index.css`).
 
 ### D3. List-page scaffold repeated in six pages
+- **Status: extracted** by #250 (`PageHeader`) and #252 (`SearchBar` and `DataTable`); counts, line numbers and `loading-card`/`error-card` references below are as of 9d0dba4.
 `CatalogListPage`, `OfferingListPage`, `SpecificationListPage`, `CustomerListPage`, `PartyListPage`
 (same structure, line numbers in brackets for the first four) share: a `useState` search term with
 a case-insensitive filter (`CatalogListPage.tsx:23,36-42`, `OfferingListPage.tsx:22,35-41`,
@@ -99,6 +105,7 @@ page file, `src/features/parties/PartyListPage.css` (`.search-bar:26`, `.table-c
 in `src/index.css:173,181`.
 
 ### D4. Loading / error blocks repeated
+- **Status: extracted** by #248 (`LoadingState` / `ErrorState`, `src/components/state/`). The counts below (11 / 10 and 13 / 11) and their grep command reproduce only at baseline commit 9d0dba4; on current `main` the `loading-state` / `error-state` greps return 0.
 - List pages: `loading-card` / `error-card` as in D3.
 - Detail and edit pages: `loading-state` / `error-state` in 11 / 10 `.tsx` files (11 / 10 lines; 13 / 11 files when `.css` is counted; `grep -rln --include=*.tsx $NT -e loading-state src`), e.g.
   `CatalogDetailPage.tsx:20-36` (`Loader2`/`AlertCircle` icon plus text),

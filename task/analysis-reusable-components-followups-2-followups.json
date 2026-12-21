@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from analysis-reusable-components-followups-2 review",
+  "description": "Non-blocking findings from the review of PR #269 (https://github.com/rohekood/tmf-ai-demo/pull/269, task analysis-reusable-components-followups-2).",
+  "status": "open",
+  "milestone": "M1",
+  "area": "docs/analysis/REUSABLE_COMPONENTS.md, task/",
+  "depends_on": [
+    "analysis-reusable-components-followups-2"
+  ],
+  "checklist": [
+    {
+      "step": "docs/analysis/REUSABLE_COMPONENTS.md line 3 says \"Baseline: main at 9e20aba\" while the counts reproduce only at 9d0dba4; reconcile the header wording with the baseline note",
+      "done": false
+    },
+    {
+      "step": "docs/analysis/REUSABLE_COMPONENTS.md D8: the title-with-badge grep now returns 0 in .tsx on main (likely absorbed by PageHeader badges) while empty-text (31) remains; note this under D8",
+      "done": false
+    },
+    {
+      "step": "docs/analysis/REUSABLE_COMPONENTS.md: D7 counts have drifted on main (form-group 102 vs 101, btn 115 vs 111/80); state that D5-D11 counts also reproduce only at 9d0dba4",
+      "done": false
+    }
+  ]
+}
