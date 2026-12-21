@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. 20046 generated inputs (bypass list, dot chains, unicode slashes, NUL, tab inside %2e, random mixes) through safeReturnTo in headless Chromium: none start with // or /\\ and none leave the origin; 196 real location.assign + history.replaceState navigations stayed on origin. /catalog/catalogs?x=1#y and /parties/123 unchanged. Coverage gate 100%, lint, lint:classes, build pass; dist has no dev-login strings. Non-blocking: two URL-stub tests exercise defensive fixed-point branches (kept as defence in depth); LocalAuthProvider has no customer-ready gating itself (unit test covers /customers?x=1 assign)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:18:38Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (clean, no conflicts): coverage-gate ui 100%, lint, lint:classes, build pass; dist grep for dev-login strings empty. Read returnTo.ts and grepped src for returnTo/appState/location.assign/href/replaceState: only Auth0 onRedirectCallback and LocalAuthProvider navigate externally, both via safeReturnTo; RequireAuth/AuthTokenSync/QualifyPage only set appState; CompleteProfilePage uses react-router navigate on an internal location.state set by ProvisioningGate (not an external redirect); logout returnTo is a fixed origin. returnTo.test.ts 28 pass. Diff has no go.work.sum, root yarn.lock or humanMergePaths. Board validator clean."
   }
 }
