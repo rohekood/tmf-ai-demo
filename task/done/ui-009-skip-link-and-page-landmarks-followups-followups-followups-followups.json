@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #343 (task ui-009-skip-link-and-page-landmarks-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:57:21Z",
@@ -47,5 +46,22 @@
     "pr_number": 349,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/349",
     "pushed_at": "2026-12-21T13:57:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:02:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/349",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Debug feed: when the focused option is evicted by the 100-message cap (or filtered out), focus drops to BODY (verified in a browser: focus on the 21st item, 110 new messages arrive). Move focus to the nearest remaining option, or keep the focus target stable"
+      },
+      {
+        "summary": "Debug console drawer (<=1024px): only the debug page's header, filters and feed are inert; Tab from the drawer Close still reaches the app-shell Skip link and nav links behind the scrim. Decide whether the drawer should also inert the app chrome (as Layout's own drawer does) or trap focus, and add a test"
+      },
+      {
+        "summary": "DebugConsolePage restores focus with an unescaped querySelector(`[data-message-id=\"${id}\"]`) while MessageFeed uses CSS.escape: use CSS.escape (or share one helper) in both"
+      }
+    ],
+    "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. 27 debug tests fail against merge-base code. Browser smoke at 769 and 1440: single tab stop, arrows/Home/End, Enter opens, Close restores focus, axe 0 violations; focus and roving stop survive new messages prepended."
   }
 }
