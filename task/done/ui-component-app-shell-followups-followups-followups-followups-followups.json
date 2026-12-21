@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from ui-component-app-shell-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of task ui-component-app-shell-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/376).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout",
+  "depends_on": [
+    "ui-component-app-shell-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "mediaMaxWidthsPx in breakpoint.test.ts matches '@media' case-sensitively, so '@MEDIA (max-width: 100px)' is silently skipped; add the i flag to the at-rule regex",
+      "done": true
+    },
+    {
+      "step": "mediaMaxWidthsPx prelude regex '[^{]*' stops at a '{' inside a comment ('@media /* { */ (max-width: 100px) {'), silently skipping the real max-width; strip /* */ comments from the CSS before matching (and add a fixture test)",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-app-shell-followups-followups-followups-followups-followups",
+    "pr_number": 381,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/381",
+    "pushed_at": "2026-12-21T14:40:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:02:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/381",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, lint, lint:classes, build pass. Test still ties Layout.css and Sidebar.css to DRAWER_MAX_WIDTH_PX. Multiple comments verified. Trivia (not filed): an unterminated /* is not stripped, so a following @media is still parsed; browsers would treat it as a comment, but the helper over-reports and fails loudly rather than skipping, so it is conservative. No smoke run (test-only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:03:28Z",
+    "verdict": "merge",
+    "notes": "Read the test-only diff (i flag plus comment stripping, with fixture tests). Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn build ok, no go.work.sum, no humanMergePaths touched. Board validator clean."
+  }
+}
