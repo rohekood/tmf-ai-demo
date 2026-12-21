@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:31:59Z",
@@ -51,5 +51,11 @@
       "decision": "No change for the 404 'p[role=alert]' contrast item.",
       "rationale": "No such element is rendered on the 404 page in the stub-Auth0 build: axe color-contrast reports only .btn-primary there (before) and nothing after. The only p[role=alert] with a hardcoded colour is src/auth/LocalAuthProvider.tsx (#b00020), which is out of scope (src/auth belongs to other open PRs)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-app-shell-followups-followups",
+    "pr_number": 339,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/339",
+    "pushed_at": "2026-12-21T13:32:17Z"
+  }
 }
