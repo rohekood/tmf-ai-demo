@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from coverage-100-party-management review",
+  "description": "Non-blocking findings from review of PR #278 (task coverage-100-party-management).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/party-management",
+  "depends_on": [
+    "coverage-100-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Fix data race in ConnectionManager.handleReconnect: it reads m.closed (connection.go ~line 80) without m.mu while Close() writes it under the lock. go test -race ./internal/infrastructure/rabbitmq fails intermittently in TestConnectionManager_Reconnect. Read closed under the lock and run the module's tests with -race",
+      "done": true
+    },
+    {
+      "step": "Consider adding -race to the party-management test run (or coverage command) once the data race above is fixed, so future seams do not hide races",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "-race is wired into scripts/coverage-gate.sh as a per-module opt-in (RACE_MODULES, default services/party-management; override via env).",
+      "rationale": "The gate is shared and other modules have known races (e.g. bff TestHub_Run), so a global -race would break them. .claude/harness.json and .github/workflows are human-merge paths and were not edited; the harness coverage command already calls the script, so no edit there is needed. Owner note: if CI runs party-management tests directly (not via the gate), add -race there."
+    },
+    {
+      "timestamp": "2026-12-21T11:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Beyond m.closed, handleReconnect now takes the connection as a parameter instead of reading m.conn unlocked, and Connect refuses (errManagerClosed) once closed.",
+      "rationale": "The goroutine's unlocked read of m.conn races with a later Connect replacing it, and a reconnect racing with Close could install and leak a fresh connection. Rejected: only locking the closed read, which leaves those two issues."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups",
+    "pr_number": 295,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/295",
+    "pushed_at": "2026-12-21T11:25:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:48:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/295",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing-first: with the merge-base connection.go and tests, go test -race -count=3 of the rabbitmq package reports WARNING: DATA RACE and fails TestConnectionManager_Reconnect; with the PR it passes (49s). connection.go reviewed in full: closed/conn/ch/callbacks all accessed under mu; Connect checks closed under the same write lock that is held across dial and install, so Close cannot interleave and a connection cannot be installed after Close; one handleReconnect per successful Connect, bound to its own conn. party-management coverage 100.0% under -race via scripts/coverage-gate.sh go; gofmt, vet, golangci-lint 0 issues, check-modules-standalone and pkg TestDefinitions pass on the PR head (TestDefinitions on main is broken by the known #277/#289 conflict, unrelated). Gate change: race flag is empty for every module except those in RACE_MODULES, so other modules' go test command line is unchanged (verified the case match). Full gate: pkg, customer-management, product-catalog 100%; bff 91.3%, qualification 90.6%, pocv tests failing are pre-existing and untouched by this PR (other coverage-100 tasks). Non-blocking findings filed in coverage-100-party-management-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:54:01Z",
+    "verdict": "merge",
+    "notes": "Read connection.go and coverage-gate.sh diff: isClosed under RLock, handleReconnect bound to conn, Connect refuses after Close and holds mu across dial; bash -n ok, non-RACE_MODULES modules get an identical go test command line (empty $race word-splits away). Trial merge with origin/main 9dae6f4: go test -race -count=1 -p 2 -cover ./... in party-management all 100.0%; -race -count=3 rabbitmq pkg passes. No go.work.sum in diff. Board validator clean."
+  }
+}
