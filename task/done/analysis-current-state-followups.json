@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs only. Spot-checked on main 0e0fd26: Test3 fix (#213), saga id (POCV decodes sagaId, #245), pkg coverage (#247), Storybook (#215) plausible/consistent; getWebSocketUrl 23-29 correct on baseline and main (review's 22-28 was wrong). Non-blocking: the block omits stale F7/DLX (#249) and the qualification-outbox statement (#251), and does not name sections 3 and 7 as stale."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:45:50Z",
+    "verdict": "merge",
+    "notes": "Docs only. Skimmed full diff; board validator passes (118 files); merge-tree against origin/main 0e0fd26 is clean (branch based on it). Block lists #249 and #251 with their effects and states sections were not re-verified, so it is not misleading; missing F7/section 3 and qualification-outbox markers are tracked in analysis-current-state-followups-followups. No code, so coverage/smoke not applicable."
   }
 }
