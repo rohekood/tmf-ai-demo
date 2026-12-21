@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #335 (task ui-009-skip-link-and-page-landmarks-followups-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+  "depends_on": [
+    "ui-009-skip-link-and-page-landmarks-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Debug console at <=1024px: the message detail pane is translated off-screen (position: fixed, translateX(100%)) with no way to open it, so selecting a message shows nothing on tablets and phones (reviewer saw this at 769 and 900px; stacking breakpoint now 1024px makes the range wider). Add a toggle or open-on-select behaviour for the detail pane, or stack it below the feed; remove the stale \"could add class via JS\" comment in DebugConsolePage.css",
+      "done": false
+    }
+  ]
+}

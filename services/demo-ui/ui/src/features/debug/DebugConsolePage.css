@@ -38,7 +38,7 @@
 
 .message-count {
     font-size: 0.875rem;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 /* Layout */
@@ -75,10 +75,6 @@
 }
 
 @media (max-width: 1024px) {
-    .console-layout {
-        grid-template-columns: 240px 1fr;
-    }
-
     .console-details {
         position: fixed;
         top: 0;
@@ -95,9 +91,12 @@
     /* Show details when selected (could add class via JS but for now just hide) */
     /* This is a simplification; optimal would be responsive layout handling */
 }
-/* Phones (same breakpoint as the sidebar and layout): stack filters above the feed so the feed
-   keeps the full width; the page scrolls instead of squeezing both panels into one row. */
-@media (max-width: 768px) {
+
+/* Tablets and phones (the app sidebar is already docked beside the content from 769px, so a
+   240px filter column plus the feed squeezed the feed to ~270px): stack the filters above the
+   feed so the feed keeps the full width; the page scrolls instead of squeezing both panels
+   into one row. Same breakpoint as the detail pane above. */
+@media (max-width: 1024px) {
     .console-layout {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto minmax(20rem, 1fr);

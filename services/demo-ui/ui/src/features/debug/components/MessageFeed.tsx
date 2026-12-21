@@ -19,7 +19,7 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
     }
 
     return (
-        <div className="message-feed" role="list">
+        <div className="message-feed" role="list" aria-label="Captured messages" tabIndex={0}>
             {messages.map((msg) => (
                 <div
                     key={msg.id}
