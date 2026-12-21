@@ -8,9 +8,48 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 // each page must expose exactly one h1 (the 404 and the error page included).
 const { ctl } = vi.hoisted(() => ({ ctl: { fail: false, layoutFail: false } }))
 
+// Minimal realistic API fixtures, keyed by URL, so every page renders its own content rather
+// than falling into the route error boundary. Lists return one item, details a complete-enough
+// object, anything unknown an empty list (list pages) or object.
+const { fixtures } = vi.hoisted(() => {
+    const validFor = { startDateTime: '2025-01-01T00:00:00Z' }
+    const common = { id: '1', name: 'Fixture', description: 'Fixture description', lifecycleStatus: 'Active', validFor, lastUpdate: '2025-01-01T00:00:00Z' }
+    const party = {
+        id: '1', '@type': 'Individual', givenName: 'Jane', familyName: 'Doe', status: 'Active',
+        contactMediums: [{ id: 'cm1', mediumType: 'email', value: 'jane@example.com', preferred: true }],
+        identifications: [], relatedParties: [],
+    }
+    const customer = {
+        id: '1', name: 'Jane Doe', status: 'active', partyId: 'party-0001', partyName: 'Jane Doe',
+        accounts: [], creditProfiles: [], customerInteractions: [], marketSegments: [],
+        paymentMethods: [], privacyConsents: [], relatedParties: [],
+    }
+    const offering = {
+        ...common, isBundle: false, isSellable: true, categories: [], attachments: [],
+        productOfferingPrice: [], productSpecification: { id: '1', name: 'Fixture' },
+    }
+    const spec = { ...common, productNumber: 'P-1', isBundle: false, characteristics: [] }
+    const category = { ...common, isRoot: true }
+    const byUrl: Array<[RegExp, unknown]> = [
+        [/^\/api\/parties\/[^/?]+/, party],
+        [/^\/api\/parties/, [party]],
+        [/^\/api\/customers\/[^/?]+/, customer],
+        [/^\/api\/customers/, [customer]],
+        [/^\/api\/catalogs\/[^/?]+/, common],
+        [/^\/api\/catalogs/, [common]],
+        [/^\/api\/categories\/[^/?]+/, category],
+        [/^\/api\/categories/, [category]],
+        [/^\/api\/specifications\/[^/?]+/, spec],
+        [/^\/api\/specifications/, [spec]],
+        [/^\/api\/offerings\/[^/?]+/, offering],
+        [/^\/api\/offerings/, [offering]],
+    ]
+    return { fixtures: (url: string) => byUrl.find(([re]) => re.test(url))?.[1] ?? [] }
+})
+
 vi.mock('./api/client', () => ({
     apiClient: {
-        get: vi.fn(() => Promise.resolve({ data: [] })),
+        get: vi.fn((url: string) => Promise.resolve({ data: fixtures(url) })),
         post: vi.fn(() => Promise.resolve({ data: {} })),
         put: vi.fn(() => Promise.resolve({ data: {} })),
         patch: vi.fn(() => Promise.resolve({ data: {} })),
@@ -44,6 +83,7 @@ vi.mock('./features/ordering/CartPage', () => ({
     },
 }))
 
+import { NotificationProvider } from './design-system/components/common/ToastProvider'
 import { router } from './router'
 
 // Derived from the router config so a new route cannot go unchecked: every routable path
@@ -62,11 +102,28 @@ const paths = [...new Set(collectPaths(router.routes as RouteNode[]))].filter((p
 // Lazy page chunks are transformed on first import, which is slow under coverage and CI load.
 const SLOW = 20000
 
+const expectedH1: Record<string, string> = {
+    '/order/qualify': 'Service Qualification',
+    '/complete-profile': 'Complete your profile',
+    '/parties': 'Parties',
+    '/parties/1': 'Jane Doe',
+    '/customers': 'Customers',
+    '/customers/1': 'Jane Doe',
+    '/catalog/catalogs': 'Product Catalogs',
+    '/catalog/catalogs/1': 'Fixture',
+    '/catalog/categories/1': 'Fixture',
+    '/catalog/specifications/1': 'Fixture',
+    '/catalog/offerings/1': 'Fixture',
+    '/no/such/page': 'Page not found',
+}
+
 const renderAt = (path: string) => {
     const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
     render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <RouterProvider router={memory} />
+            <NotificationProvider>
+                <RouterProvider router={memory} />
+            </NotificationProvider>
         </QueryClientProvider>,
     )
 }
@@ -85,7 +142,12 @@ describe('one h1 per page', () => {
         await waitFor(() => expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1), { timeout: SLOW - 2000 })
         // Layout provides the banner/main landmarks and its own branding is not a heading.
         expect(screen.getAllByRole('main')).toHaveLength(1)
-        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+        const h1 = screen.getByRole('heading', { level: 1 })
+        // The one h1 must be the page's own, not the error boundary's or the 404's (the stub
+        // data has to be realistic enough for every page to render).
+        if (path !== '/no/such/page') expect(h1.textContent).not.toMatch(/Something went wrong|Page not found/)
+        // Key routes prove their own page heading (a route-error h1 would also be "one h1").
+        if (path in expectedH1) expect(h1).toHaveTextContent(expectedH1[path])
     }, SLOW)
 
     it('the route error page renders exactly one h1', async () => {

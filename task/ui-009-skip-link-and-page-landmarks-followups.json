@@ -22,7 +22,7 @@
     },
     {
       "step": "router.headings.test.tsx: with the stubbed API (lists return [], details return {}), /parties, /parties/1, /customers/1, /catalog/*/1, /order/qualify and /complete-profile render the route error page ('Something went wrong'), not their page, so the one-h1 check passes via the error boundary. Make the stub data realistic enough per route (or assert the heading is not 'Something went wrong'/'Page not found' except for the 404 and the error test) so each route proves its own page heading",
-      "done": false
+      "done": true
     }
   ]
 }
