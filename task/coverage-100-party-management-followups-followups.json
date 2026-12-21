@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups review",
+  "description": "Non-blocking findings from review of PR #295 (task coverage-100-party-management-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management",
+  "depends_on": [
+    "coverage-100-party-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Fix -count>1 test isolation in services/party-management/internal/infrastructure/postgres: go test -count=2 fails (e.g. TestTransactionManager_Run_Success, duplicate key on parties_pkey / uq_party_contact_mediums_email) because tests reuse fixed IDs/emails against a shared container DB. Pre-existing, not touched by PR #295; use unique IDs per run or truncate tables",
+      "done": false
+    },
+    {
+      "step": "ConnectionManager.Connect holds m.mu across the dial and channel open (network I/O), so Close and GetConnection/GetChannel block for the whole dial timeout during a reconnect. Not a deadlock, but consider dialling outside the lock and re-checking closed under the lock before installing (closing the new conn if closed)",
+      "done": false
+    },
+    {
+      "step": "handleReconnect uses time.Sleep(retryDelay), which ignores m.ctx; Close can leave the goroutine sleeping up to retryDelay. Use select on ctx.Done() and time.After",
+      "done": false
+    },
+    {
+      "step": "A second external Connect call replaces m.conn/m.ch without closing the previous ones and leaves the old handleReconnect goroutine running; decide whether Connect should close the superseded connection",
+      "done": false
+    }
+  ]
+}

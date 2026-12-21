@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management review",
   "description": "Non-blocking findings from review of PR #278 (task coverage-100-party-management).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T11:24:00Z",
@@ -37,5 +36,12 @@
     "pr_number": 295,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/295",
     "pushed_at": "2026-12-21T11:25:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:48:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/295",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing-first: with the merge-base connection.go and tests, go test -race -count=3 of the rabbitmq package reports WARNING: DATA RACE and fails TestConnectionManager_Reconnect; with the PR it passes (49s). connection.go reviewed in full: closed/conn/ch/callbacks all accessed under mu; Connect checks closed under the same write lock that is held across dial and install, so Close cannot interleave and a connection cannot be installed after Close; one handleReconnect per successful Connect, bound to its own conn. party-management coverage 100.0% under -race via scripts/coverage-gate.sh go; gofmt, vet, golangci-lint 0 issues, check-modules-standalone and pkg TestDefinitions pass on the PR head (TestDefinitions on main is broken by the known #277/#289 conflict, unrelated). Gate change: race flag is empty for every module except those in RACE_MODULES, so other modules' go test command line is unchanged (verified the case match). Full gate: pkg, customer-management, product-catalog 100%; bff 91.3%, qualification 90.6%, pocv tests failing are pre-existing and untouched by this PR (other coverage-100 tasks). Non-blocking findings filed in coverage-100-party-management-followups-followups."
   }
 }
