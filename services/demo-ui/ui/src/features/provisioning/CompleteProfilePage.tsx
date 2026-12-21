@@ -3,11 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../auth/context';
+import { claimString } from '../../lib/claims';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useProvisionCustomer, meCustomerQueryKey, type ProvisionRequest } from './api';
 
 // Best-effort split of a single display name into given/family parts.
-function splitName(name?: string): { givenName: string; familyName: string } {
+function splitName(raw?: unknown): { givenName: string; familyName: string } {
+    const name = claimString(raw);
     if (!name) return { givenName: '', familyName: '' };
     const parts = name.trim().split(/\s+/);
     if (parts.length === 1) return { givenName: parts[0], familyName: '' };
@@ -66,7 +68,7 @@ export default function CompleteProfilePage() {
                 <form onSubmit={handleSubmit} className="form">
                     <div className="form-field">
                         <label htmlFor="profile-email" className="label">Email</label>
-                        <input id="profile-email" type="email" value={user?.email ?? ''} readOnly disabled />
+                        <input id="profile-email" type="email" value={claimString(user?.email) ?? ''} readOnly disabled />
                     </div>
                     <div className="form-grid">
                         <div className="form-field">

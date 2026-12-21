@@ -4,6 +4,7 @@ import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, Bo
 import { LoginButton } from '../auth/LoginButton';
 import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
+import { claimInitial, claimString } from '../../lib/claims';
 import { CartBadge } from '../../features/ordering/CartBadge';
 import './Sidebar.css';
 
@@ -44,6 +45,9 @@ interface SidebarProps {
 
 export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: SidebarProps) {
     const { user, isAuthenticated, isLoading } = useAuth();
+    const userName = claimString(user?.name);
+    const userEmail = claimString(user?.email);
+    const userPicture = claimString(user?.picture);
     const closeRef = useRef<HTMLButtonElement>(null);
 
     // Move focus into the drawer when it opens so keyboard users land in it.
@@ -171,11 +175,11 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                             <div className="sidebar-user-card">
                                 <div className="sidebar-user-avatar-wrapper">
                                     <div className="sidebar-user-avatar">
-                                        {user?.picture ? (
-                                            <img src={user.picture} alt={user.name || 'User'} className="sidebar-user-avatar-img" />
+                                        {userPicture ? (
+                                            <img src={userPicture} alt={userName || 'User'} className="sidebar-user-avatar-img" />
                                         ) : (
                                             <span className="sidebar-user-avatar-fallback">
-                                                {user?.name?.charAt(0) || 'U'}
+                                                {claimInitial(user?.name, user?.email)}
                                             </span>
                                         )}
                                     </div>
@@ -183,8 +187,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
                                 {!collapsed && (
                                     <>
                                         <div className="sidebar-user-info" role="group" aria-label="User details">
-                                            <span className="sidebar-user-name" title={user?.name}>{user?.name}</span>
-                                            <span className="sidebar-user-email" title={user?.email}>{user?.email}</span>
+                                            <span className="sidebar-user-name" title={userName}>{userName}</span>
+                                            <span className="sidebar-user-email" title={userEmail}>{userEmail}</span>
                                         </div>
                                         <LogoutButton />
                                     </>
