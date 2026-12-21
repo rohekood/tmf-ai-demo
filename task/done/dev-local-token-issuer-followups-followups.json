@@ -27,5 +27,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Empty APP_ENV equals unset (isProduction(\"\") false) so dev issuer stays enabled; only BFF reads APP_ENV; compose config verified with/without APP_ENV; no go.work.sum; board validator clean; no Go change."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:16:19Z",
+    "verdict": "merge",
+    "notes": "Read diff (compose APP_ENV passthrough + 2 doc lines); isProduction(\"\") is false; docker compose config shows APP_ENV \"\" unset and production when set; git merge-tree with origin/main clean; no go.work.sum or humanMergePaths touched; board validator clean."
   }
 }
