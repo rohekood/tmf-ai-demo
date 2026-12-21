@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "shellcheck 0.10.0 clean on smoke-mock-billing.sh; bash -n ok; header matches script (MGMT_URL, MGMT_AUTH, curl/jq, trap cleanup). Other-script findings (SC2016 x9, SC2164 x2) reproduced and tracked in gap-003-shellcheck-scripts-followup; gap-003-pocv-saga-payment-smoke depends on existing gap-002-order-management-step. No duplicates found; board validator clean. No Go code changed; coverage/compose rerun skipped (worker's compose run accepted). No visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:20:03Z",
+    "verdict": "merge",
+    "notes": "Read full diff; bash -n ok; git merge-tree with origin/main clean; no go.work.sum or humanMergePaths in diff; board validator clean (251 files); header claims (MGMT_URL, MGMT_AUTH, curl/jq, trap) match script; follow-up tasks present with valid depends_on. No tests needed (docs/task-only change)."
   }
 }
