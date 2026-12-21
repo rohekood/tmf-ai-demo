@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from qualification-not-available-offers-followups review",
   "description": "Non-blocking findings from the review of qualification-not-available-offers-followups (PR #353, https://github.com/rohekood/tmf-ai-demo/pull/353).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T22:21:30Z",
@@ -43,5 +42,28 @@
     "pr_number": 385,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/385",
     "pushed_at": "2026-12-21T22:21:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T22:25:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/385",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the seed relies on categoryIds containing the literal strings Internet and Fiber because qualification matches category names, not ids (see decisions). Tracked in follow-ups.",
+        "file": "scripts/seed/seed-catalog.sh",
+        "line": 98
+      },
+      {
+        "summary": "Non-blocking: lookup retries without sleeping when publish is unrouted (rpc returns 1 immediately), so it hammers the management API until SEED_TIMEOUT.",
+        "file": "scripts/seed/seed-catalog.sh",
+        "line": 64
+      },
+      {
+        "summary": "Non-blocking: reply queue is cleaned by an EXIT trap only; it leaks on SIGKILL and bash does not run the EXIT trap on an unhandled SIGTERM; add x-expires and TERM/INT traps.",
+        "file": "scripts/seed/seed-catalog.sh",
+        "line": 33
+      }
+    ],
+    "notes": "Ran seed-catalog.test.sh (ok), check-modules-standalone.sh (ok), shellcheck via podman stdin (clean, both scripts). No Go code changed, so Go coverage/lint checks unaffected. Compose smoke (temp copy without container_name/ports, project rv385, down -v after): first run created category, specification and offering, second and third runs created nothing; query.catalog.offering.list returned exactly 1 offering (categoryIds [id, Internet, Fiber], Active, sellable, 49.90 EUR recurring month); no leaked reply queues; seed failure (unreachable mgmt) exits 1 with a clear message and nothing depends on catalog-seed so up -d is unaffected. catalog-seed has no profile so it runs in the default stack (not dev-auth only). Screenshot qualify-seeded.png shows Fiber Internet 1000 49.9 EUR offered. Concurrent seeds could create duplicates (check-then-create, no lock): acceptable for a demo seed."
   }
 }
