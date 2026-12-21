@@ -105,7 +105,27 @@ func setupTestDB(t *testing.T) (*gorm.DB, string) {
 		return nil, ""
 	}
 
+	resetOnce(t)
 	return testDB, testConnStr
+}
+
+// resetTables remembers the tests that already got a clean database.
+var resetTables sync.Map
+
+// resetOnce empties every data table the first time a test (one *testing.T, so each -count
+// iteration too) asks for the shared database. The tests reuse fixed IDs and e-mail addresses,
+// so without it a second run against the same container fails on duplicate keys. Later calls in
+// the same test leave the data alone.
+func resetOnce(t *testing.T) {
+	t.Helper()
+	if _, loaded := resetTables.LoadOrStore(t, struct{}{}); loaded {
+		return
+	}
+	t.Cleanup(func() { resetTables.Delete(t) })
+	require.NoError(t, testDB.Exec(`TRUNCATE parties, individuals, organizations, party_contact_mediums,
+		identifications, related_parties, party_characteristics, external_references,
+		party_tax_exemptions, attachment_contents, party_attachments, outbox_events,
+		audit.logged_actions RESTART IDENTITY CASCADE`).Error)
 }
 
 func TestCreateIndividual(t *testing.T) {

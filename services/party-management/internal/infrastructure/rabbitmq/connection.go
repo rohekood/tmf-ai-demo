@@ -31,6 +31,8 @@ type ConnectionManager struct {
 	dialFn        amqpDialFn
 	// retryDelay is the pause between reconnect attempts.
 	retryDelay time.Duration
+	// wg tracks the connection watcher goroutines.
+	wg sync.WaitGroup
 }
 
 func NewConnectionManager(url string, dialFn ...amqpDialFn) *ConnectionManager {
@@ -49,11 +51,14 @@ func NewConnectionManager(url string, dialFn ...amqpDialFn) *ConnectionManager {
 	}
 }
 
+// Connect dials the broker and installs the new connection and channel. The dial and channel
+// open (network I/O) run outside m.mu so Close, GetConnection and GetChannel never wait for the
+// dial timeout. Once the lock is re-taken, a manager closed in the meantime closes the fresh
+// connection instead of installing it. A successful Connect supersedes a previous connection:
+// the old channel and connection are closed (and the watcher of the old connection exits)
+// rather than leaked, mirroring how pkg/rabbitmq's RPCClient replaces a stale connection.
 func (m *ConnectionManager) Connect() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.closed {
+	if m.isClosed() {
 		return errManagerClosed
 	}
 
@@ -68,8 +73,25 @@ func (m *ConnectionManager) Connect() error {
 		return fmt.Errorf("failed to open channel: %w", err)
 	}
 
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		_ = ch.Close()
+		_ = conn.Close()
+		return errManagerClosed
+	}
+	oldCh, oldConn := m.ch, m.conn
 	m.conn = conn
 	m.ch = ch
+	m.wg.Add(1)
+	m.mu.Unlock()
+
+	if oldCh != nil {
+		_ = oldCh.Close()
+	}
+	if oldConn != nil {
+		_ = oldConn.Close()
+	}
 
 	go m.handleReconnect(conn)
 
@@ -79,6 +101,7 @@ func (m *ConnectionManager) Connect() error {
 // handleReconnect watches conn, the connection this call to Connect established. It takes the
 // connection as an argument instead of reading m.conn, which a later Connect may replace.
 func (m *ConnectionManager) handleReconnect(conn *amqp.Connection) {
+	defer m.wg.Done()
 	notifyClose := conn.NotifyClose(make(chan *amqp.Error))
 
 	select {
@@ -88,10 +111,16 @@ func (m *ConnectionManager) handleReconnect(conn *amqp.Connection) {
 		if err != nil {
 			slog.Error("rabbitmq connection closed, attempting reconnect", "error", err)
 			for {
-				if m.isClosed() {
+				timer := time.NewTimer(m.retryDelay)
+				select {
+				case <-m.ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+				if m.isStale(conn) {
 					return
 				}
-				time.Sleep(m.retryDelay)
 				connErr := m.Connect()
 				if connErr == nil {
 					slog.Info("rabbitmq reconnected successfully")
@@ -105,6 +134,14 @@ func (m *ConnectionManager) handleReconnect(conn *amqp.Connection) {
 			}
 		}
 	}
+}
+
+// isStale reports whether the watcher of conn has nothing left to do: the manager is closed or
+// another Connect already installed a different connection.
+func (m *ConnectionManager) isStale(conn *amqp.Connection) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.closed || m.conn != conn
 }
 
 func (m *ConnectionManager) isClosed() bool {
