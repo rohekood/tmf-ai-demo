@@ -8,6 +8,7 @@ import CategoryPicker from './components/CategoryPicker';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import '../parties/PartyFormPage.css';
 import { ErrorState } from '../../components/state/ErrorState';
+import { saveErrorMessage } from '../../lib/saveError';
 
 interface CatalogEditFormProps {
     catalog?: Catalog;
@@ -59,8 +60,7 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                 navigate(`/catalog/catalogs/${catalog.id}`);
             }
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : 'Failed to save catalog.';
-            setFormError(message);
+            setFormError(saveErrorMessage(err, 'Failed to save catalog.'));
         }
     };
 

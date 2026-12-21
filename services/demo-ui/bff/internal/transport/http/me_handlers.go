@@ -92,8 +92,7 @@ func (h *MeHandler) ResolveCustomer(w http.ResponseWriter, r *http.Request) {
 
 	partyID, found, err := h.findPartyByEmail(ctx, email, headers)
 	if err != nil {
-		slog.Error("resolve customer: party lookup failed", "error", err)
-		http.Error(w, "Failed to resolve party: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "resolve party", err)
 		return
 	}
 	if !found {
@@ -103,8 +102,7 @@ func (h *MeHandler) ResolveCustomer(w http.ResponseWriter, r *http.Request) {
 
 	customer, found, err := h.findCustomerByPartyID(ctx, partyID, headers)
 	if err != nil {
-		slog.Error("resolve customer: customer lookup failed", "error", err)
-		http.Error(w, "Failed to resolve customer: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "resolve customer", err)
 		return
 	}
 	if !found {
@@ -154,8 +152,7 @@ func (h *MeHandler) Provision(w http.ResponseWriter, r *http.Request) {
 	// 1. Find-or-create party (keyed by email).
 	partyID, found, err := h.findPartyByEmail(ctx, email, headers)
 	if err != nil {
-		slog.Error("provision: party lookup failed", "error", err)
-		http.Error(w, "Failed to look up party: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "look up party", err)
 		return
 	}
 	if !found {
@@ -167,7 +164,7 @@ func (h *MeHandler) Provision(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("provision: party create failed, re-resolving by email", "error", err)
 			existingID, exists, lookupErr := h.findPartyByEmail(ctx, email, headers)
 			if lookupErr != nil || !exists {
-				http.Error(w, "Failed to create party: "+err.Error(), http.StatusInternalServerError)
+				writeRPCFailure(w, "create party", err)
 				return
 			}
 			partyID = existingID
@@ -177,15 +174,13 @@ func (h *MeHandler) Provision(w http.ResponseWriter, r *http.Request) {
 	// 2. Find-or-create customer (keyed by party_id).
 	customer, found, err := h.findCustomerByPartyID(ctx, partyID, headers)
 	if err != nil {
-		slog.Error("provision: customer lookup failed", "error", err)
-		http.Error(w, "Failed to look up customer: "+err.Error(), http.StatusInternalServerError)
+		writeRPCFailure(w, "look up customer", err)
 		return
 	}
 	if !found {
 		customer, err = h.createCustomer(ctx, partyID, email, req, headers)
 		if err != nil {
-			slog.Error("provision: customer create failed", "error", err)
-			http.Error(w, "Failed to create customer: "+err.Error(), http.StatusInternalServerError)
+			writeRPCFailure(w, "create customer", err)
 			return
 		}
 	}

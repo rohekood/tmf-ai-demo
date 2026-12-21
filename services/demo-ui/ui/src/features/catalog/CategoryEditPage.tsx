@@ -7,6 +7,7 @@ import type { Category, CreateCategoryPayload, LifecycleStatus } from './types';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import '../parties/PartyFormPage.css'; // Reusing styles
 import './CategoryEditPage.css';
+import { saveErrorMessage } from '../../lib/saveError';
 
 interface CategoryFormProps {
     initialData?: Category;
@@ -173,8 +174,7 @@ export default function CategoryEditPage() {
             }
             navigate('/catalog/categories');
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : 'Failed to save category.';
-            setFormError(message);
+            setFormError(saveErrorMessage(err, 'Failed to save category.'));
         }
     };
 
