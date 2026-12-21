@@ -1,7 +1,7 @@
 {
   "title": "Publish qualification events through a transactional outbox",
   "description": "Major (documented MUST). docs/ARCHITECTURE.md s.3.1 and docs/architecture/POSTGRES_STANDARDS.md s.3 require every state change to be accompanied by an outbox event in the same transaction. Qualification saves the session (services/qualification/internal/usecase/check_eligibility.go:200) and then publishes evt.qual.checked directly (:215-224); there is no outbox_events table in its migrations and failure-path session-save errors are discarded (:122, _, _ =). A crash between save and publish loses the event. Source: docs/analysis/GAP_ANALYSIS.md GAP-014. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -32,7 +32,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T00:37:52Z",
@@ -70,5 +69,12 @@
     "pr_number": 251,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/251",
     "pushed_at": "2026-12-21T00:38:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T00:41:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/251",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Qualification 90.5% (main 86.7%), all touched files 100% except cmd/server/main.go (pre-existing, coverage-100-qualification). Checks pass. Mutation (SaveResult as two separate statements) makes TestSaveResultAtomic fail. Clean merge-tree against origin/main. Non-blocking findings tracked in gap-014-qualification-outbox-followups."
   }
 }

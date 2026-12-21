@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-014-qualification-outbox review",
+  "description": "Non-blocking findings from the review of gap-014-qualification-outbox (PR #251, https://github.com/rohekood/tmf-ai-demo/pull/251).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "gap-014-qualification-outbox"
+  ],
+  "checklist": [
+    {
+      "step": "Qualification outbox worker holds a DB transaction with row locks while publishing (up to 10 events, no per-publish timeout): add a per-publish timeout, or claim rows then publish outside the transaction",
+      "done": false
+    },
+    {
+      "step": "Idempotent SaveResult on consumer retry: if a commit succeeded but the ack was lost, redelivery with the same cmd.SessionID hits a duplicate primary key, retries 3 times and dead-letters although the event was already emitted; treat the unique violation as success (ON CONFLICT DO NOTHING) and add a test",
+      "done": false
+    },
+    {
+      "step": "After rebase on #249 (pkg/rabbitmq retry/DLQ), verify q.qual.command works with the DLX-declaring consumer (definitions.json q.qual.* queues have no dead-letter args) and that non-retryable Execute errors are wrapped with rabbitmq.Permanent where appropriate",
+      "done": false
+    },
+    {
+      "step": "Qualified results publish eligibleCategories: null in the smoke output; confirm consumers tolerate it or populate it",
+      "done": false
+    }
+  ]
+}
