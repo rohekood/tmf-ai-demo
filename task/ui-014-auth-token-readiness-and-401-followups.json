@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:52:30Z",
@@ -50,6 +50,12 @@
       "recorded_by": "task-worker",
       "decision": "returnTo validation lives in auth/returnTo.ts (safeReturnTo), used by Auth0Provider.onRedirectCallback (replaceState, as the SDK default) and by LocalAuthProvider; missing or invalid returnTo goes to '/'.",
       "rationale": "One shared helper keeps the production and dev paths consistent and keeps dev-login strings out of the production bundle (verified by grep)."
+    },
+    {
+      "timestamp": "2026-12-21T13:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "safeReturnTo resolves the value with new URL(value, location.origin), requires a leading '/' and the same origin, and returns pathname+search+hash; Auth0 onRedirectCallback wraps replaceState in try/catch falling back to '/'.",
+      "rationale": "Review found '/\\t/evil.com' (also LF/CR) passes string prefix checks but the URL parser strips them, giving an off-origin redirect. Resolving the way the browser does closes the class instead of enumerating characters. '/%2F%2Fevil.com' stays same-origin (kept as a path), so it is a keep case, not a reject case."
     }
   ],
   "git": {

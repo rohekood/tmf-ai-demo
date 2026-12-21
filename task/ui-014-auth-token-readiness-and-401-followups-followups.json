@@ -13,8 +13,8 @@
       "done": false
     },
     {
-      "step": "Auth0Provider onRedirectCallback: wrap replaceState in try/catch (history.replaceState throws SecurityError on off-origin input) so a rejected returnTo cannot break the login callback.",
-      "done": false
+      "step": "Auth0Provider onRedirectCallback: wrap replaceState in try/catch (history.replaceState throws SecurityError on off-origin input) so a rejected returnTo cannot break the login callback. (Done in ui-014 rework, PR #321.)",
+      "done": true
     }
   ]
 }

@@ -79,7 +79,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cacheLocation="localstorage"
       useRefreshTokens={true}
       // Same as the SDK default (replaceState, no reload) but the destination is validated.
-      onRedirectCallback={(appState) => window.history.replaceState({}, document.title, safeReturnTo(appState?.returnTo))}
+      onRedirectCallback={(appState) => {
+        try {
+          window.history.replaceState({}, document.title, safeReturnTo(appState?.returnTo));
+        } catch {
+          // A rejected destination must never break the login callback.
+          window.history.replaceState({}, document.title, '/');
+        }
+      }}
     >
       <AuthBridge>{children}</AuthBridge>
     </Auth0Provider>
