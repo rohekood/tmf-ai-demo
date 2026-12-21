@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T14:16:21Z",
@@ -31,5 +31,11 @@
       "decision": "Write generated ids of all child rows back to the domain value in updateSubResources (newIDIfEmpty beside the PartyID link), and make the *ToModel mappers pure struct conversions.",
       "rationale": "Rejected documenting the asymmetry: writing back matches attachments and the PartyID link already written back, and gives callers the stored ids. Mappers no longer generate ids so there is one place that does; the mapper generation test was replaced by TestCreate_WritesGeneratedChildIDsBack (create and update)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups",
+    "pr_number": 370,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/370",
+    "pushed_at": "2026-12-21T14:16:39Z"
+  }
 }
