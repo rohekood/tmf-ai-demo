@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks review",
   "description": "Non-blocking findings from the review of PR #298 (task ui-009-skip-link-and-page-landmarks).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/components/layout/Layout.css, services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
   "depends_on": [
@@ -18,7 +18,7 @@
     },
     {
       "step": "Debug console at 390px: the filters panel and the empty message pane share the row and the pane text wraps one word per line; check DebugConsolePage.css responsive layout",
-      "done": false
+      "done": true
     },
     {
       "step": "router.headings.test.tsx: with the stubbed API (lists return [], details return {}), /parties, /parties/1, /customers/1, /catalog/*/1, /order/qualify and /complete-profile render the route error page ('Something went wrong'), not their page, so the one-h1 check passes via the error boundary. Make the stub data realistic enough per route (or assert the heading is not 'Something went wrong'/'Page not found' except for the 404 and the error test) so each route proves its own page heading",
@@ -26,11 +26,32 @@
     },
     {
       "step": "Two concurrent vitest --coverage runs in one worktree collide on coverage/.tmp (scripts/coverage-gate.sh ui and a manual run); consider a per-run --coverage.reportsDirectory in coverage-gate.sh",
-      "done": false
+      "done": true
     },
     {
       "step": "router.headings.test.tsx keeps API fixtures inline; page tests mock hooks so no shared API-level fixtures exist. Consider extracting them to a shared test helper so fixtures track the src/features types",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:19:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Debug console stacks filters above the feed at max-width 768px (single column, page scrolls, feed min-height 20rem).",
+      "rationale": "768px is the Sidebar/Layout/ordering mobile breakpoint; 640px was rejected because 390-768px tablets would still show the cramped two-column row. The 1280px layout is unchanged (panel boxes identical before/after)."
+    },
+    {
+      "timestamp": "2026-12-21T12:19:51Z",
+      "recorded_by": "task-worker",
+      "decision": "coverage-gate.sh ui passes --coverage.reportsDirectory=$OUT/ui-coverage (inside the existing mktemp dir, removed by its EXIT trap).",
+      "rationale": "No workflow or script reads coverage/ (only the exit code is used), so no artifact is lost; coverage/run-$$ was rejected because it would leave directories behind. Go part untouched."
+    },
+    {
+      "timestamp": "2026-12-21T12:19:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Extracted the API fixtures to src/test/fixtures/api.ts (apiFixture(url)) and load them with a dynamic import inside the hoisted vi.mock factory.",
+      "rationale": "It stays simple (a move plus a 3-line lazy import); src/test/** is already excluded from coverage. Keeping them inline was rejected since the task asked for a shared helper."
     }
   ]
 }
