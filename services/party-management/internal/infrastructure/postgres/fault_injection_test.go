@@ -127,7 +127,11 @@ func newOrg(id string) *domain.Organization {
 // subResourceFaults lists every statement updateSubResources runs: the delete
 // of the previous rows and the insert of the new ones, per sub-resource table.
 func subResourceFaults() map[string]fault {
-	faults := map[string]fault{"attachment content insert": {op: "create", table: "attachment_contents"}}
+	faults := map[string]fault{
+		"attachment content insert": {op: "create", table: "attachment_contents"},
+		"attachment content lookup": {op: "query", table: "attachment_contents"},
+		"attachment content delete": {op: "delete", table: "attachment_contents"},
+	}
 	for _, table := range []string{
 		"party_contact_mediums", "identifications", "related_parties", "party_characteristics",
 		"external_references", "party_tax_exemptions", "party_attachments",

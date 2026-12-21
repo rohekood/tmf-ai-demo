@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"tmf/services/party-management/internal/domain"
 
@@ -205,6 +206,9 @@ func (r *PartyRepository) GetOrganization(ctx context.Context, id string) (*doma
 	if err != nil {
 		return nil, err
 	}
+
+	_ = r.loadAttachmentContents(ctx, &org.Party)
+
 	return &org, nil
 }
 
@@ -312,7 +316,7 @@ func (r *PartyRepository) loadAttachmentContents(ctx context.Context, p *domain.
 		att := &p.Attachments[i]
 		if att.RefType == "Internal" && att.RefID != "" {
 			var content attachmentContentModel
-			if err := GetTx(ctx, r.db).Table("attachment_contents").Where("id = ?", att.RefID).First(&content).Error; err != nil {
+			if err := GetTx(ctx, r.db).Table("attachment_contents").Where("id = ? AND party_id = ?", att.RefID, p.ID).First(&content).Error; err != nil {
 				continue
 			}
 			att.ContentData = content.Data
@@ -342,6 +346,7 @@ func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
 			}
 		}
 
+		// attachment_contents rows go with the party (ON DELETE CASCADE on party_id).
 		if err := tx.Table("parties").Where("id = ?", id).Delete(nil).Error; err != nil {
 			return err
 		}
@@ -514,34 +519,72 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 		return err
 	}
 
-	if len(p.Attachments) > 0 {
-		for i := range p.Attachments {
-			att := &p.Attachments[i]
-			att.ID = newIDIfEmpty(att.ID)
-			att.OwnerID = partyID
+	// Attachment bytes are scoped to the owning party (attachment_contents.party_id). A
+	// client-supplied refId is never trusted: an Internal attachment without bytes keeps its
+	// refId only when that content already belongs to this party, otherwise the refId is
+	// derived from the attachment's own id.
+	var owned []string
+	if err := tx.Table("attachment_contents").Where("party_id = ?", partyID).Pluck("id", &owned).Error; err != nil {
+		return err
+	}
+	ownedSet := make(map[string]bool, len(owned))
+	for _, id := range owned {
+		ownedSet[id] = true
+	}
 
-			if len(att.ContentData) > 0 {
-				att.RefType = "Internal"
+	keep := []string{}
+	for i := range p.Attachments {
+		att := &p.Attachments[i]
+		att.ID = newIDIfEmpty(att.ID)
+		att.OwnerID = partyID
 
-				att.RefID = att.ID
-
-				// Upsert: the bytes of an attachment that is re-sent (an unchanged update) are
-				// already stored under this id, and the attachment_contents row outlives the
-				// party_attachments delete above.
-				content := attachmentContentModel{ID: att.RefID, Data: att.ContentData}
-				if err := tx.Clauses(clause.OnConflict{
-					Columns:   []clause.Column{{Name: "id"}},
-					DoUpdates: clause.AssignmentColumns([]string{"data"}),
-				}).Create(&content).Error; err != nil {
-					return err
-				}
+		switch {
+		case len(att.ContentData) > 0:
+			att.RefType = "Internal"
+			att.RefID = att.ID
+			keep = append(keep, att.RefID)
+		case att.RefType == "Internal":
+			if ownedSet[att.RefID] {
+				keep = append(keep, att.RefID)
 			} else {
-				if att.RefType == "" {
-					att.RefType = "S3" // Default fallthrough
-				}
+				att.RefID = att.ID
 			}
+		case att.RefType == "":
+			att.RefType = "S3" // Default fallthrough
 		}
+	}
 
+	// Bytes of attachments that were removed (or never kept) are deleted with them.
+	del := tx.Where("party_id = ?", partyID)
+	if len(keep) > 0 {
+		del = del.Where("id NOT IN ?", keep)
+	}
+	if err := del.Delete(&attachmentContentModel{}).Error; err != nil {
+		return err
+	}
+
+	for i := range p.Attachments {
+		att := &p.Attachments[i]
+		if len(att.ContentData) == 0 {
+			continue
+		}
+		// Upsert, only over this party's own row: the bytes of an attachment that is re-sent
+		// are already stored under this id. A row of another party is never overwritten.
+		content := attachmentContentModel{ID: att.RefID, PartyID: partyID, Data: att.ContentData}
+		res := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"data"}),
+			Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "attachment_contents.party_id = ?", Vars: []any{partyID}}}},
+		}).Create(&content)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return fmt.Errorf("%w: attachment content %s belongs to another party", domain.ErrInvalidPayload, att.RefID)
+		}
+	}
+
+	if len(p.Attachments) > 0 {
 		rows := mapSlice(p.Attachments, attachmentToModel)
 		if err := tx.Create(&rows).Error; err != nil {
 			return err

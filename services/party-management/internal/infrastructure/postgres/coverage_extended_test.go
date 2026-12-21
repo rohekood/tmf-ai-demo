@@ -788,7 +788,6 @@ func TestLoadAttachmentContents_InternalAttachment(t *testing.T) {
 
 	// Create a party with internal attachment content
 	attID := uuid.New().String()
-	attContentID := uuid.New().String()
 	ind := &domain.Individual{
 		Party: domain.Party{
 			ID:     "att-int-1",
@@ -801,20 +800,14 @@ func TestLoadAttachmentContents_InternalAttachment(t *testing.T) {
 					Name:     "test.txt",
 					MimeType: "text/plain",
 					RefType:  "Internal",
-					RefID:    attContentID,
+					// The bytes are stored under the attachment's own id, owned by the party.
+					ContentData: []byte("hello world"),
 				},
 			},
 		},
 		GivenName: "AttachTest",
 	}
 	require.NoError(t, repo.CreateIndividual(context.Background(), ind))
-
-	// Manually insert content
-	content := attachmentContentModel{
-		ID:   attContentID,
-		Data: []byte("hello world"),
-	}
-	require.NoError(t, db.Create(&content).Error)
 
 	// Fetch and verify content is loaded
 	fetched, err := repo.GetIndividual(context.Background(), "att-int-1")

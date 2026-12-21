@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management-followups review",
   "description": "Non-blocking findings from the review of PR #370 (https://github.com/rohekood/tmf-ai-demo/pull/370), task gap-018-domain-purity-party-management-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "GetOrganization does not load attachment bytes (loadAttachmentContents is only called from GetIndividual), so an organization's Internal attachments come back without ContentData. Load them in GetOrganization too and test it",
-      "done": false
+      "done": true
     },
     {
       "step": "attachment_contents has no owner and its rows are never deleted: contents orphan when an attachment is removed by an update or the party is deleted, and an orphaned id can be overwritten or read by any party that supplies it (a live attachment of another party is protected by the party_attachments primary key, which rolls the update back). Delete the contents with the attachment (or add an owner column and scope the upsert/read by it) and test the cross-party case",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:34:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Scope attachment bytes by an owner column (migration 000013: attachment_contents.party_id NOT NULL, FK to parties ON DELETE CASCADE) and also derive the refId server-side: every read, upsert and delete is filtered by party_id; an Internal attachment without bytes keeps a client refId only if that content already belongs to the same party, otherwise the refId becomes the attachment's own id; the upsert only updates a row of the same party and fails with ErrInvalidPayload otherwise.",
+      "rationale": "Option A makes cross-party read/overwrite impossible by construction (the read query includes the owner), plus B so a foreign refId is never stored. Rejected B alone (relies on every code path remembering the check) and rejecting the request with an error for a foreign refId (would break metadata-only Internal attachments the DTO handler defaults to). Migration backfills party_id from party_attachments where the attachment id equals the content id (how the repository always stored it) and deletes unowned orphans; backfilling from ref_id was rejected because the exploit lets any party link any content. Deletion of a party/purge relies on the FK cascade in the same transaction; removed attachments' bytes are deleted in updateSubResources."
     }
   ]
 }
