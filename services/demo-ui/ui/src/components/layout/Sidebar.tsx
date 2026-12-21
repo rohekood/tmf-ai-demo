@@ -41,9 +41,11 @@ interface SidebarProps {
     onToggleCollapse: () => void;
     /** Closes the mobile drawer; called when a nav link is activated or the close control is used. */
     onClose: () => void;
+    /** The app chrome is inert while a page shows its own modal surface (appChromeInert.tsx). */
+    inert?: boolean;
 }
 
-export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: SidebarProps) {
+export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, inert }: SidebarProps) {
     const { user, isAuthenticated, isLoading } = useAuth();
     const userName = claimString(user?.name);
     const userEmail = claimString(user?.email);
@@ -56,7 +58,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose }: Si
     }, [mobileOpen]);
 
     return (
-        <aside id="app-sidebar" className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${mobileOpen ? 'sidebar--open' : ''}`}>
+        <aside id="app-sidebar" inert={inert} className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${mobileOpen ? 'sidebar--open' : ''}`}>
             {mobileOpen && (
                 <button
                     ref={closeRef}

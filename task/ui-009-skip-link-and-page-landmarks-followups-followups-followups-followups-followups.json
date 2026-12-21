@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #349 (task ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.tsx",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Debug feed: when the focused option is evicted by the 100-message cap (or filtered out), focus drops to BODY (verified in a browser: focus on the 21st item, 110 new messages arrive). Move focus to the nearest remaining option, or keep the focus target stable",
-      "done": false
+      "done": true
     },
     {
       "step": "Debug console drawer (<=1024px): only the debug page's header, filters and feed are inert; Tab from the drawer Close still reaches the app-shell Skip link and nav links behind the scrim. Decide whether the drawer should also inert the app chrome (as Layout's own drawer does) or trap focus, and add a test",
-      "done": false
+      "done": true
     },
     {
       "step": "DebugConsolePage restores focus with an unescaped querySelector(`[data-message-id=\"${id}\"]`) while MessageFeed uses CSS.escape: use CSS.escape (or share one helper) in both",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T14:14:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Drawer at <=1024px: inert the app chrome through a shared mechanism (appChromeInert.tsx: AppChromeInertContext + useInertAppChrome hook, counted requests held by Layout) instead of a JS focus trap. Layout inerts the skip link, <aside> sidebar and <header> on request, never <main> or .layout-main.",
+      "rationale": "Layout's own drawer already relies on inert (#339), so this is consistent and needs no key handling. Rejected: a focus trap (extra keydown logic, does not hide the chrome from assistive tech or clicks, duplicates what inert gives), and reaching into Layout's DOM from the debug page (couples a feature to layout markup). Layout.layout-main cannot be inerted wholesale because the debug drawer lives inside <main>, hence the per-element inert. Verified in Chromium at 769px: Tab and Shift+Tab only cycle the drawer's two buttons, then the document (browser chrome); no skip link or nav is reachable."
+    },
+    {
+      "timestamp": "2026-12-21T14:14:25Z",
+      "recorded_by": "task-worker",
+      "decision": "MessageFeed refocuses the nearest surviving option (previous neighbour preferred on ties, then next) when the focused option is evicted or filtered out; if no old option survives (a burst replaced the list) it keeps the same index. Focus tracking uses onFocus/onBlur refs; a blur whose target is already disconnected (Chromium's blur on removal) is not treated as the user leaving.",
+      "rationale": "Reading document.activeElement during render to detect the loss was rejected as impure; tracking focus by events and the previous id list keeps the effect pure. Refocus only happens if focus actually fell out of the feed, so a user who moved elsewhere is never pulled back."
+    },
+    {
+      "timestamp": "2026-12-21T14:14:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Added features/debug/focusMessage.ts (findMessageElement, CSS.escape) used by both MessageFeed and DebugConsolePage.",
+      "rationale": "One shared helper rather than two copies of the escape call."
     }
   ]
 }
