@@ -1,0 +1,58 @@
+{
+  "title": "Fix main: guard scanner resolves const/var queue names",
+  "description": "Main is red: TestDefinitionsMatchConsumerTopology fails with 'consumer call pocv/cmd/mock-billing/main.go|billingQueue has a non-literal queue argument'. #277's scanner (pkg/rabbitmq/definitions_guard_test.go) was trial-merged before #289 landed services/pocv/cmd/mock-billing/main.go, which passes the package-level const billingQueue (\"q.mock.billing\") to newConsumerFunc. Teach the scanner to resolve an identifier bound to a package-level string constant (or a never-reassigned string-literal var) of the same package, so such queues are checked against definitions.json like literals, instead of growing the allowlist.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Scanner resolves package-level string const and never-reassigned string-literal var identifiers; local/shadowed/reassigned/computed identifiers are still flagged as dynamic",
+      "done": true
+    },
+    {
+      "step": "Self-tests in TestConsumerScannerDetectsSeams cover const, var, reassigned var, address-taken var, computed const, unknown and function-local identifiers",
+      "done": true
+    },
+    {
+      "step": "Detected queue set equals the pre-#277 set plus q.pocv.rpc and q.mock.billing",
+      "done": true
+    },
+    {
+      "step": "go test -race ./rabbitmq/, pkg coverage 100%, gofmt, vet, golangci-lint and scripts/check-modules-standalone.sh pass",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T11:50:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Resolve const and string-literal vars in the scanner rather than allowlisting billingQueue.",
+      "rationale": "Allowlisting duplicates the queue name and goes stale; resolution keeps q.mock.billing checked automatically. Shadowing is handled via ast Obj resolution (local declarations are not resolved); vars that are assigned or address-taken anywhere in the package are rejected. Cross-package or computed constants (prefix + x) are rejected and stay in the allowlist path."
+    },
+    {
+      "timestamp": "2026-12-21T12:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Treat range-assign (RangeStmt Key/Value with Tok != DEFINE) as a write, and resolve only unexported vars (plus all consts).",
+      "rationale": "Audited every Go write form: AssignStmt any op, IncDec, RangeStmt, &x are marked; pointer-taking funcs need &x; strings have no methods. Cross-package writes (pkg.Var = ...) are impossible for unexported vars, so rejecting exported vars removes that case without a repo-wide selector scan (rejected: scanning for pkgname.Var writes, more code and import-alias handling for no benefit). Writes in _test.go files are out of scope as those files are not scanned."
+    }
+  ],
+  "git": {
+    "branch": "task/pkg-guard-resolve-const-queues",
+    "pr_number": 300,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/300",
+    "pushed_at": "2026-12-21T11:54:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:08:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/300",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Range-assign now marked as a write; exported vars never resolved. Probes on PR head merged with origin/main: package var written via range assign, via closure, via init() in another file, via multi-value return q, err = f(), all flagged dynamic; unwritten unexported var and const resolve. Local shadows (range :=, if-init, switch-init, type-switch-init, func param, closure param) are all flagged dynamic (Obj resolution). The worker's ':= range resolves as literal' claim is true only of the fixture's package-level defineQ used outside the loop; the fixture does not call the consumer inside a := range loop, so shadowing by range-define was verified by my probe, not by the committed test (follow-up). go test -race ./rabbitmq/ passes, pkg coverage 100%, gofmt/vet/golangci-lint clean, no go.work.sum in diff, board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:10:46Z",
+    "verdict": "merge",
+    "notes": "Read resolve/markAssigned/refersToPackageLevel code and fixture. Trial-merged PR head with current origin/main in a throwaway worktree: go test -race ./rabbitmq/ passes, pkg go test -cover 100.0%. Diff is only the guard test plus task files; no go.work.sum. Board validator clean."
+  }
+}

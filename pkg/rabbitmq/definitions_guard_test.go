@@ -102,11 +102,127 @@ func consumerSeams(f *ast.File) []string {
 	return seams
 }
 
+// pkgStrings holds, for one package directory, the package-level string
+// constants and the package-level vars initialised with a string literal that
+// are never reassigned, so a queue argument naming one can be resolved.
+type pkgStrings struct {
+	values   map[string]string
+	specs    map[*ast.ValueSpec]bool
+	assigned map[string]bool
+	vars     map[string]bool
+}
+
+func newPkgStrings() *pkgStrings {
+	return &pkgStrings{values: map[string]string{}, specs: map[*ast.ValueSpec]bool{}, assigned: map[string]bool{}, vars: map[string]bool{}}
+}
+
+// addDecls records f's package-level string const and var declarations.
+func (p *pkgStrings) addDecls(f *ast.File) {
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || (gd.Tok != token.CONST && gd.Tok != token.VAR) {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			p.specs[vs] = true
+			if len(vs.Values) != len(vs.Names) {
+				continue
+			}
+			for i, v := range vs.Values {
+				lit, ok := v.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				if q, err := strconv.Unquote(lit.Value); err == nil {
+					p.values[vs.Names[i].Name] = q
+					p.vars[vs.Names[i].Name] = gd.Tok == token.VAR
+				}
+			}
+		}
+	}
+}
+
+// refersToPackageLevel reports whether id denotes a package-level object: the
+// parser leaves Obj nil for names declared in another file of the package, and
+// sets it to the declaring spec otherwise, so a local shadow is told apart.
+func (p *pkgStrings) refersToPackageLevel(id *ast.Ident) bool {
+	if id.Obj == nil {
+		return true
+	}
+	vs, ok := id.Obj.Decl.(*ast.ValueSpec)
+	return ok && p.specs[vs]
+}
+
+// markAssigned records package-level names that f writes, which disqualifies a
+// var from resolution. Every way Go writes a variable is covered or ruled out:
+//   - AssignStmt with any operator (=, +=, ...; also select-case receives);
+//   - IncDecStmt;
+//   - RangeStmt with = (not :=) as Key or Value;
+//   - &x, which is the only way x reaches a pointer-taking func (strings have
+//     no methods, so there is no pointer-receiver method value either);
+//   - pkg.Var = ... from another package: impossible for an unexported var, so
+//     resolve only treats unexported vars as resolvable (exported vars are
+//     never resolved; consts are immutable and always resolve).
+//
+// Writes in _test.go files are out of scope: those files are not scanned.
+func (p *pkgStrings) markAssigned(f *ast.File) {
+	mark := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && p.refersToPackageLevel(id) {
+			p.assigned[id.Name] = true
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			if x.Tok != token.DEFINE {
+				for _, l := range x.Lhs {
+					mark(l)
+				}
+			}
+		case *ast.RangeStmt:
+			if x.Tok != token.DEFINE {
+				mark(x.Key)
+				mark(x.Value)
+			}
+		case *ast.IncDecStmt:
+			mark(x.X)
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				mark(x.X)
+			}
+		}
+		return true
+	})
+}
+
+// resolve returns the string value of arg when it is an identifier bound to a
+// package-level string const, or to a never-reassigned string-literal var.
+func (p *pkgStrings) resolve(arg ast.Expr) (string, bool) {
+	id, ok := arg.(*ast.Ident)
+	if !ok || !p.refersToPackageLevel(id) {
+		return "", false
+	}
+	q, ok := p.values[id.Name]
+	if !ok {
+		return "", false
+	}
+	if p.vars[id.Name] && (p.assigned[id.Name] || ast.IsExported(id.Name)) {
+		return "", false
+	}
+	return q, true
+}
+
 // consumerQueuesInSource finds every string-literal queue name passed to a
 // consumer constructor in non-test Go files under root: NewConsumer,
 // NewConsumerWithConnection, the newConsumerFunc wrapper, or any package-level
 // var aliasing rabbitmq.NewConsumer(WithConnection) in the same package.
-// Calls whose queue argument is not a literal are returned as
+// A queue argument that is an identifier bound to a package-level string const
+// (or a never-written, unexported string-literal var) of the same package counts
+// as a literal. Calls whose queue argument is otherwise not a literal are returned as
 // "<relative path>|<expression>" keys in dynamic.
 func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []string) {
 	t.Helper()
@@ -115,6 +231,7 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 	fset := token.NewFileSet()
 	files := map[string]*ast.File{}
 	seamsByDir := map[string]map[string]bool{}
+	strsByDir := map[string]*pkgStrings{}
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -131,6 +248,10 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 		}
 		files[path] = f
 		dir := filepath.Dir(path)
+		if strsByDir[dir] == nil {
+			strsByDir[dir] = newPkgStrings()
+		}
+		strsByDir[dir].addDecls(f)
 		for _, name := range consumerSeams(f) {
 			if seamsByDir[dir] == nil {
 				seamsByDir[dir] = map[string]bool{}
@@ -143,6 +264,10 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 		t.Fatalf("scan services: %v", err)
 	}
 	for path, f := range files {
+		strsByDir[filepath.Dir(path)].markAssigned(f)
+	}
+	for path, f := range files {
+		strs := strsByDir[filepath.Dir(path)]
 		seams := seamsByDir[filepath.Dir(path)]
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -165,6 +290,10 @@ func consumerQueuesInSource(t *testing.T, root string) (literals, dynamic []stri
 				if q, uerr := strconv.Unquote(lit.Value); uerr == nil {
 					found[q] = true
 				}
+				return true
+			}
+			if q, ok := strs.resolve(call.Args[2]); ok {
+				found[q] = true
 				return true
 			}
 			rel, _ := filepath.Rel(root, path)
@@ -236,13 +365,75 @@ var newConsumer = notrabbit.NewConsumer
 
 func run() { newConsumer("u", "x", "q.shadow") }
 `)
+	write("res/a.go", `package res
+
+const (
+	constQ = "q.res.const"
+	other  = 1
+)
+
+var (
+	varQ      = "q.res.var"
+	changedQ  = "q.res.changed"
+	addressQ  = "q.res.address"
+	computedQ = prefix + "x"
+	rangeQ    = "q.res.range"
+	rangeKQ   = "q.res.rangekey"
+	incQ      = "q.res.inc"
+	opQ       = "q.res.op"
+	ExportedQ = "q.res.exported"
+	defineQ   = "q.res.define"
+)
+
+const prefix = "q."
+
+func init() { changedQ = "other" }
+`)
+	write("res/b.go", `package res
+
+func run() {
+	newConsumerFunc("u", "x", constQ)
+	newConsumerFunc("u", "x", varQ)
+	newConsumerFunc("u", "x", changedQ)
+	newConsumerFunc("u", "x", addressQ)
+	newConsumerFunc("u", "x", computedQ)
+	newConsumerFunc("u", "x", unknownQ)
+	newConsumerFunc("u", "x", other)
+	newConsumerFunc("u", "x", rangeQ)
+	newConsumerFunc("u", "x", rangeKQ)
+	newConsumerFunc("u", "x", incQ)
+	newConsumerFunc("u", "x", opQ)
+	newConsumerFunc("u", "x", ExportedQ)
+	newConsumerFunc("u", "x", defineQ)
+	_ = &addressQ
+	for _, rangeQ = range []string{"a"} {
+	}
+	for rangeKQ = range []string{"a"} {
+	}
+	for _, defineQ := range []string{"a"} {
+		_ = defineQ
+	}
+	for range []string{"a"} {
+	}
+	incQ++
+	opQ += "x"
+}
+
+func shadowed() {
+	const constQ = "q.res.local"
+	newConsumerFunc("u", "x", constQ)
+	local := "q.res.local.var"
+	newConsumerFunc("u", "x", local)
+}
+`)
 	lits, dyn := consumerQueuesInSource(t, root)
-	want := []string{"q.direct", "q.func", "q.seam.literal"}
+	want := []string{"q.direct", "q.func", "q.res.const", "q.res.define", "q.res.var", "q.seam.literal"}
 	if strings.Join(lits, ",") != strings.Join(want, ",") {
 		t.Errorf("literals = %v, want %v", lits, want)
 	}
-	if len(dyn) != 1 || dyn[0] != "svc/use.go|cfg.Q" {
-		t.Errorf("dynamic = %v, want [svc/use.go|cfg.Q]", dyn)
+	wantDyn := []string{"res/b.go|ExportedQ", "res/b.go|addressQ", "res/b.go|changedQ", "res/b.go|computedQ", "res/b.go|constQ", "res/b.go|incQ", "res/b.go|local", "res/b.go|opQ", "res/b.go|other", "res/b.go|rangeKQ", "res/b.go|rangeQ", "res/b.go|unknownQ", "svc/use.go|cfg.Q"}
+	if strings.Join(dyn, ",") != strings.Join(wantDyn, ",") {
+		t.Errorf("dynamic = %v, want %v", dyn, wantDyn)
 	}
 }
 
