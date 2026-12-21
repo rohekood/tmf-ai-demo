@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-pkg review",
   "description": "Non-blocking findings from the review of coverage-100-pkg (PR #247, https://github.com/rohekood/tmf-ai-demo/pull/247).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg",
   "depends_on": [
@@ -44,24 +44,21 @@
     "pushed_at": "2026-12-21T12:40:36Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T12:52:45Z",
+    "reviewed_at": "2026-12-21T13:35:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/314",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
+        "summary": "Non-blocking: reconnectLoop discards the close error (_ = closeErr); origin/main also discarded it, so nothing is lost, but logging it before reconnecting would aid operations. Tracked in coverage-100-pkg-followups-followups.",
         "file": "pkg/rabbitmq/rpc.go",
-        "line": 236,
-        "summary": "pkg/rabbitmq/rpc.go:236 reconnectLoop calls c.conn.Close() (a network round trip awaiting CloseOk) while holding connMu.Lock, blocking every publisher and Connection() caller if the broker is unresponsive. Required: capture oldConn under the lock, Unlock, then Close it (before connect()); keep the stale-connection test.",
-        "severity": "blocking"
+        "line": 228
       },
       {
+        "summary": "Non-blocking: RPCClient.Close() during reconnect backoff returns the amqp ErrClosed from the already-closed old conn. Same observable behaviour as main (broker-closed conn); tracked in followups.",
         "file": "pkg/rabbitmq/rpc.go",
-        "line": 222,
-        "summary": "Coverage gate regression introduced by this PR: pkg/rabbitmq coverage is 99.7% in 3 of 3 runs on the PR merged with origin/main (reconnectLoop 96.2%, rpc.go:222 `case closeErr := <-connClose` uncovered), versus 100.0% in 3 of 3 runs on origin/main. So `scripts/coverage-gate.sh go` fails, not randomly pre-existing. Required: make the connClose case covered deterministically (e.g. a test that closes the connection so connClose fires and the consumer channel notifier is not ready first, or restructure the select) and show 100.0% for pkg across repeated runs.",
-        "severity": "blocking"
+        "line": 403
       }
     ],
-    "notes": "Race x5 on RPC tests clean; failing-first confirmed (test fails with close removed); PendingCount only in export_test.go; trial merge with origin/main: standalone modules, bff/customer-management/qualification tests pass; fmt/vet/lint clean. Non-blocking: coverage of reconnectLoop connClose select case is nondeterministic (one of three runs showed 99.7%); conn.Close() is called under connMu write lock. PR-decision override: both non-blocking items are blocking. The coverage drop is introduced by this PR (main is 100% x3, PR+main 99.7% x3), and the Close-under-lock is a small fix in new code."
-  },
-  "stage": "in_review"
+    "notes": "Round 2. Coverage 100.0% in 9 of 9 runs of go test -race -count=1 on ./rabbitmq (previously 99.7% x3). Race x10 on RPC|Reconnect|Close clean. pkg full -race coverage all 100%; gofmt/vet/golangci-lint clean; TestDefinitions|TestConsumerScanner pass; check-modules-standalone OK; bff and qualification tests pass; mergeStateStatus CLEAN. Lock review: oldConn is read under connMu and connect() has set c.conn non-nil before the loop starts, so never nil (guarded anyway); the loop closes only the old conn before connect() swaps, and Close() uses the current c.conn, so the new conn is never closed by the loop; a double close of the same conn (loop vs client Close) returns ErrClosed which the loop ignores safely. The empty select with _ = closeErr is not hiding behaviour: errors were discarded on main too."
+  }
 }
