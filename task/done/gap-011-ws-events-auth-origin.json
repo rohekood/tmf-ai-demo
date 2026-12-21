@@ -96,5 +96,10 @@
       }
     ],
     "notes": "BFF go test -race 100% on all packages, gofmt/vet/golangci-lint, check-modules-standalone, pkg rabbitmq tests, UI coverage gate 100%, yarn lint/lint:classes/build, helm lint, docker compose config (both profiles) all pass; no go.work.sum in diff. Native smoke (BFF + devissuer + rabbitmq + ws client): no token 401, bad/null/trailing-slash/case-variant origin 403, bad token 401, allowlisted+valid token and no-Origin+token connect, empty allowlist = same-origin only; on origin/main the same unauthenticated/evil-origin requests were accepted on /ws/events (no token, evil origin) and /ws/debug (evil origin with token). No JWT in BFF logs. Nothing previously used /ws/events, so no flow regressed. UI hook is unmounted; no visible UI surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T13:44:15Z",
+    "verdict": "merge",
+    "notes": "Read ws_auth.go/websocket.go. Item 5 not reachable: newAuthValidator returns auth0 or local validator or errors at startup, never nil; NewEventsHandler fails closed (nil validator -> 401). Item 2 pre-existing: main's /ws/events had no read loop either (comment only). Trial merge with origin/main: BFF go test -race -cover 100% all packages, check-modules-standalone, pkg rabbitmq tests, UI coverage gate 100%, helm lint bff pass. No go.work.sum or humanMergePaths in diff; board validator clean."
   }
 }
