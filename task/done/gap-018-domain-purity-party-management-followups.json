@@ -54,5 +54,10 @@
       }
     ],
     "notes": "Full party-management run with -race: all packages 100%, postgres tests ran (409 passes). gofmt, vet, golangci-lint, check-modules-standalone clean; no go.work.sum in diff (restored locally). Probes (temporary test, removed): a cross-party update reusing another party's attachment id fails with party_attachments_pkey and leaves the victim's bytes intact; an attachment re-sent without bytes keeps its stored data. Write-back aliasing: all callers pass the value they own and then publish it, so the events now carry the stored child ids; no surprises."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T14:25:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged origin/main in a throwaway worktree: party-management go test -race -cover all packages 100%, check-modules-standalone clean, board validator clean; no go.work.sum or humanMergePaths in diff. Read the diff. Orphan attachment_contents analysis: reading an orphan or any live content by an Internal refType + refId link without bytes was already possible on main (handlers.go DTO passes refType/refId through; loadAttachmentContents reads by RefID unscoped); the upsert only newly allows overwriting an unowned orphan row (a live attachment id is protected by party_attachments_pkey rollback), so no new tenant-data exposure; follow-up already filed in gap-018-domain-purity-party-management-followups-followups."
   }
 }
