@@ -1,7 +1,7 @@
 {
   "title": "Align Dockerfile Go toolchain tag with go.mod",
   "description": "Minor. go 1.26.2 in go.work/go.mod while Dockerfiles use golang:1.27.0 (e.g. services/pocv/Dockerfile:2); the tag exists (docker manifest inspect succeeded on analysis day) so no failure observed, but images build with a newer toolchain than development. .claude/harness.json setup says Go 1.26.3. Source: docs/analysis/GAP_ANALYSIS.md GAP-032. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/*/Dockerfile, go.work",
   "skill": "service-architecture-review",
@@ -48,11 +48,33 @@
       "rationale": "go.work/go.mod say 1.26.2 and the devcontainer has 1.26.3, so the 1.27.x tag was the outlier; bumping the modules would touch the shared go.work for no benefit. Dependabot's docker ecosystem would re-bump the golang tag (it was the source of 1.27.x), so it is ignored there and the ARG is a single edit point guarded by the script. Rejected: bumping go.work to 1.27 (not what dev uses); pinning to 1.26.3 (go.work says 1.26.2, the check compares to it). Not done: wiring the script into CI/.claude/harness.json checks, both humanMergePaths; the existing ci-modules-standalone-guard task is the place for that."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-032-dockerfile-go-version",
     "pr_number": 355,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/355",
     "pushed_at": "2026-12-21T14:07:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T14:11:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/355",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "go.work, all 9 go.mod and the 8 Dockerfiles should move to the latest Go 1.26 patch (golang:1.26.7 exists; 1.26.2 is five patches behind and misses stdlib security fixes). Bump go.work, go.mod 'go' lines and every ARG GO_VERSION together; scripts/check-dockerfile-go-version.sh keeps them in sync."
+      },
+      {
+        "summary": "Dependabot 'ignore: golang' stops automatic Go patch notifications for images. Recommend replacing it with ignore update-types version-update:semver-minor and version-update:semver-major (patches keep flowing), or note that Dependabot cannot update an ARG default behind FROM golang:${GO_VERSION}, so add a periodic manual Go patch bump task or a CI job that checks golang tag freshness. Today nothing alerts on Go patch releases."
+      },
+      {
+        "summary": "Wire scripts/check-dockerfile-go-version.sh into CI / .claude/harness.json checks (humanMergePaths, so a human change) e.g. via the ci-modules-standalone-guard task; it is currently run by hand only."
+      },
+      {
+        "summary": "Update .claude/harness.json 'setup' text (Go 1.26.3 devcontainer) and docs/analysis/CURRENT_STATE.md / GAP_ANALYSIS.md mentions of golang:1.27.x, which are now stale after this change."
+      },
+      {
+        "summary": "check-dockerfile-go-version.sh: shellcheck not installed here so not linted; the script counts only files with a '^FROM golang:' line, so a Dockerfile written as 'FROM --platform=... golang:' or lowercase 'from' would be silently skipped. Consider matching '^FROM( --[^ ]+)* golang:' case-insensitively."
+      }
+    ],
+    "notes": "Accepted. Rebuilt services/pocv, services/demo-ui/bff and bff Dockerfile.devissuer on the podman socket with golang:1.26.2 (all succeeded; tags removed). All 9 go.mod and go.work say go 1.26.2, no Go code uses 1.27; no go.work/go.work.sum changes. check-modules-standalone.sh passes. Drift script passes (8 Dockerfiles) and fails with rc=1 on a mismatched ARG. All 8 Go Dockerfiles in git ls-files covered; ui and scripts/ Dockerfiles have no golang FROM. .github/dependabot.yml is outside humanMergePaths (only .github/instructions/ and .github/workflows/). No Go code changed, so coverage/go checks unaffected; no user-visible surface, smoke not applicable."
   }
 }
