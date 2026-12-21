@@ -79,5 +79,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: pocv coverage 100% (race, all packages), gofmt/vet/golangci-lint clean, check-modules-standalone passes, pkg/rabbitmq tests pass. 000005: orphan aliases are dead (GetByAlias -> Get(saga_id) returns not found), the DO block is a single statement so delete+FK add is atomic, guarded by pg_constraint so idempotent; plain ADD CONSTRAINT acceptable at demo scale. Smoke: fresh and adopted (real AutoMigrate) DBs covered by tests; manual Steps(-1) x3 on a real postgres: 5 and 4 revert cleanly, 3 fails with the clear 'irreversible' message, data untouched, but schema_migrations is left dirty at version 2 (non-blocking; recovery doc follow-up). Schema-equality allow-list is somewhat broad (follow-up). Folded task coverage-100-pocv-followups-followups verified (version derived from files in app_test.go and migrate_test.go) and closed. Non-blocking findings in gap-015-pocv-golang-migrate-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T12:54:17Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: pocv go test -race -cover 100% in every package; pkg/rabbitmq TestDefinitions|TestConsumerScanner pass; check-modules-standalone passes; board validator clean. Read 000005 (single DO block, delete orphans then FK, pg_constraint guarded, idempotent) and diff; no go.work.sum or humanMergePaths in diff. The 'force N-1' line in pocv ARCHITECTURE.md is pre-existing (not in this PR's diff) and correct for failed ups; the new down-policy text is accurate. The recovery gap after an irreversible down (force 3) is tracked in gap-015-pocv-golang-migrate-followups-followups, non-blocking."
   }
 }
