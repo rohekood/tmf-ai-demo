@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-current-state-followups review",
   "description": "Non-blocking findings from the review of task analysis-current-state-followups (PR #262, https://github.com/rohekood/tmf-ai-demo/pull/262).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "docs/analysis/CURRENT_STATE.md",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:53:37Z",
@@ -35,5 +34,12 @@
     "pr_number": 271,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/271",
     "pushed_at": "2026-12-21T09:53:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:54:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/271",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified against code: DefaultMaxRetries=3, backoff 500ms doubling (500ms,1s,2s), Permanent() nacked on first failure, x-dead-letter-exchange at consumer.go:204, SKIP LOCKED only in qualification outbox_worker.go:45 (party/catalog have only TODO/comment), saveResult now writes session+outbox, BFF/POCV sagaId fixed, Test3 seeding at e2e_test.go:259. New task analysis-current-state-reverify is well-formed, not a duplicate. Board validator clean. Coverage/smoke n/a (docs only)."
   }
 }
