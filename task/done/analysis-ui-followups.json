@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from analysis-ui review",
   "description": "Non-blocking findings from the review of task analysis-ui (PR #210, https://github.com/rohekood/tmf-ai-demo/pull/210).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M1",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T09:43:22Z",
@@ -35,5 +34,12 @@
     "pr_number": 264,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/264",
     "pushed_at": "2026-12-21T09:43:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T09:45:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/264",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "UI coverage gate 100%; yarn lint and yarn build pass; no test exceeds 5 s (slowest 2.35 s) so the 30 s timeout does not mask slow tests; UI_ANALYSIS.md already has the 1904/1537/769/1749 totals and F1 cites .env.example files. Smoke n/a (no visible surface)."
   }
 }
