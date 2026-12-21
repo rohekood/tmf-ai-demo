@@ -59,5 +59,10 @@
       }
     ],
     "notes": "Re-review after rework round 1. Diff vs origin/main has no go.work.sum and nothing unrelated (7 files). services/, tests/, testdata/ identical to previously accepted head (only go.work.sum differed). shopping-cart and product-catalog-management tests pass (Ryuk on); go.work.sum restored after go commands. Board validated. Smoke not re-run (feature code unchanged). Non-blocking findings remain tracked in gap-008-catalog-cart-offering-payload-followups; go.work.sum item resolved."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:54:12Z",
+    "verdict": "merge",
+    "notes": "Round 2: diff vs origin/main (8b4f9d5) is 8 files, no go.work.sum, nothing unrelated; merge-tree clean. Re-ran shopping-cart and product-catalog-management adapter tests (pass, handler 100%, publisher 86.3%), go vet clean, board validator clean. Read the handler and test diffs: price selection, delete ignore, Permanent errors and the shared contract fixture test are sound. go.work.sum restored, not committed."
   }
 }
