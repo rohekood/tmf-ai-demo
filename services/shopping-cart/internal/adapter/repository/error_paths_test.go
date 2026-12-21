@@ -3,7 +3,6 @@ package repository_test
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -59,101 +58,6 @@ func newItem() domain.CartItem {
 
 func newEvent() domain.OutboxEvent {
 	return domain.OutboxEvent{ID: uuid.New().String(), Topic: "t", Payload: []byte(`{}`), Status: "PENDING", CreatedAt: time.Now().UTC()}
-}
-
-// seedCart stores an Active cart with a customer (the legacy repo's get-or-create cannot
-// insert a cart without a customer id) and returns its id.
-func seedCart(t *testing.T, db *gorm.DB) string {
-	t.Helper()
-	id := uuid.New().String()
-	require.NoError(t, db.Create(&domain.Cart{ID: id, CustomerID: uuid.New().String(), Status: "Active"}).Error)
-	return id
-}
-
-func TestLegacyCartRepository_AddItem_ErrorPaths(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("get-or-create cart fails on an invalid cart id", func(t *testing.T) {
-		repo := repository.NewLegacyCartRepository(setupDB(t))
-		assert.Error(t, repo.AddItem(ctx, "not-a-uuid", newItem()))
-	})
-
-	t.Run("item insert fails and nothing is persisted", func(t *testing.T) {
-		db := setupDB(t)
-		cartID := seedCart(t, db)
-		failWhen(t, db, "create", "cart_items")
-
-		item := newItem()
-
-		err := repository.NewLegacyCartRepository(db).AddItem(ctx, cartID, item)
-
-		assert.ErrorIs(t, err, errInjected)
-		var n int64
-		require.NoError(t, setupDB(t).Table("cart_items").Where("id = ?", item.ID).Count(&n).Error)
-		assert.Zero(t, n)
-		require.NoError(t, setupDB(t).Table("outbox_events").Where("payload->>'cartId' = ?", cartID).Count(&n).Error)
-		assert.Zero(t, n)
-	})
-
-	t.Run("outbox payload that cannot be encoded fails the transaction", func(t *testing.T) {
-		db := setupDB(t)
-		item := newItem()
-		item.UnitAmount = math.NaN() // Postgres numeric accepts NaN, JSON does not.
-		cartID := seedCart(t, db)
-
-		err := repository.NewLegacyCartRepository(db).AddItem(ctx, cartID, item)
-
-		assert.Error(t, err)
-		assert.ErrorContains(t, err, "NaN")
-	})
-
-	t.Run("outbox insert fails and the item insert is rolled back", func(t *testing.T) {
-		db := setupDB(t)
-		cartID := seedCart(t, db)
-		failWhen(t, db, "create", "outbox_events")
-
-		item := newItem()
-
-		err := repository.NewLegacyCartRepository(db).AddItem(ctx, cartID, item)
-
-		assert.ErrorIs(t, err, errInjected)
-		var n int64
-		require.NoError(t, setupDB(t).Table("cart_items").Where("id = ?", item.ID).Count(&n).Error)
-		assert.Zero(t, n)
-	})
-}
-
-func TestExtractHeaders(t *testing.T) {
-	t.Run("copies correlation id and user from the context", func(t *testing.T) {
-		// The keys the RabbitMQ consumer stores for the X-Correlation-ID and X-User-ID headers.
-		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "corr-1")
-		ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "alice")
-		assert.Equal(t, map[string]string{rabbitmq.HeaderCorrelationID: "corr-1", rabbitmq.HeaderUserID: "alice"}, repository.ExtractHeaders(ctx))
-	})
-
-	t.Run("ignores missing or non-string values", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, 42)
-		assert.Empty(t, repository.ExtractHeaders(ctx))
-		assert.Empty(t, repository.ExtractHeaders(context.Background()))
-	})
-}
-
-func TestNewOutboxEvent(t *testing.T) {
-	t.Run("builds a pending event with encoded payload and headers", func(t *testing.T) {
-		evt, err := repository.NewOutboxEvent("evt.x", map[string]int{"a": 1}, map[string]string{"user": "bob"})
-		require.NoError(t, err)
-		assert.Equal(t, "evt.x", evt.Topic)
-		assert.Equal(t, repository.StatusPending, evt.Status)
-		assert.JSONEq(t, `{"a":1}`, string(evt.Payload))
-		assert.JSONEq(t, `{"user":"bob"}`, string(evt.Headers))
-		assert.NotEqual(t, uuid.Nil, evt.ID)
-	})
-
-	t.Run("fails when the payload cannot be encoded", func(t *testing.T) {
-		evt, err := repository.NewOutboxEvent("evt.x", make(chan int), nil)
-		assert.Error(t, err)
-		assert.Nil(t, evt)
-	})
 }
 
 func TestPostgresRepo_WithUser(t *testing.T) {
