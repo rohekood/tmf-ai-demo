@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "seed-catalog.test.sh ok; shellcheck 0.10.0 clean on both scripts; board validator clean. Compose smoke (project rv398, own lock, override without container_name/ports): rabbitmq+postgres+product-catalog-management+catalog-seed; first run created category/spec/offering and exited 0; second run (compose run) hit the already-exists path and exited 0; no seed.catalog queue remained afterwards, so inherit_errexit caused no abort on the real stack and the broker accepted the x-expires argument (PUT succeeded). x-expires itself was not directly observed on the live queue (the seed is too short-lived; the stub test asserts it). down -v done. Follow-up task qualification-resolve-category-names-to-ids is well-formed and not a duplicate. No Go change; no coverage/Go checks affected."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:28:23Z",
+    "verdict": "merge",
+    "notes": "Read full diff (seed-catalog.sh, test, compose, follow-up task). Re-ran seed-catalog.test.sh: ok. docker compose config shows MGMT_AUTH guest:guest by default and a:b when overridden. git merge-tree with origin/main merges cleanly. No go.work.sum, no humanMergePaths touched. Board validator clean (250 files). Decisions recorded for the concurrency, inherit_errexit, trap and category follow-ups; follow-up task qualification-resolve-category-names-to-ids exists. Reviewer's compose smoke not repeated; no Go change."
   }
 }
