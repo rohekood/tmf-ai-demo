@@ -101,5 +101,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: the only change since round 1 is a gofmt reflow of one func literal in saga_lifecycle_test.go (semantically identical). gofmt -l empty for services/pocv and services/demo-ui/bff; pocv go test -race -cover 100% in every package; go vet and golangci-lint clean. Round-1 evidence (UI/BFF tests, e2e, red-first proof, 5-state smoke) stands since no UI/BFF files changed. Non-blocking findings filed in gap-001-saga-id-mismatch-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:11:50Z",
+    "verdict": "merge",
+    "notes": "Read full diff; trial-merged with origin/main (clean): pocv and BFF go test -race -cover 100% in every package, gofmt empty, check-modules-standalone ok, UI coverage gate 100%, yarn build ok, board validator clean. No go.work.sum or humanMergePaths in the diff. Viewed waiting and compensating screenshots."
   }
 }
