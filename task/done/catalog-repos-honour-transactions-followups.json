@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions (PR https://github.com/rohekood/tmf-ai-demo/pull/294).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:45:32Z",
@@ -47,5 +46,12 @@
     "pr_number": 317,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/317",
     "pushed_at": "2026-12-21T12:45:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:49:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/317",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing-first confirmed (category delete without tm.Run fails the rollback test; restored). Coverage 100% in all packages, fmt/vet/golangci-lint clean, modules-standalone ok, pkg rabbitmq tests ok. Outbox WithContext change is at-least-once; cart catalog-sync consumer is an idempotent upsert, so duplicates are harmless. Non-blocking findings tracked in catalog-repos-honour-transactions-followups-followups."
   }
 }
