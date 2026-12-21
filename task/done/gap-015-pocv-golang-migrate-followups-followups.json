@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-015-pocv-golang-migrate-followups review",
   "description": "Non-blocking findings from the review of task gap-015-pocv-golang-migrate-followups (PR #315, https://github.com/rohekood/tmf-ai-demo/pull/315).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:04:14Z",
@@ -47,5 +46,12 @@
     "pr_number": 328,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/328",
     "pushed_at": "2026-12-21T13:04:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:11:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/328",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Recovery test and doc agree (N-1 dirty -> force N); own mutations of the schema test (default, type) fail as expected; 000005 comment-only; coverage 100%, checks green."
   }
 }
