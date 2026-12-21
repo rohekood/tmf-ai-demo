@@ -378,7 +378,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 ### 5.8 demo-ui SPA (`services/demo-ui/ui`)
 
 - **Stack:** React 19, Vite 8, TypeScript 6, react-router 7, TanStack Query/Table/Virtual, Auth0 React, Radix UI, axios, Storybook 11 (the build was broken at the first baseline by mixed 10.x/11.x packages from Dependabot PR #114, `UI_ANALYSIS.md` F2; repaired by #215), Vitest 4
-  (`services/demo-ui/ui/package.json`). Yarn 4.0.2 (`packageManager`); both `yarn.lock` and `package-lock.json` are checked in (`ls`).
+  (`services/demo-ui/ui/package.json`). Yarn 4.0.2 (`packageManager`); only `yarn.lock` is checked in (`package-lock.json` was removed in ui-015).
 - **Routes** (`src/router.tsx`): public `/order/qualify` only; `RequireAuth` then `ProvisioningGate` for `/parties*`, `/customers*`, `/catalog/{catalogs,categories,specifications,offerings}*`, `/order/{cart,checkout,status/:sagaId,confirmation/:orderId}`, `/debug`;
   `/complete-profile` is authenticated but outside the provisioning gate. All pages are lazy loaded.
 - **Features:** `src/features/{auth,catalog,customers,debug,ordering,parties,provisioning}`, a `design-system`, 114 test files (`find src -name '*.test.*'`) and 12 stories (`find src -name '*.stories.*'`).
@@ -550,7 +550,7 @@ Dead or unreachable code found by reading (no tool-based dead-code scan was run 
 - shopping-cart: `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
 - pocv: unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain events; SQL migrations never run; `HandleOrderCreated` unreachable in production.
 - `tests/e2e/test_output.log` and `antigravity_context.md` (an AI-tool context dump at the repo root) are committed artefacts.
-- `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has both `yarn.lock` and `package-lock.json`; `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
+- `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
 
 Doc drift:
 

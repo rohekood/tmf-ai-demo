@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-015 review",
   "description": "Non-blocking findings from the review of ui-015-remove-scaffold-leftovers (PR https://github.com/rohekood/tmf-ai-demo/pull/290).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/docs/, docs/analysis/, docs/plans/",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "services/demo-ui/docs/UX-DESIGN-REVIEW.md:74 links to the now-deleted ui/src/features/auth/LoginPage.tsx (broken link, describes it as current); update or mark historical",
-      "done": false
+      "done": true
     },
     {
       "step": "services/demo-ui/docs/UX-TASKS.md:36 lists LoginPage.tsx as a file of a done item; annotate that the file was removed in ui-015",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/analysis/CURRENT_STATE.md lines 381 and 553 say package-lock.json is checked in next to yarn.lock; update after ui-015",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/plans/07_anonymous_access.md:220 and docs/analysis/UI_ANALYSIS.md (F11/F13) describe LoginPage and package-lock.json as present; add a resolved-by-ui-015 note",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:20:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs-only change: coverage and smoke checks not run.",
+      "rationale": "No code or UI changed. Extra stale references (07_anonymous_access.md:33, UI_ISSUES.md, UI_ANALYSIS F11/F13, REUSABLE_COMPONENTS.md) were annotated as resolved/historical rather than rewritten, to preserve the analysis snapshots."
     }
   ]
 }

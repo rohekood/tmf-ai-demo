@@ -198,7 +198,7 @@ Reusable-component extraction is out of scope here: **existing `ui-component-laz
 **UI-015 Scaffold leftovers and an orphaned page.** Evidence: `features/auth/LoginPage.tsx` (+css, 2 tests)
 referenced only by itself; `assets/react.svg`, `public/vite.svg`, `index.html:5,7` (`<title>ui</title>`), template
 README, `package-lock.json` next to `yarn.lock` (`packageManager: yarn@4.0.2`). UI_ANALYSIS F11, F13. Task:
-`ui-015-remove-scaffold-leftovers` (M3).
+`ui-015-remove-scaffold-leftovers` (M3). *(Resolved by ui-015: `LoginPage` and `package-lock.json` removed.)*
 
 **UI-016 Unused dependencies.** Evidence: `package.json:18-20` (`@radix-ui/*`), `:23` (`@tanstack/react-virtual`);
 no import in src (grep). UI_ANALYSIS F9. Task: `ui-016-remove-unused-dependencies` (M3; waits for
