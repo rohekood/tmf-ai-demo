@@ -1,7 +1,7 @@
 {
   "title": "Log into the demo UI against the local dev token issuer (dev-only SPA login)",
   "description": "Follow-up of dev-local-token-issuer (split for size). The local issuer, BFF local mode and token minting exist; the SPA still only logs in through Auth0 (@auth0/auth0-react), so a full-stack Playwright smoke run cannot reach BFF-backed pages logged in. Add a dev-only login path in the SPA auth layer (services/demo-ui/ui/src/auth, config) that gets a token from the local issuer (POST /token) for a chosen role and uses it for API calls, enabled only by an explicit build/runtime dev flag and absent from production builds. Do NOT edit services/demo-ui/ui/src/components (sharedArea) unless sequenced after the owning tasks. See services/demo-ui/docs/LOCAL_TOKEN_ISSUER.md.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/auth, docker-compose.yml (demo-ui env), docs",
   "skill": null,
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T12:23:37Z",
@@ -58,5 +57,12 @@
     "pr_number": 311,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/311",
     "pushed_at": "2026-12-21T12:35:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T12:40:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/311",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: default and VITE_DEV_LOCAL_AUTH=true production builds (and the real production Docker image built with default args) contain no LocalAuthProvider code, issuer URL, session key, role names, Dev login strings; no source maps emitted; positive control (--mode devauth) matches. Runtime config reads only fixed AUTH0/API keys, test proves DEV flags in __APP_CONFIG__ are ignored. Issuer CORS exact-match (curl: allowed origin gets preflight 204, prefix/suffix/null origins and unset env get none), tests cover disallowed origin, devissuer 100%. Compose demo-ui-dev bound 127.0.0.1, profile dev-auth, absent from default config; Dockerfile default false; chart has no new args/env. ui coverage gate 100%, yarn lint, lint:classes, build, gofmt/vet/golangci-lint, modules-standalone pass. Non-blocking follow-ups in dev-local-token-issuer-ui-login-followups (ws re-check after ui-020, pre-existing -race failures in untouched bff packages, Vary: Origin)."
   }
 }
