@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100.0% in every customer-management package, two full runs (second with -race) green, vet/build/format/lint/standalone tidy+build clean, no container left. Smoke under compose (fresh volumes): onboard, update, update-missing (not found), empty update, unknown party and search all behave; killing the listener connection makes Start return 'command delivery channel closed', the outbox worker stops and /health goes DOWN (liveness probe restarts the pod), but the process itself does not exit. Non-blocking findings tracked in coverage-100-customer-management-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T10:46:57Z",
+    "verdict": "merge",
+    "notes": "Trial merge with origin/main clean (merge-tree and throwaway merge); customer-management tests -count=1 on merged tree all green, 100.0% in every package; scripts/check-modules-standalone.sh passes on merged tree; board validator clean; no go.work.sum in PR diff (restored locally). Read listener diff: closed delivery channel now returns an error, one ack/nack per delivery via settle, event goroutine ends when its channel closes, no double ack. UpdateCustomer dead RowsAffected removal is correct (Save upserts). Follow-ups already filed."
   }
 }
