@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Q1-Q3, Q5, Q6 summaries match the recorded answers/decisions. Q4 matches PR #253 (gitops tasks moved to the tmf-gitops board). Q5/Q6 fit section 7 coherently; 'All are unanswered' line removed. Board validator passes (120 files). One non-blocking finding tracked in analysis-gap-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:54:27Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Skimmed full diff of PR #268. Spot-checked Q1 vs gap-025-order-to-cash-scope (answer D, Order Management real TMF622) and Q3 vs gap-010-jwt-roles-scopes-authorization (five roles, Auth0 custom claim); both match. Board validator passes (121 files). git merge-tree against current origin/main is clean. Known Q4 stale reference tracked in analysis-gap-followups-followups-followups (non-blocking)."
   }
 }
