@@ -45,14 +45,16 @@ type execer interface {
 
 // Create stores a new qualification session and returns its ID
 func (r *sessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	if err := insertSession(ctx, r.db, session); err != nil {
+	if _, err := insertSession(ctx, r.db, session, false); err != nil {
 		return "", err
 	}
 	return session.ID, nil
 }
 
 // SaveResult writes the session (when non-nil) and the outbox event in a single
-// transaction: either both are committed or neither is.
+// transaction: either both are committed or neither is. It is idempotent on the
+// session ID: if the session already exists, the earlier commit also stored the
+// event, so the call succeeds without writing a duplicate.
 func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -61,8 +63,14 @@ func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.Qual
 	defer func() { _ = tx.Rollback() }()
 
 	if session != nil {
-		if err := insertSession(ctx, tx, session); err != nil {
+		inserted, err := insertSession(ctx, tx, session, true)
+		if err != nil {
 			return err
+		}
+		if !inserted {
+			// Redelivery: a previous attempt already committed this session together
+			// with its outbox event (only the ack was lost). Nothing left to write.
+			return nil
 		}
 	}
 	if err := insertOutboxEvent(ctx, tx, event); err != nil {
@@ -97,7 +105,9 @@ func insertOutboxEvent(ctx context.Context, db execer, event domain.OutboxEvent)
 	return nil
 }
 
-func insertSession(ctx context.Context, db execer, session *domain.QualificationSession) error {
+// insertSession stores the session. With skipExisting, a duplicate ID is not an
+// error and inserted is false.
+func insertSession(ctx context.Context, db execer, session *domain.QualificationSession, skipExisting bool) (inserted bool, err error) {
 	// Generate ID if not provided
 	if session.ID == "" {
 		session.ID = uuid.New().String()
@@ -115,7 +125,7 @@ func insertSession(ctx context.Context, db execer, session *domain.Qualification
 
 	offersJSON, err := json.Marshal(session.QualifiedOffers)
 	if err != nil {
-		return fmt.Errorf("failed to marshal qualified offers: %w", err)
+		return false, fmt.Errorf("failed to marshal qualified offers: %w", err)
 	}
 
 	query := `
@@ -123,8 +133,11 @@ func insertSession(ctx context.Context, db execer, session *domain.Qualification
 			id, customer_id, address, qualified_offers, status, created_at, expires_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`
+	if skipExisting {
+		query += " ON CONFLICT (id) DO NOTHING"
+	}
 
-	_, err = db.ExecContext(ctx, query,
+	res, err := db.ExecContext(ctx, query,
 		session.ID,
 		nullableCustomerID(session.CustomerID),
 		addressJSON,
@@ -134,10 +147,11 @@ func insertSession(ctx context.Context, db execer, session *domain.Qualification
 		session.ExpiresAt,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create session: %w", err)
+		return false, fmt.Errorf("failed to create session: %w", err)
 	}
-
-	return nil
+	// lib/pq always reports rows affected for INSERT, so the error is unreachable.
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // Get retrieves a qualification session by ID

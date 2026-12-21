@@ -103,6 +103,22 @@ func TestSaveResultAtomic(t *testing.T) {
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1 AND status='PENDING' AND routing_key='evt.qual.checked'`, e.ID))
 	})
 
+	t.Run("redelivery with the same session id is a successful no-op", func(t *testing.T) {
+		s, e := newSession(), newEvent("evt.qual.checked")
+		require.NoError(t, repo.SaveResult(ctx, s, e))
+
+		again, e2 := newSession(), newEvent("evt.qual.checked")
+		again.ID = s.ID
+		require.NoError(t, repo.SaveResult(ctx, again, e2))
+
+		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM qualification_sessions WHERE id=$1`, s.ID))
+		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e.ID))
+		assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e2.ID), "no duplicate event")
+
+		_, err := repo.Create(ctx, again)
+		assert.ErrorContains(t, err, "failed to create session", "plain Create still rejects duplicates")
+	})
+
 	t.Run("event-only save (no session) and defaults", func(t *testing.T) {
 		e := domain.OutboxEvent{ID: uuid.New().String(), RoutingKey: "evt.qual.checked", Payload: json.RawMessage(`{}`)}
 		require.NoError(t, repo.SaveResult(ctx, nil, e))

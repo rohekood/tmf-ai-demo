@@ -1,7 +1,7 @@
 {
   "title": "Publish qualification events through a transactional outbox",
   "description": "Major (documented MUST). docs/ARCHITECTURE.md s.3.1 and docs/architecture/POSTGRES_STANDARDS.md s.3 require every state change to be accompanied by an outbox event in the same transaction. Qualification saves the session (services/qualification/internal/usecase/check_eligibility.go:200) and then publishes evt.qual.checked directly (:215-224); there is no outbox_events table in its migrations and failure-path session-save errors are discarded (:122, _, _ =). A crash between save and publish loses the event. Source: docs/analysis/GAP_ANALYSIS.md GAP-014. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -62,27 +62,42 @@
       "recorded_by": "task-worker",
       "decision": "cmd/server/main.go is touched (worker wiring, covered by TestRun_Success) but not at 100% as a whole; its remaining uncovered blocks (main, env-default and client-construction error branches) pre-date this task and belong to coverage-100-qualification. To reach 100% in session_repository.go, unreachable RowsAffected/address-marshal error handling was replaced by documented blank assignments (lib/pq never errors; string-only struct cannot fail to marshal).",
       "rationale": "Ratchet: touched files to 100% and module total must not drop; module total rose from 86.7% to 90.5%. Rejected: rewriting main.go's startup for testability inside this task (scope creep, overlaps the open coverage task)."
+    },
+    {
+      "timestamp": "2026-12-21T09:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "PR #251 was merged by the repo owner by hand before the rework; the rework (DLX/DLQ definitions, guard test, idempotent save) lands as a new PR #257 from task/gap-014-dlx-definitions, and this task stays inprogress/in_review for it.",
+      "rationale": "A merged PR cannot take more commits. Rejected: reopening #251 or force-pushing its branch (history already squashed into main)."
+    },
+    {
+      "timestamp": "2026-12-21T09:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualification SaveResult is idempotent on session id: the session insert uses ON CONFLICT (id) DO NOTHING and a redelivery whose session already exists returns success without writing a second outbox event.",
+      "rationale": "If the session row exists, the earlier transaction committed it together with its outbox event, so only the ack was lost; retry-then-DLQ was noise. Small change, tested (postgres package 100%). Plain Create still rejects duplicates."
+    },
+    {
+      "timestamp": "2026-12-21T09:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added q.mock.billing (queue with x-dead-letter-exchange q.mock.billing.dlx, DLX, DLQ, bindings, and an ex.domain.order binding on cmd.payment.transaction.authorize) to scripts/rabbitmq/definitions.json.",
+      "rationale": "The mock-billing consumer declares the queue via NewConsumer but definitions.json had no entry, so #249 missed it; the new guard test requires every consumed queue to be defined with matching DLX args."
     }
   ],
   "git": {
-    "branch": "task/gap-014-qualification-outbox",
-    "pr_number": 251,
-    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/251",
-    "pushed_at": "2026-12-21T00:38:13Z"
+    "branch": "task/gap-014-dlx-definitions",
+    "pr_number": 257,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/257",
+    "pushed_at": "2026-12-21T09:32:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T00:41:00Z",
-    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/251",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "scripts/rabbitmq/definitions.json",
-        "line": 311,
-        "severity": "blocking",
-        "summary": "q.qual.command and q.qual.rpc have no x-dead-letter-exchange argument, but since #249 (cd739c2) pkg/rabbitmq NewConsumer declares queues non-passively with x-dead-letter-exchange=<queue>.dlx, and docker-compose.yml does not set RABBITMQ_PASSIVE_DECLARE. services/qualification/cmd/server/main.go:146,157 use that consumer, so in compose the service fails at startup with PRECONDITION_FAILED (inequivalent arg x-dead-letter-exchange). Reproduced against a broker built from scripts/rabbitmq/Dockerfile on origin/main merged with this branch. Fix: add the DLX/DLQ exchanges, queues and bindings plus the dead-letter argument for q.qual.command and q.qual.rpc to definitions.json, as #249 did for the other 10 queues, and verify the qualification service starts in compose."
-      }
-    ],
-    "notes": "Qualification 90.5% (main 86.7%), all touched files 100% except cmd/server/main.go (pre-existing, coverage-100-qualification). Checks pass. Mutation (SaveResult as two separate statements) makes TestSaveResultAtomic fail. Clean merge-tree against origin/main. Non-blocking findings tracked in gap-014-qualification-outbox-followups. pr-decision override: the compose startup break is not caused by this diff (origin/main already has it after #249) but this PR is the second to land and the qualification consumer is unusable in compose until definitions.json is updated, so it must be fixed here. Verified otherwise: coverage 90.5%, gofmt/vet/golangci-lint clean, validate_tasks clean. Redelivery after committed-but-unacked save only produces DLQ noise (PK violation rolls back the transaction, no second session or event for the same SessionID); stays a follow-up."
+    "reviewed_at": "2026-12-21T09:48:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/257",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework PR #257 accepted. Tests: qualification module 90.6% (main 86.7%), postgres package and session_repository.go 100%, pkg/rabbitmq 100%; gofmt, vet, golangci-lint clean on touched modules. Guard test mutation-checked: wrong DLX arg, missing DLQ binding, missing DLQ queue and a removed q.mock.billing queue each fail it. Definitions match pkg/rabbitmq consumer.go declareWithDeadLetter (fanout durable DLX, durable DLQ, bound with empty key, only x-dead-letter-exchange arg). Smoke (compose on fresh volumes, no bff/demo-ui because their images do not build on main; only rabbitmq, postgres, valkey, qualification, mock-gis, mock-inventory): qualification healthy, no PRECONDITION_FAILED, broker queues carry the DLX args; same sessionId delivered twice produced 1 session and 1 outbox event, command queue and DLQs empty. Catalog service was not in the subset so sessions were Error status (expected). Non-blocking findings in gap-014-qualification-outbox-followups: different-payload redelivery silently dropped, no idempotency without sessionId, guard test dynamic-name blind spots."
   },
-  "stage": "needs_work"
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:49:46Z",
+    "verdict": "merge",
+    "notes": "Reviewer commit ba71b0e confirmed on origin. Re-ran qualification module (postgres, usecase 100%) and pkg/rabbitmq tests with Ryuk enabled: all pass. Board validator clean. Merge-tree against current origin/main is conflict-free; no go.work.sum in PR diff. Skimmed full diff. Finding 1 (ON CONFLICT DO NOTHING drops a different-payload redelivery): sessionId is caller-pre-generated in the async flow (check_eligibility.go:190), a uuid collision with a different payload is unrealistic, and the same-id redelivery being a no-op is the intended fix for lost-ack redelivery; follow-up task gap-014-qualification-outbox-followups already covers conflict detection, empty-sessionId idempotency and the guard test's dynamic-queue blind spot."
+  }
 }
