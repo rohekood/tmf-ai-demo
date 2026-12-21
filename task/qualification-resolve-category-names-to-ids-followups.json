@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:46:56Z",
@@ -31,5 +31,11 @@
       "decision": "Miss refresh interval is a 3s constant (missRefreshInterval), measured from the last successful fetch with the injected clock; empty lists and lists lacking the name are served from cache only within that window, known names for the full TTL.",
       "rationale": "Within the 2-5s range asked for. Rejected a separate lastAttempt timestamp: failed lists are already not cached and are shared via singleflight, so extra state was not worth it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/qualification-resolve-category-names-to-ids-followups",
+    "pr_number": 403,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/403",
+    "pushed_at": "2026-12-21T23:47:04Z"
+  }
 }
