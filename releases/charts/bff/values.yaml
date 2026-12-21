@@ -21,6 +21,9 @@ env:
     domainKey: AUTH0_DOMAIN
     audienceKey: AUTH0_AUDIENCE
   extra: []
+  # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
+  # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only.
+  wsAllowedOrigins: []
   # Auth0 values are non-secret; set them here or override in HelmRelease
   auth0Domain: ""
   auth0Audience: ""

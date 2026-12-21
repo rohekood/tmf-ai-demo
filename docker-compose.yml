@@ -91,6 +91,9 @@ services:
       # --profile dev-auth) makes the BFF trust the local token issuer below. Unset = Auth0.
       - AUTH_ISSUER_MODE=${AUTH_ISSUER_MODE:-}
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-}
+      # Exact browser origins allowed to open /ws/events and /ws/debug (the UI is served
+      # from another origin than the BFF). Add yours when DEMO_UI_PORT / DEV_UI_ORIGIN differ.
+      - WS_ALLOWED_ORIGINS=${WS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173,http://localhost:8088}
     depends_on:
       rabbitmq:
         condition: service_healthy

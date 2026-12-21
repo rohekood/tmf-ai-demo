@@ -17,16 +17,7 @@ import (
 	"tmf/services/demo-ui/bff/internal/events"
 	httpTransport "tmf/services/demo-ui/bff/internal/transport/http"
 	"tmf/services/demo-ui/bff/internal/transport/rabbitmq"
-
-	"github.com/gorilla/websocket"
 )
-
-var upgrader = websocket.Upgrader{
-	EnableCompression: true,
-	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all origins for demo
-	},
-}
 
 var (
 	newClientFunc   = rabbitmq.NewClient
@@ -87,6 +78,7 @@ func run() error {
 	// 4. Initialize WebSocket Hub (Legacy Debug + New Event)
 	hub := httpTransport.NewHub()
 	hub.SetTokenValidator(authValidator)
+	hub.SetAllowedOrigins(cfg.WSAllowedOrigins)
 	go hub.Run()
 
 	// 4b. Initialize New Event Hub (Global)
@@ -117,28 +109,8 @@ func run() error {
 	mux.HandleFunc("/ws/debug", func(w http.ResponseWriter, req *http.Request) {
 		hub.ServeWs(w, req)
 	})
-	// NEW Route for specific event streaming
-	mux.HandleFunc("/ws/events", func(w http.ResponseWriter, req *http.Request) {
-		// Upgrade HTTP connection
-		conn, err := upgrader.Upgrade(w, req, nil)
-		if err != nil {
-			log.Println("Upgrade error:", err)
-			return
-		}
-
-		// TODO: Extract proper CorrelationID or UserID from Token
-		// For now, generate a temporary ID or use a query param
-		clientID := req.URL.Query().Get("id")
-		if clientID == "" {
-			clientID = "unknown-" + time.Now().UTC().String()
-		}
-
-		// Register with Global Event Hub
-		eventHub.Register(clientID, conn)
-
-		// Keep connection alive (Hub handles writes, we handle read/Ping)
-		// closeHandler/readLoop needed here ideally
-	})
+	// Per-user event streaming: origin-checked, JWT-authenticated, client id = token sub.
+	mux.Handle("/ws/events", httpTransport.NewEventsHandler(authValidator, httpTransport.NewWSUpgrader(cfg.WSAllowedOrigins), eventHub))
 
 	// 8. Register API Routes
 	handler := httpTransport.NewHandler(rpcClient, hub)

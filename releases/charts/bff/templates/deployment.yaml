@@ -49,6 +49,8 @@ spec:
             - name: AUTH0_AUDIENCE
               value: {{ .Values.env.auth0Audience | quote }}
             {{- end }}
+            - name: WS_ALLOWED_ORIGINS
+              value: {{ join "," .Values.env.wsAllowedOrigins | quote }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}

@@ -13,12 +13,6 @@ import (
 	bffrmq "tmf/services/demo-ui/bff/internal/transport/rabbitmq"
 )
 
-func TestUpgraderAllowsAnyOrigin(t *testing.T) {
-	if !upgrader.CheckOrigin(httptest.NewRequest(http.MethodGet, "/ws/events", nil)) {
-		t.Fatal("demo upgrader must allow every origin")
-	}
-}
-
 func TestDefaultWrappers(t *testing.T) {
 	// Consumer: the broker is unreachable, so the real constructor fails fast.
 	if _, err := newConsumerFunc("amqp://guest:guest@127.0.0.1:1/", "x", "q"); err == nil {
@@ -44,6 +38,7 @@ func TestDefaultWrappers(t *testing.T) {
 
 func TestRun_WebSocketRoutes(t *testing.T) {
 	stubDeps(t)
+	t.Setenv("WS_ALLOWED_ORIGINS", "http://localhost:5173, ")
 	var handler http.Handler
 	listening := make(chan bool)
 	listenAndServeFunc = func(srv *http.Server) error {
@@ -59,22 +54,43 @@ func TestRun_WebSocketRoutes(t *testing.T) {
 	defer ts.Close()
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http")
 
-	// /ws/events: successful upgrade with and without an id, and a failed
-	// upgrade (plain GET).
-	for _, q := range []string{"", "?id=client-1"} {
-		c, _, err := websocket.DefaultDialer.Dial(wsURL+"/ws/events"+q, nil)
-		if err != nil {
-			t.Fatalf("dial events%s: %v", q, err)
+	dial := func(path, origin string, protocols ...string) (*http.Response, error) {
+		d := websocket.Dialer{Subprotocols: protocols}
+		h := http.Header{}
+		if origin != "" {
+			h.Set("Origin", origin)
 		}
-		_ = c.Close()
+		c, resp, err := d.Dial(wsURL+path, h)
+		if c != nil {
+			_ = c.Close()
+		}
+		return resp, err
+	}
+
+	// /ws/events: token + allowed origin connect (the id query is ignored);
+	// no token, a bad token and a foreign origin are rejected.
+	if _, err := dial("/ws/events?id=mallory", "http://localhost:5173", "access_token.alice"); err != nil {
+		t.Fatalf("authenticated dial: %v", err)
+	}
+	if resp, err := dial("/ws/events", ""); err == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("no token: %v %v, want 401", resp, err)
+	}
+	if resp, err := dial("/ws/events", "", "access_token.bad"); err == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("bad token: %v %v, want 401", resp, err)
+	}
+	if resp, err := dial("/ws/events", "https://evil.example.com", "access_token.alice"); err == nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("foreign origin: %v %v, want 403", resp, err)
+	}
+	if resp, err := dial("/ws/debug", "https://evil.example.com", "access_token.alice"); err == nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("debug foreign origin: %v %v, want 403", resp, err)
 	}
 	resp, err := http.Get(ts.URL + "/ws/events")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("plain GET /ws/events = %d, want 400", resp.StatusCode)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("plain GET /ws/events = %d, want 401", resp.StatusCode)
 	}
 
 	// /ws/debug: no token in the subprotocol is rejected.
