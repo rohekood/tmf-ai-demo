@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at afd76c7. Round-1 blocker fixed (PriceEditor 'Remove price N'). Own broad check: axe button-name/link-name/input-button-name on 33 routes (all app routes incl. new/detail/edit, Add-clicked forms, offering with prices/attachments/categories, list pages with 3-4 rows, LogInteractionModal open): 0 violations; code search of all 33 IconButton uses found each has aria-label/title. Failing-first: 12 tests across 10 files fail with round-1 sources, 64 pass at head, tree restored. coverage-gate ui 100%, yarn lint, lint:classes, build pass. Non-blocking: empty/missing row names give 'Edit ' / 'Edit undefined' (backend always emits name, degenerate), tracked in followups. LogInteractionModal 'Close' fix accepted; followup item 5 ticked, ui-component-confirm-dialog checklist item still consistent. Remaining followups (jsx-a11y guard, pre-existing axe violations) stay open."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T11:55:35Z",
+    "verdict": "merge",
+    "notes": "Trial-merged head e75cddc with origin/main 42805a5 (clean) in throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn lint, lint:classes, build pass. Skimmed full diff (aria-labels on icon-only buttons, aria-hidden on glyphs, PriceEditor Remove price N fixed); no go.work.sum. Board validator run. Nameless-row fallback tracked in followups, non-blocking."
   }
 }
