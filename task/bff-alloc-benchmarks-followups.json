@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-alloc-benchmarks review",
   "description": "Non-blocking findings from the review of PR #373 (https://github.com/rohekood/tmf-ai-demo/pull/373), parent task bff-alloc-benchmarks.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/docs/BFF_ALLOC_BASELINE.md",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "BFF_ALLOC_BASELINE.md: add a broker-free reproduce command (-bench 'ListOfferings|GetCustomer|BroadcastRequest|BroadcastReply', no TESTCONTAINERS_* needed); the pattern 'Broadcast' also matches BenchmarkCallRPCWithBroadcaster, which fails without a broker. Note the rabbitmq package TestMain still starts a container even with -bench filtering",
-      "done": false
+      "done": true
     },
     {
       "step": "BFF_ALLOC_BASELINE.md: ns/op figures were measured on a loaded machine and are 3-5x higher than on a quiet one (reviewer saw GetCustomer ~13 us vs 65 us, CallRPC ~2 ms vs 4 ms); state the load or re-measure on an idle host, alongside the unchanged allocs/op",
-      "done": false
+      "done": true
     },
     {
       "step": "Parent task checklist item 1 says 'no broker' for the CallRPC benchmarks while they use the testcontainers broker (explained in the decisions entry); reword in future tasks that reuse this wording",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:17:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-measured only the broker-free rows on a quieter host and added them as a note; left the original table unchanged. Recorded the parent-task wording issue as a caveat in the doc instead of editing the closed parent task.",
+      "rationale": "Rewriting the table would mix hosts and Go states with the c306d8d baseline; re-measuring CallRPC needs the broker and was not asked. Closed tasks in done/ must not be edited."
     }
   ]
 }

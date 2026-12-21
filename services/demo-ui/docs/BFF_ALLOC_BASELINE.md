@@ -15,6 +15,22 @@ TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal TESTCONTAINERS_RYUK_DISABL
   go test -run '^$' -bench . -benchmem -count=5 ./internal/transport/...
 ```
 
+Broker-free subset (the cheap, repeatable one; no `TESTCONTAINERS_*` variables needed for the
+handler benchmarks):
+
+```bash
+cd services/demo-ui/bff
+go test -run '^$' -bench 'ListOfferings|GetCustomer|BroadcastRequest|BroadcastReply' -benchmem -count=5 \
+  ./internal/transport/http/        # handler benchmarks only: no container at all
+```
+
+Do not use the bare pattern `Broadcast`: it also matches `BenchmarkCallRPCWithBroadcaster`, which
+needs a broker and fails without one. The `BroadcastRequest` and `BroadcastReply` benchmarks do not
+use a broker themselves, but they live in the `rabbitmq` package, whose `TestMain` starts a RabbitMQ
+container even when `-bench` filters everything else out. So to run those two you still need a
+container runtime (and the `TESTCONTAINERS_*` variables in the devcontainer); to avoid the
+container entirely, run only `./internal/transport/http/`.
+
 Compare two runs with `benchstat old.txt new.txt` (golang.org/x/perf/cmd/benchstat).
 
 Benchmarks: `internal/transport/http/rpc_alloc_bench_test.go` (handlers over an in-process fake RPC
@@ -39,6 +55,20 @@ allocs/op and B/op were stable across the 5 runs (B/op varies by a few bytes on 
 
 ### Caveats
 
+- **Wording note.** The parent task `bff-alloc-benchmarks` said "no broker" for the `CallRPC`
+  benchmarks, but they use the testcontainers broker (see below). Tasks reusing that wording
+  should say "no external broker needed beyond the testcontainers one", or avoid the claim.
+
+- **allocs/op is the stable metric; ns/op is machine- and load-dependent.** The ns/op column in
+  the table above was measured on a loaded machine. Re-measured on a quieter host (load average
+  about 5 on 24 threads, 2026-12-21, `-count=5`), the broker-free rows were 3-5x lower:
+  `ListOfferings` ~0.9 us (vs 7.3), `GetCustomer` ~13 us (vs 65), `GetCustomerNoEnrichment` ~3.6 us
+  (vs 27), `BroadcastRequest` ~3.4 us (vs 19), `BroadcastReply` ~3.7 us (vs 16). The `CallRPC`
+  rows (broker round trip) were not re-measured. Compare ns/op only between runs on the same
+  host under similar load. On that re-run allocs/op for `ListOfferings` (9), `BroadcastRequest`
+  (28) and `BroadcastReply` (34) were identical; `GetCustomer` and `GetCustomerNoEnrichment` read
+  105 and 29 (vs 102 and 26 in the table), a small drift from main having moved since `c306d8d`,
+  so re-run before and after any change rather than comparing against this table.
 - **ns/op is noisy.** The machine is shared with other agents and containers: the 5 runs of one
   benchmark differ by up to 2x (for example `GetCustomer` 51 to 117 microseconds, `CallRPC` 3.1 to
   5.1 ms). Trust allocs/op and B/op; treat ns/op as order of magnitude. `CallRPC` time is
