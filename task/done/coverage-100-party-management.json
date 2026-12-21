@@ -1,7 +1,7 @@
 {
   "title": "Raise services/party-management test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. services/party-management measured 56.1% on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management",
   "skill": "go-test-coverage-validation",
@@ -58,7 +58,6 @@
       "rationale": "They delete and recreate exchanges and queues, which other tests of the package rely on. One extra container per package run, terminated in runTests."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/coverage-100-party-management",
     "pr_number": 278,
@@ -66,16 +65,10 @@
     "pushed_at": "2026-12-21T10:15:40Z"
   },
   "review": {
-    "reviewed_at": "2026-12-21T10:47:00Z",
+    "reviewed_at": "2026-12-21T11:06:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/278",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: go.work.sum is modified (+577/-1) in this PR. It is a side effect of running go commands and must not be committed. Restore it to main's version (git checkout origin/main -- go.work.sum) and push.",
-        "file": "go.work.sum",
-        "line": 1
-      }
-    ],
-    "notes": "Everything else verified: party-management 100.0% in every package, twice (go test -count=1 x2 plus a -race run); fmt/vet/golangci-lint/build clean; payload.Validate() removal proven dead (Validate only checks ID != '' and the ID was just defaulted; smoke created Individual and Organization without ids); handleEvent/handleCommand extraction is logic-identical (ack/nack/reply order preserved); fault injector is per-instance and its connection is closed in t.Cleanup; compose smoke create/get/update/delete of Individual and Organization OK, invalid type/bad JSON/empty id answered with errors, outbox events all processed, no unexpected log errors. Other modules untouched by the diff; full coverage-gate go exceeds 600s and was not completed. scripts/check-modules-standalone.sh (from main; branch is behind main) passes for party-management; bff fails only because the branch lacks #263 (rebase onto main)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. go.work.sum is no longer in the diff; diff is services/party-management plus task files only. git range-diff vs round-1 head: the three commits are identical apart from the rebase. party-management is 100.0% in every package (go test -count=1 -coverprofile). scripts/check-modules-standalone.sh passes for all modules including bff. pkg TestDefinitions passes (first run hit a RabbitMQ container startup timeout under load; passed on retry). Round-1 verification (Validate removal, handler extraction, test isolation, compose smoke) still applies since the feature diff is unchanged. Non-blocking findings are tracked in coverage-100-party-management-followups. Note: main has since gained #276 and #284, which do not touch party-management; merge-base is abc0463."
   }
 }
