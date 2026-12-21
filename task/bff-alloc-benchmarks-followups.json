@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T23:17:01Z",
@@ -29,5 +29,11 @@
       "decision": "Re-measured only the broker-free rows on a quieter host and added them as a note; left the original table unchanged. Recorded the parent-task wording issue as a caveat in the doc instead of editing the closed parent task.",
       "rationale": "Rewriting the table would mix hosts and Go states with the c306d8d baseline; re-measuring CallRPC needs the broker and was not asked. Closed tasks in done/ must not be edited."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-alloc-benchmarks-followups",
+    "pr_number": 395,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/395",
+    "pushed_at": "2026-12-21T23:17:21Z"
+  }
 }
