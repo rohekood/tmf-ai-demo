@@ -1,0 +1,10 @@
+.root-error-page {
+    max-width: 40rem;
+    margin: 0 auto;
+    padding: 4rem 1.5rem;
+}
+
+.root-error-page h1 {
+    margin: 0 0 1.5rem;
+    text-align: center;
+}

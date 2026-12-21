@@ -36,6 +36,10 @@
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
       "done": false
+    },
+    {
+      "step": "router.tsx: re-indent the pathless errorElement wrapper route's children (left un-indented by ui-004 to keep that diff small; moved here from ui-004-router-error-and-not-found-followups)",
+      "done": false
     }
   ]
 }
