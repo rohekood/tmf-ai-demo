@@ -14,3 +14,22 @@ for (const name of ['localStorage', 'sessionStorage'] as const) {
         })
     }
 }
+
+// jsdom has no matchMedia. Default to "no query matches" (a mobile-first, no-listener stub) so
+// components that subscribe to media queries mount; tests override it per case.
+if (typeof window !== 'undefined' && !window.matchMedia) {
+    Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (query: string) => ({
+            matches: false,
+            media: query,
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            addListener: () => {},
+            removeListener: () => {},
+            dispatchEvent: () => false,
+        }),
+    })
+}

@@ -31,6 +31,7 @@
   /* ---- Brand / accents ---- */
   --primary: #6366f1;
   --primary-hover: #4f46e5;
+  --primary-solid: #5a5dee;   /* filled-button background: white text is 4.96:1 (WCAG AA; --primary is 4.47:1) */
   --primary-soft: rgba(99, 102, 241, 0.14);
   --accent-grad: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
 
@@ -259,7 +260,7 @@ button {
 }
 
 .btn-primary {
-  background: var(--primary);
+  background: var(--primary-solid);
   color: #fff;
   box-shadow: var(--shadow-glow);
 }

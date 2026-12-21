@@ -5,6 +5,9 @@ import { Menu } from 'lucide-react';
 import { useAuth } from '../../auth/context';
 import './Layout.css';
 
+// Keep in sync with the max-width: 768px drawer breakpoint in Sidebar.css.
+const DESKTOP_QUERY = '(min-width: 769px)';
+
 export function Layout() {
     const { isLoading } = useAuth();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -28,6 +31,18 @@ export function Layout() {
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [isMobileMenuOpen]);
+
+    // The drawer only exists below the desktop breakpoint (Sidebar.css, max-width: 768px). If the
+    // viewport grows to desktop while it is open, drop the stale mobile state so aria-expanded,
+    // the overlay and the inert page content do not outlive the drawer.
+    useEffect(() => {
+        const desktop = window.matchMedia(DESKTOP_QUERY);
+        const onChange = (e: MediaQueryListEvent) => {
+            if (e.matches) setIsMobileMenuOpen(false);
+        };
+        desktop.addEventListener('change', onChange);
+        return () => desktop.removeEventListener('change', onChange);
+    }, []);
 
     // The shell renders for both anonymous and authenticated users; per-route
     // <RequireAuth> guards protect non-public pages. We only wait here while the
@@ -64,7 +79,7 @@ export function Layout() {
 
     return (
         <div className="layout">
-            <a href="#main-content" className="skip-link" onClick={skipToMain}>
+            <a href="#main-content" className="skip-link" onClick={skipToMain} inert={isMobileMenuOpen}>
                 Skip to main content
             </a>
             <Sidebar
@@ -73,7 +88,12 @@ export function Layout() {
                 onToggleCollapse={toggleSidebarCollapse}
                 onClose={closeMobileMenu}
             />
-            <div className={`layout-main ${isSidebarCollapsed ? 'layout-main--collapsed' : ''}`}>
+            {/* While the modal drawer is open the page behind it is inert: no Tab stops, no clicks, hidden
+                from assistive tech. This is the focus containment (no JS trap needed). */}
+            <div
+                className={`layout-main ${isSidebarCollapsed ? 'layout-main--collapsed' : ''}`}
+                inert={isMobileMenuOpen}
+            >
                 <header className="layout-header">
                     <div className="layout-header-content">
                         <div className="layout-header-title">

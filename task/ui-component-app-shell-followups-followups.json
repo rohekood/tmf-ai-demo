@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-app-shell-followups review",
   "description": "Non-blocking findings from the review of task ui-component-app-shell-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/291).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "Sidebar.tsx: the `onNavigate={onClose}` props added to the lower NavItems (Ordering, Developer) are mis-indented relative to their sibling props; fix the formatting",
-      "done": false
+      "done": true
     },
     {
       "step": "Mobile drawer has no focus trap or inert/aria-modal on the main content: Tab from the Close button can reach the page behind the backdrop while the drawer is open. Decide whether to add a trap (or inert on layout-main) and implement it",
-      "done": false
+      "done": true
     },
     {
       "step": "Resizing from mobile to desktop while the drawer is open leaves isMobileMenuOpen true (aria-expanded=true, focus lost to body, Close menu hidden); reset it on a min-width media query change",
-      "done": false
+      "done": true
     },
     {
       "step": "Pre-existing axe color-contrast (serious) violations seen at 390px and 1280px on .btn-primary (empty-state 'new' action, 404 page action) and the 404 p[role=alert] text; fix the contrast tokens",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T13:31:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Use `inert` on .layout-main and the skip link while the mobile drawer is open instead of a JS focus trap.",
+      "rationale": "inert removes the page behind the backdrop from tab order, pointer events and the a11y tree in one attribute (React 19 supports the prop), and Escape/focus-return already existed. Rejected a keydown Tab trap: more code, and it still lets screen-reader virtual cursors reach the page. Skip link is inert too so Tab cannot land outside the drawer; the toggle sits inside layout-main and is un-inerted in the same commit that closes the drawer, so focus return still works."
+    },
+    {
+      "timestamp": "2026-12-21T13:31:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Reset isMobileMenuOpen from a matchMedia('(min-width: 769px)') change listener in Layout; add a default no-match matchMedia stub to src/test/setup.ts.",
+      "rationale": "769px is the complement of the 768px max-width drawer breakpoint in Sidebar.css. jsdom has no matchMedia; a global stub keeps every Layout-mounting test working without per-file mocks or an untested feature-detection branch (rejected)."
+    },
+    {
+      "timestamp": "2026-12-21T13:31:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix .btn-primary contrast with a new --primary-solid (#5a5dee, white text 4.96:1) used only for the filled button background; hover keeps --primary-hover (#4f46e5, 6.29:1).",
+      "rationale": "--primary #6366f1 gives 4.47:1 with white, just under AA 4.5. A minimal darkening keeps the brand indigo; --primary stays unchanged for borders/text/accents. The app has a single dark theme, so there is one set of tokens to check. Rejected switching to --primary-hover as the base (visibly darker, loses hover feedback)."
+    },
+    {
+      "timestamp": "2026-12-21T13:31:59Z",
+      "recorded_by": "task-worker",
+      "decision": "No change for the 404 'p[role=alert]' contrast item.",
+      "rationale": "No such element is rendered on the 404 page in the stub-Auth0 build: axe color-contrast reports only .btn-primary there (before) and nothing after. The only p[role=alert] with a hardcoded colour is src/auth/LocalAuthProvider.tsx (#b00020), which is out of scope (src/auth belongs to other open PRs)."
     }
   ]
 }

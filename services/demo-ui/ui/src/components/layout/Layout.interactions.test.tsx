@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
+import { act } from '@testing-library/react'
 import { Layout } from './Layout'
 
 let loading = false
@@ -112,5 +113,58 @@ describe('Layout interactions', () => {
         await userEvent.click(toggle)
         await userEvent.keyboard('{Escape}')
         expect(toggle).toHaveFocus()
+    })
+
+    it('makes the page behind the drawer inert while it is open', async () => {
+        const { container } = renderLayout()
+        const main = container.querySelector('.layout-main')!
+        expect(main).not.toHaveAttribute('inert')
+        await userEvent.click(screen.getByRole('button', { name: 'Toggle menu' }))
+        expect(main).toHaveAttribute('inert')
+        // jsdom does not implement inert focus handling; the real-browser Tab walk is in the smoke run.
+        expect(container.querySelector('.skip-link')).toHaveAttribute('inert')
+        await userEvent.keyboard('{Escape}')
+        expect(main).not.toHaveAttribute('inert')
+    })
+
+    describe('viewport changes', () => {
+        type Listener = (e: { matches: boolean }) => void
+        let listeners: Listener[]
+        let original: typeof window.matchMedia
+        beforeEach(() => {
+            listeners = []
+            original = window.matchMedia
+            window.matchMedia = ((query: string) => ({
+                matches: false,
+                media: query,
+                addEventListener: (_: string, l: Listener) => listeners.push(l),
+                removeEventListener: (_: string, l: Listener) => {
+                    listeners = listeners.filter((x) => x !== l)
+                },
+            })) as unknown as typeof window.matchMedia
+        })
+        afterEach(() => { window.matchMedia = original })
+
+        it('resets the open drawer when the viewport grows to desktop', async () => {
+            const { container } = renderLayout()
+            const toggle = screen.getByRole('button', { name: 'Toggle menu' })
+            await userEvent.click(toggle)
+            expect(toggle).toHaveAttribute('aria-expanded', 'true')
+            act(() => listeners.forEach((l) => l({ matches: true })))
+            expect(toggle).toHaveAttribute('aria-expanded', 'false')
+            expect(container.querySelector('aside')).not.toHaveClass('sidebar--open')
+            expect(container.querySelector('.mobile-overlay')).toBeNull()
+            expect(container.querySelector('.layout-main')).not.toHaveAttribute('inert')
+        })
+
+        it('keeps the drawer open on a change that stays mobile, and unsubscribes on unmount', async () => {
+            const { unmount } = renderLayout()
+            const toggle = screen.getByRole('button', { name: 'Toggle menu' })
+            await userEvent.click(toggle)
+            act(() => listeners.forEach((l) => l({ matches: false })))
+            expect(toggle).toHaveAttribute('aria-expanded', 'true')
+            unmount()
+            expect(listeners).toHaveLength(0)
+        })
     })
 })
