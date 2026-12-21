@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Renames target the routing key only; no stale uses remain outside audit docs (CURRENT_STATE.md, GAP_ANALYSIS.md), whose retention is justified. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T22:29:27Z",
+    "verdict": "merge",
+    "notes": "Docs-only diff skimmed (README, 3 docs); code key RoutingKeyEligibilityChecked=evt.qual.checked in services/qualification/internal/core/domain/outbox.go matches. Remaining old-name uses only in analysis audit docs by decision. merge-tree with origin/main clean; no go.work.sum or humanMergePaths touched; board validator passes. No tests needed."
   }
 }
