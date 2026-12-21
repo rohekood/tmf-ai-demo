@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Greps re-run at 9d0dba4 and origin/main; all doc numbers match; #250 attribution confirmed. Docs only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:58:17Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (docs only). Re-ran title-with-badge grep over services/demo-ui/ui/src excl tests/stories: 5 at 9d0dba4, 0 at origin/main (matches doc); #250 PageHeader commit exists on main. Board validator clean (128 files). Branch contains origin/main, merge-tree clean."
   }
 }
