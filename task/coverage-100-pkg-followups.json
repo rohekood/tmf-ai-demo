@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-pkg review",
   "description": "Non-blocking findings from the review of coverage-100-pkg (PR #247, https://github.com/rohekood/tmf-ai-demo/pull/247).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq RPCClient.reconnectLoop does not close the old connection when only the consumer channel was lost (connection still open), leaking it on each reconnect; close the stale connection before installing the new one, with a test. Not covered by GAP-006 or the consumer-reconnect follow-up (those concern consumers, not RPCClient).",
-      "done": false
+      "done": true
     },
     {
       "step": "Replace fixed sleeps in pkg/rabbitmq tests with condition polling where an absence is not being asserted: pkg/rabbitmq/consumer_integration_test.go:162 (300ms) and rpc_coverage_integration_test.go:334 (1500ms 'no redial after Close') are absence checks sized to the backoff and could pass vacuously under load; consider an injectable backoff or a done-channel signal.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T12:40:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Close the stale connection in reconnectLoop right after draining pending/pool, under connMu; the test asserts the superseded *amqp.Connection IsClosed after reconnect.",
+      "rationale": "Observing the old connection directly is deterministic and needs no management API. Rejected a fake/seam: a real broker already backs these tests and no signature changes."
+    },
+    {
+      "timestamp": "2026-12-21T12:40:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the 'give responder time to start' sleeps (queues are declared before requests so messages wait for the consumer); replaced the 'pending registered' sleeps with require.Eventually on a test-only RPCClient.PendingCount in export_test.go. Kept the absence-check sleeps (consumer_retry x3, 1500ms no-redial) with explanatory comments.",
+      "rationale": "Absence cannot be polled; an injectable backoff would change production code/public API. consumer_integration_test.go:162 sleep no longer exists on main."
     }
   ]
 }

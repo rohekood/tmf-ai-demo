@@ -56,3 +56,10 @@ func (p *channelPool) Release(ch *amqp.Channel) { p.release(ch) }
 
 // ConsumerConn returns the connection held by a Consumer built by this package.
 func ConsumerConn(c Consumer) *amqp.Connection { return c.(*rabbitConsumer).conn }
+
+// PendingCount returns the number of in-flight RPC calls awaiting a reply.
+func (c *RPCClient) PendingCount() int {
+	n := 0
+	c.pending.Range(func(_, _ any) bool { n++; return true })
+	return n
+}

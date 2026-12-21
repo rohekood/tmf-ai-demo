@@ -92,6 +92,7 @@ func TestConsumer_TransientErrorIsRetriedThenSucceeds(t *testing.T) {
 	publishRaw(t, ch, ex, "evt.flaky", amqp.Publishing{Body: []byte(`1`)})
 	require.Eventually(t, func() bool { return calls.count() == 3 }, waitFor, 10*time.Millisecond)
 
+	// Absence check (no further attempts), so a fixed settle window is the only option.
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, 3, calls.count(), "no further attempts after success")
 	require.NoError(t, c.Close())
@@ -120,6 +121,7 @@ func TestConsumer_TransientErrorIsDeadLetteredAfterThreeRetriesWithBackoff(t *te
 	assert.GreaterOrEqual(t, gaps[1], 2*testBackoff)
 	assert.GreaterOrEqual(t, gaps[2], 4*testBackoff)
 
+	// Absence check (no redelivery after dead-lettering): a fixed settle window.
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, 4, calls.count(), "dead-lettered messages are not redelivered")
 	assert.Equal(t, 0, readyMessages(t, ch, q))
@@ -144,6 +146,7 @@ func TestConsumer_PermanentErrorGoesStraightToDLQ(t *testing.T) {
 			publishRaw(t, ch, ex, "evt.bad", amqp.Publishing{Body: []byte(`bad`)})
 
 			assert.Equal(t, `bad`, string(awaitDLQ(t, ch, q).Body))
+			// Absence check (no retry of a permanent error): a fixed settle window.
 			time.Sleep(200 * time.Millisecond)
 			assert.Equal(t, 1, calls.count(), "a permanent error is never retried")
 		})

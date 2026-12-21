@@ -231,6 +231,11 @@ func (c *RPCClient) reconnectLoop() {
 		if c.pool != nil {
 			c.pool.drain()
 		}
+		// When only the consumer channel was lost the connection is still open: close it so
+		// it is not leaked once connect() installs a replacement (a no-op if already closed).
+		if c.conn != nil {
+			_ = c.conn.Close()
+		}
 		c.connMu.Unlock()
 
 		// Reconnect with exponential backoff.
