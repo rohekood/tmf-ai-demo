@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:26:52Z",
@@ -41,5 +41,11 @@
       "decision": "No change needed for the old amber 'draft' meaning; neutral draft confirmed everywhere.",
       "rationale": "CategoryPicker, catalog list/detail pages and edit forms all go through StatusBadge (draft neutral) or use text-muted icons; grep of features and components found no amber/draft-specific CSS."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-status-badge-followups",
+    "pr_number": 337,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/337",
+    "pushed_at": "2026-12-21T13:27:03Z"
+  }
 }
