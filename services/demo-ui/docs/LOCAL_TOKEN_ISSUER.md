@@ -36,6 +36,8 @@ issuer, audience, clock skew); only the issuer URL differs.
   `ENVIRONMENT`) and no `AUTH0_DOMAIN` value is checked. Any non-Kubernetes deployment (VM,
   bare docker, compose in a shared environment) must therefore set `APP_ENV=production`, and
   must never set `AUTH_ISSUER_MODE`.
+  The compose `bff` service passes `APP_ENV` through from the host environment (or `.env`);
+  an empty or unset value is not a production marker, so local dev behaviour is unchanged.
 - The Helm charts never set these variables; `TestHelmChartsNeverEnableLocalIssuer`
   (`bff/internal/config`) fails if any file under `releases/charts/` mentions them.
 - The issuer is a docker compose service in the `dev-auth` profile only, published on
