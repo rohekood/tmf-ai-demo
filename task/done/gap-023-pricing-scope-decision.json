@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs/board-only change: coverage, checks and smoke run not applicable. Q2 answer A reflected in design 03, design 01 s.2.2 and plan 3.2 as decided, not yet built; ARCHITECTURE.md/ANALYSIS.md untouched; task retargeting and new tier-discounts task are well-formed. Two non-blocking nits tracked in gap-023-pricing-scope-decision-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T09:27:27Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only; re-ran validate_tasks.py (97 files, no violations); skimmed full diff; cart event names match pkg/rabbitmq/topics.go (evt.cart.session.updated, cmd.cart.price.update); evt.catalog.offering.* exist in catalog service; ARCHITECTURE.md/ANALYSIS.md untouched; merge-tree against origin/main (7129c33) clean."
   }
 }
