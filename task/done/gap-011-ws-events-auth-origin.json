@@ -1,7 +1,7 @@
 {
   "title": "Authenticate /ws/events and restrict WebSocket origins",
   "description": "Major. CheckOrigin returns true in both upgraders (services/demo-ui/bff/cmd/server/main.go:25-27, internal/transport/http/websocket.go:20-22); /ws/events (main.go:93) upgrades without auth, takes the client id from the id query parameter (:101-106) and carries a TODO to extract the CorrelationID/UserID from the token (:101). Result: cross-site WebSocket hijacking and any client can subscribe to catalog events by choosing an id; /ws/debug does validate a JWT (websocket.go:128-140). No doc defines WebSocket auth (docs/ARCHITECTURE.md s.3.2). Source: docs/analysis/GAP_ANALYSIS.md GAP-011 (CS-F6). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "skill": "service-architecture-review",
@@ -36,7 +36,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T13:16:30Z",
@@ -68,5 +67,34 @@
     "pr_number": 330,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/330",
     "pushed_at": "2026-12-21T13:16:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T13:40:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/330",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Route /ws/events by the token's X-User-ID/sub: the events hub routes by X-Correlation-ID, so only events whose correlation id equals the user's sub reach a client; wire ContextKeyUserID (consumer sets ContextKeyUser) so user-scoped routing works. Nothing used /ws/events before (no UI client, e2e or script), so no flow regressed."
+      },
+      {
+        "summary": "/ws/events has no read loop: close frames and pings are never processed (a client close hangs until the peer times out), dead connections are never Unregister-ed, and a second tab with the same sub silently replaces the first connection without closing it. Add a read pump with Unregister on close, and close the replaced connection."
+      },
+      {
+        "summary": "Token expiry is checked at connect only (plus the validator's 1 minute clock skew); an open /ws/events or /ws/debug socket outlives its token. Close the socket at the token's exp (or require reconnect) once a UI mounts useEventsWebSocket."
+      },
+      {
+        "summary": "The BFF echoes the full Sec-WebSocket-Protocol 'access_token.<JWT>' in the 101 response (same as /ws/debug did before). Response headers are rarely logged, but a fixed selected subprotocol (client offers ['tmf.v1','access_token.<JWT>'], server selects 'tmf.v1') would stop echoing the JWT through proxies."
+      },
+      {
+        "summary": "Hub.ServeWs (/ws/debug) upgrades without any auth when tokenValidator is nil, while NewEventsHandler fails closed; make ServeWs fail closed too (main.go always sets a validator, so this only removes a footgun)."
+      },
+      {
+        "summary": "Same-origin check compares Origin host to the request Host only (scheme and port-default are ignored, and a non-browser client can send any Host); it is safe because browsers control Origin/Host and every request still needs a token, but document it in ARCHITECTURE s.3.2 and add a scheme check (ws/http vs https) if the BFF is ever served over TLS directly. When ui-020 adds an nginx /ws proxy, it must pass Host ($host), Origin and Sec-WebSocket-Protocol through."
+      },
+      {
+        "summary": "NewWSUpgrader dropped EnableCompression that the old /ws/events upgrader had; confirm that is intended (permessage-deflate on small JSON events is of little value) and note it in ARCHITECTURE s.3.2."
+      }
+    ],
+    "notes": "BFF go test -race 100% on all packages, gofmt/vet/golangci-lint, check-modules-standalone, pkg rabbitmq tests, UI coverage gate 100%, yarn lint/lint:classes/build, helm lint, docker compose config (both profiles) all pass; no go.work.sum in diff. Native smoke (BFF + devissuer + rabbitmq + ws client): no token 401, bad/null/trailing-slash/case-variant origin 403, bad token 401, allowlisted+valid token and no-Origin+token connect, empty allowlist = same-origin only; on origin/main the same unauthenticated/evil-origin requests were accepted on /ws/events (no token, evil origin) and /ws/debug (evil origin with token). No JWT in BFF logs. Nothing previously used /ws/events, so no flow regressed. UI hook is unmounted; no visible UI surface."
   }
 }

@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from gap-011-ws-events-auth-origin review",
+  "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin (PR https://github.com/rohekood/tmf-ai-demo/pull/330).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin"
+  ],
+  "checklist": [
+    {
+      "step": "Route /ws/events by the token's X-User-ID/sub: the events hub routes by X-Correlation-ID, so only events whose correlation id equals the user's sub reach a client; wire ContextKeyUserID (consumer sets ContextKeyUser) so user-scoped routing works. Nothing used /ws/events before (no UI client, e2e or script), so no flow regressed.",
+      "done": false
+    },
+    {
+      "step": "/ws/events has no read loop: close frames and pings are never processed (a client close hangs until the peer times out), dead connections are never Unregister-ed, and a second tab with the same sub silently replaces the first connection without closing it. Add a read pump with Unregister on close, and close the replaced connection.",
+      "done": false
+    },
+    {
+      "step": "Token expiry is checked at connect only (plus the validator's 1 minute clock skew); an open /ws/events or /ws/debug socket outlives its token. Close the socket at the token's exp (or require reconnect) once a UI mounts useEventsWebSocket.",
+      "done": false
+    },
+    {
+      "step": "The BFF echoes the full Sec-WebSocket-Protocol 'access_token.<JWT>' in the 101 response (same as /ws/debug did before). Response headers are rarely logged, but a fixed selected subprotocol (client offers ['tmf.v1','access_token.<JWT>'], server selects 'tmf.v1') would stop echoing the JWT through proxies.",
+      "done": false
+    },
+    {
+      "step": "Hub.ServeWs (/ws/debug) upgrades without any auth when tokenValidator is nil, while NewEventsHandler fails closed; make ServeWs fail closed too (main.go always sets a validator, so this only removes a footgun).",
+      "done": false
+    },
+    {
+      "step": "Same-origin check compares Origin host to the request Host only (scheme and port-default are ignored, and a non-browser client can send any Host); it is safe because browsers control Origin/Host and every request still needs a token, but document it in ARCHITECTURE s.3.2 and add a scheme check (ws/http vs https) if the BFF is ever served over TLS directly. When ui-020 adds an nginx /ws proxy, it must pass Host ($host), Origin and Sec-WebSocket-Protocol through.",
+      "done": false
+    },
+    {
+      "step": "NewWSUpgrader dropped EnableCompression that the old /ws/events upgrader had; confirm that is intended (permessage-deflate on small JSON events is of little value) and note it in ARCHITECTURE s.3.2.",
+      "done": false
+    }
+  ]
+}
