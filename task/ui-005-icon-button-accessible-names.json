@@ -64,11 +64,24 @@
       "rationale": "The grep of features/ found no other unnamed icon-only buttons: debug MessageDetail buttons have title attributes (named); the others are covered above. Generic names on the three forms could be numbered in a follow-up."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/ui-005-icon-button-accessible-names",
     "pr_number": 296,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/296",
     "pushed_at": "2026-12-21T11:24:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T11:42:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/296",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "PriceEditor row remove buttons are still unnamed: IconButton with only an icon and no aria-label/title. axe button-name reports them on the offering edit page (2 nodes with two prices; the PR drops the page from 3 nodes to 2). The task is 'every icon-only button' and its grep claim ('no other unnamed icon-only buttons') is false: the grep looked for btn-icon, but this control uses the IconButton component (icon-btn classes). Add aria-label `Remove price ${index+1}` (or the price name) and a getByRole test in PriceEditor.test.tsx.",
+        "file": "services/demo-ui/ui/src/features/catalog/components/PriceEditor.tsx",
+        "line": 81
+      }
+    ],
+    "notes": "Failing-first verified (9 tests fail with main's sources, 0 changed files left after restore). coverage-gate ui 100%, yarn lint, lint:classes, build pass. Party form names are unique per page (12 names, each section distinct, no duplicate 'Remove attachment N'; PartyFormPage has one attachment section). Blocking: PriceEditor unnamed buttons on offering edit."
   }
 }
