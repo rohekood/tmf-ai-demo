@@ -3,10 +3,9 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Menu } from 'lucide-react';
 import { useAuth } from '../../auth/context';
+import { DESKTOP_QUERY } from './breakpoint';
 import './Layout.css';
 
-// Keep in sync with the max-width: 768px drawer breakpoint in Sidebar.css.
-const DESKTOP_QUERY = '(min-width: 769px)';
 
 export function Layout() {
     const { isLoading } = useAuth();
@@ -32,7 +31,7 @@ export function Layout() {
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [isMobileMenuOpen]);
 
-    // The drawer only exists below the desktop breakpoint (Sidebar.css, max-width: 768px). If the
+    // The drawer only exists below the desktop breakpoint (breakpoint.ts). If the
     // viewport grows to desktop while it is open, drop the stale mobile state so aria-expanded,
     // the overlay and the inert page content do not outlive the drawer.
     useEffect(() => {
