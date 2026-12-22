@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, lint, lint:classes, build, yarn smoke pass. Mutations: hard-coded 4000 in useSagaStatus fails api.test (expected 4000 to be 3000); COMPENSATING role=alert fails OrderStatusPage.test (no role=status). Both reverted. Keeping the 'constant is 3000' assertion is acceptable: it is one explicit line that makes a deliberate interval change visible, tying the unit test to smoke/run.mjs which parses the constant; non-blocking, no follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:55:59Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main d4e832c in a throwaway worktree: yarn install --immutable, coverage-gate ui 100%, yarn lint clean, build, yarn smoke all passed. Read the diff: test-only (api.test.tsx SAGA_POLL_INTERVAL_MS assertions, OrderStatusPage.test.tsx COMPENSATING role=status/no-alert). No go.work.sum, no root yarn.lock, no humanMergePaths touched."
   }
 }
