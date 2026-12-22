@@ -96,5 +96,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Post-merge review of #252 (merged 2026-12-21 as 606d75e2 by the repository owner) against current main. SearchBar, DataTable and useListSearch exist in components/list and hooks; Catalog, Offering, Specification, Customer and Party list pages use them; scaffold CSS lives in SearchBar.css/DataTable.css and is gone from PartyListPage.css (only PartySelector still uses data-table, as justified in decisions). Gates on main: tsc -b, eslint, lint:classes, build, build-storybook pass; scripts/coverage-gate.sh ui 100%; yarn smoke passed (home, catalog-list, party-detail, order-status, debug-console). No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:19:42Z",
+    "verdict": "merge",
+    "notes": "Diff is only the task file move/edit (no code, go.work.sum or humanMergePaths). Spot-checked SearchBar, DataTable, useListSearch in components/list and their adoption on Catalog/Offering/Specification/Customer/Party list pages; scaffold CSS gone from PartyListPage.css. Re-ran on head: yarn install --immutable, tsc -b, scripts/coverage-gate.sh ui (100%), yarn build, yarn smoke (6 scenarios ok), validate_tasks.py (no violations)."
   }
 }
