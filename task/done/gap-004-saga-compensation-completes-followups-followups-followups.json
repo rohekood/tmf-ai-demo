@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-004-saga-compensation-completes-followups-followups review",
   "description": "Non-blocking findings from the review of gap-004-saga-compensation-completes-followups-followups (PR #437, https://github.com/rohekood/tmf-ai-demo/pull/437).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/pocv/cmd/mock-inventory",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:12:52Z",
@@ -35,21 +34,10 @@
     "pushed_at": "2026-12-22T22:29:27Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T22:32:50Z",
+    "reviewed_at": "2026-12-22T22:45:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/508",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The new 'payment declined while timed out' case (saga_lock_integration_test.go:65) has no comment saying what it pins, and by its name reads as a handler-guard test. Mutation: with the handlePaymentDeclined awaitingStep guard removed it still passes (inLockedTx diverts TIMED_OUT first); with inLockedTx's TIMED_OUT filter removed alone it ALSO passes (the handler guard catches TIMED_OUT, awaitingStep is false). It fails only when both are removed, so it pins neither layer alone, only their combination. Rename and comment it to say exactly that (the TIMED_OUT outcome is held by two independent layers: inLockedTx's late-reply branch, which logs at Warn, and the handler guard), or drop it, or assert the layer-specific behaviour (for example the Warn log 'Ignoring reply for timed-out saga' proving inLockedTx's branch ran).",
-        "file": "services/pocv/internal/adapter/repository/saga_lock_integration_test.go",
-        "line": 65
-      },
-      {
-        "summary": "The recorded decision says nothing about the TIMED_OUT case's actual coverage (it only claims the guard mutation fails 'the new completed case'). Add the accurate statement of what the TIMED_OUT case does and does not catch.",
-        "file": "task/gap-004-saga-compensation-completes-followups-followups-followups.json",
-        "line": 1
-      }
-    ],
-    "notes": "Finding verified true on main (handlePaymentDeclined guarded by awaitingStep + logIgnoredReply). COMPLETED case is real: fails with the handler guard mutated out. Gates: gofmt, go vet pocv, CodeQL, 0 code-scanning alerts, mergeState CLEAN. Full coverage gate and e2e not run because a blocking finding already stands."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of head 50e8e21d. Both earlier findings resolved. Mutations re-run: handler guard only removed fails TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard plus the redelivery/stale-reply/log-level tests and the Postgres payment declined, after failed, while compensating and while completed cases; inLockedTx TIMED_OUT filter only removed fails the Postgres timed-out (late-reply branch) case via the log count; both removed fails everything. Every layer pinned. Slog default capture is restored via t.Cleanup, no t.Parallel in the repository or usecase packages, handler is mutex-guarded, count is exactly 32x5 deterministically (passes under -race). Decisions entry accurate. Gates: gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts, mergeState CLEAN. No visible surface (test-only change). Minor, not tracked: slog.SetDefault(prev) does not undo the log-package redirect (same as existing captureLogs helper); harmless here."
   }
 }
