@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/411).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "OrderStatusPage refetches on ANY event of the user's /ws/events stream (events[0] changes); filter to the page's sagaId (or throttle) to avoid refetch storms for users with several orders in flight.",
+      "done": false
+    },
+    {
+      "step": "Saga steps triggered by reply events (inventory, payment, order management) lack X-User-ID; persist the originating user on the saga instance (or reply echo) so later status events reach the user's /ws/events.",
+      "done": false
+    }
+  ]
+}
