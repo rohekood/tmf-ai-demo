@@ -66,10 +66,6 @@
     padding: 0;
 }
 
-.search-input:focus {
-    outline: none;
-}
-
 .filter-chips {
     display: flex;
     flex-wrap: wrap;

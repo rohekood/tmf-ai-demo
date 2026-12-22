@@ -24,10 +24,6 @@
     font-size: 0.9375rem;
 }
 
-.search-input-full:focus {
-    outline: none;
-}
-
 .search-input-full::placeholder {
     color: var(--text-muted);
 }
