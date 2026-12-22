@@ -375,15 +375,15 @@ func TestSagaRepository_Update_SaveError(t *testing.T) {
 	}
 }
 
-func TestSagaRepository_GetForUpdate_And_InTx(t *testing.T) {
+func TestSagaRepository_GetForUpdate_And_Run(t *testing.T) {
 	db := setupTestDB(t)
 	repo := NewSagaRepository(db)
 	ctx := context.Background()
 	db.Create(&SagaTable{ID: "lock-1", CartID: "cart-lock", CurrentStep: "INVENTORY", Status: "IN_PROGRESS", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 
-	err := repo.InTx(ctx, func(ctx context.Context) error {
+	err := NewTransactionManager(db).Run(ctx, func(ctx context.Context) error {
 		if _, ok := DBFromContext(ctx); !ok {
-			t.Error("InTx must hand fn a context carrying the transaction")
+			t.Error("Run must hand fn a context carrying the transaction")
 		}
 		got, err := repo.GetForUpdate(ctx, "lock-1")
 		if err != nil || got == nil || got.ID != "lock-1" {

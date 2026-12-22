@@ -61,7 +61,10 @@ func (r *memSagaRepo) ListStalePendingIDs(context.Context, []domain.SagaStatus, 
 	return nil, nil
 }
 
-func (r *memSagaRepo) InTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+// noTx is a TransactionManager for the in-memory repository: no real transaction to open.
+type noTx struct{}
+
+func (noTx) Run(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
 func (r *memSagaRepo) Update(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {
 	r.byID[s.ID] = s
@@ -81,7 +84,7 @@ func (stubCartClient) GetCart(context.Context, string) (map[string]any, error) {
 func TestSagaIDRoundTrip_BFFPayloads(t *testing.T) {
 	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
 	repo := newMemSagaRepo()
-	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+	uc := usecase.NewSagaUseCase(repo, noTx{}, stubCartClient{})
 
 	cmd := RabbitMQHandler{useCase: uc}
 	submit := `{"cartId":"cart-1","customerId":"cust-1","sagaId":"` + sagaID + `"}`
@@ -147,7 +150,7 @@ func submit(t *testing.T, uc ports.SagaUseCase, cartID, sagaID string) {
 func TestRepeatCheckout_ActiveSaga(t *testing.T) {
 	const first, second = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11", "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
 	repo := newMemSagaRepo()
-	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+	uc := usecase.NewSagaUseCase(repo, noTx{}, stubCartClient{})
 
 	submit(t, uc, "cart-1", first)
 	submit(t, uc, "cart-1", second)
@@ -168,7 +171,7 @@ func TestRepeatCheckout_ActiveSaga(t *testing.T) {
 func TestRepeatCheckout_AfterTerminalSaga(t *testing.T) {
 	const first, second = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11", "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
 	repo := newMemSagaRepo()
-	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+	uc := usecase.NewSagaUseCase(repo, noTx{}, stubCartClient{})
 
 	submit(t, uc, "cart-1", first)
 	repo.byID[first].Status = domain.SagaStatusFailed
@@ -186,7 +189,7 @@ func TestRepeatCheckout_AfterTerminalSaga(t *testing.T) {
 }
 
 func TestQueryUnknownSaga_RepliesNotFound(t *testing.T) {
-	uc := usecase.NewSagaUseCase(newMemSagaRepo(), stubCartClient{})
+	uc := usecase.NewSagaUseCase(newMemSagaRepo(), noTx{}, stubCartClient{})
 	if saga := queryStatus(t, uc, "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a99"); saga != nil {
 		t.Errorf("expected a not-found error reply, got saga %v", saga)
 	}
@@ -214,7 +217,7 @@ func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
 	sagaID, orderID := want["id"].(string), want["orderId"].(string)
 
 	repo := newMemSagaRepo()
-	uc := usecase.NewSagaUseCase(repo, stubCartClient{})
+	uc := usecase.NewSagaUseCase(repo, noTx{}, stubCartClient{})
 	h := NewRabbitMQHandler(uc, &mockPublisher{})
 	ctx := context.Background()
 
@@ -252,7 +255,7 @@ func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
 
 // A saga that has not completed has no order yet: the field is omitted.
 func TestSagaStatusContract_RunningSagaHasNoOrderID(t *testing.T) {
-	uc := usecase.NewSagaUseCase(newMemSagaRepo(), stubCartClient{})
+	uc := usecase.NewSagaUseCase(newMemSagaRepo(), noTx{}, stubCartClient{})
 	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
 	submit(t, uc, "cart-1", sagaID)
 	b, _ := json.Marshal(queryStatus(t, uc, sagaID))

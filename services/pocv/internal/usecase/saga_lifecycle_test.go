@@ -27,7 +27,7 @@ type mockSagaRepository struct {
 	listStale   func(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error)
 	locked      int // GetForUpdate calls
 	inTxDepth   int
-	lockedOutTx int // GetForUpdate calls made outside InTx
+	lockedOutTx int // GetForUpdate calls made outside Run
 }
 
 // GetForUpdate reads through get, like Get, and records whether a transaction was open.
@@ -39,7 +39,8 @@ func (m *mockSagaRepository) GetForUpdate(ctx context.Context, id string) (*doma
 	return m.Get(ctx, id)
 }
 
-func (m *mockSagaRepository) InTx(ctx context.Context, fn func(ctx context.Context) error) error {
+// Run makes the mock repository double as the TransactionManager.
+func (m *mockSagaRepository) Run(ctx context.Context, fn func(ctx context.Context) error) error {
 	m.inTxDepth++
 	defer func() { m.inTxDepth-- }()
 	if m.inTx != nil {
@@ -175,7 +176,7 @@ func TestStartSaga(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, tt.cartClient)
+			uc := NewSagaUseCase(tt.repo, tt.repo, tt.cartClient)
 			err := uc.StartSaga(ctx, cartID, "")
 			if (err != nil) != tt.expectError {
 				t.Errorf("StartSaga() error = %v, expectError %v", err, tt.expectError)
@@ -242,7 +243,7 @@ func TestHandleInventoryReserved(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, nil)
+			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
 			err := uc.HandleInventoryReserved(ctx, sagaID)
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleInventoryReserved() error = %v, expectError %v", err, tt.expectError)
@@ -285,7 +286,7 @@ func TestHandleInventoryFailed(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, nil)
+			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
 			err := uc.HandleInventoryFailed(ctx, sagaID)
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleInventoryFailed() error = %v, expectError %v", err, tt.expectError)
@@ -345,7 +346,7 @@ func TestHandlePaymentAuthorized(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, nil)
+			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
 			err := uc.HandlePaymentAuthorized(ctx, sagaID)
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandlePaymentAuthorized() error = %v, expectError %v", err, tt.expectError)
@@ -388,7 +389,7 @@ func TestHandlePaymentDeclined(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, nil)
+			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
 			err := uc.HandlePaymentDeclined(ctx, sagaID)
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandlePaymentDeclined() error = %v, expectError %v", err, tt.expectError)
@@ -431,7 +432,7 @@ func TestHandleInventoryReleased(t *testing.T) {
 					return tt.updateErr
 				},
 			}
-			err := NewSagaUseCase(repo, nil).HandleInventoryReleased(ctx, sagaID)
+			err := NewSagaUseCase(repo, repo, nil).HandleInventoryReleased(ctx, sagaID)
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleInventoryReleased() error = %v, expectError %v", err, tt.expectError)
 			}
@@ -479,7 +480,7 @@ func TestHandleOrderCreated(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, nil)
+			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
 			err := uc.HandleOrderCreated(ctx, sagaID, "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22")
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleOrderCreated() error = %v, expectError %v", err, tt.expectError)
@@ -535,7 +536,7 @@ func TestGetSaga(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := NewSagaUseCase(tt.repo, nil)
+			uc := NewSagaUseCase(tt.repo, tt.repo, nil)
 			res, err := uc.GetSaga(ctx, tt.id)
 			if (err != nil) != tt.expectError {
 				t.Errorf("GetSaga() error = %v, expectError %v", err, tt.expectError)
@@ -562,7 +563,7 @@ func TestStartSaga_SagaID(t *testing.T) {
 		cc := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) {
 			return map[string]any{"items": []any{}}, nil
 		}}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", sagaID); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", sagaID); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		return got, evts
@@ -605,7 +606,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		if aliasID != "new-id" || aliasTo != "existing-id" {
@@ -618,7 +619,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
 			createAlias: func(context.Context, string, string) error { t.Error("must not alias"); return nil },
 		}
-		uc := NewSagaUseCase(repo, cc)
+		uc := NewSagaUseCase(repo, repo, cc)
 		for _, id := range []string{"", "existing-id"} {
 			if err := uc.StartSaga(ctx, "cart-1", id); err != nil {
 				t.Errorf("StartSaga(%q): %v", id, err)
@@ -631,7 +632,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			getByCartID: func(context.Context, string) (*domain.SagaInstance, error) { return existing, nil },
 			createAlias: func(context.Context, string, string) error { return errors.New("db") },
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -644,14 +645,14 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "existing-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "existing-id"); err != nil {
 			t.Errorf("StartSaga: %v", err)
 		}
 	})
 
 	t.Run("lookup of the incoming id fails", func(t *testing.T) {
 		repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) { return nil, errors.New("db") }}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -672,7 +673,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			},
 			createAlias: func(_ context.Context, _, s string) error { aliasTo = s; return nil },
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		if aliasTo != "existing-id" {
@@ -693,7 +694,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 			create:      func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db down") },
 			createAlias: func(context.Context, string, string) error { t.Error("must not alias"); return nil },
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -704,7 +705,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return domain.ErrActiveSagaExists
 			},
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); !errors.Is(err, domain.ErrActiveSagaExists) {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); !errors.Is(err, domain.ErrActiveSagaExists) {
 			t.Errorf("err = %v, want ErrActiveSagaExists", err)
 		}
 	})
@@ -722,7 +723,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 				return nil
 			},
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "alias-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "alias-id"); err != nil {
 			t.Errorf("StartSaga: %v", err)
 		}
 	})
@@ -731,7 +732,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 		repo := &mockSagaRepository{
 			create: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db down") },
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err == nil {
 			t.Error("expected error")
 		}
 	})
@@ -741,7 +742,7 @@ func TestStartSaga_RepeatCheckout(t *testing.T) {
 		repo := &mockSagaRepository{
 			create: func(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error { created = s; return nil },
 		}
-		if err := NewSagaUseCase(repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
+		if err := NewSagaUseCase(repo, repo, cc).StartSaga(ctx, "cart-1", "new-id"); err != nil {
 			t.Fatalf("StartSaga: %v", err)
 		}
 		if created == nil || created.ID != "new-id" {
@@ -759,7 +760,7 @@ func TestGetSaga_ResolvesAlias(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	uc := NewSagaUseCase(repo, nil)
+	uc := NewSagaUseCase(repo, repo, nil)
 	if got, err := uc.GetSaga(ctx, "alias"); err != nil || got != target {
 		t.Errorf("GetSaga(alias) = %v, %v", got, err)
 	}
@@ -783,7 +784,7 @@ func TestDeclinedPaymentSagaEndsFailedAfterRelease(t *testing.T) {
 			return nil
 		},
 	}
-	uc := NewSagaUseCase(repo, nil)
+	uc := NewSagaUseCase(repo, repo, nil)
 
 	if err := uc.HandlePaymentDeclined(ctx, "saga-1"); err != nil {
 		t.Fatal(err)
@@ -820,7 +821,7 @@ func TestSagaHandlers_LockSagaInsideTransaction(t *testing.T) {
 			repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) {
 				return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress}, nil
 			}}
-			if err := call(NewSagaUseCase(repo, nil).(*sagaUseCase)); err != nil {
+			if err := call(NewSagaUseCase(repo, repo, nil).(*sagaUseCase)); err != nil {
 				t.Fatal(err)
 			}
 			if repo.locked != 1 || repo.lockedOutTx != 0 {
@@ -831,7 +832,7 @@ func TestSagaHandlers_LockSagaInsideTransaction(t *testing.T) {
 
 	t.Run("transaction error is returned", func(t *testing.T) {
 		repo := &mockSagaRepository{inTx: func(context.Context, func(context.Context) error) error { return errors.New("begin failed") }}
-		if err := NewSagaUseCase(repo, nil).HandleOrderCreated(ctx, "s", "o"); err == nil {
+		if err := NewSagaUseCase(repo, repo, nil).HandleOrderCreated(ctx, "s", "o"); err == nil {
 			t.Error("expected the transaction error")
 		}
 	})
@@ -851,7 +852,7 @@ func TestHandleOrderCreated_RecordsOrderID(t *testing.T) {
 			return nil
 		},
 	}
-	if err := NewSagaUseCase(repo, nil).HandleOrderCreated(context.Background(), "s", orderID); err != nil {
+	if err := NewSagaUseCase(repo, repo, nil).HandleOrderCreated(context.Background(), "s", orderID); err != nil {
 		t.Fatal(err)
 	}
 	if stored == nil || stored.Status != domain.SagaStatusCompleted {
@@ -880,7 +881,7 @@ func TestHandlePaymentAuthorized_OrderCommandCarriesSagaID(t *testing.T) {
 					return nil
 				},
 			}
-			if err := NewSagaUseCase(repo, nil).HandlePaymentAuthorized(context.Background(), "saga-9"); err != nil {
+			if err := NewSagaUseCase(repo, repo, nil).HandlePaymentAuthorized(context.Background(), "saga-9"); err != nil {
 				t.Fatal(err)
 			}
 			if len(events) != 2 || events[1].Topic != rabbitmq.EvtOrderSagaStatusChanged {
@@ -924,7 +925,7 @@ func TestStartSaga_StampsOriginatingUser(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
 		t.Fatal(err)
 	}
 	if saga.UserID != "auth0|alice" {
@@ -955,7 +956,7 @@ func TestStartSaga_NoUserNoHeaders(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, cart).StartSaga(context.Background(), "cart-1", ""); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(context.Background(), "cart-1", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range events {
@@ -1007,7 +1008,7 @@ func TestReplySteps_StampSagaUser(t *testing.T) {
 					tc.saga.Status = domain.SagaStatusCompensating
 				}
 			}
-			if err := tc.run(NewSagaUseCase(repo, nil)); err != nil {
+			if err := tc.run(NewSagaUseCase(repo, repo, nil)); err != nil {
 				t.Fatal(err)
 			}
 			if len(events) != len(tc.want) {
@@ -1059,7 +1060,7 @@ func TestSagaHandlers_IgnoreRepliesForTimedOutSaga(t *testing.T) {
 					return nil
 				},
 			}
-			if err := call(NewSagaUseCase(repo, nil).(*sagaUseCase)); err != nil {
+			if err := call(NewSagaUseCase(repo, repo, nil).(*sagaUseCase)); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -1089,6 +1090,11 @@ func captureLogs(t *testing.T) func() []map[string]any {
 	}
 }
 
+func timedOutUC() *sagaUseCase {
+	r := timedOutRepo()
+	return NewSagaUseCase(r, r, nil).(*sagaUseCase)
+}
+
 func timedOutRepo() *mockSagaRepository {
 	return &mockSagaRepository{
 		get: func(context.Context, string) (*domain.SagaInstance, error) {
@@ -1113,7 +1119,7 @@ func TestSagaHandlers_LateSideEffectingReplyLogsError(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			records := captureLogs(t)
-			if err := tc.call(NewSagaUseCase(timedOutRepo(), nil).(*sagaUseCase)); err != nil {
+			if err := tc.call(timedOutUC()); err != nil {
 				t.Fatal(err)
 			}
 			recs := records()
@@ -1150,7 +1156,7 @@ func TestHandlePaymentAuthorized_TimedOutAtPaymentStepLogsError(t *testing.T) {
 			return nil
 		},
 	}
-	if err := NewSagaUseCase(repo, nil).HandlePaymentAuthorized(context.Background(), "s"); err != nil {
+	if err := NewSagaUseCase(repo, repo, nil).HandlePaymentAuthorized(context.Background(), "s"); err != nil {
 		t.Fatal(err)
 	}
 	recs := records()
@@ -1161,7 +1167,7 @@ func TestHandlePaymentAuthorized_TimedOutAtPaymentStepLogsError(t *testing.T) {
 
 func TestSagaHandlers_LateHarmlessReplyLogsWarn(t *testing.T) {
 	records := captureLogs(t)
-	if err := NewSagaUseCase(timedOutRepo(), nil).(*sagaUseCase).HandleInventoryReleased(context.Background(), "s"); err != nil {
+	if err := timedOutUC().HandleInventoryReleased(context.Background(), "s"); err != nil {
 		t.Fatal(err)
 	}
 	recs := records()
@@ -1209,7 +1215,7 @@ func TestSagaHandlers_RedeliveryIsIdempotent(t *testing.T) {
 					return nil
 				},
 			}
-			uc := NewSagaUseCase(repo, nil)
+			uc := NewSagaUseCase(repo, repo, nil)
 			if err := tc.call(uc); err != nil {
 				t.Fatal(err)
 			}
@@ -1257,7 +1263,7 @@ func TestSagaHandlers_StaleRepliesAreIgnored(t *testing.T) {
 						return nil
 					},
 				}
-				if err := tc.call(NewSagaUseCase(repo, nil)); err != nil {
+				if err := tc.call(NewSagaUseCase(repo, repo, nil)); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -1300,7 +1306,7 @@ func TestSagaHandlers_IgnoredReplyLogLevel(t *testing.T) {
 			repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) {
 				return &domain.SagaInstance{ID: "s", Status: tc.status, CurrentStep: domain.StepOrderCreation}, nil
 			}}
-			if err := tc.call(NewSagaUseCase(repo, nil)); err != nil {
+			if err := tc.call(NewSagaUseCase(repo, repo, nil)); err != nil {
 				t.Fatal(err)
 			}
 			recs := records()
@@ -1335,7 +1341,7 @@ func TestStartSaga_RowsHoldUserAndCorrelationNeverAuthorization(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
 		t.Fatal(err)
 	}
 	if len(events) != 2 {
@@ -1372,7 +1378,7 @@ func TestStartSaga_CorrelationOnly(t *testing.T) {
 		return nil
 	}}
 	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
-	if err := NewSagaUseCase(repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
+	if err := NewSagaUseCase(repo, repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range events {

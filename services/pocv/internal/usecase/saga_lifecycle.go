@@ -17,12 +17,14 @@ import (
 
 type sagaUseCase struct {
 	repo       ports.SagaRepository
+	tm         ports.TransactionManager
 	cartClient ports.CartClient
 }
 
-func NewSagaUseCase(repo ports.SagaRepository, cartClient ports.CartClient) ports.SagaUseCase {
+func NewSagaUseCase(repo ports.SagaRepository, tm ports.TransactionManager, cartClient ports.CartClient) ports.SagaUseCase {
 	return &sagaUseCase{
 		repo:       repo,
+		tm:         tm,
 		cartClient: cartClient,
 	}
 }
@@ -82,7 +84,7 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 		statusEvent(ctx, saga),
 	}
 
-	if err := u.repo.Create(ctx, saga, events); err != nil {
+	if err := u.tm.Run(ctx, func(ctx context.Context) error { return u.repo.Create(ctx, saga, events) }); err != nil {
 		// Only a lost race for the cart's single active slot is folded into the
 		// running saga; any other failure is returned so the command is retried.
 		if errors.Is(err, domain.ErrActiveSagaExists) {
@@ -103,7 +105,7 @@ func (u *sagaUseCase) aliasToExisting(ctx context.Context, existing *domain.Saga
 	if sagaID == "" || sagaID == existing.ID {
 		return nil
 	}
-	return u.repo.CreateAlias(ctx, sagaID, existing.ID)
+	return u.tm.Run(ctx, func(ctx context.Context) error { return u.repo.CreateAlias(ctx, sagaID, existing.ID) })
 }
 
 // inLockedTx runs a saga step handler under a row lock. Replies are delivered at
@@ -115,7 +117,7 @@ func (u *sagaUseCase) aliasToExisting(ctx context.Context, existing *domain.Saga
 // kind names the reply for the late-reply log; attrs are extra log attributes
 // (for example the orderId) for a reply that arrives after the saga timed out.
 func (u *sagaUseCase) inLockedTx(ctx context.Context, sagaID string, kind replyKind, attrs []any, step func(context.Context, *domain.SagaInstance) error) error {
-	return u.repo.InTx(ctx, func(ctx context.Context) error {
+	return u.tm.Run(ctx, func(ctx context.Context) error {
 		saga, err := u.repo.GetForUpdate(ctx, sagaID)
 		if err != nil || saga == nil {
 			return err

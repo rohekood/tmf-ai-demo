@@ -19,18 +19,26 @@ type OrderUseCase interface {
 	HandleInventoryFailed(ctx context.Context, orderID string, reason string) error
 }
 
+// TransactionManager is owned by the use case layer: Run executes fn in one database
+// transaction (committed when fn returns nil, rolled back otherwise) and passes it a context
+// that carries the transaction, so every repository call made with that context joins it. The
+// audit user (the request's user, else the system user) is set as the transaction's first
+// statement. Run called with such a context joins the running transaction.
+type TransactionManager interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// SagaRepository writes (Create, Update, CreateAlias) join the transaction in ctx; use cases
+// call them inside TransactionManager.Run.
 type SagaRepository interface {
 	// GetActiveByCartID returns the non-terminal saga for the cart, or nil.
 	GetActiveByCartID(ctx context.Context, cartID string) (*domain.SagaInstance, error)
 	Create(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	Get(ctx context.Context, id string) (*domain.SagaInstance, error)
 	// GetForUpdate is Get that locks the saga row (SELECT ... FOR UPDATE) until the
-	// surrounding transaction from InTx ends, so concurrent handlers of the same
+	// surrounding transaction from TransactionManager.Run ends, so concurrent handlers of the same
 	// saga run one after the other.
 	GetForUpdate(ctx context.Context, id string) (*domain.SagaInstance, error)
-	// InTx runs fn in one database transaction; the context passed to fn carries it,
-	// so every repository call made with that context joins it.
-	InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	Update(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	// ListStalePendingIDs returns the ids of up to limit sagas whose status is one
 	// of statuses and whose updated_at is before cutoff, oldest first. It takes no

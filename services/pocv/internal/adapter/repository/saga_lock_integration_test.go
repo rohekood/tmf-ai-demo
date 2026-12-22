@@ -28,7 +28,7 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 		return
 	}
 	repo := NewSagaRepository(db)
-	uc := usecase.NewSagaUseCase(repo, nil)
+	uc := usecase.NewSagaUseCase(repo, NewTransactionManager(db), nil)
 	ctx := context.Background()
 
 	const (
@@ -157,7 +157,7 @@ func TestStartSaga_RedeliveredAliasAfterTerminal(t *testing.T) {
 		return
 	}
 	repo := NewSagaRepository(db)
-	uc := usecase.NewSagaUseCase(repo, failingCartClient{t})
+	uc := usecase.NewSagaUseCase(repo, NewTransactionManager(db), failingCartClient{t})
 	ctx := context.Background()
 	cart := uuid.New().String()
 	running := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
@@ -196,7 +196,7 @@ func TestTimeoutMonitor_TwoReplicas_CompensateOnce(t *testing.T) {
 		return
 	}
 	repo := NewSagaRepository(db)
-	uc := usecase.NewSagaUseCase(repo, nil)
+	uc := usecase.NewSagaUseCase(repo, NewTransactionManager(db), nil)
 	ctx := context.Background()
 	now := time.Now().UTC()
 
@@ -218,7 +218,7 @@ func TestTimeoutMonitor_TwoReplicas_CompensateOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			m := usecase.NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock)
+			m := usecase.NewTimeoutMonitor(repo, NewTransactionManager(db), 5*time.Minute, time.Second, clock)
 			<-start
 			n, err := m.Tick(ctx)
 			if err != nil {
@@ -274,7 +274,7 @@ func TestTimeoutMonitor_TwoReplicas_CompensatingResendOncePerTick(t *testing.T) 
 		return
 	}
 	repo := NewSagaRepository(db)
-	uc := usecase.NewSagaUseCase(repo, nil)
+	uc := usecase.NewSagaUseCase(repo, NewTransactionManager(db), nil)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	const limit = 3
@@ -301,7 +301,7 @@ func TestTimeoutMonitor_TwoReplicas_CompensatingResendOncePerTick(t *testing.T) 
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				m := usecase.NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock, usecase.WithCompensationMaxAttempts(limit))
+				m := usecase.NewTimeoutMonitor(repo, NewTransactionManager(db), 5*time.Minute, time.Second, clock, usecase.WithCompensationMaxAttempts(limit))
 				<-start
 				n, err := m.Tick(ctx)
 				if err != nil {

@@ -24,11 +24,18 @@ type CatalogClient interface {
 	GetOffersByCategory(ctx context.Context, category string) ([]domain.EligibleCategory, error)
 }
 
-// ResultStore atomically persists the outcome of an eligibility check: the
-// optional session and the outbox event announcing it are written in one
-// transaction, so a crash can never save one without the other.
-type ResultStore interface {
-	// SaveResult stores session (skipped when nil) and event together. It
-	// returns an error, leaving nothing written, if either insert fails.
-	SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error
+// TransactionManager is owned by the use case layer: Run executes fn in one database
+// transaction (committed when fn returns nil, rolled back otherwise) and passes it a context
+// that carries the transaction, so every repository call made with that context joins it. The
+// audit user (the request's user, else the system user) is set as the transaction's first
+// statement. Run called with such a context joins the running transaction.
+type TransactionManager interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// OutboxRepository stores the events the outbox worker relays to the broker.
+type OutboxRepository interface {
+	// Add stores event; called inside TransactionManager.Run so it commits with the state
+	// change it announces.
+	Add(ctx context.Context, event domain.OutboxEvent) error
 }
