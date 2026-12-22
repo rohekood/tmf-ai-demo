@@ -67,5 +67,11 @@
       "rationale": "Recorded for the reviewer. Smoke gained checkout and checkout-narrow scenarios (mocked cart) asserting the group, the note, the summary text and the heading outline."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-012-checkout-review-details",
+    "pr_number": 483,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/483",
+    "pushed_at": "2026-12-22T16:20:31Z"
+  }
 }
