@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:28:15Z",
@@ -59,5 +59,11 @@
       "decision": "Re-sent release payload carries reason CompensationRetry and the attempt number; FAILED is logged at Error with reason CompensationTimedOut and the attempt count, no outbox event other than the status change.",
       "rationale": "The provider ignores unknown payload fields, and the operator-facing signal is the Error log as specified. Rejected: a new event topic for an alert (out of scope)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-compensating-timeout",
+    "pr_number": 433,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/433",
+    "pushed_at": "2026-12-22T03:29:48Z"
+  }
 }
