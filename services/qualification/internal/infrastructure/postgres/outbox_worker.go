@@ -153,26 +153,45 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 	return nil
 }
 
-// claim moves a batch to IN_FLIGHT and commits immediately (one statement).
+// claim moves a batch to IN_FLIGHT and commits immediately (one statement, in a short
+// transaction that attributes the change to the system user).
 func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) {
-	rows, err := w.db.QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
+	var events []domain.OutboxEvent
+	err := inAuditedTx(ctx, w.db, SystemUser, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var e domain.OutboxEvent
+			if err := rows.Scan(&e.ID, &e.RoutingKey, &e.Payload, &e.Headers, &e.ClaimToken); err != nil {
+				return fmt.Errorf("scan outbox event: %w", err)
+			}
+			events = append(events, e)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate outbox events: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("claim outbox events: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	var events []domain.OutboxEvent
-	for rows.Next() {
-		var e domain.OutboxEvent
-		if err := rows.Scan(&e.ID, &e.RoutingKey, &e.Payload, &e.Headers, &e.ClaimToken); err != nil {
-			return nil, fmt.Errorf("scan outbox event: %w", err)
-		}
-		events = append(events, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate outbox events: %w", err)
-	}
 	return events, nil
+}
+
+// execAsSystem runs one worker statement in its own short transaction attributed to the system
+// user (the relay acts for the service, not for the user an event was raised for).
+func (w *OutboxWorker) execAsSystem(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	var res sql.Result
+	err := inAuditedTx(ctx, w.db, SystemUser, func(tx *sql.Tx) error {
+		var err error
+		res, err = tx.ExecContext(ctx, query, args...)
+		return err
+	})
+	return res, err
 }
 
 // markPublished records a successful publish. It outlives ctx cancellation so a
@@ -183,7 +202,7 @@ func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) 
 func (w *OutboxWorker) markPublished(ctx context.Context, e domain.OutboxEvent) error {
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxMarkTimeout)
 	defer cancel()
-	res, err := w.db.ExecContext(mctx,
+	res, err := w.execAsSystem(mctx,
 		`UPDATE outbox_events SET status = $1, processed_at = NOW(), lease_until = NULL, claim_token = NULL
 		 WHERE id = $2 AND claim_token = $3 AND status = $4`,
 		domain.OutboxStatusPublished, e.ID, e.ClaimToken, domain.OutboxStatusInFlight,
@@ -202,7 +221,7 @@ func (w *OutboxWorker) markPublished(ctx context.Context, e domain.OutboxEvent) 
 func (w *OutboxWorker) release(ctx context.Context, e domain.OutboxEvent) {
 	mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxMarkTimeout)
 	defer cancel()
-	res, err := w.db.ExecContext(mctx,
+	res, err := w.execAsSystem(mctx,
 		`UPDATE outbox_events SET status = $1, lease_until = NULL, claim_token = NULL
 		 WHERE id = $2 AND claim_token = $3 AND status = $4`,
 		domain.OutboxStatusPending, e.ID, e.ClaimToken, domain.OutboxStatusInFlight,

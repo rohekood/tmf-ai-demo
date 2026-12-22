@@ -16,7 +16,6 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -160,7 +159,7 @@ func TestOutboxWorker_BatchKeepsLimitAndOrder(t *testing.T) {
 
 // Without a table the claim query fails inside the transaction and nothing is published.
 func TestOutboxWorker_ClaimErrorIsLogged(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:noclaim?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := openSQLite("file:noclaim?mode=memory&cache=shared")
 	if err != nil {
 		t.Fatal(err)
 	}

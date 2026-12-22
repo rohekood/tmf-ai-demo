@@ -1,7 +1,7 @@
 {
   "title": "Set app.current_user in every transaction of catalog, qualification and POCV",
   "description": "Major. docs/architecture/POSTGRES_STANDARDS.md s.5: the repository MUST execute SELECT set_config('app.current_user', ?, true) at the start of every transaction. It is present only in customer-management (internal/infrastructure/postgres/tx_manager.go:22), party-management (party_repository.go:602) and cart (internal/adapter/repository/postgres_repo.go:39). Catalog (migrations 000004/000005), qualification (000002/000003) and pocv (000002) have audit migrations but nothing sets the user, so audit.logged_actions rows have no user (and for POCV the trigger does not exist until GAP-015). Source: docs/analysis/GAP_ANALYSIS.md GAP-016. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/pocv",
   "skill": "service-architecture-review",
@@ -12,19 +12,19 @@
   "checklist": [
     {
       "step": "Failing tests first (testcontainers Postgres): an insert/update in each service writes the acting user to audit.logged_actions",
-      "done": false
+      "done": true
     },
     {
       "step": "User source documented (JWT subject from context, system user for workers)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -33,6 +33,19 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: GAP-015 creates POCV's audit schema; GAP-014 touches the qualification transaction code.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T13:14:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit user is the propagated identity from ctx (X-User-ID as rabbitmq.ContextKeyUserID, else the user header), resolved by a new pkg/audituser.FromContext; workers and identity-less messages use system.<service> (system.product-catalog-management, system.qualification, system.pocv).",
+      "rationale": "Matches the gap-012 identity-only contract (design 01 s.4.2); no token or claims are read. Rejected: JWT subject parsing in the services (backends do not validate tokens yet, gap-010) and falling back to saga.UserID in POCV (the timeout monitor would then be misattributed to the saga's user). A small shared helper in pkg is warranted because three services need identical resolution; it touches no DB-open code, so it does not conflict with PR 469 (pkg/dbpool)."
+    },
+    {
+      "timestamp": "2026-12-22T13:14:32Z",
+      "recorded_by": "task-worker",
+      "decision": "set_config is executed inside the writing transaction: catalog GormTransactionManager.Run and the relay batch, qualification inAuditedTx (every write path, including worker claim/mark/release, each a short transaction), POCV SagaRepository.Create/Update and the relay batch. Qualification's outbox_events and POCV's outbox_events have no audit trigger, so their worker tests add a test-only trigger using the real audit function.",
+      "rationale": "set_config(..., true) is transaction-local; a separate pooled connection would not reach the write. Rejected: adding audit triggers on those outbox tables (out of scope, POSTGRES_STANDARDS s.5 says outbox_events usually is not audited). POCV SQLite tests get a registered set_config stand-in (mattn/go-sqlite3 becomes a direct test dependency) instead of a dialect branch in production code."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

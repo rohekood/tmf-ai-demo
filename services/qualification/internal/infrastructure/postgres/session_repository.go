@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"tmf/pkg/audituser"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 
@@ -43,9 +44,51 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+// SystemUser is the audit identity of the qualification service's own workers (outbox relay)
+// and of a message that carries no user.
+var SystemUser = audituser.SystemUser("qualification")
+
+// inAuditedTx runs fn in a transaction whose first statement sets app.current_user to user, so
+// the audit trigger attributes every row fn changes. The setting is transaction-local
+// (set_config(..., true)): it must be set on the transaction that writes, never on a separate
+// pooled connection. fn's error rolls the transaction back.
+func inAuditedTx(ctx context.Context, db *sql.DB, user string, fn func(tx *sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setAuditUser(ctx, tx, user); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
+func setAuditUser(ctx context.Context, db execer, user string) error {
+	if _, err := db.ExecContext(ctx, `SELECT set_config('app.current_user', $1, true)`, user); err != nil {
+		return fmt.Errorf("failed to set audit user: %w", err)
+	}
+	return nil
+}
+
+// auditUser is the acting user of a request-driven write: the identity on ctx, else the system user.
+func auditUser(ctx context.Context) string {
+	return audituser.FromContext(ctx, SystemUser)
+}
+
 // Create stores a new qualification session and returns its ID
 func (r *sessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	if _, err := insertSession(ctx, r.db, session, false); err != nil {
+	err := inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
+		_, err := insertSession(ctx, tx, session, false)
+		return err
+	})
+	if err != nil {
 		return "", err
 	}
 	return session.ID, nil
@@ -57,31 +100,21 @@ func (r *sessionRepository) Create(ctx context.Context, session *domain.Qualific
 // event, so the call succeeds without writing a duplicate. A session ID that
 // exists with a different customer or address is domain.ErrSessionConflict.
 func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if session != nil {
-		inserted, err := insertSession(ctx, tx, session, true)
-		if err != nil {
-			return err
+	return inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
+		if session != nil {
+			inserted, err := insertSession(ctx, tx, session, true)
+			if err != nil {
+				return err
+			}
+			if !inserted {
+				// Redelivery: a previous attempt already committed this session together
+				// with its outbox event (only the ack was lost). Nothing left to write,
+				// provided it really is the same request.
+				return verifySameRequest(ctx, tx, session)
+			}
 		}
-		if !inserted {
-			// Redelivery: a previous attempt already committed this session together
-			// with its outbox event (only the ack was lost). Nothing left to write,
-			// provided it really is the same request.
-			return verifySameRequest(ctx, tx, session)
-		}
-	}
-	if err := insertOutboxEvent(ctx, tx, event); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-	return nil
+		return insertOutboxEvent(ctx, tx, event)
+	})
 }
 
 // verifySameRequest checks that the stored session for session.ID was created
@@ -248,46 +281,45 @@ func (r *sessionRepository) Update(ctx context.Context, session *domain.Qualific
 		WHERE id = $1
 	`
 
-	result, err := r.db.ExecContext(ctx, query,
-		session.ID,
-		nullableCustomerID(session.CustomerID),
-		addressJSON,
-		offersJSON,
-		session.Status,
-		session.ExpiresAt,
-	)
+	return inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, query,
+			session.ID,
+			nullableCustomerID(session.CustomerID),
+			addressJSON,
+			offersJSON,
+			session.Status,
+			session.ExpiresAt,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to update session: %w", err)
+		}
 
-	if err != nil {
-		return fmt.Errorf("failed to update session: %w", err)
-	}
-
-	// lib/pq's RowsAffected never returns an error.
-	rowsAffected, _ := result.RowsAffected()
-
-	if rowsAffected == 0 {
-		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, session.ID)
-	}
-
-	return nil
+		// lib/pq's RowsAffected never returns an error.
+		rowsAffected, _ := result.RowsAffected()
+		if rowsAffected == 0 {
+			return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, session.ID)
+		}
+		return nil
+	})
 }
 
 // Delete removes a qualification session
 func (r *sessionRepository) Delete(ctx context.Context, sessionID string) error {
 	query := `DELETE FROM qualification_sessions WHERE id = $1`
 
-	result, err := r.db.ExecContext(ctx, query, sessionID)
-	if err != nil {
-		return fmt.Errorf("failed to delete session: %w", err)
-	}
+	return inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, query, sessionID)
+		if err != nil {
+			return fmt.Errorf("failed to delete session: %w", err)
+		}
 
-	// lib/pq's RowsAffected never returns an error.
-	rowsAffected, _ := result.RowsAffected()
-
-	if rowsAffected == 0 {
-		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
-	}
-
-	return nil
+		// lib/pq's RowsAffected never returns an error.
+		rowsAffected, _ := result.RowsAffected()
+		if rowsAffected == 0 {
+			return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
+		}
+		return nil
+	})
 }
 
 // FindExpired returns all sessions that have expired

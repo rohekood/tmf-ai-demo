@@ -65,6 +65,10 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
 	err := w.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
+		// The relay acts for the service, not for the users whose events it publishes.
+		if err := repository.SetAuditUser(tx, repository.SystemUser); err != nil {
+			return err
+		}
 		var events []repository.OutboxEventModel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ?", repository.StatusPending).

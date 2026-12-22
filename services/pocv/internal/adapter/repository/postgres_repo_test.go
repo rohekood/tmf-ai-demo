@@ -7,12 +7,11 @@ import (
 
 	"tmf/services/pocv/internal/core/domain"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func setupTestDB(t *testing.T) *gorm.DB {
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	db, err := openSQLite("file::memory:?cache=shared")
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
@@ -354,7 +353,7 @@ func TestSagaRepository_Aliases(t *testing.T) {
 // tests that break the schema on purpose.
 func setupPrivateTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := openSQLite("file:" + t.Name() + "?mode=memory&cache=shared")
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
