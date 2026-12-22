@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from dev-local-token-issuer-ui-login-followups review",
   "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups (PR #436, https://github.com/rohekood/tmf-ai-demo/pull/436).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff/internal/devissuer, scripts/",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "TestCORS_VaryOriginOnEveryResponse only probes GET /healthz (200) and OPTIONS; add error responses (404 unknown path, 405 wrong method, 400 from POST /token) so the 'every response' claim is pinned for mux-generated errors too. cors() wraps the whole mux so the code is correct today.",
-      "done": false
+      "done": true
     },
     {
       "step": "go test/vet/golangci-lint in workspace mode leave go.work.sum modified (about 578 lines added) in the worktree; scripts/check-modules-standalone.sh itself is clean. Make the worktree-dirtying visible or ignored so it is not committed by accident.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:19:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Chose option (a): commit a refreshed go.work.sum (391 -> 970 lines). Explicit one-off exception to the 'never commit go.work.sum' rule.",
+      "rationale": "Cause: the committed go.work.sum was last touched in #206 and is stale; modules have since gained dependencies, so go test/vet/lint in workspace mode append ~578 go.mod/go.sum hashes (the first test run added 578, a full vet+lint+test run reached 970 lines). Stability evidence: after committing the 970-line result, a second full run (vet, golangci-lint, build, test in all 9 modules, BFF go test -race, check-modules-standalone.sh) left go.work.sum byte-identical (same md5) and git status clean. Rejected (b), a doc/script warning: it leaves every run dirty and relies on people remembering."
     }
   ]
 }

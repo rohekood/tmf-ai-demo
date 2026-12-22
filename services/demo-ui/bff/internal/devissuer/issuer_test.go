@@ -243,6 +243,30 @@ func TestCORS_VaryOriginOnEveryResponse(t *testing.T) {
 			}
 		}
 	}
+	// Mux-generated and handler errors must carry Vary too: cors() wraps the whole mux.
+	for _, c := range []struct {
+		name, method, path, body string
+		status                   int
+	}{
+		{"404 unknown path", http.MethodGet, "/nope", "", http.StatusNotFound},
+		{"405 wrong method", http.MethodDelete, "/token", "", http.StatusMethodNotAllowed},
+		{"400 bad token request", http.MethodPost, "/token", "not json", http.StatusBadRequest},
+	} {
+		for _, origin := range []string{"", "http://localhost:5173", "http://evil.example"} {
+			r := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+			rr := httptest.NewRecorder()
+			with.Handler().ServeHTTP(rr, r)
+			if rr.Code != c.status {
+				t.Errorf("%s origin %q: status = %d, want %d", c.name, origin, rr.Code, c.status)
+			}
+			if got := rr.Header().Values("Vary"); len(got) != 1 || got[0] != "Origin" {
+				t.Errorf("%s origin %q: Vary = %v, want [Origin]", c.name, origin, got)
+			}
+		}
+	}
 	rr := httptest.NewRecorder()
 	without.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if got := rr.Header().Values("Vary"); len(got) != 0 {
