@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/411).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "OrderStatusPage refetches on ANY event of the user's /ws/events stream (events[0] changes); filter to the page's sagaId (or throttle) to avoid refetch storms for users with several orders in flight.",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: add Binding objects q.bff.events <- ex.domain.order and ex.domain.market (routing key evt.#), mirroring scripts/rabbitmq/definitions.json; until then production /ws/events receives no saga or qualification events.",
+      "done": false
+    },
+    {
+      "step": "Narrow the q.bff.events bindings from evt.# to the events a user can act on (evt.order.saga.#, evt.qual.#): the BFF now receives every evt.# of ex.domain.order and ex.domain.market and silently drops those without X-User-ID (no broadcast, no nack, but wasted deliveries and a log line per message).",
+      "done": false
+    },
+    {
+      "step": "Compose smoke of the full chain (BFF with local token issuer, order placed, status page open, live /ws/events message) was not run in the round-2 review; automate it (or add a BFF-level test against a real broker with definitions.json) so the q.bff.events -> hub hop is exercised, not only the guard test and e2e up to the broker.",
+      "done": false
+    },
+    {
+      "step": "Sagas started before migration 000007 have user_id '' and emit no X-User-ID; document this (or backfill from a cart/order owner) so in-flight orders at deploy time are known to fall back to polling.",
+      "done": false
+    }
+  ]
+}

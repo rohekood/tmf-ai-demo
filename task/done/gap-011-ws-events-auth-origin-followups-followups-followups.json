@@ -1,0 +1,86 @@
+{
+  "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/407).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "End-to-end X-User-ID propagation is incomplete: the outbox-based producers drop it. pocv OutboxPublisher.saveEvent stores only 'user' and Authorization headers (not ContextKeyUserID), and qualification's outbox publishContext replays only correlation-id and 'user'; the consumer (pkg/rabbitmq/consumer.go invoke) puts X-User-ID under ContextKeyUserID but does not extract the 'user' header, so evt.order.*, evt.qual.checked etc. reach the BFF without X-User-ID and /ws/events routes nothing for them. Persist and replay X-User-ID (ContextKeyUserID) in the pocv, qualification, customer-management and party-management outbox paths and add an end-to-end test that an order event reaches the submitting user's /ws/events connection.",
+      "done": true
+    },
+    {
+      "step": "No UI page consumes /ws/events: useEventsWebSocket (services/demo-ui/ui/src/features/events) is defined but never imported, and the order status page polls via refetchInterval. Either wire the hook into the status/qualification pages once producers carry X-User-ID, or remove the dead hook; also decide the live-update story for anonymous (cookie-session) users, who have no JWT sub and so cannot open /ws/events.",
+      "done": true
+    },
+    {
+      "step": "Hub queue overflow drops the connection with a bare conn.Close() (no WebSocket close frame), so the browser sees an abnormal 1006 closure instead of a policy/try-again-later close; send a close frame (WriteControl, 1013 or 1008) before closing. Also add a goroutine-leak test for the writer (verified manually in review: 20 register/unregister cycles leave the goroutine count unchanged).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "X-User-ID propagation reuses the existing outbox headers JSON column (no migration): pocv saveEvent persists ContextKeyUserID as X-User-ID (its worker already replays every stored header under rabbitmq.Key, which the publisher injects); qualification outboxHeaders persists it and publishContext replays it as ContextKeyUserID. pkg is unchanged.",
+      "rationale": "A new column was rejected: both outboxes already store a JSON headers map. Changing pkg consumer to also read the 'user' header was rejected: it already extracts X-User-ID, and the fix belongs in the producers. customer-management and party-management outbox paths are out of scope (another worker / PR #408)."
+    },
+    {
+      "timestamp": "2026-12-22T00:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Wired useEventsWebSocket into OrderStatusPage: any live event triggers a refetch of the saga status; refetchInterval polling stays as fallback.",
+      "rationale": "Removing the hook was rejected: it is small and gives instant updates. Event payloads are not parsed (refetch is idempotent and authoritative), so no new event contract. Anonymous cookie-session users have no JWT so the hook never connects and polling is their only mechanism; also covers WS failure. Smoke: live update in ~40ms vs ~1.3s polling-only."
+    },
+    {
+      "timestamp": "2026-12-22T00:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Overflow drop sends a 1013 (try again later) close frame via WriteControl in a goroutine bounded by a 1s deadline, then closes.",
+      "rationale": "1013 fits a slow consumer that may reconnect (1008 is for policy violations). Done off the consumer goroutine because WriteControl waits for an in-progress write on a stalled client; the goroutine always ends (frame or timeout, then Close). Leak test counts hub goroutines against a baseline."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The originating user is stored on the saga in a new saga_instances.user_id column (migration 000007, TEXT NOT NULL DEFAULT ''), set from ContextKeyUserID in StartSaga. Every outbox event the saga writes (commands and status events) gets Headers {\"X-User-ID\": <saga.UserID>}; reply-triggered steps use the stored user since provider replies carry none. toDAOOutbox now persists Headers; the worker already replays stored headers. SagaInstance.UserID is json:\"-\" so the saga RPC reply contract is unchanged.",
+      "rationale": "A column rejected alternatives: putting the user in the saga Payload JSON (mixes cart data with identity, and the payload is forwarded to Order Management), or having providers echo X-User-ID (needs changes in every provider and mock). TEXT because an Auth0 sub is not a uuid. Idempotent ADD COLUMN IF NOT EXISTS like the other migrations; sagas started before it have '' and simply get no header."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga publishes evt.order.saga.status.changed (pkg/rabbitmq.EvtOrderSagaStatusChanged) through the same outbox on every transition (start, inventory reserved/failed, payment authorized/declined, inventory released, order created), payload {sagaId, cartId, status, currentStep, orderId (once completed)}, header X-User-ID. Idempotent no-op branches emit nothing.",
+      "rationale": "No saga status event existed and pocv's evt.order.created/completed/failed were dead. A new name under evt.order.* was chosen over reviving evt.order.created/completed/failed (those are per-outcome and have no step/saga semantics). The UI ignores the payload and refetches, so the contract is minimal but includes sagaId so a later filter by the page's saga (follow-up) works."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Added bindings of q.bff.events to ex.domain.order and ex.domain.market (evt.#) in scripts/rabbitmq/definitions.json, with a guard test in pkg/rabbitmq. The production Flux Binding objects live in tmf-gitops and are NOT changed here.",
+      "rationale": "The BFF event consumer is created on exchange catalog_events and q.bff.events was bound to it only, so no saga or qualification event could reach /ws/events at all. The queue-level binding was chosen over exchange-to-exchange bindings (one hop, same effect, matches the existing style). A tmf-gitops follow-up is needed for production."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the dead OutboxPublisher (adapter/publisher), its test and the unused ports.EventPublisher interface. repository.NewOutboxEvent and the domain Order*Event types are left in place.",
+      "rationale": "Nothing constructed OutboxPublisher; keeping it was the source of the misdirected fix. NewOutboxEvent has its own test and the domain types carry no statements; removing them is unrelated cleanup."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups",
+    "pr_number": 411,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/411",
+    "pushed_at": "2026-12-22T00:48:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:13:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/411",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at 3c3b02f. go test -race 100% for pocv, qualification, pkg, bff; e2e TestE2ESuite pass (asserts X-User-ID and sagaId incl. COMPLETED); gofmt, vet, golangci-lint on all modules, check-modules-standalone, UI coverage 100%, lint, lint:classes, build pass. BFF hub routes only on X-User-ID/user (never correlation id); user-less events are ack'd and dropped, no broadcast. Consumer unmatched/unknown payloads are not parsed (no nack). Migration 000007 is next after 000006, ADD/DROP IF EXISTS, round-trip tested, default '' safe. Status events are written in the same repo Create/Update transaction as the saga row. Compose smoke not run (needs full image build plus token issuer); relied on e2e and earlier .smoke screenshots. Non-blocking findings filed on the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:20:53Z",
+    "verdict": "merge",
+    "notes": "Trial-merged a6ddd70 with origin/main 5b407fa (clean). go test -race -count=1 -p 2 -cover 100% for pocv, qualification, pkg, BFF; e2e TestE2ESuite 7/7 pass; gofmt empty; check-modules-standalone ok; UI coverage-gate 100% and yarn build ok; board validator clean. Diff has no go.work.sum and no humanMergePaths (definitions.json is not one). Read the full diff: user_id migration 000007, X-User-ID on every saga outbox event, status event in same repo transaction, qualification replay, hub 1013 close, page refetch. q.pocv.saga '#': pocv subscribes '#' to HandleSagaEvent, which returns nil for unknown routing keys, so the status event is acked with no side effect; cost is one '[DEBUG] Message received' slog line per event (noise only, no state change). Production: without the gitops bindings no events reach the BFF, polling (refetchInterval 3s) is intact and the hook never connects for anonymous users, so degrades to polling; outbox publish is not mandatory and q.pocv.saga already binds '#', so no unroutable failures. Follow-ups (gitops bindings, narrowing, compose smoke, pre-000007 sagas, refetch filter) are filed in the followups task. Compose smoke not run by me; e2e covers the chain to the broker."
+  }
+}

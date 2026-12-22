@@ -462,3 +462,41 @@ func TestSagaRepository_OrderID_RoundTrip(t *testing.T) {
 		t.Fatalf("after completion: saga = %+v, err = %v, want order id %s", got, err, orderID)
 	}
 }
+
+// TestSagaRepository_UserAndHeadersRoundTrip proves, against the migrated
+// schema, that the saga's originating user and its outbox event headers are
+// stored and read back, including by the model the outbox worker relays from.
+func TestSagaRepository_UserAndHeadersRoundTrip(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	sagaID, evtID := uuid.NewString(), uuid.NewString()
+	saga := &domain.SagaInstance{ID: sagaID, CartID: uuid.NewString(), UserID: "auth0|rt", CurrentStep: domain.StepInventory,
+		Status: domain.SagaStatusInProgress, Payload: []byte(`{}`), History: []byte(`[]`), CreatedAt: now, UpdatedAt: now}
+	events := []domain.OutboxEvent{{ID: evtID, Topic: "t", Payload: []byte(`{}`), Headers: []byte(`{"X-User-ID":"auth0|rt"}`), Status: "PENDING", CreatedAt: now}}
+	if err := repo.Create(ctx, saga, events); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Get(ctx, sagaID)
+	if err != nil || got == nil || got.UserID != "auth0|rt" {
+		t.Fatalf("Get = %+v, %v; want the saga user", got, err)
+	}
+	got.CurrentStep = domain.StepPayment
+	if err := repo.Update(ctx, got, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := repo.Get(ctx, sagaID); again == nil || again.UserID != "auth0|rt" {
+		t.Errorf("Update must keep the user, got %+v", again)
+	}
+	var model OutboxEventModel
+	if err := db.First(&model, "id = ?", evtID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if string(model.Headers) != `{"X-User-ID": "auth0|rt"}` && string(model.Headers) != `{"X-User-ID":"auth0|rt"}` {
+		t.Errorf("worker model headers = %q", model.Headers)
+	}
+}

@@ -14,6 +14,9 @@ import (
 // writeTimeout bounds one event write to a client.
 const writeTimeout = 10 * time.Second
 
+// closeWriteTimeout bounds writing the close frame to a client being dropped.
+const closeWriteTimeout = time.Second
+
 // sendQueueSize bounds the events buffered for one connection. A client that
 // falls this far behind is dropped rather than allowed to hold memory or
 // slow the consumer.
@@ -90,6 +93,23 @@ func (h *Hub) writeLoop(id string, c *client) {
 func (h *Hub) drop(id string, c *client) {
 	h.Unregister(id, c.conn)
 	_ = c.conn.Close()
+}
+
+// dropOverflow drops a client whose queue is full. It first sends a close frame
+// (1013, try again later) so the browser sees a clean close instead of an
+// abnormal 1006. WriteControl is safe to call concurrently with the writer but
+// waits for a write in progress, which on a stalled client lasts until its
+// write deadline; so it runs in its own goroutine, bounded by closeWriteTimeout,
+// and never delays the consumer. The goroutine always ends: the frame is sent or
+// times out, then the connection is closed.
+func (h *Hub) dropOverflow(id string, c *client) {
+	h.Unregister(id, c.conn)
+	go func() {
+		_ = c.conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "send queue full"),
+			time.Now().Add(closeWriteTimeout))
+		_ = c.conn.Close()
+	}()
 }
 
 // Unregister removes one connection of the routing id and stops its writer.
@@ -170,7 +190,7 @@ func (h *Hub) HandleEvent(ctx context.Context, payload []byte) error {
 		case t.c.send <- payload:
 		default:
 			log.Printf("WS send queue of %s is full, dropping connection", t.id)
-			h.drop(t.id, t.c)
+			h.dropOverflow(t.id, t.c)
 		}
 	}
 	return nil

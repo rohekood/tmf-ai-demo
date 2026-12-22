@@ -490,6 +490,22 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.bff.events",
+      "destination_type": "queue",
+      "routing_key": "evt.#",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.market",
+      "vhost": "/",
+      "destination": "q.bff.events",
+      "destination_type": "queue",
+      "routing_key": "evt.#",
+      "arguments": {}
+    },
+    {
       "source": "tmf.dlx",
       "vhost": "/",
       "destination": "customer.dlq",

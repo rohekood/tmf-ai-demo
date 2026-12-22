@@ -2,9 +2,11 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -501,4 +503,61 @@ func TestHub_RegisterSameConnectionTwiceIsANoOp(t *testing.T) {
 	// Unregister stops the writer: later events are not delivered.
 	h.Unregister("sub-1", srv)
 	_ = h.HandleEvent(ctx, []byte("late"))
+}
+
+// An overflowing connection receives a 1013 (try again later) close frame, so the
+// browser sees a clean close rather than an abnormal 1006.
+func TestHub_OverflowSendsCloseFrame(t *testing.T) {
+	h := NewHub()
+	srv, cli := wsPair(t)
+	h.Register("sub-1", srv)
+	h.mu.RLock()
+	c := h.clients["sub-1"][srv]
+	h.mu.RUnlock()
+
+	h.dropOverflow("sub-1", c)
+	if h.registered("sub-1", srv) {
+		t.Fatal("the connection must be unregistered")
+	}
+	_ = cli.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, _, err := cli.ReadMessage()
+	var ce *websocket.CloseError
+	if !errors.As(err, &ce) || ce.Code != websocket.CloseTryAgainLater {
+		t.Fatalf("want close 1013, got %v", err)
+	}
+}
+
+// hubGoroutines counts the goroutines currently running hub code (the writer
+// loops and the overflow close goroutines).
+func hubGoroutines() int {
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	n := 0
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(g, "events.(*Hub).writeLoop") || strings.Contains(g, "events.(*Hub).dropOverflow") {
+			n++
+		}
+	}
+	return n
+}
+
+// Registering, unregistering and overflowing connections must not leak the writer
+// or the close goroutines.
+func TestHub_NoGoroutineLeakOnRegisterUnregisterAndOverflow(t *testing.T) {
+	// Other tests may leave hub goroutines of their own running: compare against a baseline.
+	baseline := hubGoroutines()
+	h := NewHub()
+	for i := 0; i < 20; i++ {
+		srv, _ := wsPair(t)
+		h.Register("sub-1", srv)
+		if i%2 == 0 {
+			h.Unregister("sub-1", srv)
+			continue
+		}
+		h.mu.RLock()
+		c := h.clients["sub-1"][srv]
+		h.mu.RUnlock()
+		h.dropOverflow("sub-1", c)
+	}
+	waitUntil(t, func() bool { return hubGoroutines() <= baseline })
 }

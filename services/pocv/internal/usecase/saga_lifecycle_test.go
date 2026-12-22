@@ -9,6 +9,7 @@ import (
 	"tmf/pkg/rabbitmq"
 
 	"tmf/services/pocv/internal/core/domain"
+	"tmf/services/pocv/internal/core/ports"
 )
 
 type mockSagaRepository struct {
@@ -195,7 +196,7 @@ func TestHandleInventoryReserved(t *testing.T) {
 					if saga.CurrentStep != domain.StepPayment {
 						return errors.New("wrong step")
 					}
-					if len(events) != 1 {
+					if len(events) != 2 {
 						return errors.New("missing event")
 					}
 					return nil
@@ -423,8 +424,8 @@ func TestHandleInventoryReleased(t *testing.T) {
 			if (updated != nil) != tt.wantUpdate {
 				t.Fatalf("update called = %v, want %v", updated != nil, tt.wantUpdate)
 			}
-			if tt.wantUpdate && (updated.Status != tt.wantStatus || len(events) != 0) {
-				t.Errorf("status = %s events = %d, want %s and no events", updated.Status, len(events), tt.wantStatus)
+			if tt.wantUpdate && (updated.Status != tt.wantStatus || len(events) != 1 || events[0].Topic != rabbitmq.EvtOrderSagaStatusChanged) {
+				t.Errorf("status = %s events = %d, want %s and one status event", updated.Status, len(events), tt.wantStatus)
 			}
 		})
 	}
@@ -776,8 +777,8 @@ func TestDeclinedPaymentSagaEndsFailedAfterRelease(t *testing.T) {
 	if stored.Status != domain.SagaStatusCompensating {
 		t.Fatalf("after decline status = %s, want COMPENSATING", stored.Status)
 	}
-	if len(queued) != 1 || queued[0].Topic != rabbitmq.CmdInventoryResourceRelease {
-		t.Fatalf("queued = %+v, want one release command", queued)
+	if len(queued) != 2 || queued[0].Topic != rabbitmq.CmdInventoryResourceRelease || queued[1].Topic != rabbitmq.EvtOrderSagaStatusChanged {
+		t.Fatalf("queued = %+v, want the release command and a status event", queued)
 	}
 
 	if err := uc.HandleInventoryReleased(ctx, "saga-1"); err != nil {
@@ -868,8 +869,8 @@ func TestHandlePaymentAuthorized_OrderCommandCarriesSagaID(t *testing.T) {
 			if err := NewSagaUseCase(repo, nil).HandlePaymentAuthorized(context.Background(), "saga-9"); err != nil {
 				t.Fatal(err)
 			}
-			if len(events) != 1 {
-				t.Fatalf("events = %d, want 1", len(events))
+			if len(events) != 2 || events[1].Topic != rabbitmq.EvtOrderSagaStatusChanged {
+				t.Fatalf("events = %d, want the order command and a status event", len(events))
 			}
 			var cmd map[string]any
 			if err := json.Unmarshal(events[0].Payload, &cmd); err != nil {
@@ -880,6 +881,142 @@ func TestHandlePaymentAuthorized_OrderCommandCarriesSagaID(t *testing.T) {
 			}
 			if name == "cart payload" && cmd["cartId"] != "c1" {
 				t.Errorf("cart fields must be kept, got %s", events[0].Payload)
+			}
+		})
+	}
+}
+
+// userHeader decodes the X-User-ID an outbox event is stored with ("" if none).
+func userHeader(t *testing.T, e domain.OutboxEvent) string {
+	t.Helper()
+	if len(e.Headers) == 0 {
+		return ""
+	}
+	var h map[string]string
+	if err := json.Unmarshal(e.Headers, &h); err != nil {
+		t.Fatalf("headers %q: %v", e.Headers, err)
+	}
+	return h[rabbitmq.HeaderUserID]
+}
+
+// A saga started on behalf of a user stores that user and stamps X-User-ID on
+// the command and on the status event it writes to the outbox.
+func TestStartSaga_StampsOriginatingUser(t *testing.T) {
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|alice")
+	var saga *domain.SagaInstance
+	var events []domain.OutboxEvent
+	repo := &mockSagaRepository{create: func(_ context.Context, s *domain.SagaInstance, e []domain.OutboxEvent) error {
+		saga, events = s, e
+		return nil
+	}}
+	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
+	if err := NewSagaUseCase(repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
+		t.Fatal(err)
+	}
+	if saga.UserID != "auth0|alice" {
+		t.Errorf("saga user = %q, want auth0|alice", saga.UserID)
+	}
+	if len(events) != 2 || events[0].Topic != rabbitmq.CmdInventoryResourceReserve || events[1].Topic != rabbitmq.EvtOrderSagaStatusChanged {
+		t.Fatalf("events = %+v, want reserve command and status event", events)
+	}
+	for _, e := range events {
+		if got := userHeader(t, e); got != "auth0|alice" {
+			t.Errorf("%s X-User-ID = %q, want auth0|alice", e.Topic, got)
+		}
+	}
+	var st map[string]any
+	if err := json.Unmarshal(events[1].Payload, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st["sagaId"] != "saga-1" || st["status"] != "IN_PROGRESS" || st["currentStep"] != "INVENTORY" {
+		t.Errorf("status payload = %s", events[1].Payload)
+	}
+}
+
+// Without a user (a command that carried none) nothing is stamped.
+func TestStartSaga_NoUserNoHeaders(t *testing.T) {
+	var events []domain.OutboxEvent
+	repo := &mockSagaRepository{create: func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error {
+		events = e
+		return nil
+	}}
+	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
+	if err := NewSagaUseCase(repo, cart).StartSaga(context.Background(), "cart-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if len(e.Headers) != 0 {
+			t.Errorf("%s headers = %s, want none", e.Topic, e.Headers)
+		}
+	}
+}
+
+// A reply-triggered step has no user in its context (providers do not echo
+// one); the events it writes carry the user stored on the saga.
+func TestReplySteps_StampSagaUser(t *testing.T) {
+	steps := map[string]struct {
+		saga *domain.SagaInstance
+		run  func(ports.SagaUseCase) error
+		want []string // topics
+		stat string
+	}{
+		"inventory reserved": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepInventory, Payload: []byte(`{}`)},
+			func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(context.Background(), "s") },
+			[]string{rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.EvtOrderSagaStatusChanged}, "IN_PROGRESS"},
+		"payment authorized": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepPayment, Payload: []byte(`{}`)},
+			func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(context.Background(), "s") },
+			[]string{rabbitmq.CmdOrderManagementCreate, rabbitmq.EvtOrderSagaStatusChanged}, "IN_PROGRESS"},
+		"payment declined": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepPayment, Payload: []byte(`{}`)},
+			func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(context.Background(), "s") },
+			[]string{rabbitmq.CmdInventoryResourceRelease, rabbitmq.EvtOrderSagaStatusChanged}, "COMPENSATING"},
+		"inventory failed": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepInventory},
+			func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(context.Background(), "s") },
+			[]string{rabbitmq.EvtOrderSagaStatusChanged}, "FAILED"},
+		"inventory released": {&domain.SagaInstance{ID: "s", Status: domain.SagaStatusCompensating},
+			func(u ports.SagaUseCase) error { return u.HandleInventoryReleased(context.Background(), "s") },
+			[]string{rabbitmq.EvtOrderSagaStatusChanged}, "FAILED"},
+		"order created": {&domain.SagaInstance{ID: "s", CurrentStep: domain.StepOrderCreation},
+			func(u ports.SagaUseCase) error { return u.HandleOrderCreated(context.Background(), "s", "order-7") },
+			[]string{rabbitmq.EvtOrderSagaStatusChanged}, "COMPLETED"},
+	}
+	for name, tc := range steps {
+		t.Run(name, func(t *testing.T) {
+			tc.saga.UserID = "auth0|bob"
+			var events []domain.OutboxEvent
+			repo := &mockSagaRepository{
+				get:    func(context.Context, string) (*domain.SagaInstance, error) { return tc.saga, nil },
+				update: func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error { events = e; return nil },
+			}
+			if tc.saga.Status == "" {
+				tc.saga.Status = domain.SagaStatusInProgress
+				if name == "inventory released" {
+					tc.saga.Status = domain.SagaStatusCompensating
+				}
+			}
+			if err := tc.run(NewSagaUseCase(repo, nil)); err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != len(tc.want) {
+				t.Fatalf("events = %+v, want topics %v", events, tc.want)
+			}
+			for i, e := range events {
+				if e.Topic != tc.want[i] {
+					t.Errorf("event %d topic = %s, want %s", i, e.Topic, tc.want[i])
+				}
+				if got := userHeader(t, e); got != "auth0|bob" {
+					t.Errorf("%s X-User-ID = %q, want the saga's auth0|bob", e.Topic, got)
+				}
+			}
+			last := events[len(events)-1]
+			var st map[string]any
+			if err := json.Unmarshal(last.Payload, &st); err != nil {
+				t.Fatal(err)
+			}
+			if st["sagaId"] != "s" || st["status"] != tc.stat {
+				t.Errorf("status payload = %s, want status %s", last.Payload, tc.stat)
+			}
+			if name == "order created" && st["orderId"] != "order-7" {
+				t.Errorf("status payload = %s, want orderId order-7", last.Payload)
 			}
 		})
 	}

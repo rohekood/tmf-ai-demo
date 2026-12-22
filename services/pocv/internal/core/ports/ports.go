@@ -11,13 +11,6 @@ type OrderRepository interface {
 	UpdateStatus(ctx context.Context, id string, status string) error
 }
 
-type EventPublisher interface {
-	PublishOrderCreated(ctx context.Context, evt domain.OrderCreatedEvent) error
-	PublishReserveInventory(ctx context.Context, cmd domain.ReserveInventoryCommand) error
-	PublishOrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
-	PublishOrderFailed(ctx context.Context, evt domain.OrderFailedEvent) error
-}
-
 type OrderUseCase interface {
 	SubmitOrder(ctx context.Context, cmd domain.SubmitOrderCommand) (*domain.Order, error)
 	HandleInventoryReserved(ctx context.Context, orderID string) error

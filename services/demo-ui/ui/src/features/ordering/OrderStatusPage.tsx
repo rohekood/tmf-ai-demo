@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useSagaStatus } from './api';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
+import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
 
@@ -10,7 +11,16 @@ export default function OrderStatusPage() {
     const { sagaId } = useParams<{ sagaId: string }>();
     const navigate = useNavigate();
 
-    const { data: statusData, isLoading, error, failureReason } = useSagaStatus(sagaId);
+    const { data: statusData, isLoading, error, failureReason, refetch } = useSagaStatus(sagaId);
+
+    // Live updates for logged-in users: any event on the user's /ws/events stream refetches
+    // the saga status at once. Polling (useSagaStatus) stays on as the fallback, and is the only
+    // mechanism for anonymous users, for whom the hook never connects.
+    const { events } = useEventsWebSocket();
+    const latestEvent = events[0];
+    useEffect(() => {
+        if (latestEvent) void refetch();
+    }, [latestEvent, refetch]);
 
     useEffect(() => {
         if (statusData?.status === 'COMPLETED' && statusData.orderId) {

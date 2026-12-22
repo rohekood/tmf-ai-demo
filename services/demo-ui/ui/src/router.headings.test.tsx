@@ -35,7 +35,8 @@ vi.mock('./features/provisioning/useProvisioning', () => ({
     useProvisioning: () => ({ isLoading: false, isError: false, status: 'ready', customerId: 'c1' }),
 }))
 vi.mock('./features/ordering/CartBadge', () => ({ CartBadge: () => null }))
-vi.mock('./features/debug/useDebugWebSocket', () => ({
+vi.mock('./features/debug/useDebugWebSocket', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./features/debug/useDebugWebSocket')>()),
     useDebugWebSocket: () => ({
         messages: [], isConnected: false, status: 'offline', reconnectAttempt: 0,
         clearMessages: vi.fn(), reconnect: vi.fn(),

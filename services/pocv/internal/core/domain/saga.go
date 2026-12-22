@@ -42,7 +42,11 @@ type SagaInstance struct {
 	// OrderID is the id of the order Order Management created for this saga,
 	// recorded from evt.order.management.created. Set only once the saga is
 	// COMPLETED; the saga query returns it so the UI can open the order.
-	OrderID     *string         `gorm:"type:uuid" json:"orderId,omitempty"`
+	OrderID *string `gorm:"type:uuid" json:"orderId,omitempty"`
+	// UserID is the user (X-User-ID) that started the saga. Provider replies
+	// carry no user, so every later command and status event of the saga is
+	// stamped with this one. Empty for sagas started without a user.
+	UserID      string          `gorm:"type:text;not null;default:''" json:"-"`
 	CurrentStep SagaStep        `gorm:"not null" json:"currentStep"`
 	Status      SagaStatus      `gorm:"not null" json:"status"`
 	Payload     json.RawMessage `gorm:"type:jsonb" json:"payload"`

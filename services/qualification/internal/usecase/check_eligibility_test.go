@@ -403,6 +403,10 @@ func TestOutboxHeaders(t *testing.T) {
 	assert.NotContains(t, got, "Authorization")
 
 	assert.JSONEq(t, `{}`, string(outboxHeaders(context.Background(), "")))
+
+	// X-User-ID (ContextKeyUserID) is persisted so the relayed event reaches the user's /ws/events.
+	uctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "u-42")
+	assert.JSONEq(t, `{"X-Correlation-ID":"corr-2","X-User-ID":"u-42"}`, string(outboxHeaders(uctx, "corr-2")))
 }
 
 type mockCatPricingErr struct {

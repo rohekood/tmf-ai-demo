@@ -7,14 +7,16 @@ import (
 
 // DAO Definitions
 type SagaTable struct {
-	ID          string  `gorm:"primaryKey;type:uuid"`
-	CartID      string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED'"`
-	CustomerID  *string `gorm:"type:uuid"` // Pointer for NULL support
-	OrderID     *string `gorm:"type:uuid"` // Set when Order Management created the order
-	CurrentStep string  `gorm:"not null"`
-	Status      string  `gorm:"not null"`
-	Payload     []byte  `gorm:"type:jsonb"`
-	History     []byte  `gorm:"type:jsonb"`
+	ID         string  `gorm:"primaryKey;type:uuid"`
+	CartID     string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED'"`
+	CustomerID *string `gorm:"type:uuid"` // Pointer for NULL support
+	OrderID    *string `gorm:"type:uuid"` // Set when Order Management created the order
+	// UserID is the user (X-User-ID) that started the saga; '' when unknown.
+	UserID      string `gorm:"type:text;not null;default:''"`
+	CurrentStep string `gorm:"not null"`
+	Status      string `gorm:"not null"`
+	Payload     []byte `gorm:"type:jsonb"`
+	History     []byte `gorm:"type:jsonb"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -54,6 +56,7 @@ func toDomainSaga(t *SagaTable) *domain.SagaInstance {
 		ID:          t.ID,
 		CartID:      t.CartID,
 		CustomerID:  t.CustomerID,
+		UserID:      t.UserID,
 		OrderID:     t.OrderID,
 		CurrentStep: domain.SagaStep(t.CurrentStep),
 		Status:      domain.SagaStatus(t.Status),
@@ -69,6 +72,7 @@ func toDAOSaga(d *domain.SagaInstance) *SagaTable {
 		ID:          d.ID,
 		CartID:      d.CartID,
 		CustomerID:  d.CustomerID,
+		UserID:      d.UserID,
 		OrderID:     d.OrderID,
 		CurrentStep: string(d.CurrentStep),
 		Status:      string(d.Status),
@@ -86,6 +90,7 @@ func toDAOOutbox(events []domain.OutboxEvent) []OutboxTable {
 			ID:        e.ID,
 			Topic:     e.Topic,
 			Payload:   e.Payload,
+			Headers:   e.Headers,
 			Status:    e.Status,
 			CreatedAt: e.CreatedAt,
 		}
