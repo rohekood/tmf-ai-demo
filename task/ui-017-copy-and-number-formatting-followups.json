@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T18:21:40Z",
@@ -63,5 +63,11 @@
       "decision": "Measured visible changes vs main c5dc670c (scratch worktree, getBoundingClientRect on the leaf elements, 1280 and 390 scenarios, removed afterwards). Money text / width x height: cart and cart-narrow line prices `49,95\\u00a0€` 68x25.5 -> `€49.95` 62.9x25.5, `29,95\\u00a0€` likewise, total `79,90\\u00a0€` 100.3x39 -> `€79.90` 93x39; checkout/-narrow lines `49,95\\u00a0€` 56x21 -> `€49.95` 51.8x21, total `79,90\\u00a0€` 68x25.5 -> `€79.90` 62.9x25.5; offering-detail/-narrow `49,95\\u00a0€ / month` 126x24 -> `€49.95 / month` 121.2x24; qualify-offers `49,95\\u00a0€` -> `€49.95` and `1234,50\\u00a0€` -> `€1,234.50`, box stays 210x45 (1280) / 276x45 (390). Dates: catalog-list `15.01.2026` 86.3x20 -> `15 Jan 2026` 90.8x20, `01.02.2026` -> `1 Feb 2026` 82.5x20; party-detail birth `10.12.1815` 75.6x21 -> `10 Dec 1815` 82.3x21; catalog/offering detail `15.01.2026` 86.3 -> `15 Jan 2026` 90.8, `15.01.2026 10:00:00` -> `15 Jan 2026 10:00:00` and `01.01.2026 - End` -> `1 Jan 2026 - End` (container width unchanged 277.7 / 276). Debug feed time `18:10:33,648` -> `18:11:48.124` shape (72x18 unchanged). All single-line, heights unchanged, no wrapping or clipping; checkFitsCards passes; page never wider than the viewport. Screenshots of cart, checkout, offering-detail, qualify-offers, confirmation, debug at both widths inspected.",
       "rationale": "Measured, not estimated: widths shrink 5-7px for money and grow 4-7px for dates; nothing changes line count or height."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups",
+    "pr_number": 490,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/490",
+    "pushed_at": "2026-12-22T18:23:19Z"
+  }
 }
