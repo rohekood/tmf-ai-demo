@@ -1,0 +1,201 @@
+// Browser smoke for demo-ui WITHOUT Auth0 credentials or a backend.
+//
+//   yarn smoke                 starts `vite` on a free port, runs the scenarios, stops it
+//   SMOKE_BASE_URL=http://localhost:5173 yarn smoke     use an already running server
+//   SMOKE_CHROMIUM_PATH=/path/to/headless_shell yarn smoke
+//
+// How it works (UI-only; it does NOT produce a token the real BFF accepts):
+//   - /config.js is answered with a stub runtime config, so Auth0 counts as configured;
+//   - the Auth0 SDK cache (localStorage, cacheLocation=localstorage) and the
+//     `auth0.<clientId>.is.authenticated` cookie are seeded before the app loads, so the
+//     route guard sees a logged-in user and getAccessTokenSilently() is a cache hit;
+//   - every /api/** request and the /ws/debug and /ws/events sockets are mocked here;
+//   - unmocked /api/** requests fail the run (a missing mock must not pass silently).
+// Screenshots go to smoke/screenshots/ (git-ignored). Exit code is non-zero on any failure,
+// console error, or unmocked request.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = join(uiDir, 'smoke', 'screenshots');
+
+const CLIENT_ID = 'smoke-client';
+const AUDIENCE = 'https://smoke.example/api';
+const DOMAIN = 'smoke.example.auth0.com';
+const SCOPE = 'openid profile email offline_access';
+
+// ---- Fixtures --------------------------------------------------------------
+const party = {
+    id: 'p-1', '@type': 'Individual', status: 'Active',
+    givenName: 'Ada', familyName: 'Lovelace', birthDate: '1815-12-10',
+    contactMediums: [{ id: 'cm-1', mediumType: 'email', preferred: true, value: 'ada@example.com' }],
+    identifications: [{ id: 'i-1', identificationType: 'Passport', identificationId: 'P123456' }],
+};
+const org = {
+    id: 'p-2', '@type': 'Organization', status: 'Active',
+    tradingName: 'Analytical Engines Ltd', isLegalEntity: true, organizationType: 'LLC',
+};
+const catalogs = [
+    { id: 'cat-1', name: 'Broadband Catalog', description: 'Fixed broadband offerings', lifecycleStatus: 'Active', lastUpdate: '2026-01-15T10:00:00Z', validFor: { startDateTime: '2026-01-01T00:00:00Z' } },
+    { id: 'cat-2', name: 'Mobile Catalog', description: 'Mobile plans', lifecycleStatus: 'In design', lastUpdate: '2026-02-01T10:00:00Z', validFor: { startDateTime: '2026-02-01T00:00:00Z' } },
+];
+const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep: 'PAYMENT' };
+
+// path (no query) -> JSON body
+const apiRoutes = {
+    '/api/me/customer': { status: 'ready', partyId: 'p-1', customer: { id: 'cust-1' } },
+    '/api/parties': [party, org],
+    '/api/parties/p-1': party,
+    '/api/parties/p-2': org,
+    '/api/catalogs': catalogs,
+    '/api/orders/saga/saga-1': saga,
+};
+
+// ---- Scenarios -------------------------------------------------------------
+// `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
+const scenarios = [
+    { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
+    { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
+    { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com' },
+    { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1' },
+    { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
+];
+
+// ---- Helpers ---------------------------------------------------------------
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const fakeJwt = (claims) => `${b64({ alg: 'none', typ: 'JWT' })}.${b64(claims)}.sig`;
+
+function authSeed() {
+    const now = Math.floor(Date.now() / 1000);
+    const user = { sub: 'auth0|smoke', name: 'Smoke Tester', email: 'smoke@example.com', email_verified: true };
+    const claims = { ...user, iss: `https://${DOMAIN}/`, aud: CLIENT_ID, iat: now, exp: now + 86400 };
+    const idToken = fakeJwt(claims);
+    const decodedToken = { claims, user, encoded: { header: b64({ alg: 'none' }), payload: b64(claims), signature: 'sig' }, header: { alg: 'none' } };
+    const tokenEntry = {
+        body: {
+            client_id: CLIENT_ID, audience: AUDIENCE, scope: SCOPE, oauthTokenScope: SCOPE,
+            access_token: fakeJwt({ sub: user.sub, aud: AUDIENCE, scope: SCOPE, exp: now + 86400 }),
+            id_token: idToken, token_type: 'Bearer', expires_in: 86400, decodedToken,
+        },
+        expiresAt: now + 86400,
+    };
+    const userEntry = { id_token: idToken, decodedToken };
+    return {
+        [`@@auth0spajs@@::${CLIENT_ID}::${AUDIENCE}::${SCOPE}`]: tokenEntry,
+        [`@@auth0spajs@@::${CLIENT_ID}::@@user@@`]: userEntry,
+    };
+}
+
+function findChromium() {
+    if (process.env.SMOKE_CHROMIUM_PATH) return process.env.SMOKE_CHROMIUM_PATH;
+    // The Playwright build the installed package expects may not be the one on disk (the
+    // devcontainer has chromium_headless_shell-1260): use any headless shell that is present.
+    const root = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), '.cache', 'ms-playwright');
+    if (!existsSync(root)) return undefined; // let Playwright resolve its own browser
+    const dirs = readdirSync(root).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse();
+    for (const d of dirs) {
+        const p = join(root, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+        if (existsSync(p)) return p;
+    }
+    return undefined;
+}
+
+const freePort = () => new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+
+async function startVite() {
+    const port = await freePort();
+    const vite = join(uiDir, 'node_modules', 'vite', 'bin', 'vite.js');
+    const child = spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+        cwd: uiDir, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let log = '';
+    child.stdout.on('data', (d) => { log += d; });
+    child.stderr.on('data', (d) => { log += d; });
+    const url = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 100; i++) {
+        if (child.exitCode !== null) throw new Error(`vite exited early:\n${log}`);
+        try { if ((await fetch(url)).ok) return { url, stop: () => child.kill('SIGTERM') }; } catch { /* not up yet */ }
+        await new Promise((r) => setTimeout(r, 200));
+    }
+    child.kill('SIGTERM');
+    throw new Error(`vite did not start:\n${log}`);
+}
+
+async function newContext(browser, baseURL, problems) {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+    const host = new URL(baseURL).hostname;
+    await context.addCookies([{ name: `auth0.${CLIENT_ID}.is.authenticated`, value: 'true', domain: host, path: '/' }]);
+    await context.addInitScript((entries) => {
+        for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, JSON.stringify(v));
+    }, authSeed());
+
+    await context.route('**/config.js', (route) => route.fulfill({
+        contentType: 'application/javascript',
+        body: `window.__APP_CONFIG__ = ${JSON.stringify({ AUTH0_DOMAIN: DOMAIN, AUTH0_CLIENT_ID: CLIENT_ID, AUTH0_AUDIENCE: AUDIENCE, API_URL: '' })};`,
+    }));
+    // Predicate, not a glob: Vite serves source files under /src/api/ too.
+    await context.route((url) => url.pathname.startsWith('/api/'), (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (route.request().method() === 'GET' && pathname in apiRoutes) return route.fulfill({ json: apiRoutes[pathname] });
+        problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
+        return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
+    });
+    await context.routeWebSocket(/\/ws\/debug/, (ws) => {
+        ws.send(JSON.stringify({ id: 'm-1', timestamp: new Date().toISOString(), type: 'event', service: 'party', topic: 'tmf.party.smoke_debug_event', payload: { note: 'smoke' } }));
+    });
+    await context.routeWebSocket(/\/ws\/events/, () => { /* open, silent */ });
+    return context;
+}
+
+// ---- Main ------------------------------------------------------------------
+async function main() {
+    rmSync(outDir, { recursive: true, force: true });
+    mkdirSync(outDir, { recursive: true });
+
+    const server = process.env.SMOKE_BASE_URL ? null : await startVite();
+    const baseURL = process.env.SMOKE_BASE_URL || server.url;
+    const executablePath = findChromium();
+    console.log(`smoke: ${baseURL}, browser: ${executablePath ?? '(playwright default)'}`);
+
+    const failures = [];
+    let browser;
+    try {
+        browser = await chromium.launch({ executablePath });
+        for (const s of scenarios) {
+            const problems = [];
+            const context = await newContext(browser, baseURL, problems);
+            const page = await context.newPage();
+            page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+            page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });
+            try {
+                await page.goto(s.path);
+                await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                if (s.expectUrl && !s.expectUrl.test(new URL(page.url()).pathname)) problems.push(`unexpected URL ${page.url()}`);
+            } catch (e) {
+                problems.push(`expected text "${s.expect}" not shown (at ${page.url()}): ${e.message.split('\n')[0]}`);
+            }
+            await page.screenshot({ path: join(outDir, `${s.name}.png`), fullPage: true });
+            await context.close();
+            console.log(`${problems.length ? 'FAIL' : 'ok  '} ${s.name}`);
+            problems.forEach((p) => console.log(`       ${p}`));
+            failures.push(...problems.map((p) => `${s.name}: ${p}`));
+        }
+    } finally {
+        await browser?.close();
+        server?.stop();
+    }
+    console.log(`screenshots: ${outDir}`);
+    if (failures.length) { console.error(`smoke failed (${failures.length} problem(s))`); process.exit(1); }
+    console.log('smoke passed');
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

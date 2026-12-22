@@ -1,0 +1,20 @@
+{
+  "title": "Wire the demo-ui browser smoke into harness config and CI",
+  "description": "services/demo-ui/ui/smoke (yarn smoke) now exists (task coverage-100-demo-ui-followups). Wiring it into .claude/harness.json and .github/workflows touches human-merge paths, so it is tracked separately.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".claude/harness.json, .github/workflows",
+  "depends_on": [
+    "coverage-100-demo-ui-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add `cd services/demo-ui/ui && yarn smoke` to the smoke entry of .claude/harness.json (when the change touches demo-ui)",
+      "done": false
+    },
+    {
+      "step": "Add a CI job running yarn smoke (browser install or SMOKE_CHROMIUM_PATH configured) and uploading smoke/screenshots as an artifact",
+      "done": false
+    }
+  ]
+}
