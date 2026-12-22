@@ -1,7 +1,7 @@
 {
   "title": "Party delete pre-check must forward the token and fail closed",
   "description": "Pre-existing bug found in the review of PR #497 (gap-012-outbox-token-storage-followups). party-management's CustomerCheckerRPC.HasCustomers (services/party-management/internal/infrastructure/rabbitmq/customer_checker.go) sends query.customer.search via RequestToExchange without an Authorization header: the handler stores the token under the typed domain.AuthContextKey, which is not the key pkg/rabbitmq injectContextHeaders reads (typed rabbitmq.Key(HeaderAuthorization)). customer-management's JWTMiddleware rejects the query with 'missing Authorization header', and HasCustomers treats any non-array reply as 'no customers', so the pre-check never blocks a delete (fail-open). The deletion saga's cancel path is what protects parties with active customers today. Depends on gap-012-outbox-token-storage-followups because that PR documents the saga trust model and adds e2e Test10, which seeds an active customer and currently relies on the pre-check failing open.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management, pkg/rabbitmq, tests/e2e",
   "depends_on": [
@@ -10,27 +10,60 @@
   "checklist": [
     {
       "step": "Failing test first: HasCustomers returns an error (not false, nil) for an error-envelope or non-array reply from customer-management",
-      "done": false
+      "done": true
     },
     {
       "step": "HasCustomers fails closed: an error reply or unparsable response returns an error, and the delete handler rejects the delete instead of proceeding",
-      "done": false
+      "done": true
     },
     {
       "step": "Forward the caller's Authorization on query.customer.search: use the key pkg/rabbitmq reads (or RequestWithHeaders with the header from the delivery); test that the header reaches the request",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide how the party handler passes the token (single context key shared with pkg/rabbitmq vs explicit headers) and record it in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Rework e2e Test10 so the pre-check really finds the active customer (delete rejected), and keep a saga cancel-branch test that does not depend on the pre-check failing open (e.g. customer becomes active after the pre-check)",
-      "done": false
+      "done": true
     },
     {
       "step": "Update party-management ARCHITECTURE for the pre-check behaviour; gofmt, vet, lint, coverage-gate 100%, e2e pass",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T20:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Token passing: explicit headers. HasCustomers reads the caller's token from the handler's domain.AuthContextKey and sends it through RPCClient.RequestWithHeaders (rpcRequester narrowed to that method).",
+      "rationale": "Rejected a single shared context key (storing the token under rabbitmq.Key(HeaderAuthorization) in extractUser): HandleDeleteParty's ctx also feeds replyTo/outbox publishes, and pkg/rabbitmq injectContextHeaders would then put the bearer token on every reply and any publish made from that ctx, undoing the GAP-012 rule that tokens only leave on deliberate request-time forwards. Explicit headers confine the token to the one RPC that needs it."
+    },
+    {
+      "timestamp": "2026-12-22T20:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Caller-visible failure: a pre-check that cannot complete returns errCustomerCheckFailed from HandleDeleteParty; classifyError maps it to code INTERNAL with the message 'could not verify that the party has no linked customers; the party was not deleted, try again later' (BFF: 502).",
+      "rationale": "Consistent with the existing mapping (INTERNAL = transient upstream failure, caller may retry; replyStatus sends INTERNAL to 502). Rejected a new UNAVAILABLE code (would need BFF and contract changes) and CONFLICT (the delete is not in conflict, the check just failed). The raw cause stays in the log, never in the reply."
+    },
+    {
+      "timestamp": "2026-12-22T20:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fail closed also for a JSON null reply and an empty body, not only error envelopes and non-JSON.",
+      "rationale": "A null array decodes to a nil slice with no error and would read as 'no customers'; only a real array of customers may answer the check."
+    },
+    {
+      "timestamp": "2026-12-22T20:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Pre-check semantics unchanged: any customer linked to the party (whatever status) blocks the delete, while the saga only cancels for non-closed, non-suspended customers.",
+      "rationale": "Pre-existing documented behaviour ('linked customers'); the task is token and fail-closed. Now that the check works, a party whose customers are all closed or suspended is refused by the pre-check although the saga would approve it. Documented in party ARCHITECTURE and reported for a follow-up; rejected adding a status filter here (scope, duplicates the saga rule)."
+    },
+    {
+      "timestamp": "2026-12-22T20:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "e2e: Test10 now asserts the pre-check rejects (CONFLICT reply, party untouched); new Test11 keeps the saga cancel branch by unbinding customer-management's event queue (customer.events) from evt.party.deletion_initiated, deleting the party (pre-check sees nothing), seeding the active customer after the observed event, rebinding and redelivering the event copy.",
+      "rationale": "Ordered by the observed event, so no sleeps and deterministic. Rejected seeding the customer in an uncommitted transaction or locking the customers table (races the relay or makes the pre-check itself time out and fail closed) and publishing a hand-made evt.party.deletion_initiated (would not run the real party saga start)."
     }
   ]
 }
