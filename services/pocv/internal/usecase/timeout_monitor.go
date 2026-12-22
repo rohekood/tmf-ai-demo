@@ -154,8 +154,8 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 		// one compensating command available.
 		cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "SagaTimedOut"})
 		events := []domain.OutboxEvent{
-			newOutboxEvent(rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
-			statusEvent(saga),
+			newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
+			statusEvent(ctx, saga),
 		}
 		if err := m.repo.Update(ctx, saga, events); err != nil {
 			return err
@@ -180,13 +180,13 @@ func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.S
 		slog.ErrorContext(ctx, "Compensation timed out; saga failed, inventory release unconfirmed",
 			"sagaId", saga.ID, "cartId", saga.CartID, "userId", saga.UserID,
 			"reason", "CompensationTimedOut", "attempts", saga.CompensationAttempts)
-		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
+		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 	}
 	saga.CompensationAttempts++
 	cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "CompensationRetry", "attempt": saga.CompensationAttempts})
 	slog.WarnContext(ctx, "Release confirmation missing; re-sending release",
 		"sagaId", saga.ID, "attempt", saga.CompensationAttempts, "maxAttempts", m.maxAttempts)
 	return m.repo.Update(ctx, saga, []domain.OutboxEvent{
-		newOutboxEvent(rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
+		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
 	})
 }

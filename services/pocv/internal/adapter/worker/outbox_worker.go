@@ -45,6 +45,9 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 	}
 }
 
+// relayedHeaders are the only stored header keys the relay re-attaches (docs/design/01 s.4.2).
+var relayedHeaders = []string{rabbitmq.HeaderUser, rabbitmq.HeaderUserID, rabbitmq.HeaderCorrelationID}
+
 // batchTimeout bounds one claimed batch (the transaction holding the row locks). The transaction
 // is detached from the worker's context so a shutdown right after a successful publish still
 // records it; a batch is at most batchSize events, each bounded by the publisher's confirm wait.
@@ -89,8 +92,13 @@ func (w *OutboxWorker) publishEvent(ctx context.Context, tx *gorm.DB, evt *repos
 	if len(evt.Headers) > 0 {
 		var headers map[string]string
 		if err := json.Unmarshal(evt.Headers, &headers); err == nil {
-			for k, v := range headers {
-				pubCtx = context.WithValue(pubCtx, rabbitmq.Key(k), v)
+			// Only the identity/correlation keys of the GAP-012 contract are re-attached. Any other
+			// stored key, in particular an Authorization from a row written before that contract,
+			// is deliberately not replayed.
+			for _, k := range relayedHeaders {
+				if v, ok := headers[k]; ok {
+					pubCtx = context.WithValue(pubCtx, rabbitmq.Key(k), v)
+				}
 			}
 		}
 	}
