@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-013-outbox-skip-locked-followups review",
   "description": "Non-blocking findings from the review of PR 481 (task gap-013-outbox-skip-locked-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv, docs/analysis",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "pocv outbox stale-command guard: add unit tests (real Postgres) that a live-saga cmd.payment.transaction.authorize (saga IN_PROGRESS/PAYMENT) and cmd.order.management.create (IN_PROGRESS/ORDER_CREATION) are published; today mutating the issuingStep entry for authorize survives all worker tests and only e2e catches the others",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T16:56:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Added one table-driven test TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep: each of reserve/authorize/order.create with a saga IN_PROGRESS in each of INIT/INVENTORY/PAYMENT/ORDER_CREATION; published only in the issuing step, SKIPPED_STALE otherwise. Test-only, no production change.",
+      "rationale": "Covers live-saga publish and wrong-step skip for every issuingStep entry in one matrix rather than three near-duplicate tests. Mutation check (each restored with git checkout): authorize->INVENTORY fails only the new test; order.create->PAYMENT fails only the new test; reserve->PAYMENT fails the new test plus PreMigrationFailedRowForTerminalSagaNotReplayed and ValidAndNonStepRowsStillPublished. All are worker unit tests, not e2e."
     }
   ]
 }
