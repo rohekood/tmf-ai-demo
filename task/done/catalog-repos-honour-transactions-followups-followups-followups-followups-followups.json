@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg go test -race -count=1 -p 2 -coverprofile: 100%. New test 30/30 under -race with 2 other pkg suites running in parallel. Inner-mutex mutation in waitDeferredConfirm fails the new test ('A returned before B gave up') while the old overlap test still passes. gofmt/vet/golangci-lint/check-modules-standalone clean; e2e TestE2ESuite passes. Follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:04:53Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: pkg go test -race -count=1 -p 2 -cover 100%; gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok; board validator clean; no go.work.sum or humanMergePaths. Reproduced inner-mutex mutation in waitDeferredConfirm: new DefaultWaiter test fails, old overlap test passes. 500ms sleep precondition judged a non-blocking follow-up (already filed): it can only make the test pass vacuously, never fail falsely; a wrapper-entry signal would not close the gap and a proxy frame signal is not trivial."
   }
 }
