@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:41:21Z",
@@ -31,5 +31,11 @@
       "decision": "Stop now waits for consumers a concurrent Reconcile already detached and is still closing, via a per-detach done channel tracked in a set under the mutex.",
       "rationale": "Chose waiting over documenting the early return so shutdown never finishes before an old consumer stops. Rejected a WaitGroup: Add after a concurrent Wait at zero is a misuse and flagged by -race. Stop still does not wait for a start in flight. Test TestDebugSubscriber_StopWaitsForInFlightDetachClose is deterministic (no sleeps): the fake counts a close only after release, so Stop returning with the count at 1 proves it waited; replaces the test that asserted the early return."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-debug-broadcast-cost-followups-followups-followups",
+    "pr_number": 441,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/441",
+    "pushed_at": "2026-12-22T04:41:30Z"
+  }
 }
