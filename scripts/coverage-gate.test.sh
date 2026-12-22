@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Fixture tests for the "no statements" rule of coverage-gate.sh (plain shell, no bats).
+# Each case copies the gate into a throwaway workspace with one Go module and runs `go` scope.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+# run_case <name> <expected exit> <expected output substring> <file...> (files as path=content)
+run_case() {
+  local name="$1" want="$2" match="$3" d="$tmp/$1"
+  shift 3
+  mkdir -p "$d/scripts" "$d/mod"
+  cp "$here/coverage-gate.sh" "$d/scripts/"
+  printf 'go 1.22\n\nuse ./mod\n' >"$d/go.work"
+  printf 'module example.com/mod\n\ngo 1.22\n' >"$d/mod/go.mod"
+  local f
+  for f in "$@"; do
+    mkdir -p "$d/mod/$(dirname "${f%%=*}")"
+    printf '%b' "${f#*=}" >"$d/mod/${f%%=*}"
+  done
+  (cd "$d" && GOWORK="$d/go.work" scripts/coverage-gate.sh go >"$d/out" 2>&1)
+  local got=$?
+  if [ "$got" -ne "$want" ] || ! grep -qF -- "$match" "$d/out"; then
+    echo "FAIL: $name: exit $got, want $want, output must contain: $match"; sed 's/^/  /' "$d/out"
+    failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+}
+
+run_case tests-only 0 "no statements" 'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) {}\n'
+run_case covered 0 "[ok]   mod: 100" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n'
+run_case uncovered 1 "[fail] mod:" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n\nfunc B() int { return 2 }\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n'
+# Only a non-test file that declares no statements (types only): the profile is mode-only but
+# production code exists, so the gate must not report "no statements".
+run_case nontest-no-statements 1 "non-test .go files" 'a.go=package a\n\ntype T int\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = T(1) }\n'
+
+[ "$failures" -eq 0 ] && echo "all cases passed"
+exit "$failures"

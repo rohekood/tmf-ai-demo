@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from coverage-100-e2e review",
+  "description": "Non-blocking findings from the review of coverage-100-e2e (PR #430, https://github.com/rohekood/tmf-ai-demo/pull/430).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "depends_on": [
+    "coverage-100-e2e"
+  ],
+  "checklist": [
+    {
+      "step": "Harden scripts/coverage-gate.sh: allow '[ok] no statements' only when the module has no non-test .go files (check the file list, e.g. find \"$dir\" -name '*.go' ! -name '*_test.go'), not only when the profile is mode-only. Today this relies on the pinned Go >= 1.22 toolchain instrumenting untested packages; verified by probe that all-skipped, no-test and untested-subpackage modules emit uncovered statement lines",
+      "done": true
+    },
+    {
+      "step": "Update docs/analysis/CURRENT_STATE.md (lines 428, 530, 552) and docs/analysis/GAP_ANALYSIS.md (line 346) which still describe tests/e2e/test_output.log as a committed artefact; it was removed by #430",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T03:22:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added scripts/coverage-gate.test.sh (plain-shell fixture test, same pattern as check-dockerfile-go-version.test.sh) that copies the gate into a temp workspace; the gate itself needed no ROOT override.",
+      "rationale": "Rejected adding an env override for ROOT (changes the production script only for testability); the gate already derives ROOT from its own location. The mode-only fixture uses a types-only package, since an empty func still yields a statement line."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-e2e-followups",
+    "pr_number": 432,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/432",
+    "pushed_at": "2026-12-22T03:23:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:22:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/432",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate tests pass (4/4 fixture cases), full go gate passed 100% in all modules, tests/e2e 'no statements'. Find check verified: vendor excluded correctly; testdata/, nested modules and build-tag-excluded files count as non-test files (fail-safe direction only). Follow-ups filed in coverage-100-e2e-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:34:42Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head with origin/main 54effe8 in a throwaway worktree: bash -n clean on both scripts and coverage-gate.test.sh; fixture test 4/4 passed; scripts/coverage-gate.sh go passed 100% in every module with tests/e2e reporting no statements (go.work.sum change restored). Diff has no go.work.sum and no humanMergePaths. Read the gate diff: find check fails safe (can only false-fail). Board validator clean (278 files). Container set unchanged before/after."
+  }
+}

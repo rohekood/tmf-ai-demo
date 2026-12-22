@@ -425,7 +425,7 @@ Gaps found by reading code:
 - **F2 (no order management):** no producer of `evt.order.management.created`; `HandleOrderCreated` is only reachable from tests.
   In compose and in the cluster `mock-billing` is not deployed (`docker-compose.yml` has no such service; `pocv/Dockerfile:8` builds only `./cmd/server/main.go`; no chart), so even PAYMENT is not reached. Only the e2e suite starts it via `go build` (`tests/e2e/e2e_test.go:83,90`).
 - `cmd.inventory.resource.release` has no consumer; the saga ends COMPENSATING (5.6).
-- Stale after #213: `Test3_UnhappyPath_PaymentDeclined` no longer fails (the offering price is seeded, `tests/e2e/e2e_test.go:259`; all 7 e2e tests passed at `e10b43c`, 9.4). Baseline text: it fails on main (confirmed in my first-baseline run; the committed log `tests/e2e/test_output.log` is from 2026-02-07 and is stale: it shows Test1 and Test4-7 failing and Test3 passing).
+- Stale after #213: `Test3_UnhappyPath_PaymentDeclined` no longer fails (the offering price is seeded, `tests/e2e/e2e_test.go:259`; all 7 e2e tests passed at `e10b43c`, 9.4). Baseline text: it fails on main (confirmed in my first-baseline run; the log `tests/e2e/test_output.log` was from 2026-02-07 and stale: it showed Test1 and Test4-7 failing and Test3 passing; it has since been removed by #430).
 
 ### 6.5 Anonymous access - implemented as a route allowlist
 
@@ -527,7 +527,7 @@ Every module except `pkg` is below the 100% bar, so the Go gate still fails on m
 
 ### 9.4 E2E
 
-`tests/e2e` (testcontainers, builds each service from source including `mock-billing`, 7 ordered tests). At `e10b43c` (2026-12-21, `go test -count=1 -v ./...`, 63 s) **all 7 tests pass**: Test1 happy path, Test2 qualification failed, Test3 payment declined (1.7 s), Test4-7 pricing by tier. The Test3 failure of the first baseline (`Timeout waiting for compensation` after 61 s, reproduced twice) no longer occurs: #213 seeded the offering price. The committed `test_output.log` (2026-02-07) is a stale artefact in the repo.
+`tests/e2e` (testcontainers, builds each service from source including `mock-billing`, 7 ordered tests). At `e10b43c` (2026-12-21, `go test -count=1 -v ./...`, 63 s) **all 7 tests pass**: Test1 happy path, Test2 qualification failed, Test3 payment declined (1.7 s), Test4-7 pricing by tier. The Test3 failure of the first baseline (`Timeout waiting for compensation` after 61 s, reproduced twice) no longer occurs: #213 seeded the offering price. The stale committed `test_output.log` (2026-02-07) was removed by #430.
 
 ---
 
@@ -549,7 +549,7 @@ Dead or unreachable code found by reading (no tool-based dead-code scan was run 
 - customer-management: `cmd.customer.patch` binding without handler (5.1); tracing middleware disabled.
 - shopping-cart (`AddItemUseCase`, `CartRepository.AddItem` and `evt.cart.updated` since deleted; `HandleUpdatePrice`/`UpdatePriceUseCase` remain): `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
 - pocv: unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain events; SQL migrations never run; `HandleOrderCreated` unreachable in production.
-- `tests/e2e/test_output.log` and `antigravity_context.md` (an AI-tool context dump at the repo root) are committed artefacts.
+- `antigravity_context.md` (an AI-tool context dump at the repo root) is a committed artefact. (`tests/e2e/test_output.log` was one too; removed by #430.)
 - `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
 
 Doc drift:
