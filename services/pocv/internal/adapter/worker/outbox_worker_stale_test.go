@@ -163,12 +163,20 @@ func TestOutboxWorker_SagaLookupErrorAbortsBatch(t *testing.T) {
 	}
 }
 
-// Each step command is published only while its saga is IN_PROGRESS in the step that issues it
+// Each step command is published only while its saga is waiting (PENDING or IN_PROGRESS, the
+// two domain.PendingStatuses that SagaStatus.IsPending accepts) in the step that issues it
 // (reserve: INVENTORY, authorize: PAYMENT, order create: ORDER_CREATION) and skipped as
-// SKIPPED_STALE in every other step. This pins every issuingStep entry.
+// SKIPPED_STALE in every other step, and in every step once the saga is terminal, TIMED_OUT or
+// COMPENSATING. This pins every issuingStep entry and both waiting statuses. The current
+// lifecycle creates sagas IN_PROGRESS, but PENDING is a waiting state the domain, the timeout
+// monitor and its index all recognise, so the guard must treat it the same.
 func TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep(t *testing.T) {
 	db := startPostgres(t)
 	steps := []domain.SagaStep{domain.StepInit, domain.StepInventory, domain.StepPayment, domain.StepOrderCreation}
+	statuses := []domain.SagaStatus{
+		domain.SagaStatusPending, domain.SagaStatusInProgress,
+		domain.SagaStatusCompleted, domain.SagaStatusFailed, domain.SagaStatusTimedOut, domain.SagaStatusCompensating,
+	}
 	for _, tc := range []struct {
 		topic string
 		step  domain.SagaStep
@@ -177,18 +185,20 @@ func TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep(t *testing.T) {
 		{rabbitmq.CmdPaymentTransactionAuthorize, domain.StepPayment},
 		{rabbitmq.CmdOrderManagementCreate, domain.StepOrderCreation},
 	} {
-		for _, current := range steps {
-			id := seedCommand(t, db, tc.topic, seedSaga(t, db, domain.SagaStatusInProgress, current), repository.StatusPending, 0)
-			published := relay(db)
-			want, wantPublished := repository.StatusSkippedStale, 0
-			if current == tc.step {
-				want, wantPublished = repository.StatusPublished, 1
-			}
-			if len(published) != wantPublished {
-				t.Errorf("%s with saga at %s: published %v, want %d", tc.topic, current, published, wantPublished)
-			}
-			if s := statusOf(t, db, id); s != want {
-				t.Errorf("%s with saga at %s: row = %s, want %s", tc.topic, current, s, want)
+		for _, status := range statuses {
+			for _, current := range steps {
+				id := seedCommand(t, db, tc.topic, seedSaga(t, db, status, current), repository.StatusPending, 0)
+				published := relay(db)
+				want, wantPublished := repository.StatusSkippedStale, 0
+				if (status == domain.SagaStatusPending || status == domain.SagaStatusInProgress) && current == tc.step {
+					want, wantPublished = repository.StatusPublished, 1
+				}
+				if len(published) != wantPublished {
+					t.Errorf("%s with saga %s at %s: published %v, want %d", tc.topic, status, current, published, wantPublished)
+				}
+				if s := statusOf(t, db, id); s != want {
+					t.Errorf("%s with saga %s at %s: row = %s, want %s", tc.topic, status, current, s, want)
+				}
 			}
 		}
 	}
