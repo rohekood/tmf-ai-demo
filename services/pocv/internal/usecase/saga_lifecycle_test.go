@@ -1363,7 +1363,6 @@ func TestStartSaga_RowsHoldUserAndCorrelationNeverAuthorization(t *testing.T) {
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|alice")
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-1")
 	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), token)
-	ctx = context.WithValue(ctx, "authorization", token) //nolint:staticcheck // the string key the publisher also reads
 	var events []domain.OutboxEvent
 	repo := &mockSagaRepository{create: func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error {
 		events = e

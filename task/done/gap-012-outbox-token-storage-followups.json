@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from gap-012-outbox-token-storage review",
+  "description": "Non-blocking findings from the review of PR #465 (task gap-012-outbox-token-storage).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management, services/customer-management, services/party-management",
+  "depends_on": [
+    "gap-012-outbox-token-storage"
+  ],
+  "checklist": [
+    {
+      "step": "Document in services/party-management/docs and design/01 that finalize/cancel deletion (and the evt.party.* consumer) now rest on broker access control alone: any publisher on tmf.party can send them, as before with any non-empty Authorization string; gap-010-backend-scope-enforcement should authorise them by origin (e.g. broker user/app-id) rather than skip them",
+      "done": true
+    },
+    {
+      "step": "Add the stored-token purge note and the migration verification query (SELECT count(*) ... headers ? 'Authorization') to customer-management and product-catalog-management operator docs (only party-management has RELEASE_NOTES.md)",
+      "done": true
+    },
+    {
+      "step": "Unreachable header keys remain: pkg/rabbitmq/context.go still copies an Authorization ctx value into outgoing headers; confirm no service sets it from a stored row and consider dropping it for outbox relays",
+      "done": true
+    },
+    {
+      "step": "Add an end-to-end test of the party deletion saga (party delete -> outbox -> evt.party.deletion_initiated -> customer-management consumer -> cmd.party.finalize_deletion/cancel_deletion -> party Deleted/Active) across both services; today each hop is tested separately (pr-decision gap, GAP-012)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T19:46:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: dropped the plain-string \"authorization\" context key from pkg/rabbitmq injectContextHeaders; kept the typed Key(HeaderAuthorization) forward.",
+      "rationale": "Grep of all callers: no service sets the plain key outside tests; the only production setter of the typed key is customer-management, from the live delivery (never from a row), and every outbox relay (party, customer, catalog, cart, qualification, pocv) builds its context from the stored user only. The plain key was unreachable surface that could let a stored value become a header. Rejected removing the typed key entirely: customer-management's live forwarding of a caller token would stop; rejected touching pocv and shopping-cart tests that still set the plain key (they only prove the row never stores a token; pocv is edited in parallel)."
+    },
+    {
+      "timestamp": "2026-12-22T19:46:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: party-management is now started in the e2e suite and two tests (Test9 finalize, Test10 cancel via an active customer row) cover the deletion saga.",
+      "rationale": "Both branches run in about 2s each. The cancel branch seeds an active customer directly in the customer DB, because the party-side customer pre-check does not forward the token (typed AuthContextKey does not match the key pkg/rabbitmq reads, so customer-management rejects query.customer.search with 'missing Authorization header' and the pre-check passes); the saga's own cancel path is what the test exercises. That pre-existing pre-check gap is out of scope and reported to the orchestrator."
+    },
+    {
+      "timestamp": "2026-12-22T19:46:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 wording follows current code: finalize/cancel skip JWTMiddleware (bearerRequired) and customer-management's evt.party.* consumer has only AuthMiddleware; the JWT check on other commands is presence-only.",
+      "rationale": "Documented in party ARCHITECTURE (trust model), RELEASE_NOTES and design/01 so the claim is not stronger than the code."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-012-outbox-token-storage-followups",
+    "pr_number": 497,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/497",
+    "pushed_at": "2026-12-22T20:00:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T20:14:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/497",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at head 6c97c946. All four round-1 blockers fixed: plain \"authorization\" ctx lines removed from pocv outbox_headers_test.go, saga_lifecycle_test.go and shopping-cart outbox_headers_test.go (negative is pinned in pkg/rabbitmq/context_test.go:69; remaining assertions still prove the row and relayed message hold user/correlation and no Authorization/token via the typed key); shopping-cart doc comment accurate; catalog publisher test comments accurate (publisher.go reads ctx.Value(\"user\")); Test10 doc comment states the fail-open pre-check caveat (gap-033). No stale mentions remain by grep. Gates green: gofmt, vet, golangci-lint (all modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite (Test9/Test10 pass), CodeQL green, 0 open alerts, mergeStateStatus CLEAN. No new non-blocking findings (pre-existing pre-check gap already tracked as gap-033)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T20:19:30Z",
+    "verdict": "merge",
+    "notes": "Head 9cd157b0 confirmed, not behind main. Re-ran: gofmt clean, go vet and golangci-lint on all modules clean, coverage-gate go 100% on every module, check-modules-standalone ok, e2e TestE2ESuite all pass incl. Test9/Test10, board validator clean, go.work.sum clean. Mutation: customer-management handlers.go hasActive forced false made Test10 time out waiting for cancel_deletion (restored). Grep of all non-test Go code finds no plain-string authorization/Authorization ctx key setter. gap-033 exists, open, depends_on this task, with a fail-closed checklist. Full diff skimmed; docs match code (bearerRequired, AuthMiddleware-only consumer, jsonb query)."
+  }
+}
