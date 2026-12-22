@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups review",
   "description": "Non-blocking findings from review of PR #324 (task coverage-100-party-management-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:23:03Z",
@@ -47,5 +46,12 @@
     "pr_number": 416,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/416",
     "pushed_at": "2026-12-22T01:23:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:29:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/416",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race tests 100% on every package, count=3 on cmd/server and both rabbit packages green, gofmt/vet/golangci-lint/check-modules-standalone clean. Non-blocking findings filed in coverage-100-party-management-followups-followups-followups-followups."
   }
 }
