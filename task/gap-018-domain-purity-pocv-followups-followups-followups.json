@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:09:43Z",
@@ -31,5 +31,18 @@
     "pr_number": 503,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/503",
     "pushed_at": "2026-12-22T21:26:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T21:29:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/503",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Inaccurate comment: says qualification persistence is 'pgx with hand-written SQL'. The service uses database/sql with the lib/pq driver (go.mod, cmd/server/main.go, internal/infrastructure/postgres/*.go use *sql.DB); there is no pgx. Fix the wording (e.g. 'database/sql + lib/pq with hand-written SQL'). The task decision text repeats the same error.",
+        "file": "services/qualification/internal/core/domain/persistence_tags_test.go",
+        "line": 20
+      }
+    ],
+    "notes": "Everything else verified: copies identical except package/path/notes; product-catalog models live in internal/adapter/repository; nested-struct gorm mutations caught in both new services and restored; golangci-lint and tests green on both modules; CI and CodeQL green; PR CLEAN. Full coverage gate/e2e not run because verdict is already blocking; run on re-review."
   }
 }
