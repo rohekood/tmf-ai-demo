@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"tmf/services/party-management/internal/domain"
 
@@ -30,7 +31,9 @@ func TestOutboxPublisher(t *testing.T) {
 			found = true
 			assert.Contains(t, string(e.Payload), "bar")
 			assert.Contains(t, string(e.Headers), "test-user")
-			assert.Contains(t, string(e.Headers), "test-auth")
+			// GAP-012: identity is stored, the bearer token never is.
+			assert.NotContains(t, string(e.Headers), "test-auth")
+			assert.NotContains(t, strings.ToLower(string(e.Headers)), "authorization")
 		}
 	}
 	assert.True(t, found)

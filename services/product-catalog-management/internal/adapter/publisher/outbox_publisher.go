@@ -23,21 +23,17 @@ func (p *OutboxPublisher) saveEvent(ctx context.Context, routingKey string, even
 		return err
 	}
 
-	// Extract headers
+	// Store identity only. The caller's Authorization bearer token is deliberately never
+	// persisted: a user JWT at rest in outbox_events could be replayed by anyone with DB access
+	// while it is valid (GAP-012). Downstream consumers of catalog events need the acting
+	// user (the "user" header), not the credential.
 	headers := make(map[string]string)
 	// Using hardcoded keys as domain constants might not be exported similarly
 	if user, ok := ctx.Value("user").(string); ok {
 		headers["user"] = user
 	}
-	if auth, ok := ctx.Value("Authorization").(string); ok {
-		headers["Authorization"] = auth
-	}
-	// Fallback/standard keys if common package is used
 	if user, ok := ctx.Value(domain.UserContextKey).(string); ok {
 		headers["user"] = user
-	}
-	if auth, ok := ctx.Value(domain.AuthContextKey).(string); ok {
-		headers["Authorization"] = auth
 	}
 
 	headerBytes, _ := json.Marshal(headers) // a map[string]string always marshals

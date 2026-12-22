@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"time"
-	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
 	"github.com/google/uuid"
@@ -24,12 +23,12 @@ func (p *OutboxPublisher) Publish(ctx context.Context, routingKey string, payloa
 		return err
 	}
 
+	// Store the acting user only. The caller's Authorization bearer token is deliberately never
+	// persisted: a user JWT at rest in outbox_events could be replayed by anyone with DB access
+	// while it is valid (GAP-012).
 	headers := make(map[string]string)
 	if user, ok := ctx.Value(domain.UserContextKey).(string); ok {
 		headers["user"] = user
-	}
-	if auth, ok := ctx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)).(string); ok {
-		headers["Authorization"] = auth
 	}
 	// Marshalling a map[string]string cannot fail.
 	headerBytes, _ := json.Marshal(headers)

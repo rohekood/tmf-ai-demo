@@ -80,7 +80,7 @@ func TestOutboxWorker_ProcessBatch_FetchErrorIsLoggedAndNothingPublished(t *test
 	mockPub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-func TestOutboxWorker_ProcessBatch_ForwardsUserAndAuthorizationHeaders(t *testing.T) {
+func TestOutboxWorker_ProcessBatch_ForwardsUserAndNeverReplaysAStoredAuthorization(t *testing.T) {
 	cleanOutbox(t)
 	mockPub := new(MockRabbitMQPublisher)
 	w := worker.NewOutboxWorker(sharedDB, publisher.NewRabbitMQPublisher(mockPub, "ex"))
@@ -89,7 +89,8 @@ func TestOutboxWorker_ProcessBatch_ForwardsUserAndAuthorizationHeaders(t *testin
 	event := &repository.OutboxEventModel{RoutingKey: "evt.x", Payload: json.RawMessage(`{}`), Headers: headers, Status: repository.StatusPending}
 	require.NoError(t, sharedDB.Create(event).Error)
 	mockPub.On("Publish", mock.MatchedBy(func(ctx context.Context) bool {
-		return ctx.Value(domain.UserContextKey) == "alice" && ctx.Value(domain.AuthContextKey) == "Bearer tok"
+		// A row written before GAP-012 may still hold a token: it must not reach the broker.
+		return ctx.Value(domain.UserContextKey) == "alice" && ctx.Value(domain.AuthContextKey) == nil
 	}), "ex", "evt.x", mock.Anything).Return(nil).Once()
 
 	w.ProcessBatch(context.Background())

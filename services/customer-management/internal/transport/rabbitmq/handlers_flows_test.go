@@ -171,3 +171,21 @@ func TestHandlePartyDeletionInitiated_Decisions(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to publish finalize command")
 	})
 }
+
+// GAP-012: the party outbox no longer stores the user's bearer token, so a party event reaches
+// customer-management with the user's identity but no Authorization header. The event consumer
+// must still act on it (here: approve a party deletion by sending the finalize command).
+func TestPartyEventHandler_DoesNotRequireABearerToken(t *testing.T) {
+	h, repo, pub, _ := newFlowHandlers()
+	repo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{}, nil)
+	pub.On("Publish", mock.Anything, "tmf.party", CmdPartyFinalizeDeletion, map[string]string{"id": "p-1"}).Return(nil)
+
+	err := partyEventHandler(h)(context.Background(), amqp.Delivery{
+		RoutingKey: EvtPartyDeletionInitiated,
+		Headers:    amqp.Table{"user": "u-1"},
+		Body:       []byte(`{"id":"p-1"}`),
+	})
+
+	require.NoError(t, err)
+	pub.AssertExpectations(t)
+}

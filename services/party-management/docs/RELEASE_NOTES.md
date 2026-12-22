@@ -2,6 +2,23 @@
 
 Newest first. Images are tagged `party-management-vX.Y.Z`.
 
+## Bearer tokens no longer stored in outbox rows (migration 000015)
+
+Security fix (GAP-012). Earlier versions copied the caller's `Authorization` header into
+`outbox_events.headers`, so user JWTs sat at rest in the table until the row was cleaned up.
+
+- **New rows** store the acting user only (`{"user": ...}`). The relay re-attaches `user` and ignores
+  any stored `Authorization`.
+- **Migration 000015** removes the `Authorization` key from every existing row (PENDING, FAILED and
+  PUBLISHED alike) when the service starts. It is irreversible (the down migration is a no-op).
+  Verify with: `SELECT count(*) FROM outbox_events WHERE headers ? 'Authorization' OR headers ? 'authorization';` (expect 0).
+- **Backups and WAL archives** taken before the migration still contain the tokens. They expire with
+  the tokens (short-lived access tokens); purge older backups if the retention is long.
+- **Behaviour change**: `cmd.party.finalize_deletion` and `cmd.party.cancel_deletion` (sent by
+  customer-management in reaction to `evt.party.deletion_initiated`) no longer need an
+  `Authorization` header, because the event no longer carries one. All other commands still do.
+  customer-management's party event consumer likewise no longer requires it.
+
 ## Attachment source and url rules (no migration)
 
 Contract change (stricter input). See

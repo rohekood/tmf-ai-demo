@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"tmf/services/customer-management/internal/domain"
+
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -58,6 +60,8 @@ func TestListener_Start(t *testing.T) {
 	// We need a proper handler to mock things
 	mockRepo := new(MockRepository)
 	mockRepo.On("DeleteCustomer", mock.Anything, mock.Anything).Return(assert.AnError)
+	// The party event below carries no Authorization (events never do, GAP-012), so it is handled.
+	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{}, nil)
 	mockTM := &mockTransactionManager{}
 	h := NewHandlers(mockRepo, nil, mockTM, nil)
 	go func() {

@@ -223,7 +223,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 - **Expected:** `docs/design/01` s.4.2 requires `Authorization` forwarding as "security context for downstream"; `docs/architecture/POSTGRES_STANDARDS.md` s.5 "Credentials: never hardcode"; persisting user tokens is not addressed by any doc (no doc statement either way).
 - **Actual:** the catalog outbox publisher copies `Authorization` into the row's `Headers` (`services/product-catalog-management/internal/adapter/publisher/outbox_publisher.go:26-45`, written at `:48-56`); customer and party workers do the same (carried, CS s.8).
 - **Impact:** user JWTs sit at rest in `outbox_events` until cleanup; replay by an attacker with DB access is possible while the token is valid (short-lived Auth0 access tokens reduce this). Rated on static reading only.
-- **Severity:** major (security). **Size:** M. **Depends:** GAP-010 (what downstream actually needs). **Status:** verified for catalog, carried for customer/party. Impact reasoning is the analyst's.
+- **Severity:** major (security). **Size:** M. **Depends:** GAP-010 (what downstream actually needs). **Status:** verified for catalog, customer and party (task `gap-012-outbox-token-storage` re-checked all three: each copied `Authorization` into the row's headers). Fixed by that task: rows store the acting user only, existing rows are stripped by a migration per service, the contract is in `docs/design/01` s.4.2. Impact reasoning is the analyst's.
 
 ### Security
 

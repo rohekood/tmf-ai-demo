@@ -113,3 +113,60 @@ func failedRetryIndexDef(t *testing.T, db *gorm.DB) string {
 		WHERE tablename = 'outbox_events' AND indexname = 'idx_outbox_events_failed_next_attempt'`).Scan(&def).Error)
 	return def
 }
+
+// 000008 removes bearer tokens that earlier versions stored in outbox_events.headers (GAP-012),
+// for every row status, and keeps the rest of the headers.
+func TestMigration000008_StripsStoredAuthorization(t *testing.T) {
+	ctx := context.Background()
+	require.NoError(t, sharedDB.Exec("CREATE DATABASE outboxstripmig").Error)
+	t.Cleanup(func() { _ = sharedDB.Exec("DROP DATABASE IF EXISTS outboxstripmig WITH (FORCE)").Error })
+	base, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+	url := strings.Replace(base, "/testdb", "/outboxstripmig", 1)
+
+	dir, err := filepath.Abs("migrations")
+	require.NoError(t, err)
+	m, err := migrate.New("file://"+dir, url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+
+	require.NoError(t, m.Migrate(7))
+	db := openMigDB(t, url)
+	insert := func(status, headers string) string {
+		var id string
+		if headers == "" {
+			require.NoError(t, db.Raw("INSERT INTO outbox_events (id, routing_key, payload, status) VALUES (gen_random_uuid(), 'k', '{}', ?) RETURNING id", status).Scan(&id).Error)
+			return id
+		}
+		require.NoError(t, db.Raw("INSERT INTO outbox_events (id, routing_key, payload, headers, status) VALUES (gen_random_uuid(), 'k', '{}', ?::jsonb, ?) RETURNING id", headers, status).Scan(&id).Error)
+		return id
+	}
+	pending := insert("PENDING", `{"user":"alice","Authorization":"Bearer secret-1"}`)
+	published := insert("PUBLISHED", `{"user":"bob","Authorization":"Bearer secret-2"}`)
+	lower := insert("FAILED", `{"authorization":"Bearer secret-3"}`)
+	clean := insert("PENDING", `{"user":"carol"}`)
+	noHeaders := insert("PENDING", "")
+
+	require.NoError(t, m.Steps(1)) // 000008
+
+	headers := func(id string) string {
+		var h *string
+		require.NoError(t, db.Raw("SELECT headers::text FROM outbox_events WHERE id = ?", id).Row().Scan(&h))
+		if h == nil {
+			return "<null>"
+		}
+		return *h
+	}
+	assert.JSONEq(t, `{"user":"alice"}`, headers(pending))
+	assert.JSONEq(t, `{"user":"bob"}`, headers(published))
+	assert.JSONEq(t, `{}`, headers(lower))
+	assert.JSONEq(t, `{"user":"carol"}`, headers(clean))
+	assert.Equal(t, "<null>", headers(noHeaders))
+	var leaked int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE headers::text ILIKE '%secret%' OR headers::text ILIKE '%authorization%'").Scan(&leaked).Error)
+	assert.Zero(t, leaked)
+
+	// Down is a no-op: stripped tokens are not restored.
+	require.NoError(t, m.Steps(-1))
+	assert.JSONEq(t, `{"user":"alice"}`, headers(pending))
+}

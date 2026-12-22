@@ -1,0 +1,89 @@
+{
+  "title": "Stop persisting bearer tokens in outbox rows",
+  "description": "Major, security. The catalog outbox publisher copies Authorization into the row's Headers (services/product-catalog-management/internal/adapter/publisher/outbox_publisher.go:26-45, written :48-56); customer and party workers do the same (carried from CS s.8, re-verify). User JWTs sit at rest in outbox_events until cleanup. docs/design/01 s.4.2 requires Authorization forwarding as security context but no doc addresses storing it. Decides itself what downstream consumers actually need (e.g. user id/claims instead of the raw token); GAP-010 follows and builds on that security context. Source: docs/analysis/GAP_ANALYSIS.md GAP-012. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management, services/customer-management, services/party-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-013-outbox-skip-locked"
+  ],
+  "checklist": [
+    {
+      "step": "Decide what downstream needs (user id/claims vs token) and record it; verify customer and party really store the token",
+      "done": true
+    },
+    {
+      "step": "Failing tests first: outbox rows contain no Authorization/bearer value; consumers still get the security context they need",
+      "done": true
+    },
+    {
+      "step": "Existing rows handled (cleanup/migration note)",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: GAP-010 defines what downstream needs; same worker files as GAP-013.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: dropped depends_on gap-010-jwt-roles-scopes-authorization.",
+      "rationale": "gap-012 has its own decide step (what downstream needs: user id/claims vs token) so it does not need the role model, and gap-010 carries unanswered Q3, which made this unblocked task wait on a question for no gain. gap-010 and gap-012 do overlap (the customer-management and party-management consumers read the forwarded Authorization from message headers, which gap-012 changes, and gap-010 enforces on those same middleware paths), so the order is reversed: gap-010 now depends on gap-012. Description wording about GAP-010 updated."
+    },
+    {
+      "timestamp": "2026-12-22T11:45:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Verified all three services store the token: catalog (adapter/publisher/outbox_publisher.go), customer-management (infrastructure/postgres/outbox_publisher.go) and party-management (infrastructure/postgres/outbox_publisher.go) each copy Authorization into outbox_events.headers, and each worker (catalog adapter/worker, customer and party infrastructure/postgres/outbox_worker.go) replays it into the outgoing AMQP header. qualification already stores identity only (GAP-012 comment in check_eligibility.go); pocv and shopping-cart store no headers yet.",
+      "rationale": "Checked by reading every outbox publisher/worker and by tests that assert no Authorization key or token text appears anywhere in the stored row (row_to_json) for catalog, customer and party."
+    },
+    {
+      "timestamp": "2026-12-22T11:45:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Store the acting user only: headers = {\"user\": <id>}, never Authorization, no claims or scopes. The relay re-attaches user and ignores any other stored key (so rows from before the fix are not replayed either). Contract documented in docs/design/01 s.4.2 for pocv and shopping-cart to follow (identity: user, X-User-ID; correlation: X-Correlation-ID).",
+      "rationale": "What consumers read today: nothing uses the token's content. customer-management and party-management JWTMiddleware only check that the header exists (no signature, claims or scopes read), shopping-cart reads no headers of evt.catalog.offering.*, and party's evt.customer.created consumer has no middleware. Rejected: storing selected claims/scopes (unsigned copies in a row cannot be verified, and gap-010 will validate real tokens on user-originated commands); storing a hash or reference to the token (no consumer needs it, and a lookup store would be a new secret store); forwarding nothing at all (loses the user attribution the audit trail uses). Not an owner question: the task and gap analysis already set the direction (stop persisting tokens), and the only contract that changes is the presence-only Authorization check for outbox-relayed messages."
+    },
+    {
+      "timestamp": "2026-12-22T11:45:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Because the party saga relied on the stored token to pass presence checks, the checks are relaxed for outbox-relayed messages only: customer-management's party event consumer drops JWTMiddleware (keeps AuthMiddleware), and party-management skips JWTMiddleware for cmd.party.finalize_deletion and cmd.party.cancel_deletion (bearerRequired in listener.go). All user commands and queries still require Authorization.",
+      "rationale": "Found by tracing evt.party.deletion_initiated: party outbox row -> customer event consumer (JWTMiddleware) -> direct publish of finalize/cancel with the forwarded token -> party command consumer (JWTMiddleware). Without the stored token that chain would nack every delivery and party deletion would stall in DeletionPending. Rejected: keeping the token in the row (the point of the task); a placeholder Authorization value (fakes a credential and would defeat the later real validation); skipping JWTMiddleware for all party commands (widens the exemption beyond the two saga-internal commands). Effect on gap-010-backend-scope-enforcement: it must authorise these messages by origin/user, not by a token, as noted in docs/design/01 s.4.2."
+    },
+    {
+      "timestamp": "2026-12-22T11:45:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Existing rows: a migration per service (catalog 000008, customer-management 000012, party-management 000015) removes the Authorization/authorization key from every row of every status; the down migration is a no-op. A release note (party RELEASE_NOTES.md) and the service ARCHITECTURE.md outbox sections state that backups/WAL archives taken earlier still hold tokens until they expire.",
+      "rationale": "A cleanup job or doing it in code would leave a window and extra moving parts; the repo's migrations already run at service start. The down migration cannot restore tokens, and restoring them would be wrong. Rows are stripped regardless of status because PUBLISHED rows also sit at rest until cleanup."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-012-outbox-token-storage",
+    "pr_number": 465,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/465",
+    "pushed_at": "2026-12-22T11:54:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T12:01:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/465",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean in all 9 modules; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL green, 0 open alerts. Mutations verified: re-adding the Authorization copy in the party publisher fails TestOutboxPublisher; no-op'ing migration 000015 fails TestMigration000015_StripsStoredAuthorization. Relaxed consumer auth: on main JWTMiddleware only checked header presence (no signature/claims/user use), so removing it for the two saga commands and the party event consumer drops no real validation; all other commands/queries still require it (TestBearerRequired). Migration numbers do not collide with origin/main. User value in rows comes from the BFF's validated token subject (unverified downstream, pre-existing)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:05:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; board validator clean. Mutation: re-adding Authorization copy in catalog publisher fails TestOutboxPublisher_CarriesCallerIdentityHeaders. Saga chain traced in code (no single e2e test exists; added as follow-up): party outbox stores user only -> customer-management party consumer runs AuthMiddleware only (partyEventHandler; test TestPartyEventHandler_DoesNotRequireABearerToken, real-broker TestUseCase_PartyEvent_* pass) -> publisher forwards ctx headers, no Authorization -> party listener bearerRequired=false for finalize/cancel (TestListener_HandleCommand_SagaCommandsDoNotRequireABearerToken, TestBearerRequired pass). origin/main JWTMiddleware confirmed presence-only (no signature/claims check). Docs/comments match code. CodeQL and all checks pass, 0 open alerts, mergeStateStatus CLEAN."
+  }
+}

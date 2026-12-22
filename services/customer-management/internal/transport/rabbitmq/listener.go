@@ -129,11 +129,7 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 
 	// Launch event consumer
 	go func() {
-		// Wrap event handler with middlewares
-		wrappedHandler := Chain(h.HandlePartyEvent,
-			// TracingMiddleware("customer-management"),
-			AuthMiddleware(),
-			JWTMiddleware())
+		wrappedHandler := partyEventHandler(h)
 
 		for d := range eventMsgs {
 			settle(d, wrappedHandler(ctx, d), "event")
@@ -153,6 +149,15 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 			go l.dispatch(ctx, h, d)
 		}
 	}
+}
+
+// partyEventHandler wraps the party event handler with its middlewares. Unlike commands, events do
+// not require an Authorization header: the party outbox does not store the originating user's
+// bearer token (GAP-012), so an event carries the user's identity (the "user" header) only.
+func partyEventHandler(h *Handlers) func(ctx context.Context, d amqp.Delivery) error {
+	return Chain(h.HandlePartyEvent,
+		// TracingMiddleware("customer-management"),
+		AuthMiddleware())
 }
 
 // dispatch routes one command delivery to its handler, replies with the error if the

@@ -88,6 +88,21 @@ Middleware MUST inject these headers:
 *   `user`: `user-uuid` (Identity)
 *   `Authorization`: `Bearer eyJ...` (Security context for downstream)
 
+**Outbox-relayed messages never carry `Authorization` (GAP-012).** A row in an `outbox_events` table
+is stored at rest, so it must not hold a user's bearer token: anyone with database access could
+replay it while it is valid. The `Authorization` header above is forwarded only on live,
+request-time messages (BFF commands and queries, RPC calls) that are not stored. Outbox rows store
+the acting identity and correlation instead, as a JSON object in `headers` with only these keys:
+`user` (and, where the service has them, `X-User-ID` and `X-Correlation-ID`). The relay re-attaches
+exactly those keys when it publishes, and ignores any other stored key, in particular
+`Authorization`. A consumer of an outbox-relayed event, and any command a service sends in reaction
+to such an event, therefore must not require an `Authorization` header: it takes the user from
+`user` and, once backends validate tokens (gap-010-backend-scope-enforcement), authorises
+user-originated commands from the token they arrive with and saga-internal messages by the
+originating service, not by a replayed user token. The outbox row stores no claims or scopes either:
+unsigned claims copied into a row would be trusted without being verifiable. New outbox writers
+(pocv, shopping-cart) follow the same contract.
+
 ## 5. Error Handling in EDA
 ### 5.1 Dead Letter Queues (DLQ)
 *   Every consumer queue MUST have a corresponding DLQ.
