@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-pkg-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-pkg-followups-followups (PR #361, https://github.com/rohekood/tmf-ai-demo/pull/361).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg",
   "depends_on": [
@@ -15,6 +15,31 @@
     {
       "step": "Services build RPCClient via NewRPCClient without WithLogger, so reconnect warnings go to slog.Default(). Pass each service's configured logger with rabbitmq.WithLogger so connection-loss warnings carry the service's fields.",
       "done": false
+    },
+    {
+      "step": "Make scripts/coverage-gate.sh go deterministic for pkg: publisher.go publishConfirmed/send were only fully covered when a stress test happened to hit a write failure; add a deterministic test and prove 10 consecutive 100% pkg runs.",
+      "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T10:59:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Extra scope (requested by the coordinator): fixed the pkg coverage flake in publisher.go. The two blocks that were only sometimes covered are the write-failure return in send ('failed to publish') and the abandon call after it in publishConfirmed. They were reached only when a connection loss landed between ensureChannel's IsClosed check and the write inside the stress tests. Added TestPublisher_WriteFailureIsReportedAndChannelDiscarded: it publishes through a test-only export with a header amqp091 cannot encode, which fails the write deterministically.",
+      "rationale": "Found by running the publisher tests six times with a coverage profile: one run missed exactly those two blocks. Rejected adding a production seam (the unencodable header needs none) and rejected exclusions or weakening the stress tests. This PR resolves the duplicate follow-up that PR #460 (gap-022) files for the publisher flake."
+    },
+    {
+      "timestamp": "2026-12-22T10:59:10Z",
+      "recorded_by": "task-worker",
+      "decision": "TestRPCClient_ConcurrentP95 (already p95 of 500/2000 samples at 5x) now repeats the measurement up to 3 times and passes when any attempt is within 5x.",
+      "rationale": "The suggested absolute floor (max(5*seq, 250ms)) would let a serialising lock pass, since sequential round trips are around a millisecond. A real serialising lock (about 9x) fails every attempt, while a load stall has to hit all three. Rejected a median ratio: it needs more runs for the same effect."
+    },
+    {
+      "timestamp": "2026-12-22T10:59:20Z",
+      "recorded_by": "task-worker",
+      "decision": "WithLogger is passed at every service NewRPCClient call site: the run() logger in party-management, qualification and shopping-cart; slog.Default() in customer-management, pocv and the BFF client, which have no logger in scope.",
+      "rationale": "Every service main calls slog.SetDefault with its configured logger, so slog.Default() is that logger; the explicit option makes the wiring independent of the default and keeps edits to the one call line each, to stay conflict-light against PR #460. Rejected threading new logger parameters through pocv and the BFF."
     }
   ]
 }

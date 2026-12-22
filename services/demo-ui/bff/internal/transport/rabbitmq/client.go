@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"time"
 
 	pkgrmq "tmf/pkg/rabbitmq"
@@ -29,7 +30,7 @@ func NewClient(url string) (*Client, error) {
 		url = "amqp://guest:guest@localhost:5672/"
 	}
 
-	rpcClient, err := newRPCClientFunc(url, pkgrmq.WithReplyQueue(pkgrmq.DirectReplyToQueue), pkgrmq.WithConnectionName(ConnectionName))
+	rpcClient, err := newRPCClientFunc(url, pkgrmq.WithReplyQueue(pkgrmq.DirectReplyToQueue), pkgrmq.WithConnectionName(ConnectionName), pkgrmq.WithLogger(slog.Default()))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RPC client: %w", err)
 	}

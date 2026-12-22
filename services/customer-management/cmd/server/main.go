@@ -157,7 +157,7 @@ func run(ctx context.Context,
 	handlers := transportRabbit.NewHandlers(repo, publisher, tm, eventPublisher)
 
 	// Wire party checker for onboarding validation.
-	partyRPCClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithConnectionName(partyRPCConnectionName))
+	partyRPCClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithConnectionName(partyRPCConnectionName), rabbitmq.WithLogger(slog.Default()))
 	if err != nil {
 		slog.Warn("failed to create party RPC client, onboarding party check disabled", "error", err)
 	} else {
