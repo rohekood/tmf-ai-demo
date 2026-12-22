@@ -22,7 +22,7 @@
     },
     {
       "step": "Reword ErrAttachmentSourceRequired in services/party-management/internal/domain/errors.go to 'a new attachment requires a url, content or refId'; update the quote in docs/interfaces/ATTACHMENTS.md:31; remove the matching step from task/ui-party-attachment-form-followups-followups.json; re-run party-management and BFF tests at 100%.",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -65,5 +65,5 @@
     ],
     "notes": "Round 2 at 5b893634. Diff since 95d20efb is only RELEASE_NOTES.md plus task JSON. New section verified sentence by sentence against validateAttachments/isStoredAttachment/hasStoredID, domain errors, error_reply.go (INVALID_INPUT) and BFF replyStatus (422); applies to create and update of Individual and Organization (4 call sites); link to docs/interfaces/ATTACHMENTS.md and the 'Echoed attachments on update' heading resolve. Gates on head: party-management and BFF go test -race 100%, tsc, lint, ui coverage 100%, build, yarn smoke, gofmt, check-modules-standalone, TestE2ESuite all pass. UI mutation (drop new-attachment url check in PartyFormPage) fails 6 tests; reverted. Round 1 evidence (browser, real Postgres, server mutations) stands. 3 non-blocking follow-ups filed. ROUND-2 OVERRIDE by pr-decision: the reviewer's non-blocking finding on the 'url or content' error message is blocking because the PR introduces the inaccuracy in a client-facing error string. Everything else in the accept stands; only this one-line fix plus doc quote and follow-up cleanup is needed (round 3)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

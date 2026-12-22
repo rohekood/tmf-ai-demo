@@ -28,7 +28,7 @@ was sent, both rejected with `INVALID_INPUT` (422 through the BFF) after the url
 
 | Case | Rule |
 |------|------|
-| new attachment | needs a `url`, uploaded `content` or a non-empty `refId`; otherwise `ErrAttachmentSourceRequired` ("a new attachment requires a url or content"). Without one the server would store refType `Internal` with an empty refId that points at nothing. |
+| new attachment | needs a `url`, uploaded `content` or a non-empty `refId`; otherwise `ErrAttachmentSourceRequired` ("a new attachment requires a url, content or refId"). Without one the server would store refType `Internal` with an empty refId that points at nothing. |
 | attachment already stored | an update attachment that carries the `id` of a stored attachment must not carry a `url`; otherwise `ErrAttachmentURLOnStored`. The stored `refType`/`refId` is never rewritten, so a url would be silently ignored. To link something else, add a new attachment (and drop the old one). |
 
 "New" means the `id` is empty or is not among the party's stored attachments. The demo UI mirrors
