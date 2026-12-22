@@ -20,12 +20,7 @@ func (w *OutboxWorker) SetLease(d time.Duration) { w.lease = d }
 // SetPublishTimeout lets tests shorten the per-publish deadline.
 func (w *OutboxWorker) SetPublishTimeout(d time.Duration) { w.publishTimeout = d }
 
-// VerifySameRequest runs verifySameRequest in a throwaway transaction.
+// VerifySameRequest runs verifySameRequest on db.
 func VerifySameRequest(ctx context.Context, db *sql.DB, s *domain.QualificationSession) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	return verifySameRequest(ctx, tx, s)
+	return verifySameRequest(ctx, db, s)
 }

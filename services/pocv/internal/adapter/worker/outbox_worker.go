@@ -19,6 +19,7 @@ import (
 // at the same time.
 type OutboxWorker struct {
 	db           *gorm.DB
+	tm           *repository.GormTransactionManager
 	publisher    rabbitmq.Publisher
 	exchangeName string
 }
@@ -26,6 +27,7 @@ type OutboxWorker struct {
 func NewOutboxWorker(db *gorm.DB, pub rabbitmq.Publisher, exchangeName string) *OutboxWorker {
 	return &OutboxWorker{
 		db:           db,
+		tm:           repository.NewTransactionManager(db),
 		publisher:    pub,
 		exchangeName: exchangeName,
 	}
@@ -64,11 +66,9 @@ const (
 func (w *OutboxWorker) processBatch(ctx context.Context) {
 	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
-	err := w.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
-		// The relay acts for the service, not for the users whose events it publishes.
-		if err := repository.SetAuditUser(tx, repository.SystemUser); err != nil {
-			return err
-		}
+	// The relay acts for the service, not for the users whose events it publishes.
+	err := w.tm.RunAs(txCtx, repository.SystemUser, func(tctx context.Context) error {
+		tx := repository.GetTx(tctx, w.db)
 		var events []repository.OutboxEventModel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ?", repository.StatusPending).

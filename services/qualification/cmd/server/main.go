@@ -113,6 +113,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger.Info("Connected to PostgreSQL")
 
 	sessionRepo := postgres.NewSessionRepository(db)
+	txManager := postgres.NewTxManager(db)
 
 	// evt.qual.checked is written to outbox_events in the same transaction as
 	// the session and relayed to RabbitMQ by this worker.
@@ -179,6 +180,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		invClient,
 		catClient,
 		sessionRepo,
+		postgres.NewOutboxRepository(db),
+		txManager,
 		customerPricingClient,
 		catalogPricingClient,
 		logger,
