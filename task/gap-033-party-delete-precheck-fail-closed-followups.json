@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-033-party-delete-precheck-fail-closed review",
+  "description": "Non-blocking findings from the review of PR #501 (https://github.com/rohekood/tmf-ai-demo/pull/501) for task gap-033-party-delete-precheck-fail-closed.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management, pkg/rabbitmq, tests/e2e",
+  "depends_on": [
+    "gap-033-party-delete-precheck-fail-closed"
+  ],
+  "checklist": [
+    {
+      "step": "Pin the 'active customer' rule (status not Closed/Suspended) that now lives in two places: party-management CustomerCheckerRPC.HasCustomers (string constants statusClosed/statusSuspended) and customer-management handlePartyDeletionInitiated (domain.CustomerStatus*). Add a shared definition or a contract check (e.g. an e2e or cross-module test that fails when the status sets diverge, or a documented single source in docs) so a new customer status cannot make the pre-check and the saga disagree.",
+      "done": false
+    },
+    {
+      "step": "Reflow the over-long doc comment line on HasCustomers in services/party-management/internal/infrastructure/rabbitmq/customer_checker.go (one line runs past the others after the rework edit).",
+      "done": false
+    }
+  ]
+}
