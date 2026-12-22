@@ -1,7 +1,7 @@
 {
   "title": "Fix WCAG AA colour contrast: hard-coded #64748b and the primary/success buttons",
   "description": "axe flags colour-contrast (serious) on almost every page (UX_ANALYSIS M7): muted labels #64748b on #161f33 = 3.45:1 (needs 4.5:1; 12 nodes on customer detail, 10 on party detail), white on --primary #6366f1 = 4.46:1 for 15px text (.btn-primary, index.css:255-259) and the green `Add to Cart` label (.btn-success, index.css:286-289). Source of #64748b (traced here): it is hard-coded, not a token: --text-muted is #94a3b8 (index.css:28), --text-faint #74829a (:29). There are 38 occurrences in 17 per-feature/component CSS files, for example features/parties/PartyDetailPage.css:94-95 (`.detail-item dt`).\n\nSource: docs/analysis/UI_ISSUES.md (UI-006). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/index.css, plus the 17 CSS files that contain #64748b (features/{parties,customers,catalog,debug}/*.css, components/{layout,list,state}/*.css, design-system/components/common/IconButton.css)",
   "skill": "ui-architecture-review",
@@ -81,6 +81,12 @@
       "recorded_by": "task-worker",
       "decision": "Folded in two follow-ups from ui-party-attachment-form-followups-followups-followups: the read-only URL input is now styled by the modifier class input--fixed (applied only when the attachment is stored; tests assert it), replacing .form-group input[readonly]. Its dashed border uses var(--text-faint) (4.23:1 on --surface) instead of --border-strong.",
       "rationale": "The follow-up suggested --border-strong, but #3a496b is only 1.84:1 on --surface (--border 1.36:1), still under the 3:1 non-text guideline; --text-faint clears it. The Go t.Cleanup item is left open."
+    },
+    {
+      "timestamp": "2026-12-22T10:12:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Escape all regex metacharacters (including backslash) in the test's selector-to-RegExp helper, using /[.*+?^${}()|[\\]\\\\-]/g.",
+      "rationale": "CodeQL js/incomplete-sanitization flagged the old /[.:()-]/g escape for missing backslash. Rejected avoiding RegExp entirely (would need a rule parser, more code than the fix). Mutation check: reintroducing #64748b in a stylesheet still fails the guard."
     }
   ],
   "git": {
@@ -100,5 +106,6 @@
     "confirmed_at": "2026-12-22T08:34:27Z",
     "verdict": "merge",
     "notes": "Round 2. Trial-merged with origin/main (already up to date) in a throwaway worktree: yarn install --immutable, tsc -b, lint, lint:classes, coverage-gate ui 100%, build, yarn smoke all pass. Mutation --text-muted #64748b makes index.contrast.test.ts fail (7 tests). axe run: 0 violation nodes on party-detail and other pages. Diff has no go.work.sum, no humanMergePaths, no root yarn.lock. Board validator clean. Skimmed full diff."
-  }
+  },
+  "stage": "in_review"
 }

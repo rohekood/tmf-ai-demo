@@ -25,7 +25,7 @@ function resolve(value: string): string {
 }
 
 function declaration(selector: string, property: string): string {
-    const esc = selector.replace(/[.:()-]/g, '\\$&');
+    const esc = selector.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
     const rule = new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`).exec(indexCss);
     expect(rule, `rule ${selector} not found in index.css`).not.toBeNull();
     const decl = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(rule![1]);
