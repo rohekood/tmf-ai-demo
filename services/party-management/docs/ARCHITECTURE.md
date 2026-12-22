@@ -109,7 +109,7 @@ How the filters apply (`PartyRepository.SearchParties`): `type` and `status` mat
 
 ## 5. Internal Component Structure
 The service consists of:
-1.  **RabbitMQ Adapter** (`internal/infrastructure/rabbitmq`): `ConnectionManager` (the listener's connection and reconnect) and `CustomerCheckerRPC`, the customer checker used by the delete pre-check. The **publisher** is not in this package: `cmd/server/main.go` wires `NewNamedPublisher` from the shared `pkg/rabbitmq` (publisher confirms, on its own connection that it redials after a loss) both for the outbox events (via `OutboxWorker`) and for the RPC replies sent by the handlers. `Publisher` in `internal/infrastructure/rabbitmq` is not used by the production wiring. Error replies to RPC callers are sent by the listener itself on its channel.
+1.  **RabbitMQ Adapter** (`internal/infrastructure/rabbitmq`): `ConnectionManager` (the listener's connection and reconnect) and `CustomerCheckerRPC`, the customer checker used by the delete pre-check. The **publisher** is not in this package: `cmd/server/main.go` wires `NewNamedPublisher` from the shared `pkg/rabbitmq` (publisher confirms, on its own connection that it redials after a loss) both for the outbox events (via `OutboxWorker`) and for the RPC replies sent by the handlers. The package has no publisher of its own. Error replies to RPC callers are sent by the listener itself on its channel.
 2.  **Listener / Dispatcher** (`internal/transport/rabbitmq`): `Listener` declares or verifies the topology, consumes the command and event queues, and `GetHandler` routes each routing key to a handler, wrapped in the middleware chain.
 3.  **Handlers** (`internal/transport/rabbitmq/handlers.go`): command and query handling, validation and the TMF rules (status lifecycle, saga), running each state-changing command in a transaction. There is no separate service layer.
 4.  **Domain** (`internal/domain`): entities, domain errors and the `Repository`, `TransactionManager` and `EventPublisher` ports.
@@ -146,13 +146,12 @@ To prevent **Identifier Injection**, `SearchParties` checks each known criteria 
 // SAFE PATTERN: Explicit Key Lookup
 // Check known keys explicitly.
 // Unknown keys in the input map are simply ignored.
-if val, ok := criteria["id"]; ok {
-    query = query.Where("parties.id = ?", val)
-}
 if val, ok := criteria["type"]; ok {
     query = query.Where("parties.type = ?", val)
 }
 ```
+
+`SearchParties` has no `id` criterion: `HandleSearchParty` never sets one and `query.party.search` has no id field, so a party id is matched only through the `search` filter (`parties.id = ?` inside its `OR` group, see section 3.3). An `id` key in the map is ignored like any unknown key.
 
 **Rationale**:
 - Standard SQL parameterization (`?`) only protects **values**.

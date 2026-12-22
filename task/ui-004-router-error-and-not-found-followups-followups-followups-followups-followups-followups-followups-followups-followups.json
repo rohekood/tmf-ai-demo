@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from round 2 review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups (PR #449, https://github.com/rohekood/tmf-ai-demo/pull/449).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -14,11 +14,26 @@
     },
     {
       "step": "party-management: infrastructure/rabbitmq.Publisher (and GetChannel) is unused by production wiring (pkg/rabbitmq is used); remove it or document why it remains.",
-      "done": false
+      "done": true
     },
     {
       "step": "party ARCHITECTURE.md 7.1 snippet shows criteria[\"id\"] as a known key, but HandleSearchParty never sets an \"id\" criterion (query.party.search has no id field; the id match is via the \"search\" filter). Note this in the doc so readers do not expect an id filter.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T06:55:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed party-management internal/infrastructure/rabbitmq Publisher (publisher.go, publisher_test.go and its integration tests); kept ConnectionManager (incl. its GetChannel) and CustomerCheckerRPC.",
+      "rationale": "Grep of every module (services, tests/e2e, pkg) found no importer of NewPublisher: the package is imported only for ConnectionManager (cmd/server/main.go, transport/http/health.go); production uses pkg/rabbitmq NewNamedPublisher. Documenting why it stays was rejected as there is no reason. ARCHITECTURE.md section 5 now says the package has no publisher."
+    },
+    {
+      "timestamp": "2026-12-22T06:55:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the dead criteria[\"id\"] branch from PartyRepository.SearchParties and added a clarifying sentence to ARCHITECTURE.md 7.1 (snippet now shows only type).",
+      "rationale": "The only caller is HandleSearchParty (handlers.go), which sets search/name/given_name/family_name/trading_name/type/externalReference/email/status, never id; domain.Repository has no other caller. Keeping it only to document it was rejected. Tests: TestSearchParties_ByID now exercises the id match via the search filter, and TestSearchParties_IDKeyIgnored pins that an id key is ignored."
     }
   ]
 }

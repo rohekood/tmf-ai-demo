@@ -328,7 +328,7 @@ func TestUpdateOrganization_WithSubResources(t *testing.T) {
 
 // ========== SearchParties Extended Tests ==========
 
-func TestSearchParties_ByID(t *testing.T) {
+func TestSearchParties_ByIDViaSearchFilter(t *testing.T) {
 	db, _ := setupTestDB(t)
 	if db == nil {
 		return
@@ -342,10 +342,30 @@ func TestSearchParties_ByID(t *testing.T) {
 	}
 	require.NoError(t, repo.CreateIndividual(context.Background(), ind))
 
-	results, err := repo.SearchParties(context.Background(), map[string]any{"id": "search-id-1"})
+	results, err := repo.SearchParties(context.Background(), map[string]any{"search": "search-id-1"})
 	assert.NoError(t, err)
 	assert.Len(t, results, 1)
 	assert.Equal(t, "search-id-1", results[0].ID)
+}
+
+// SearchParties has no "id" criterion: an "id" key is ignored, the id match is the "search" filter.
+func TestSearchParties_IDKeyIgnored(t *testing.T) {
+	db, _ := setupTestDB(t)
+	if db == nil {
+		return
+	}
+
+	repo := NewPartyRepository(db)
+	for _, id := range []string{"ignored-id-1", "ignored-id-2"} {
+		require.NoError(t, repo.CreateIndividual(context.Background(), &domain.Individual{
+			Party:     domain.Party{ID: id, Type: domain.PartyTypeIndividual, Status: "Active"},
+			GivenName: "IgnoredID",
+		}))
+	}
+
+	results, err := repo.SearchParties(context.Background(), map[string]any{"id": "ignored-id-1", "given_name": "IgnoredID"})
+	assert.NoError(t, err)
+	assert.Len(t, results, 2)
 }
 
 func TestSearchParties_ByExternalReference_Extended(t *testing.T) {

@@ -364,9 +364,6 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 	query := GetTx(ctx, r.db).Table("parties")
 
 	// Apply filters
-	if val, ok := criteria["id"]; ok {
-		query = query.Where("parties.id = ?", val)
-	}
 	if val, ok := criteria["type"]; ok {
 		query = query.Where("parties.type = ?", val)
 	}
