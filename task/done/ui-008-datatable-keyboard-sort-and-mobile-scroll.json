@@ -1,7 +1,7 @@
 {
   "title": "DataTable: keyboard-operable sorting, header semantics and horizontal scroll on mobile",
   "description": "DataTable (components/list/DataTable.tsx) puts the sort click handler on the <th> itself (:36-41) so sorting is mouse-only, with no aria-sort, no button and no scope; the action column has an empty header (axe empty-table-header, UX L3); the card is `overflow: hidden` (DataTable.css:1-4) so wide tables are clipped at 390px with no scroll (UX M3, customers table).\n\nSource: docs/analysis/UI_ISSUES.md (UI-008). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/components/list/DataTable.css, services/demo-ui/ui/src/components/list/DataTable.test.tsx",
   "skill": "ui-architecture-review",
@@ -81,7 +81,6 @@
       "rationale": "scrollWidth > clientWidth is true regardless of overflow. Mutation: overflow-x: visible fails both assertions (scrollLeft 0, overflow visible); overflow-x: hidden passes scrollLeft (programmatic scroll works) but fails the computed check, hence both are kept. Restored, smoke passes. Also re-mutated removing position: relative: page-width assertion fails (470/490 > 390)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-008-datatable-keyboard-sort-and-mobile-scroll",
     "pr_number": 461,
@@ -89,16 +88,10 @@
     "pushed_at": "2026-12-22T10:51:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T11:09:26Z",
+    "reviewed_at": "2026-12-22T11:21:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/461",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Mutation survivor: changing .table-scroll overflow-x: auto to visible leaves vitest (jsdom has no layout), test:stories and the whole smoke run green. The 'scrolls horizontally' deliverable is unguarded. scrollWidth > clientWidth holds for visible too, so the smoke check cannot tell, while the card (overflow: hidden) would clip the table again with no scroll. Add a smoke assertion in checkCustomersTable (narrow case) that getComputedStyle(region).overflowX is 'auto', or that setting region.scrollLeft = 40 reads back > 0, then confirm it fails with overflow-x: visible.",
-        "file": "services/demo-ui/ui/smoke/run.mjs",
-        "line": 82
-      }
-    ],
-    "notes": "Round 2. Fix verified: with position: relative, page width equals viewport on home-narrow and customers-list-narrow (smoke assertion passes; screenshots looked at: table clips inside its card, no page scroll). Mutation: removing position: relative fails smoke (home 470>390, customers 490>390); additionally removing layout-main min-width fails (631/651). Removing aria-sort, the hidden Actions text, or the header button each fails vitest and smoke. Removing overflow-x is NOT caught (see comment). Gates green: lint, lint:classes, tsc, build, test:stories 67, vitest 1203, coverage-gate ui 100%, smoke 11 scenarios, gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/461/merge. No doc/comment inaccuracies found. All mutations restored, tree clean."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Round-2 blocker fixed: narrow smoke asserts scrollLeft=40 reads back >0 and overflow-x==='auto'; mutation overflow-x visible and hidden each fail smoke, restored passes. Earlier mutations (layout min-width, button, aria-sort, hidden Actions) still fail. All gates green: lint, lint:classes, tsc, build, test:stories 67, vitest 1203, coverage ui 100%, smoke, CodeQL, 0 open alerts."
   }
 }
