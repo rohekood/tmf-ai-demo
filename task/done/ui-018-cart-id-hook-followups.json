@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook (PR https://github.com/rohekood/tmf-ai-demo/pull/492).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook"
+  ],
+  "checklist": [
+    {
+      "step": "getCartId/setCartId/clearCartId call localStorage without try/catch (unchanged from before, throws if storage is disabled); decide whether to guard them",
+      "done": true
+    },
+    {
+      "step": "Add test killing mutation: getCartId catch returning undefined (see review.comments)",
+      "done": true
+    },
+    {
+      "step": "Add test killing mutation: clearCartId success path no longer resetting memoryOnly, or remove the dead reset (see review.comments)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T21:35:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard getCartId/setCartId/clearCartId in storage.ts with try/catch and an in-memory fallback (memoryCartId + memoryOnly flag). Writes always update memory and notify subscribers; if localStorage.setItem/removeItem throws, reads come from memory until a later write succeeds. A throwing read falls back to memory. Cross-tab storage events and same-tab listener notification are unchanged.",
+      "rationale": "Rejected swallowing errors with no fallback (cart would silently never persist, hook would never reflect the new id) and rejected a separate store module (same-module state keeps subscribe semantics trivial). The memoryOnly flag is needed so a failed removeItem cannot resurrect a stale stored id and so quota errors on write (reads still work) still serve the in-memory id. Other unguarded storage users, left for a follow-up: auth/LocalAuthProvider.tsx (sessionStorage get/set/remove), api/client.ts (sessionStorage login-redirect throttle), features/ordering/QualifyPage.tsx (sessionStorage QUALIFY_RESUME_KEY)."
+    },
+    {
+      "timestamp": "2026-12-22T21:53:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the memoryOnly reset in clearCartId and pinned it with a test; also pinned getCartId catch fallback.",
+      "rationale": "The reset is observable: after setItem fails then recovers, a successful clear must hand authority back to localStorage so another tab write is visible. Deleting it was rejected since a test can observe it. Full mutation sweep of 20 guards/flags in storage.ts: no survivors."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups",
+    "pr_number": 505,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/505",
+    "pushed_at": "2026-12-22T21:37:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:01:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/505",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of head cb0b2f5b after rework round 1. Both required tests present in storage.unavailable.test.tsx: the `return undefined` getCartId catch mutant and the clearCartId memoryOnly-reset removal mutant are now killed. Own sweep of 25 mutants over every guard/flag in storage.ts (reads, memoryOnly set/clear/init, notifies, memory writes, storage-event key checks, subscribe/unsubscribe): all killed (a few are killed only by the wider ordering/auth suites, not storage.* tests, which is fine). Decision entry accurate. Rework diff plus origin/main merge reviewed: only a 17-line test addition and unrelated merged files. Gate: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (1412), coverage-gate ui 100%, yarn smoke passed, gh pr checks green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking findings stay in ui-018-cart-id-hook-followups-followups. Stale pr_decision cleared."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:05:43Z",
+    "verdict": "merge",
+    "notes": "Head b37204cf, not behind main. Re-verified both mutants (getCartId catch -> return undefined; removing memoryOnly=false in clearCartId) each fail one storage.unavailable test; restored. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1412 passed), coverage-gate ui 100%, yarn smoke passed, board validator clean. Skimmed full diff (storage.ts, test, followups task). gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
