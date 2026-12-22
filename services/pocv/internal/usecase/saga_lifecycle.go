@@ -160,7 +160,6 @@ func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.SagaInstance) error {
-
 	if saga.CurrentStep != domain.StepInventory {
 		return nil // Idempotency
 	}
@@ -194,7 +193,6 @@ func (u *sagaUseCase) HandleInventoryFailed(ctx context.Context, sagaID string) 
 }
 
 func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.SagaInstance) error {
-
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
 
@@ -207,7 +205,6 @@ func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.SagaInstance) error {
-
 	if saga.CurrentStep != domain.StepPayment {
 		return nil
 	}
@@ -239,7 +236,6 @@ func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) 
 }
 
 func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.SagaInstance) error {
-
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
 
@@ -266,7 +262,6 @@ func (u *sagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.SagaInstance) error {
-
 	if saga.Status != domain.SagaStatusCompensating {
 		return nil // Idempotency
 	}
@@ -285,7 +280,6 @@ func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderID st
 }
 
 func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaInstance, orderID string) error {
-
 	saga.Status = domain.SagaStatusCompleted
 	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
