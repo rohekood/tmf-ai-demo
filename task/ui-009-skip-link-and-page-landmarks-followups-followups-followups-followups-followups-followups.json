@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:47:00Z",
@@ -25,5 +25,11 @@
       "decision": "MessageFeed onBlur defers the focus-tracking clear to a microtask that clears only if the option is still in the document and still the tracked one; the eviction path refocuses only when document.activeElement is body.",
       "rationale": "Blur order differs per engine; by the microtask React has committed the eviction, so a removed option is detected by its absence, whatever the blur timing. The activeElement===body guard keeps a user's explicit move to another element (blur not yet processed) from being overridden. Rejected: relatedTarget (null on removal and on moving to body, so it cannot separate the cases) and requestAnimationFrame (a frame of latency and a window where a real blur followed by eviction misfires)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups-followups-followups",
+    "pr_number": 420,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/420",
+    "pushed_at": "2026-12-22T01:48:30Z"
+  }
 }
