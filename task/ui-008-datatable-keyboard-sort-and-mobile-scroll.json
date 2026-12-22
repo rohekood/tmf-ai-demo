@@ -73,9 +73,15 @@
       "recorded_by": "task-worker",
       "decision": "Fix page widening with position: relative on .table-scroll, and assert document.documentElement.scrollWidth <= innerWidth in every smoke scenario (plus a new home-narrow scenario at 390px).",
       "rationale": "The absolutely positioned .sr-only Actions header escaped the overflow clip (page 470px on home, 490px on /customers at 390px). Verified the new assertion fails without the fix and passes with it. Rejected overflow-x:hidden on body: it would hide real layout bugs rather than contain the element."
+    },
+    {
+      "timestamp": "2026-12-22T11:13:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard the horizontal-scroll deliverable in smoke: on the narrow customers scenario set region.scrollLeft = 40 and assert it reads back > 0, and assert computed overflow-x === 'auto'.",
+      "rationale": "scrollWidth > clientWidth is true regardless of overflow. Mutation: overflow-x: visible fails both assertions (scrollLeft 0, overflow visible); overflow-x: hidden passes scrollLeft (programmatic scroll works) but fails the computed check, hence both are kept. Restored, smoke passes. Also re-mutated removing position: relative: page-width assertion fails (470/490 > 390)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/ui-008-datatable-keyboard-sort-and-mobile-scroll",
     "pr_number": 461,

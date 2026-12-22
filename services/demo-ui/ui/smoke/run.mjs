@@ -78,6 +78,12 @@ async function checkCustomersTable(page, problems, { narrow }) {
     if (await region.getAttribute('tabindex') !== '0') problems.push('scroll region is not focusable');
     const dims = await region.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
     if (narrow && dims.sw <= dims.cw) problems.push(`narrow table does not overflow its region (${dims.sw} <= ${dims.cw})`);
+    if (narrow) {
+        // Behavioural guard: the region must really scroll (overflow-x: visible/hidden would not honour scrollLeft).
+        const scroll = await region.evaluate((el) => { el.scrollLeft = 40; return { left: el.scrollLeft, ox: globalThis.getComputedStyle(el).overflowX }; });
+        if (scroll.left <= 0) problems.push(`narrow table region does not scroll horizontally (scrollLeft ${scroll.left})`);
+        if (scroll.ox !== 'auto') problems.push(`scroll region overflow-x is ${scroll.ox}, expected auto`);
+    }
     if (!narrow && dims.sw > dims.cw) problems.push(`wide table scrolls unexpectedly (${dims.sw} > ${dims.cw})`);
     const th = page.getByRole('columnheader', { name: 'Name' });
     if (await th.getAttribute('aria-sort') !== 'none') problems.push('Name header should start aria-sort=none');
