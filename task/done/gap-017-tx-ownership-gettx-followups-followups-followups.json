@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx-followups-followups review",
   "description": "Non-blocking findings from the review of PR #482 (gap-017-tx-ownership-gettx-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management, services/customer-management, docs/architecture",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T16:43:40Z",
@@ -57,21 +56,10 @@
     "pushed_at": "2026-12-22T16:58:13Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T17:08:45Z",
+    "reviewed_at": "2026-12-22T17:29:39Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/484",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Guard tests for 'permanent errors / RPC requests are not retried' use Backoff: time.Hour and only fail by hanging until the go test timeout when mutated (verified: markPermanent made a no-op, and the RPC zero-policy removed, both end in 'panic: test timed out'). A timeout is not an assertion guard. Use a short backoff (e.g. 1ms, as fastRetry does) and assert the attempt count / ack / nack / reply outcome so the mutation fails quickly with a message.",
-        "file": "services/party-management/internal/transport/rabbitmq/listener_retry_test.go",
-        "line": 69
-      },
-      {
-        "summary": "Same hang-on-1h-backoff pattern in TestListener_HandleCommand_NonInternalErrorsAreNotRetried and TestListener_HandleCommand_RPCRequestIsAnsweredWithoutRetry (and the event-side equivalents in TestListener_HandleEvent_RetryPolicy where applicable): switch to a 1ms backoff with count assertions.",
-        "file": "services/party-management/internal/transport/rabbitmq/listener_retry_test.go",
-        "line": 116
-      }
-    ],
-    "notes": "Everything else verified: gofmt/vet/golangci-lint clean on all modules, coverage-gate 100% all modules, check-modules-standalone ok, e2e TestE2ESuite ok, CodeQL green, 0 open code-scanning alerts for refs/pull/484/merge, mergeStateStatus CLEAN. Consumer.process refactor onto pkg/rabbitmq.Retry is behaviour-identical (same attempt count, delay maxRetries/backoff<<attempt, Permanent short-circuit, abort on done leaves unacked, ack on success, nack no-requeue otherwise; Retry uses context.Background so only done aborts) and no consumer test changed. party.events auto-declare args match definitions.json and gitops queues.yaml exactly. CheckParty/HandleOnboardCustomer INTERNAL -> BFF 502 -> CompleteProfilePage 'temporarily unavailable' message confirmed. Handlers run in tm.Run transactions so retries do not repeat partial side effects. Mutations M3 (abort nacks) and event-policy removal are caught by assertion quickly; M1/M2 only by timeout (blocking). Non-blocking: worker commits carry 'Co-Authored-By: Claude Sonnet 5.5' instead of the required Opus 5.5 trailer plus Claude-Session; history cannot be rewritten, so the merger must put the correct trailers in the squash commit body."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified. Diff since c19f592a is tests + task JSON only. Mutations re-run: markPermanent no-op -> NonInternalErrors/not_found fails 'expected 1 actual 4' and TestMarkPermanent fails, in ms; RPC ReplyTo guard -> false -> RPCRequestIsAnsweredWithoutRetry fails 'expected 1 actual 4'; retry.go done case no longer aborting -> TestRetry/done_channel fails by assertion; unauthenticated/malformed classification made non-permanent -> TestMarkPermanent fails by assertion (the handler-level unauthenticated/malformed/event-malformed cases have no call-count assertion but the classification is pinned at unit level; follow-up filed). Gates: gofmt, vet, golangci-lint all modules clean; coverage-gate.sh go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL green, 0 open code-scanning alerts for refs/pull/484/merge; go.work.sum absent. MERGER NOTE: earlier worker commits carry 'Co-Authored-By: Claude Sonnet 5.5' and no Claude-Session trailer (38a130ed has the correct ones); history cannot be rewritten, so put 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' and 'Claude-Session: https://claude.ai/code/session_0114PyNLdLRXeirSohs78jT5' in the squash commit body."
   }
 }

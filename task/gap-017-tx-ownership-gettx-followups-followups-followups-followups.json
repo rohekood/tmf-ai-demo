@@ -11,6 +11,10 @@
     {
       "step": "Process note: PR #484 worker commits carry a wrong Co-Authored-By trailer (Sonnet 5.5, no Claude-Session); make sure task-worker uses the trailers from the attribution reminder.",
       "done": false
+    },
+    {
+      "step": "listener_retry_test.go: the unauthenticated, malformed-payload (handleCommand) and malformed-event (handleEvent) no-retry cases assert only one nack, not an attempt count, so a retry there would still pass at handler level (classification is pinned only by TestMarkPermanent). Add a call-count/attempt assertion (e.g. a counting handler or onRetry hook) for those paths.",
+      "done": false
     }
   ]
 }
