@@ -1,7 +1,7 @@
 {
   "title": "Remove gorm tags and infrastructure imports from the pocv domain",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.2 (no gorm tags in internal/core/domain) and docs/ARCHITECTURE.md s.2.2 (domain must never import gorm, amqp or gin). services/pocv/internal/core/domain/{models,saga}.go carry gorm tags. Introduce persistence models plus mappers in the repository layer. Catalog and qualification are already clean. Part of GAP-018 (L, split per service). Source: docs/analysis/GAP_ANALYSIS.md GAP-018. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv",
   "skill": "service-architecture-review",
@@ -45,11 +45,17 @@
       "rationale": "Rejected a shell script: a test runs in the existing coverage gate and CI with no new wiring, and fails on revert. Rejected adding persistence models for Order/OrderItem: no orders table exists, nothing persists them, so they only lose their dead tags."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-018-domain-purity-pocv",
     "pr_number": 478,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/478",
     "pushed_at": "2026-12-22T15:29:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T15:37:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/478",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Characterisation tests (c9c00523) pass on pre-refactor code and on head; 6 mapper mutations (drop OrderID/CompensationAttempts/headers/status, blank user_id, rename column) each fail them. Every gorm call (repository, outbox worker, tests) uses SagaTable/SagaAliasTable/OutboxTable/OutboxEventModel; no domain struct reaches gorm. Order/OrderItem: no table, no implementation of ports.OrderRepository, unpersisted. Purity guard fails when gorm or pkg/rabbitmq is imported into domain and runs in plain go test. gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite pass; CodeQL green, 0 open alerts. Docs accurate. No visible surface. Follow-up: guard checks imports only, not gorm struct tags."
   }
 }
