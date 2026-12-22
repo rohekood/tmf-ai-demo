@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #426 (task coverage-100-party-management-followups-followups-followups-followups).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -80,8 +80,15 @@
   "review": {
     "reviewed_at": "2026-12-22T03:55:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/434",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Reviewed PR #434: pkg/customer-management/product-catalog 100% under -race; count=10 on supervise/backoff/P99 green; other pkg importers and e2e green; gofmt/vet/lint/standalone clean. P99 mutation (global mutex around RequestWithHeaders) fails the test at ratio ~9x. No visible surface. Non-blocking findings filed in follow-ups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Reconnect backoff restarts at attempt 0 after every connection loss with a 0.5-1s first pause; a flapping broker is redialled 2-4x faster than main fixed 2s, forever. Reset the attempt only after the connection stayed up at least 30s (max backoff) and keep a 2s floor for the first pause; add a test.",
+        "file": "pkg/rabbitmq/supervise.go",
+        "line": 199
+      }
+    ],
+    "notes": "Reviewed PR #434: pkg/customer-management/product-catalog 100% under -race; count=10 on supervise/backoff/P99 green; other pkg importers and e2e green; gofmt/vet/lint/standalone clean. P99 mutation (global mutex around RequestWithHeaders) fails the test at ratio ~9x. No visible surface. Non-blocking findings filed in follow-ups. pr-decision override: the flapping-broker follow-up is blocking, not non-blocking; the PR redials 0.5-1s after each loss vs main fixed 2s."
+  },
+  "stage": "needs_work"
 }
