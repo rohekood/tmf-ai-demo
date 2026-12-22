@@ -1,7 +1,7 @@
 {
   "title": "Make all POCV saga handlers idempotent",
   "description": "Minor. docs/design/04 s.5 requires every saga event handler to be idempotent. HandleInventoryReserved and HandlePaymentAuthorized guard on CurrentStep (saga_lifecycle.go:81-83, :131-133) but HandleInventoryFailed (:112), HandlePaymentDeclined (:152) and HandleOrderCreated (:179) set status without a step/status check, so a redelivered declined queues a second release command. Source: docs/analysis/GAP_ANALYSIS.md GAP-007. Severity/size/dependencies as in the gap index there. Found again in the review of PR #437 (task gap-004-saga-compensation-completes-followups-followups): line numbers above are stale; handlePaymentDeclined is in services/pocv/internal/usecase/saga_lifecycle.go, and has no status check at all.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv",
   "skill": "harness:spec-review",
@@ -68,7 +68,6 @@
       "rationale": "Switching the guards must not shadow the timeout log; the existing test used step ORDER_CREATION, so a PAYMENT-step case was added where the old step guard would have advanced."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-007-saga-handler-idempotency",
     "pr_number": 439,
@@ -76,21 +75,10 @@
     "pushed_at": "2026-12-22T04:23:49Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T04:29:56Z",
+    "reviewed_at": "2026-12-22T04:44:36Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/439",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "HandleInventoryReserved and HandlePaymentAuthorized keep step-only guards. Verified with a throwaway test: reserved on FAILED/COMPENSATING/COMPLETED at step INVENTORY and authorized on FAILED/COMPENSATING/COMPLETED at step PAYMENT all advance the saga and queue the next command (2 events). Same bug class as this task. Switch both to awaitingStep(saga, StepInventory/StepPayment) with logIgnoredReply (Warn for reserved; for authorized a late reply on a non-pending saga means an authorised payment the saga does not account for, so Error like logLateReply), add failing-first unit cases (redelivery, FAILED, COMPENSATING, COMPLETED, other step) and concurrent integration cases, and update design/04 s.5 Guards (it currently says reserved/authorized need only the step) and the decision that left them out.",
-        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
-        "line": 193
-      },
-      {
-        "summary": "Same fix for handlePaymentAuthorized (guard is step-only).",
-        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
-        "line": 225
-      }
-    ],
-    "notes": "Everything else passed: pocv go test -race -p 2 100% all packages, concurrent test -count=10 -race ok, gofmt/vet/golangci-lint clean, check-modules-standalone ok, e2e TestE2ESuite ok. TIMED_OUT late-reply filter runs in inLockedTx before the step guard, so switching the two handlers keeps the late payment-authorized Error log working."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: all five handlers share awaitingStep + logIgnoredReply; TIMED_OUT filter in inLockedTx still runs first and logs Error; released/compensation-retry untouched; design/04 s5 matches code. pocv go test -race -p 2 100% all packages; concurrent test -count=10 -race ok; gofmt/vet/golangci-lint clean; check-modules-standalone ok; e2e TestE2ESuite ok; git status clean. Non-blocking: Error for redelivered authorized on COMPLETED saga may be noisy (tracked in followups)."
   }
 }
