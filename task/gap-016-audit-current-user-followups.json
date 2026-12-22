@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user review",
   "description": "Non-blocking findings from the review of PR 471 (task gap-016-audit-current-user, https://github.com/rohekood/tmf-ai-demo/pull/471).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/pocv",
   "depends_on": [
@@ -36,5 +36,12 @@
       "decision": "Other services share the weakness; filed gap-016-write-guard-other-services instead of widening this task.",
       "rationale": "party (GetTx falls back, but its repository sets the user itself in withUser), customer (sets the user only when UserContextKey is on the context, GetTx falls back), pocv and qualification (their managers set the user, GetTx/DBTX falls back to the bare connection) each need their own helper and tests."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups",
+    "pr_number": 509,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/509",
+    "pushed_at": "2026-12-22T22:37:28Z"
+  }
 }
