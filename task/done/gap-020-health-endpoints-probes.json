@@ -1,7 +1,7 @@
 {
   "title": "Add health endpoints and Kubernetes probes to BFF, catalog, qualification, cart and POCV",
   "description": "Major (operability, analyst recommendation: no doc requires it; customer and party already set the pattern). /health exists only in customer-management and party-management; charts with probes: customer, party, demo-ui only (releases/charts/*/templates/deployment.yaml). BFF, catalog, qualification, cart and pocv have no health handler, so Kubernetes cannot detect a hung consumer or a lost RabbitMQ connection and rollouts proceed on process start only. Source: docs/analysis/GAP_ANALYSIS.md GAP-020. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts",
   "skill": "service-architecture-review",
@@ -94,18 +94,10 @@
     "pushed_at": "2026-12-22T14:02:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T14:16:13Z",
+    "reviewed_at": "2026-12-22T14:54:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/473",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: tests that run the real main()/app.Run on default config bind fixed :8080 and fail when it is taken (reproduced by holding 8080: qualification cmd/server TestMain_StopsOnSigterm, services/qualification/cmd/server/main_test.go:574, and pocv internal/app TestRun_ConsumedQueuesMatchDefinitions both FAIL). This regression is introduced by this PR and contradicts the task decision 'Tests bind a free port so packages never fight over 8080'. Required fix: every test that starts the real server uses a free port (HTTP_PORT=0 or a picked free port) in qualification, pocv, shopping-cart (cmd/server/main_test.go:218,238) and product-catalog-management (cmd/server/main_test.go:496,507), and a test proves two such runs coexist. Also set the default-config tests' port so go test ./... and the coverage gate cannot collide.",
-        "file": "services/qualification/cmd/server/main_test.go",
-        "line": 574,
-        "severity": "blocking"
-      }
-    ],
-    "notes": "Reviewed on a scratch merge with main (clean). gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate go (100%), e2e TestE2ESuite, helm lint and template (probes on/off, four charts) pass; CodeQL green, 0 alerts. Opt-in probes accepted (image tags come from gitops image policy; BFF precedent), gitops enable task added on tmf-gitops board. Non-blocking: hung consumer undetected by liveness, 4 copies pending gap-045, tests using fixed port 8080, surviving mutations (IsClosed, ping timeout); all in gap-020-health-endpoints-probes-followups. OVERRIDE by pr-decision: the fixed-port test collision was classed non-blocking but is a regression introduced by this PR, so it blocks; the closed-connection readiness behaviour is covered by the integration tests that run in the gate (accepted). Follow-up item 3 of gap-020-health-endpoints-probes-followups is to be done here instead."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 re-review at 79c7cf03. With 0.0.0.0:8080 held by a listener I started and stopped by pid, go test ./... -count=1 passes in qualification, pocv, shopping-cart and product-catalog-management. Mutations (restored): removing qualification TestMain_StopsOnSigterm HTTP_PORT=0, pocv topology HealthPort 0, cart TestMain defaultHealthPort=0, catalog useInfra HTTP_PORT=0 each fail with 'address already in use'. Empty pocv HealthPort gives ':' which net.Listen binds ephemerally; production keeps 8080 (DefaultConfig, qualification/cart/catalog defaults, charts set HTTP_PORT from health.port). Merge resolution of #475 in pocv app.go and qualification main.go is clean (no tx manager leftovers, probe server after Supervise). gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate go (100%), e2e TestE2ESuite, helm lint and template (probes on/off) pass; gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/473/merge. Non-blocking follow-ups tracked in gap-020-health-endpoints-probes-followups (fixed-port item removed, new item: redundant HTTP_PORT=0 in ExitsNonZeroOnFailure)."
+  }
 }
