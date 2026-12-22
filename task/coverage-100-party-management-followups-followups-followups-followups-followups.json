@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #426 (task coverage-100-party-management-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,27 +10,66 @@
   "checklist": [
     {
       "step": "Supervisor.Close can block for the full dial timeout: Close waits on the watcher goroutine, which may sit inside s.redial() (amqp.Dial has a 30s default dial timeout, and a black-holed broker address hangs longer in practice). Make the redial context-aware (amqp.DialConfig with a Dial func bound to the supervisor ctx, or run redial in a goroutine and select on ctx.Done) so SIGTERM during a broker outage shuts down promptly; add a test with a redial that blocks until released",
-      "done": false
+      "done": true
     },
     {
       "step": "Supervisor retry is a fixed 2s pause (defaultSuperviseRetryDelay): not a hot loop, but a broker down for minutes logs a warning every 2s per service and reconnects in lockstep across services. Add capped exponential backoff with jitter (e.g. 1s to 30s), reset on success",
-      "done": false
+      "done": true
     },
     {
       "step": "customer-management setup func creates the command listener before the RPC consumer/bind: when a later step fails the listener is dropped without being closed (Listener has no Close); it is only cleaned because the Supervisor closes the fresh connection. Either create the listener last or give the listener a close hook so a failed partial setup is explicit and covered by a test (product-catalog already stops earlier consumers)",
-      "done": false
+      "done": true
     },
     {
       "step": "RPC replies published during the reconnect window return an error to the handler and are not retried (outbox events are: the outbox workers keep the row and retry, verified for customer-management and product-catalog-management), so the RPC caller times out instead of getting an answer. Decide whether reply publishing should wait briefly for the publisher to redial or whether a caller timeout is the accepted contract, and document it",
-      "done": false
+      "done": true
     },
     {
-      "step": "pkg/rabbitmq TestDefinitionsMatchConsumerTopology scans service sources for literal queue names, which forced product-catalog's setup func to repeat literals at each newConsumerFunc call and to carry a comment about the test. Replace the scan with a declared registry (each service exports its consumed queues as constants/slice that both the setup func and the test read), or a runtime check against a recording consumer constructor",
-      "done": false
+      "step": "pkg/rabbitmq TestDefinitionsMatchConsumerTopology scans service sources for literal queue names, which forced product-catalog's setup func to repeat literals at each newConsumerFunc call and to carry a comment about the test. Replace the scan with a declared registry (each service exports its consumed queues as constants/slice that both the setup func and the test read), or a runtime check against a recording consumer constructor [split into task consumer-topology-registry-replace-source-scan]",
+      "done": true
     },
     {
       "step": "TestRPCClient_ConcurrentP99 (pkg/rabbitmq/rpc_integration_test.go) failed once during the PR run and is pre-existing (file untouched by PR #426): it compares the p99 of 100 sequential samples (effectively the max) with the p99 of 1000 concurrent samples at a 5x factor, so one scheduler or GC stall on the shared host in the sequential phase or an outlier in the concurrent one flips it. Make it robust: repeat and take the median ratio, compare p95, add an absolute floor (for example pass when concurrent p99 is under 50ms), or retry once",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T03:09:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Supervisor redial honours Close by running the unchanged redial func in a goroutine and selecting on the supervisor ctx; the abandoned dial's connection is closed by a helper when it returns.",
+      "rationale": "Keeps the Supervise/redial signature (two services and their tests use it). Rejected: changing redial to take a ctx (breaks callers, and amqp.Dial still cannot be cancelled without a custom Dial func)."
+    },
+    {
+      "timestamp": "2026-12-22T03:09:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Reconnect backoff is ExponentialBackoff(1s, 30s) with jitter in [d/2, d], restarting per connection loss; WithSuperviseBackoff injects any func(attempt), WithSuperviseRetryDelay stays as a fixed-delay wrapper so service/test overrides keep working.",
+      "rationale": "Half-jitter keeps a minimum pause while de-synchronising services. Rejected: full jitter [0,d] (can redial immediately in a loop)."
+    },
+    {
+      "timestamp": "2026-12-22T03:09:53Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management setup now creates the listener last (after the RPC consumer is created and bound); a listener failure closes the RPC consumer.",
+      "rationale": "Listener has no Close and opens its channel only in Start, so creating it last means no failure path can drop one. Rejected: adding a Close hook to Listener (nothing to release)."
+    },
+    {
+      "timestamp": "2026-12-22T03:09:53Z",
+      "recorded_by": "task-worker",
+      "decision": "RPC replies in the reconnect window are not awaited: the caller timeout is the accepted contract, documented in pkg/rabbitmq/README.md.",
+      "rationale": "A bounded wait would hold a consumer goroutine and unacked message through an outage for a caller that has usually given up; handlers are idempotent reads the caller can retry."
+    },
+    {
+      "timestamp": "2026-12-22T03:09:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (replace the TestDefinitionsMatchConsumerTopology source scan) split into a new task.",
+      "rationale": "pkg cannot import service packages, so a registry means a per-service topology check or exported queue lists in every service, including pocv and demo-ui BFF which are out of scope here (other workers are in them)."
+    },
+    {
+      "timestamp": "2026-12-22T03:09:53Z",
+      "recorded_by": "task-worker",
+      "decision": "TestRPCClient_ConcurrentP99 now warms up (100 requests), then compares p95 of 500 sequential vs 2000 concurrent samples at factor 5.",
+      "rationale": "A p99 of 100 samples was effectively the max. Rejected: an absolute floor or a retry, which would mask a real regression."
     }
   ]
 }

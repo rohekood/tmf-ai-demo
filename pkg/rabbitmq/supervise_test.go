@@ -262,3 +262,79 @@ func TestSupervise_DefaultRetryDelayIsUsed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, sup.Close())
 }
+
+// Close must not wait for a redial that is stuck (a black-holed broker address blocks amqp.Dial
+// for its dial timeout). The connection the stuck redial finally returns is closed, not leaked.
+func TestSupervise_CloseDoesNotWaitForABlockedRedial(t *testing.T) {
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	late, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = late.Close() })
+
+	sup, err := rabbitmq.Supervise(conn,
+		func() (*amqp.Connection, error) {
+			close(entered)
+			<-release
+			return late, nil
+		},
+		func(context.Context, *amqp.Connection, func(error)) (func(), error) { return nil, nil },
+		rabbitmq.WithSuperviseRetryDelay(time.Millisecond))
+	require.NoError(t, err)
+
+	require.NoError(t, conn.Close()) // lost: the watcher redials and blocks inside redial
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("redial was not attempted")
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- sup.Close() }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waited for the blocked redial")
+	}
+
+	close(release)
+	require.Eventually(t, late.IsClosed, 5*time.Second, 10*time.Millisecond,
+		"the connection a blocked redial returns after Close is closed")
+}
+
+func TestSupervise_BackoffGrowsPerAttemptAndRestartsAfterEachLoss(t *testing.T) {
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	var mu sync.Mutex
+	var attempts []int
+	var redials atomic.Int32
+	sup, err := rabbitmq.Supervise(conn,
+		func() (*amqp.Connection, error) {
+			if redials.Add(1) <= 2 {
+				return nil, errors.New("down")
+			}
+			return amqp.Dial(amqpURL)
+		},
+		func(context.Context, *amqp.Connection, func(error)) (func(), error) { return nil, nil },
+		rabbitmq.WithSuperviseBackoff(func(n int) time.Duration {
+			mu.Lock()
+			defer mu.Unlock()
+			attempts = append(attempts, n)
+			return time.Millisecond
+		}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sup.Close() })
+
+	require.NoError(t, conn.Close())
+	// The third redial succeeds; wait until its connection is the supervised one.
+	require.Eventually(t, func() bool { return redials.Load() == 3 && sup.Conn() != conn }, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, sup.Conn().Close()) // a second loss restarts the sequence
+	require.Eventually(t, func() bool { return redials.Load() == 4 }, 10*time.Second, 10*time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []int{0, 1, 2, 0}, attempts)
+}

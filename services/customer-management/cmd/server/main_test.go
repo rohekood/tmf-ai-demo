@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,10 @@ func (m *mockPublisher) Close() error {
 	return m.closeErr
 }
 
-type mockConsumer struct{ subscribeErr error }
+type mockConsumer struct {
+	subscribeErr error
+	closed       atomic.Int32
+}
 
 func (m *mockConsumer) Consume(handler func(msg amqp.Delivery)) error {
 	return nil
@@ -48,6 +52,7 @@ func (m *mockConsumer) Subscribe(routingKey string, handler rabbitmq.ConsumerHan
 }
 
 func (m *mockConsumer) Close() error {
+	m.closed.Add(1)
 	return nil
 }
 
@@ -232,7 +237,8 @@ func TestRun_ListenerError(t *testing.T) {
 	newListenerFn := func(*amqp.Connection) (commandListener, error) {
 		return nil, fmt.Errorf("mock listener error")
 	}
-	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
+	rpcConsumer := &mockConsumer{}
+	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return rpcConsumer, nil }
 
 	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
@@ -240,6 +246,9 @@ func TestRun_ListenerError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "mock listener error") {
 		t.Errorf("unexpected error message: %v", err)
+	}
+	if got := rpcConsumer.closed.Load(); got == 0 {
+		t.Error("the RPC consumer built before the listener failed must be closed")
 	}
 }
 
