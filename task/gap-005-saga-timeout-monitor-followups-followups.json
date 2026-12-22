@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:31:08Z",
@@ -31,5 +31,11 @@
       "decision": "Export SAGA_POLL_INTERVAL_MS from api.ts and have smoke/run.mjs read its value from api.ts source with a regex, waiting interval + 500ms.",
       "rationale": "Node cannot import the .ts module (it pulls in axios/react-query and needs a TS loader). Rejected: duplicating the number with comments at both sites (can drift silently) and adding a loader dependency. The regex throws if the constant is renamed/reshaped, so the check cannot silently weaken; the format is noted in a comment in api.ts."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-saga-timeout-monitor-followups-followups",
+    "pr_number": 440,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/440",
+    "pushed_at": "2026-12-22T04:31:24Z"
+  }
 }
