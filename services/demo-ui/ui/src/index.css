@@ -458,6 +458,11 @@ input[type="search"],
 input[type="password"],
 input[type="url"],
 input[type="tel"],
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="week"],
 select,
 textarea {
   width: 100%;
@@ -477,9 +482,21 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+/* Keyboard focus ring: a 2px outline like the buttons', in --primary-text because --primary is only 2.95:1 on
+   --surface-3 (below the 3:1 of WCAG 1.4.11) while --primary-text is 4.4:1 or more on every surface; the 2px
+   offset keeps it clear of the 1px border. The soft glow above is decoration, never the only cue. */
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: 2px;
 }
 
 textarea { resize: vertical; min-height: 88px; }
