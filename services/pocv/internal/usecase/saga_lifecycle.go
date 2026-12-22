@@ -164,12 +164,19 @@ func awaitingStep(saga *domain.SagaInstance, step domain.SagaStep) bool {
 
 // logIgnoredReply records a reply that no longer fits its saga (a redelivery, or a
 // reply for a saga that finished or is compensating). It is a Warn, except an
-// order-created reply for a saga that did not complete: an order now exists that
-// the saga does not account for, the same Error as for a timed-out saga.
+// order-created reply for a saga that did not complete (an order now exists that
+// the saga does not account for) and a payment-authorized reply for a saga that
+// is no longer pending (an authorised payment the saga does not account for):
+// the same Error as for a timed-out saga. A payment-authorized redelivery to a
+// saga that is still pending already moved on and is only a Warn.
 func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any) {
 	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "status", string(saga.Status), "currentStep", saga.CurrentStep}, attrs...)
 	if kind == replyOrderCreated && saga.Status != domain.SagaStatusCompleted {
 		slog.ErrorContext(ctx, "Order created for a saga that is not awaiting it; order not accounted for", args...)
+		return
+	}
+	if kind == replyPaymentAuthorized && !saga.Status.IsPending() {
+		slog.ErrorContext(ctx, "Payment authorized for a saga that is not awaiting it; payment not accounted for", args...)
 		return
 	}
 	slog.WarnContext(ctx, "Ignoring reply that does not fit the saga's state", args...)
@@ -180,7 +187,8 @@ func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.SagaInstance) error {
-	if saga.CurrentStep != domain.StepInventory {
+	if !awaitingStep(saga, domain.StepInventory) {
+		logIgnoredReply(ctx, saga, replyInventoryReserved, nil)
 		return nil // Idempotency
 	}
 
@@ -230,8 +238,9 @@ func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string
 }
 
 func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.SagaInstance) error {
-	if saga.CurrentStep != domain.StepPayment {
-		return nil
+	if !awaitingStep(saga, domain.StepPayment) {
+		logIgnoredReply(ctx, saga, replyPaymentAuthorized, nil)
+		return nil // Idempotency
 	}
 
 	// Transition to Order Creation

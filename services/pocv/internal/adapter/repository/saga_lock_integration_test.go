@@ -53,6 +53,12 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 		{"order created", "ORDER_CREATION", "IN_PROGRESS", func(id string) error { return uc.HandleOrderCreated(ctx, id, uuid.New().String()) }, "evt.order.saga.status.changed", "ORDER_CREATION", "COMPLETED", 1},
 		// Replies that arrive concurrently for a saga that no longer expects them
 		// change nothing and queue nothing.
+		{"inventory reserved while failed", "INVENTORY", "FAILED", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "INVENTORY", "FAILED", 0},
+		{"inventory reserved while compensating", "INVENTORY", "COMPENSATING", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "INVENTORY", "COMPENSATING", 0},
+		{"inventory reserved while completed", "INVENTORY", "COMPLETED", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "INVENTORY", "COMPLETED", 0},
+		{"payment authorized while failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "FAILED", 0},
+		{"payment authorized while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPENSATING", 0},
+		{"payment authorized while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPLETED", 0},
 		{"payment declined after failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "FAILED", 0},
 		{"payment declined while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 0},
 		{"inventory failed after failed", "INVENTORY", "FAILED", func(id string) error { return uc.HandleInventoryFailed(ctx, id) }, "evt.order.saga.status.changed", "INVENTORY", "FAILED", 0},

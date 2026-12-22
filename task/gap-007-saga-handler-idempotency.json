@@ -46,8 +46,8 @@
     {
       "timestamp": "2026-12-22T04:23:35Z",
       "recorded_by": "task-worker",
-      "decision": "Ignored replies are logged: Warn, except order-created on a saga that is not COMPLETED, which is Error.",
-      "rationale": "Matches logLateReply for TIMED_OUT sagas (late order-created is Error because an order exists the saga does not account for; others Warn). An order-created redelivery on a COMPLETED saga is a harmless duplicate, so Warn. Rejected: silent return like the existing step-only guards, because the task asks ignored replies to be logged."
+      "decision": "Ignored replies are logged: Warn, except order-created on a saga that is not COMPLETED and payment-authorized on a saga that is not pending, which are Error.",
+      "rationale": "Matches logLateReply for TIMED_OUT sagas (late order-created is Error because an order exists the saga does not account for; others Warn). An order-created redelivery on a COMPLETED saga is a harmless duplicate, so Warn. Rejected: silent return like the existing step-only guards, because the task asks ignored replies to be logged. An ignored authorized reply on a non-pending saga (including COMPLETED) is Error as the review asked: an authorised payment the saga may not account for, consistent with logLateReply; a redelivery to a still-pending saga that moved on is Warn. Rejected: exempting COMPLETED (as for order-created), because a COMPLETED saga cannot confirm the payment of this particular reply."
     },
     {
       "timestamp": "2026-12-22T04:23:35Z",
@@ -56,13 +56,19 @@
       "rationale": "TIMED_OUT replies are still logged by the earlier check. A duplicate payment-declined while COMPENSATING is now ignored; a lost release is recovered by the monitor's CompensationRetry re-send, and released is guarded by status COMPENSATING, so the released path is unaffected."
     },
     {
-      "timestamp": "2026-12-22T04:23:35Z",
+      "timestamp": "2026-12-22T04:31:15Z",
       "recorded_by": "task-worker",
-      "decision": "Left HandleInventoryReserved/HandlePaymentAuthorized step-only guards as they are.",
-      "rationale": "Out of scope; noted for the reviewer: a late payment-authorized on a FAILED/COMPENSATING saga still at step PAYMENT would pass the step guard. Adding a status check there would be a separate behaviour change."
+      "decision": "Revised (review round 1): HandleInventoryReserved and HandlePaymentAuthorized now use awaitingStep(saga, StepInventory/StepPayment) with logIgnoredReply, like the other three handlers.",
+      "rationale": "Supersedes the earlier choice to leave their step-only guards. A reviewer's test showed a reserved reply on a FAILED/COMPENSATING/COMPLETED saga at INVENTORY, and an authorized reply at PAYMENT, advanced the saga and queued the next command: the same bug class as this task, and for authorized it would create an order for a failed saga. Rejected: keeping the step-only guard (unsafe), a status check only in inLockedTx (would also affect released, which needs COMPENSATING)."
+    },
+    {
+      "timestamp": "2026-12-22T04:31:15Z",
+      "recorded_by": "task-worker",
+      "decision": "TIMED_OUT stays filtered in inLockedTx before the step guards; a test at step PAYMENT proves a late authorized reply on a timed-out saga logs Error and writes nothing.",
+      "rationale": "Switching the guards must not shadow the timeout log; the existing test used step ORDER_CREATION, so a PAYMENT-step case was added where the old step guard would have advanced."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-007-saga-handler-idempotency",
     "pr_number": 439,
