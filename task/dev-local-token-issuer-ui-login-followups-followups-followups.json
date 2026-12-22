@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from dev-local-token-issuer-ui-login-followups-followups review",
+  "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups-followups (PR #438, https://github.com/rohekood/tmf-ai-demo/pull/438).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff/internal/devissuer, scripts/",
+  "depends_on": [
+    "dev-local-token-issuer-ui-login-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "go.work.sum will go stale again as module dependencies change and nothing detects it (it went stale after #206 unnoticed). Add a check (e.g. in scripts/check-modules-standalone.sh or CI: run go build/vet in workspace mode then fail on `git diff --exit-code go.work.sum`) so a stale file is caught in the PR that causes it.",
+      "done": false
+    },
+    {
+      "step": "Document the go.work.sum exception in CLAUDE.md/harness docs: the 'never commit go.work.sum' rule now conflicts with a committed, maintained file; state when it is refreshed and by whom (CLAUDE.md is human-merge-only).",
+      "done": false
+    }
+  ]
+}
