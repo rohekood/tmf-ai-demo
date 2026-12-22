@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:46:12Z",
@@ -92,5 +92,18 @@
     "pr_number": 480,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/480",
     "pushed_at": "2026-12-22T15:46:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T15:58:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/480",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stale test title: PartyFormPage.a11y.test.tsx 'marks the submit button and type descriptions for the local contrast fixes' describes the page-local .form-submit contrast override this PR deleted (and 'type descriptions' is not asserted). The test now only checks a vestigial marker class. Rename it, or drop the assertion together with className=\"form-submit\" (PartyFormPage.tsx, OfferingEditForm.tsx) by asserting through the role instead.",
+        "file": "services/demo-ui/ui/src/features/parties/PartyFormPage.a11y.test.tsx",
+        "line": 46
+      }
+    ],
+    "notes": "All gates pass at f390862b (lint, lint:classes, build, build-storybook, test:stories 105, vitest 1347, coverage-gate ui 100%, smoke 2x, PR checks green, 0 code-scanning alerts). Mutations killed: LazyRoute->fragment, ConfirmDialog initialFocusRef removed / tone inverted, page stylesheet defining .btn-danger. White on --primary-solid is 4.96:1, on --danger-solid 4.70:1, so no contrast regression. 390px category-list clipping is identical on main (pre-existing, filed as follow-up). Only blocker is the stale test title."
   }
 }
