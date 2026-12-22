@@ -1,7 +1,7 @@
 {
   "title": "Replace log.* calls with log/slog in BFF, POCV and catalog",
   "description": "Minor. docs/architecture/GENERAL_STANDARDS.md s.4 and docs/ARCHITECTURE.md s.1.4 require log/slog. 22 log.Print*/Fatal* calls in the BFF (cmd/server/main.go 10, internal/transport/http/websocket.go 6), 8 in POCV (adapter/handler/rabbitmq_handler.go 7, adapter/worker/outbox_worker.go 1) and 8 in catalog (adapter/worker/outbox_worker.go 6, adapter/publisher/rabbitmq_publisher.go 2) (counts from grep on analysis day; re-count). Unstructured lines in otherwise JSON logs. Source: docs/analysis/GAP_ANALYSIS.md GAP-022. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff, services/pocv, services/product-catalog-management",
   "skill": "go-lint-validation",
@@ -64,11 +64,17 @@
       "rationale": "Setting a BFF-wide handler would change the format of all BFF logs including already-slog lines; flagged here rather than done silently."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-022-slog-migration",
     "pr_number": 460,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/460",
     "pushed_at": "2026-12-22T10:32:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T10:40:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/460",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint (all modules), check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts. Coverage gate: only pkg/rabbitmq/publisher.go fails (flaky, reproduced on origin/main, untouched by PR) -> follow-up. Mutating log keys/levels/exit code in pocv, catalog, auth and logx fails the tests. Root .golangci.yml: no prior golangci config existed; defaults kept plus forbidigo (test files exempt). BFF log destination/format unchanged vs main (default handler, stderr); JSON handler for BFF tracked as follow-up. No secret logged by auth middleware (error, domain, audience only). Smoke: no visible surface (log-only change)."
   }
 }
