@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:19:32Z",
@@ -27,5 +27,11 @@
       "decision": "No domain struct in customer-management, party-management or shopping-cart carried a gorm/db/sql tag, so the check is applied unscoped with nothing moved to adapters.",
       "rationale": "Ran the scan against current domains first: it passed. Shopping-cart's older gorm-only substring test (TestDomainHasNoGormTags) was replaced by the shared-form scan, which is stricter (gorm/db/sql, proper tag parsing) and keeps the recursive walk over subpackages."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-pocv-followups-followups",
+    "pr_number": 500,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/500",
+    "pushed_at": "2026-12-22T20:35:41Z"
+  }
 }
