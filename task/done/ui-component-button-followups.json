@@ -104,5 +104,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 re-review at 53f7735d. Stale test title fixed: test now finds Create Party by role and asserts type=submit and form=party-form; fails when either is removed (mutation-checked). No remaining form-submit/party-picker-empty references outside historical task JSON. Code diff since e9d32c81 is only the 3 className removals and the test rewrite. lint, lint:classes, tsc -b, build, vitest 1347/1347, coverage gate 100%, yarn smoke passed; CodeQL green, 0 open code-scanning alerts on refs/pull/480/merge. Party picker empty state is not captured by a smoke screenshot; verified no CSS rule targeted the removed classes (div wrapper only). Existing follow-up file kept."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T16:12:38Z",
+    "verdict": "merge",
+    "notes": "Head c63ff413, up to date with main. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1347/1347), coverage-gate ui 100%, yarn smoke (all scenarios ok). Viewed party-detail, confirm-dialog-open, category-list, debug-console-detail screenshots. Mutation: Modal ignoring initialFocusRef fails 3 tests (ConfirmDialog x2, Modal x1); restored. Compared against main smoke screenshot: party-detail Delete tinted outline -> solid danger, and sidebar logout resting tile filled -> transparent, both match recorded differences. Skimmed full diff; no inaccuracies. Board validator clean; CodeQL and all checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN. Follow-ups file already tracks the non-blocking items."
   }
 }
