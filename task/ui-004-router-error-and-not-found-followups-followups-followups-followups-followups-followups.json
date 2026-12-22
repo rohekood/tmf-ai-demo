@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:17:09Z",
@@ -61,5 +61,11 @@
       "decision": "Aligned behaviours to the server: Go now uses Hostname() so https://:80 is rejected; UI safeHref no longer trims (leading/trailing whitespace is rejected as on the servers), requires '//' plus a non-delimiter authority so https:///x, https:example.com and https://\\\\host are rejected, and uses Unicode White_Space/Cc to match Go's IsSpace/IsControl. An empty url is valid server-side but safeHref returns undefined (nothing to link).",
       "rationale": "The WHATWG URL parser repairs several malformed forms the Go parser rejects; a pre-check is needed to keep the three copies equivalent. Trimming was dropped because stored values cannot contain whitespace."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups",
+    "pr_number": 444,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/444",
+    "pushed_at": "2026-12-22T05:17:26Z"
+  }
 }
