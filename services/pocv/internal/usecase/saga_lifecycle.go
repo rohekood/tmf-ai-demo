@@ -180,22 +180,28 @@ func awaitingStep(saga *domain.SagaInstance, step domain.SagaStep) bool {
 }
 
 // logIgnoredReply records a reply that no longer fits its saga (a redelivery, or a
-// reply for a saga that finished or is compensating). It is a Warn, except an
-// order-created reply for a saga that did not complete (an order now exists that
-// the saga does not account for) and a payment-authorized reply for a saga that
-// is no longer pending (an authorised payment the saga does not account for).
-// Unlike for a TIMED_OUT saga (handleLateReply) nothing is compensated here: the
-// Error is for an operator. A payment-authorized redelivery to a saga that is
-// still pending already moved on and is only a Warn.
+// reply for a saga that finished or is compensating). It is a Warn, except a reply
+// whose provider side effect the saga does not account for, which is an Error:
+// an order-created or payment-authorized reply for a saga that is not pending
+// and not COMPLETED (an order exists, or a payment is held, for a FAILED or
+// COMPENSATING saga). A COMPLETED saga necessarily consumed both replies to get
+// there, so the same reply after completion is an at-least-once redelivery and
+// only a Warn, as is a payment-authorized redelivery to a saga still pending (it
+// already moved on). Unlike for a TIMED_OUT saga (handleLateReply) nothing is
+// compensated here: the Error is for an operator.
 func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any) {
 	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "status", string(saga.Status), "currentStep", saga.CurrentStep}, attrs...)
-	if kind == replyOrderCreated && saga.Status != domain.SagaStatusCompleted {
-		slog.ErrorContext(ctx, "Order created for a saga that is not awaiting it; order not accounted for", args...)
-		return
-	}
-	if kind == replyPaymentAuthorized && !saga.Status.IsPending() {
-		slog.ErrorContext(ctx, "Payment authorized for a saga that is not awaiting it; payment not accounted for", args...)
-		return
+	if saga.Status != domain.SagaStatusCompleted {
+		switch kind {
+		case replyOrderCreated:
+			slog.ErrorContext(ctx, "Order created for a saga that is not awaiting it; order not accounted for", args...)
+			return
+		case replyPaymentAuthorized:
+			if !saga.Status.IsPending() {
+				slog.ErrorContext(ctx, "Payment authorized for a saga that is not awaiting it; payment not accounted for", args...)
+				return
+			}
+		}
 	}
 	slog.WarnContext(ctx, "Ignoring reply that does not fit the saga's state", args...)
 }
