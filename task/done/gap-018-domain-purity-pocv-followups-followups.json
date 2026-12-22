@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-pocv-followups review",
   "description": "Non-blocking findings from the review of PR #498 (https://github.com/rohekood/tmf-ai-demo/pull/498), parent task gap-018-domain-purity-pocv-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:19:32Z",
@@ -35,21 +34,10 @@
     "pushed_at": "2026-12-22T20:35:41Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T20:40:49Z",
+    "reviewed_at": "2026-12-22T21:03:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/500",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Failure message and comment say persistence tags belong in internal/adapter/repository, but customer-management and party-management have no such directory; their GORM models live in internal/infrastructure/postgres (models.go). The copied message sends developers to a nonexistent path. Make the path per-service (customer-management/party-management: internal/infrastructure/postgres) in the message string, the forbiddenTagKeys comment and the self-test's expected strings.",
-        "file": "services/customer-management/internal/domain/persistence_tags_test.go",
-        "line": 19
-      },
-      {
-        "summary": "Same inaccurate internal/adapter/repository reference (party-management persistence lives in internal/infrastructure/postgres).",
-        "file": "services/party-management/internal/domain/persistence_tags_test.go",
-        "line": 19
-      }
-    ],
-    "notes": "All gates green (fmt, vet, lint, coverage gate 100%, standalone, e2e, CodeQL, 0 code-scanning alerts, mergeStateStatus CLEAN); old gorm-only test fully subsumed; mutations in nested/anonymous structs and a db tag in a shopping-cart subpackage all fail as intended. Only the path text is wrong. Non-blocking findings in gap-018-domain-purity-pocv-followups-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head c2bee47f). Blocking point fixed: customer-management and party-management guard messages, comment and self-test strings now name internal/infrastructure/postgres (both hold models.go with GORM tags); shopping-cart and pocv correctly keep internal/adapter/repository (dao.go). No other wrong path. All gates green: gofmt, vet, golangci-lint (9 modules), coverage gate 100%, standalone, e2e TestE2ESuite, CodeQL, 0 code-scanning alerts, mergeStateStatus CLEAN. A gorm-tag mutation in customer, party and cart domain fails with the correct path (restored). Non-blocking findings in gap-018-domain-purity-pocv-followups-followups-followups."
   }
 }
