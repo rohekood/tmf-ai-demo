@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from dev-local-token-issuer-ui-login review",
   "description": "Non-blocking findings from the review of PR #311 (https://github.com/rohekood/tmf-ai-demo/pull/311), task dev-local-token-issuer-ui-login.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/auth, docker-compose.yml (demo-ui env), docs",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "After ui-020 (nginx websocket proxy) lands, re-check the dev-auth login with the demo-ui-dev service: the ws subprotocol handshake with a local-issuer token must succeed (the gap is pre-existing: nginx.conf on main has no Upgrade handling)",
-      "done": false
+      "done": true
     },
     {
       "step": "go test -race fails in untouched code on this and main alike: services/demo-ui/bff/internal/transport/http TestHub_Run (data race) and flaky cmd/server TestRun_ServesAuthRouting/TestRun_ShutdownError; fix the races so `go test -race ./...` in services/demo-ui/bff is green",
-      "done": false
+      "done": true
     },
     {
       "step": "devissuer cors(): set `Vary: Origin` on every response when AllowedOrigins is non-empty (currently only for allowed origins), so a shared cache cannot serve an allowed-origin response to a disallowed one; add a test",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:00:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (ws login) ticked as verified by a compose smoke, no code change.",
+      "rationale": "ui-020/#371 (aa35ccf) added the /ws/ Upgrade proxy to services/demo-ui/ui/nginx.conf. Smoke with project devauthfu (rabbitmq, bff in local-issuer mode, token-issuer, demo-ui-dev; temp override outside the repo, no published ports): a local-issuer token sent as Sec-WebSocket-Protocol 'tmf.v1, access_token.<jwt>' through demo-ui-dev nginx returned 101 with Sec-WebSocket-Protocol: tmf.v1 and the BFF logged 'WS Client registered: dev-user'; a disallowed Origin gave 403 and no token gave 401. Stack removed with down -v."
+    },
+    {
+      "timestamp": "2026-12-22T04:00:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (race/flaky tests) ticked with no code change.",
+      "rationale": "Re-checked on current main (0d7ac0c): go test -race -count=20 ./internal/transport/http/ passes, TestHub -count=100 passes, and cmd/server TestRun_ServesAuthRouting/TestRun_ShutdownError (plus the other non-container TestRun_*/TestMain_*) pass -race -count=100 and -cpu 1,2 -count=50. The hub rework (#423 c599579 and neighbours) removed the races. Note: a full cmd/server run takes ~100s per pass because of testcontainers broker tests, so -count=20 over the whole package exceeds go test's default 10m timeout; that is not a hang."
+    },
+    {
+      "timestamp": "2026-12-22T04:00:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed devissuer cors() to add Vary: Origin whenever AllowedOrigins is non-empty, before the origin match, and added TestCORS_VaryOriginOnEveryResponse.",
+      "rationale": "Rejected setting Vary always (also when no origins are configured): then no CORS logic applies and the response does not depend on Origin."
     }
   ]
 }
