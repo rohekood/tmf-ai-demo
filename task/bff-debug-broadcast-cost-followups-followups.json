@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-broadcast-cost-followups review",
   "description": "Non-blocking findings from the review of PR #427 (https://github.com/rohekood/tmf-ai-demo/pull/427) for task bff-debug-broadcast-cost-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "DebugSubscriber.Reconcile: a client that registers while a start is in flight returns at once, so if that start then fails nothing retries until the next registration or last departure (debug page 'live' but empty). Consider a single re-attempt after a failed start when active() is still true and a Reconcile was skipped meanwhile (a 'pending' flag), and add a test",
-      "done": false
+      "done": true
     },
     {
       "step": "DebugSubscriber.Reconcile: if s.start panics, s.starting stays true (and the deferred Unlock runs on an unlocked mutex), so the subscriber is wedged; consider recovering or resetting starting in a defer around the start call",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a test for the 'client leaves and rejoins during start' interleaving (active true->false->true while start is blocked) asserting exactly one running consumer after start returns; today only leave-during-start and Stop-during-start are tested deterministically (rejoin is covered only by the stress test)",
-      "done": false
+      "done": true
     },
     {
       "step": "DebugSubscriber.stopLocked calls DebugConsumer.Stop (broker channel close) while holding the mutex, so Stop at shutdown can still wait on a slow broker close; consider stopping outside the lock",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:38:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry of a failed start: a Reconcile skipped during an in-flight start sets a pending flag; if the start fails and pending is set, the same Reconcile call retries once (local retried bool).",
+      "rationale": "Bounded to one extra attempt per Reconcile call, so a down broker never hot-loops; later retries still come from the next registration/departure. Rejected: an unbounded loop while want is true, or a timer-based retry (new moving parts)."
+    },
+    {
+      "timestamp": "2026-12-22T02:38:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Panic safety: the unlocked start runs in startUnlocked, whose defer recovers a panic into an error (stopping the half-built consumer), relocks and clears starting.",
+      "rationale": "The caller's deferred Unlock then always finds a locked mutex and the subscriber is not wedged. Rejected: re-panicking (would crash the BFF for a start error)."
+    },
+    {
+      "timestamp": "2026-12-22T02:38:47Z",
+      "recorded_by": "task-worker",
+      "decision": "stopLocked replaced by detachLocked + stop outside the mutex (Reconcile and Stop). The stress test's overlap bound is relaxed from 1 to 2 open channels.",
+      "rationale": "A consumer being closed slowly is no longer a running one, so one just-detached consumer may briefly coexist with a new one (the debug queue is server-named and exclusive per consumer, so this is harmless). Rejected: keeping Stop under the lock (the task asks to remove it) and a closing-consumer hook in production code just for the test."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-debug-broadcast-cost-followups-followups",
+    "pr_number": 429,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/429",
+    "pushed_at": "2026-12-22T02:38:47Z"
+  }
 }
