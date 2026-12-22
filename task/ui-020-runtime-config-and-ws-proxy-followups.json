@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:14:58Z",
@@ -25,5 +25,11 @@
       "decision": "Moved the tmf-gitops item to the tmf-gitops board and removed it from this checklist. Exact change: in tmf-gitops clusters/dev/release/apps/tmf-platform.yaml (line ~51) delete the demo-ui env entry `apiBaseUrl: \"\"`; keep `apiUrl: \"\"`.",
       "rationale": "Owner decision: gitops work belongs on the tmf-gitops board. Not urgent: Helm ignores the unknown value. Rejected: editing tmf-gitops from this repo's task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-020-runtime-config-and-ws-proxy-followups",
+    "pr_number": 425,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/425",
+    "pushed_at": "2026-12-22T02:15:09Z"
+  }
 }
