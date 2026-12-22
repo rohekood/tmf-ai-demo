@@ -79,8 +79,9 @@ describe('ordering hooks', () => {
         await waitFor(() => expect(apiClient.get).toHaveBeenCalled())
         const options = queryClient.getQueryCache().find({ queryKey: ['sagaStatus', 'sg'] })!.options as unknown as { refetchInterval: unknown }
         const interval = options.refetchInterval as (q: { state: { data?: { status: string } } }) => number | false
-        expect(interval({ state: { data: undefined } })).toBe(3000)
-        expect(interval({ state: { data: { status: 'RUNNING' } } })).toBe(3000)
+        expect(api.SAGA_POLL_INTERVAL_MS).toBe(3000)
+        expect(interval({ state: { data: undefined } })).toBe(api.SAGA_POLL_INTERVAL_MS)
+        expect(interval({ state: { data: { status: 'RUNNING' } } })).toBe(api.SAGA_POLL_INTERVAL_MS)
         expect(interval({ state: { data: { status: 'COMPLETED' } } })).toBe(false)
         expect(interval({ state: { data: { status: 'FAILED' } } })).toBe(false)
         expect(interval({ state: { data: { status: 'TIMED_OUT' } } })).toBe(false)

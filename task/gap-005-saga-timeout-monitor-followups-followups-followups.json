@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-saga-timeout-monitor-followups-followups review",
   "description": "Non-blocking findings from the review of gap-005-saga-timeout-monitor-followups-followups (PR #440, https://github.com/rohekood/tmf-ai-demo/pull/440).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, services/demo-ui",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "smoke/run.mjs regex only checks the form of SAGA_POLL_INTERVAL_MS in api.ts, not that useSagaStatus's refetchInterval still uses it: add a vitest asserting the refetchInterval for a pending saga equals SAGA_POLL_INTERVAL_MS (or have the regex also require the identifier in the refetchInterval expression)",
-      "done": false
+      "done": true
     },
     {
       "step": "OrderStatusPage.test.tsx: COMPENSATING test does not assert role=status (and absence of role=alert); add getByRole('status') / queryByRole('alert') so the a11y split between COMPENSATING and terminal states is guarded",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:52:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Extended the existing useSagaStatus polling test to assert refetchInterval equals api.SAGA_POLL_INTERVAL_MS (keeping one assertion that the constant is 3000, which smoke/run.mjs relies on) rather than adding a new test or tightening the smoke regex.",
+      "rationale": "Test-only change in services/demo-ui/ui; terminal states already returned false and stay asserted. Mutation (hook's SAGA_POLL_INTERVAL_MS replaced by 4000) made the test fail, then reverted. Rejected a regex change in smoke/run.mjs: a unit test is a stronger guard."
     }
   ]
 }

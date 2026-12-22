@@ -123,6 +123,8 @@ describe('OrderStatusPage', () => {
         renderPage({ data: { status: 'COMPENSATING', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByText('COMPENSATING')).toHaveClass('badge-warning');
         expect(screen.getByText(/rolling back/i)).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent(/rolling back/i);
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('tells the user the order timed out and offers the cart again', () => {
