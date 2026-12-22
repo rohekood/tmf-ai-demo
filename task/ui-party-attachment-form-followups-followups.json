@@ -15,10 +15,6 @@
     {
       "step": "party-management transport/rabbitmq: add an integration test (real Postgres, like integration_references_attachments_test.go) that creates a party with a url attachment, resends the stored row unchanged and renamed (must succeed, no url), then sends a url on the stored id (ErrAttachmentURLOnStored) and a new source-less attachment (ErrAttachmentSourceRequired). Today only mock-repo tests cover this round trip.",
       "done": false
-    },
-    {
-      "step": "party-management domain/errors.go: ErrAttachmentSourceRequired message says 'a new attachment requires a url or content' but a refId also counts as a source (validateAttachments, RELEASE_NOTES). Reword the message to 'a url, content or refId' and update the tests that assert it.",
-      "done": false
     }
   ]
 }
