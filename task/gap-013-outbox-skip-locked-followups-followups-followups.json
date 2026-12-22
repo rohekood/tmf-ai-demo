@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-013-outbox-skip-locked-followups-followups review",
   "description": "Non-blocking findings from the review of PR 486 (task gap-013-outbox-skip-locked-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv, docs/analysis",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "pocv outbox stale-command guard: extend TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep (or add a sibling) to cover saga status PENDING at the issuing step (published) alongside IN_PROGRESS, since skipIfStale uses SagaStatus.IsPending() which accepts both; today changing IsPending to IN_PROGRESS-only would survive the matrix",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T17:19:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the guard accepting PENDING at the issuing step; cover it in the matrix with an explicit (non-IsPending-derived) expectation, plus COMPLETED/FAILED/TIMED_OUT/COMPENSATING at every step as SKIPPED_STALE.",
+      "rationale": "The current lifecycle (saga_lifecycle.go) only creates sagas IN_PROGRESS, so PENDING at a non-INIT step is not produced today. But domain.PendingStatuses, SagaStatus.IsPending, the timeout monitor and idx_saga_instances_pending_updated all treat PENDING as a waiting state, so the guard staying consistent is right; rejecting it (IN_PROGRESS-only) would diverge and could skip legitimate commands. Mutation check: narrowing skipIfStale to == IN_PROGRESS made the matrix fail by assertion in ~4s (PENDING rows SKIPPED_STALE, want PUBLISHED, for all three commands); restored with git checkout. No production bug found."
     }
   ]
 }
