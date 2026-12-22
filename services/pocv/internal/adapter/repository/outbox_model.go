@@ -10,7 +10,10 @@ import (
 const (
 	StatusPending   = "PENDING"
 	StatusPublished = "PUBLISHED"
-	StatusFailed    = "FAILED"
+	// StatusFailed is a publish that failed and is retried once NextAttemptAt has passed.
+	StatusFailed = "FAILED"
+	// StatusDead is terminal: the retry cap was reached and the worker no longer polls the row.
+	StatusDead = "DEAD"
 )
 
 type OutboxEventModel struct {
@@ -21,6 +24,10 @@ type OutboxEventModel struct {
 	Status      string    `gorm:"index;default:'PENDING'"`
 	CreatedAt   time.Time
 	ProcessedAt *time.Time
+	// Attempts counts failed publish attempts.
+	Attempts int `gorm:"not null;default:0"`
+	// NextAttemptAt is when a FAILED event becomes due again (nil: due immediately).
+	NextAttemptAt *time.Time
 }
 
 func (OutboxEventModel) TableName() string {

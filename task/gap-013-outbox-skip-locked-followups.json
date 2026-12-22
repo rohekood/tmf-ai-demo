@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-013-outbox-skip-locked review",
   "description": "Non-blocking findings from the review of PR #462 (task gap-013-outbox-skip-locked, https://github.com/rohekood/tmf-ai-demo/pull/462).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv, docs/analysis",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "pocv outbox worker: on shutdown (ctx cancelled) the rest of a claimed batch is published with the cancelled ctx, fails, and is saved FAILED, which is never polled again (same as main, but gap-013 decision text claims pocv stops the batch on cancel; only party/customer/cart/catalog do). Stop the batch on ctx.Err() like the others, with a test, and correct the decision wording",
-      "done": false
+      "done": true
     },
     {
       "step": "pocv: a FAILED outbox row is terminal (never retried) while the other four workers leave failed rows PENDING; decide whether to align (retry/backoff or dead-letter) and record the decision",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/analysis/GAP_ANALYSIS.md GAP-013 (and CURRENT_STATE.md F8 rows) still say party has a TODO, catalog has a comment only and others are unclaimed; update to the post-#462 state (all five workers use FOR UPDATE SKIP LOCKED)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv outbox relay stops a claimed batch when ctx is cancelled: it checks ctx before each event, and a publish that fails while ctx is cancelled is not saved at all (no FAILED, no attempt burnt). The transaction still commits, so rows already published stay PUBLISHED and the unpublished rows keep PENDING (or FAILED with their retry time) and are claimed by the next worker run.",
+      "rationale": "Same as catalog/party/customer/cart. Rejected rolling the whole batch back on cancel: it would republish rows already delivered. Rejected saving the in-flight failure: the publish failed only because of the shutdown. Failing-first test on real Postgres (TestOutboxWorker_ShutdownMidBatchLeavesRestPending, TestOutboxWorker_ShutdownBetweenEventsStopsBatch); mutation: disabling both ctx checks fails both (publish calls 4 instead of 2, rows FAILED/PUBLISHED instead of PENDING). The earlier gap-013 decision wording about pocv stopping on cancel was already corrected by pr-decision; it is now true."
+    },
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv FAILED-row semantics aligned with catalog (the only other worker with a bounded policy): a failed publish is saved FAILED with attempts+1 and next_attempt_at = now + exponential backoff (5s doubling to a 5m cap), FAILED rows are polled when next_attempt_at has passed, and after 8 failures the row is DEAD (terminal, never polled) with a periodic ERROR log 'outbox has DEAD events' (dead_count). New migration 000010 adds attempts and next_attempt_at plus a partial index on the FAILED set; its down folds DEAD into FAILED and drops them.",
+      "rationale": "A terminal FAILED loses the message for good on any transient broker error, and the saga would only recover via the timeout monitor. Rejected: leaving failed rows PENDING like party/customer/cart (a poison row is polled and republished every 200ms forever, hot spin, and at the head of the oldest-first queue it can occupy the batch); rejected: keeping terminal FAILED (message loss). Bounded attempts plus backoff means a poison row parks itself (next_attempt_at in the future, the rows behind it are still claimed in the same batch: TestOutboxWorker_FailedEventRetriedWithBackoff) and ends DEAD after 8 attempts (TestOutboxWorker_DeadAfterMaxAttempts), visible through the log. party/customer/cart/qualification keep their own semantics (out of scope, and other work touches those services); the doc rows state the difference."
+    },
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Rows already FAILED in existing pocv databases when 000010 is applied are not touched: they get attempts 0 and no next_attempt_at, so the relay retries them once on its first poll.",
+      "rationale": "They were never delivered (terminal FAILED never published), so retrying matches at-least-once and the consumers are idempotent; rejected converting them to DEAD, which would keep the lost messages lost. Documented in pocv ARCHITECTURE.md and the migration comment."
+    },
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "GAP_ANALYSIS.md GAP-013 and CURRENT_STATE.md F8 (plus the stale per-service outbox notes, the TODO table and the 'Reliability' summary line) now describe six SKIP LOCKED workers, not five, with qualification's lease-based claim called out, and mark GAP-013 fixed.",
+      "rationale": "Checked each claim against code line numbers (party/customer outbox_repo.go:52/:47, cart :85, catalog :155, pocv :133, qualification :87) and against the failure semantics of each worker. The task text said five workers; qualification (#251) is the sixth."
     }
   ]
 }
