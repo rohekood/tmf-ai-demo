@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race -race -count=20 TestConcurrency, coverage 100%, lint, vet, modules, e2e all pass. Loosened concurrency assertion still catches deadlocks and order bugs for kept ids. Lookup is parameterised, uses PK index, read-only. UI omits child ids. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:31:55Z",
+    "verdict": "merge",
+    "notes": "Read full diff (claimChildIDs, six tables, read-only lookup, sorted writes after regeneration; loosened concurrency assertion still checks kept-id order and deadlocks). Trial-merged with origin/main (incl #407) in a throwaway worktree: party-management go test -race -count=1 -p 2 -cover ./... all 100%; Concurrency tests -race -count=10 pass; gofmt clean; check-modules-standalone passes; board validator clean. No go.work.sum or humanMergePaths in PR diff."
   }
 }
