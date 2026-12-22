@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
@@ -114,4 +115,51 @@ func TestCreateOffering_RejectsUnsafeAttachmentURLWithoutPersisting(t *testing.T
 
 	assert.ErrorIs(t, err, domain.ErrInvalidInput)
 	repo.AssertNotCalled(t, "Create")
+}
+
+// A legacy unsafe attachment (stored before url validation) must not block an update that does
+// not touch the attachments; replacing the attachments still validates the new ones.
+func TestUpdateOffering_LegacyUnsafeAttachmentDoesNotBlockUnrelatedUpdate(t *testing.T) {
+	ctx := context.Background()
+	legacy := func() *domain.ProductOffering {
+		return &domain.ProductOffering{ID: "1", Name: "Offer", LifecycleStatus: domain.LifecycleStatusDraft,
+			Attachments: []domain.Attachment{{ID: "a", Name: "old", URL: "javascript:alert(1)"}}}
+	}
+	t.Run("rename keeps the stored attachment", func(t *testing.T) {
+		repo := new(MockOfferingRepo)
+		pub := new(MockEventPublisher)
+		repo.On("Get", ctx, "1").Return(legacy(), nil)
+		repo.On("Update", ctx, mock.Anything).Return(nil)
+		pub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(nil)
+		uc := NewUpdateProductOfferingUseCase(repo, nil, pub, &repository.NoOpTransactionManager{})
+
+		got, err := uc.Execute(ctx, ports.UpdateProductOfferingInput{ID: "1", Name: new("Renamed")})
+
+		assert.NoError(t, err)
+		assert.Equal(t, "Renamed", got.Name)
+		assert.Equal(t, "javascript:alert(1)", got.Attachments[0].URL, "left as stored")
+		repo.AssertCalled(t, "Update", ctx, mock.Anything)
+	})
+	t.Run("an invalid name is still rejected", func(t *testing.T) {
+		repo := new(MockOfferingRepo)
+		repo.On("Get", ctx, "1").Return(legacy(), nil)
+		uc := NewUpdateProductOfferingUseCase(repo, nil, nil, &repository.NoOpTransactionManager{})
+
+		_, err := uc.Execute(ctx, ports.UpdateProductOfferingInput{ID: "1", Name: new("")})
+
+		assert.ErrorIs(t, err, domain.ErrInvalidInput)
+		repo.AssertNotCalled(t, "Update")
+	})
+	t.Run("replacing the attachments with a fixed one succeeds", func(t *testing.T) {
+		repo := new(MockOfferingRepo)
+		pub := new(MockEventPublisher)
+		repo.On("Get", ctx, "1").Return(legacy(), nil)
+		repo.On("Update", ctx, mock.Anything).Return(nil)
+		pub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(nil)
+		uc := NewUpdateProductOfferingUseCase(repo, nil, pub, &repository.NoOpTransactionManager{})
+
+		_, err := uc.Execute(ctx, ports.UpdateProductOfferingInput{ID: "1", Attachments: []domain.Attachment{{Name: "ok", URL: "https://example.com/a"}}})
+
+		assert.NoError(t, err)
+	})
 }

@@ -42,16 +42,31 @@ export function claimImageUrl(value: unknown): string | undefined {
     return undefined;
 }
 
+/** The longest attachment url the services accept, in characters (code points). */
+export const MAX_ATTACHMENT_URL_LENGTH = 2048;
+
+// An http(s) scheme followed by "//" and a first authority character that is not a path,
+// query, fragment or backslash delimiter: rejects https:///x, https:example.com and
+// https://\example.com, which the WHATWG URL parser (unlike the services) would repair.
+const HTTP_AUTHORITY = /^https?:\/\/[^/?#\\]/i;
+const SPACE_OR_CONTROL = /[\p{White_Space}\p{Cc}]/u;
+
 /**
  * A user-controlled URL (an attachment link) usable as an <a href>: an absolute http: or
- * https: URL with a host. javascript:, data:, vbscript:, mailto:, relative and malformed
- * values yield undefined, so callers render plain text instead of a link. Matches the
- * allow-list the party-management and product-catalog services enforce on write.
+ * https: URL with a host, at most 2048 characters, without whitespace or control characters
+ * (the value is not trimmed). javascript:, data:, vbscript:, mailto:, relative and malformed
+ * values yield undefined, so callers render plain text instead of a link. Mirrors
+ * ValidateAttachmentURL in party-management and product-catalog-management; the shared cases
+ * are in testdata/attachment-url/cases.json.
  */
 export function safeHref(value: unknown): string | undefined {
-    const parsed = parseAbsoluteUrl(value);
-    if (parsed === undefined) return undefined;
-    const { raw, url } = parsed;
-    if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname !== '') return raw;
-    return undefined;
+    if (typeof value !== 'string' || value === '') return undefined;
+    if (Array.from(value).length > MAX_ATTACHMENT_URL_LENGTH) return undefined;
+    if (SPACE_OR_CONTROL.test(value) || !HTTP_AUTHORITY.test(value)) return undefined;
+    try {
+        new URL(value); // a pattern match is not enough: https://:80/x and https://[::1 throw
+        return value;
+    } catch {
+        return undefined;
+    }
 }

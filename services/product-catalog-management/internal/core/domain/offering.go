@@ -51,7 +51,29 @@ type PriceAlteration struct {
 	Type string `json:"type"` // discount, fee
 }
 
+// Validate checks the whole offering, attachments included (used on create).
 func (o *ProductOffering) Validate() error {
+	if err := o.ValidateFields(); err != nil {
+		return err
+	}
+	return o.ValidateAttachments()
+}
+
+// ValidateAttachments rejects an attachment whose url is not a safe absolute http(s) URL.
+// Update calls it only when the request replaces the attachments, so a legacy unsafe attachment
+// already stored does not block an unrelated change (see UpdateProductOffering).
+func (o *ProductOffering) ValidateAttachments() error {
+	// Attachment URLs are rendered as links: only absolute http(s) URLs are accepted.
+	for _, a := range o.Attachments {
+		if err := ValidateAttachmentURL(a.URL); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateFields checks everything except the attachments.
+func (o *ProductOffering) ValidateFields() error {
 	if o.Name == "" {
 		return NewValidationError("name is required")
 	}
@@ -71,13 +93,6 @@ func (o *ProductOffering) Validate() error {
 		}
 		if p.Price.Unit == "" {
 			return NewValidationError("price currency is required")
-		}
-	}
-
-	// Attachment URLs are rendered as links: only absolute http(s) URLs are accepted.
-	for _, a := range o.Attachments {
-		if err := ValidateAttachmentURL(a.URL); err != nil {
-			return err
 		}
 	}
 

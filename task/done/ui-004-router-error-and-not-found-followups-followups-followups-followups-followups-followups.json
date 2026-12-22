@@ -1,0 +1,82 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups (PR #412, https://github.com/rohekood/tmf-ai-demo/pull/412).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "party-management validates attachment url only; refType/refId are unvalidated (refType S3 with a javascript: refId passes). No UI code renders refId or any attachment field other than name, type, mimeType and url as an href/src today (grep of services/demo-ui/ui/src), so it is not exploitable. Validate refId server-side (or add a UI guard) before any UI starts rendering it as a link.",
+      "done": true
+    },
+    {
+      "step": "Offering update now re-validates the whole offering (ProductOffering.Validate) including attachments already stored: an offering with a legacy unsafe attachment url cannot have e.g. its name changed (422) until the bad attachment is removed or fixed. Decide whether Validate on update should only check attachments present in the request, and/or add a UI hint on the edit form that maps the 422 to the offending attachment.",
+      "done": true
+    },
+    {
+      "step": "Attachment url has no maximum length in either service (a 5000-char https url passes). Add a sane cap (e.g. 2048) to both ValidateAttachmentURL copies and the UI, with tests, and check the DB column types.",
+      "done": true
+    },
+    {
+      "step": "Stale comment in services/demo-ui/bff/internal/transport/http/rpc_errors.go replyStatus: says only product-catalog-management sends `code`, but party-management now replies INVALID_INPUT for ErrInvalidAttachmentURL (and other errors). Update the comment, and add a BFF test that a party create with an unsafe attachment url yields 422.",
+      "done": true
+    },
+    {
+      "step": "ValidateAttachmentURL is duplicated verbatim in party-management and product-catalog-management, and the allow-list is a third copy in the UI safeHref (the server rejects `https:///x` while the UI accepts it via the URL parser). Add a shared table of edge cases (uppercase scheme, whitespace, java\\tscript:, https: without host, IDN) as a cross-copy test fixture, or move the helper to pkg/ if the standalone-module rule allows.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T05:17:09Z",
+      "recorded_by": "task-worker",
+      "decision": "party-management validates refType/refId server-side (domain.ValidateAttachmentRef, new ErrInvalidAttachmentRef mapped to INVALID_INPUT): refType must be empty, Internal or S3; refId at most 2048 characters with no whitespace/control characters; a refId carrying a URI scheme must be a safe http(s) URL or an s3://bucket[/key] reference, a bare key or UUID passes.",
+      "rationale": "Rejected 'UI guard only' (the server is the trust boundary and the UI does not render refId yet) and 'refId must always be a URL' (Internal refIds are UUIDs and existing S3 refIds are s3:// URIs or keys, which would break stored data and tests)."
+    },
+    {
+      "timestamp": "2026-12-22T05:17:09Z",
+      "recorded_by": "task-worker",
+      "decision": "An offering update validates attachments only when the request replaces them (ProductOffering.Validate split into ValidateFields + ValidateAttachments; Validate still runs both on create). A legacy unsafe stored attachment no longer blocks an unrelated update such as a rename; the UI already renders unsafe urls as plain text via safeHref.",
+      "rationale": "Rejected keeping whole-offering revalidation (users cannot fix a name until they find the bad attachment, and the 422 does not say which attachment) and a UI hint mapping the 422 (not needed once the update stops failing). Tested: rename with legacy attachment succeeds, bad name still 422, replacing with a fixed attachment succeeds."
+    },
+    {
+      "timestamp": "2026-12-22T05:17:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Attachment url cap is 2048 characters (Unicode code points, not bytes) in both Go copies and the UI safeHref. party_attachments.ref_id was VARCHAR(255) and holds the url for refType S3, so migration 000014 widens it to VARCHAR(2048) (down narrows and fails rather than truncates). product-catalog stores attachments in JSONB, so no migration is needed there.",
+      "rationale": "Rejected a 255 cap (would break the 2048 ask and tiny for real urls) and TEXT (keeps a bound at the database too). Covered by a migration test and a repository round trip at 2048 characters."
+    },
+    {
+      "timestamp": "2026-12-22T05:17:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared fixture lives at testdata/attachment-url/cases.json at the repository root (with a README), read by party-management and product-catalog-management domain tests and the UI claims.test.ts. The validators are NOT moved to pkg/.",
+      "rationale": "pkg/ is a shared area and pkg/rabbitmq is in flight with another agent; a Go helper in pkg would also couple modules the standalone-module check keeps independent. testdata/ already exists at the root (contracts) so the location is consistent."
+    },
+    {
+      "timestamp": "2026-12-22T05:17:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Aligned behaviours to the server: Go now uses Hostname() so https://:80 is rejected; UI safeHref no longer trims (leading/trailing whitespace is rejected as on the servers), requires '//' plus a non-delimiter authority so https:///x, https:example.com and https://\\\\host are rejected, and uses Unicode White_Space/Cc to match Go's IsSpace/IsControl. An empty url is valid server-side but safeHref returns undefined (nothing to link).",
+      "rationale": "The WHATWG URL parser repairs several malformed forms the Go parser rejects; a pre-check is needed to keep the three copies equivalent. Trimming was dropped because stored values cannot contain whitespace."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups",
+    "pr_number": 444,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/444",
+    "pushed_at": "2026-12-22T05:17:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T05:23:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/444",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Party and catalog go test -race -count=1 -p 2 all packages 100%; gofmt, vet, golangci-lint (9 modules) clean; check-modules-standalone passes (it only builds, and the fixture is read by tests only, so a root testdata path does not break it); e2e TestE2ESuite ok; UI coverage gate 100%, lint, lint:classes, build, yarn smoke ok (party-detail screenshot viewed: renders, 0 attachments, so no unsafe-link edge shown there; edge cases covered by the shared fixture). Mutation: flipped fixture case 'https' to invalid, party domain, catalog domain and claims.test.ts all failed; reverted. Data compat: no seed, e2e, mock or demo-ui code sends refType/refId other than Internal/S3 (UI types do not even carry them). Migration 000014 is next free, plain ALTER TYPE widening, down refuses on overlong rows. Catalog update: input.Attachments != nil counts as replacing, so a PATCH echoing the same legacy unsafe attachments is rejected 422 (consistent with the decision, noted as follow-up). Findings filed as follow-ups. docker ps: 4 containers appeared after my runs (rabbitmq/postgres up seconds), started by other agents' worktrees, none attributable to mine."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T05:28:46Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main d39198e (already up to date). Re-ran party-management and product-catalog-management go test -race -count=1 -p 2 -cover ./... (100% all packages), gofmt clean, check-modules-standalone ok, UI yarn install --immutable, coverage-gate ui 100%, build, yarn smoke (6 pages) ok. No go.work.sum, no humanMergePaths, no root yarn.lock. Regression check: HandleUpdateParty already re-validated every attachment url on main; now also refType/refId. Stored refType is only Internal (refId = attachment UUID, set by repository) or S3 (refId = url validated http(s) since earlier task, or client-supplied); UI types carry no refType/refId, no seed/e2e/mock sends others. A stored row rejected by the new rules would need a direct-API S3 refId with a non-http(s) scheme, whitespace or >255 chars (column limit), which nothing in the system creates: hypothetical legacy data, non-blocking, covered by follow-up 2."
+  }
+}

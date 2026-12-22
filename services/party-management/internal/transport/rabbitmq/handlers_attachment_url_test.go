@@ -13,9 +13,13 @@ import (
 )
 
 func TestValidateAttachmentURLs(t *testing.T) {
-	assert.NoError(t, validateAttachmentURLs(nil))
-	assert.NoError(t, validateAttachmentURLs([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {Name: "internal"}}))
-	assert.ErrorIs(t, validateAttachmentURLs([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {URL: "javascript:alert(1)"}}), domain.ErrInvalidAttachmentURL)
+	assert.NoError(t, validateAttachments(nil))
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {Name: "internal"}}))
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {URL: "javascript:alert(1)"}}), domain.ErrInvalidAttachmentURL)
+	// refType S3 with a javascript: refId passes the url check (no url) but not the ref check.
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "javascript:alert(1)"}}), domain.ErrInvalidAttachmentRef)
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "Nope"}}), domain.ErrInvalidAttachmentRef)
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "s3://bucket/key"}}))
 }
 
 // An unsafe attachment url is rejected on create and update, for both party types,

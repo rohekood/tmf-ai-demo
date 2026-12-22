@@ -165,3 +165,9 @@ func TestClassifyError_InvalidAttachmentURL(t *testing.T) {
 	assert.Equal(t, CodeInvalidInput, code)
 	assert.Equal(t, domain.ErrInvalidAttachmentURL.Error(), msg)
 }
+
+func TestClassifyError_InvalidAttachmentRef(t *testing.T) {
+	code, msg := classifyError(fmt.Errorf("x: %w", domain.ErrInvalidAttachmentRef))
+	assert.Equal(t, CodeInvalidInput, code)
+	assert.Equal(t, domain.ErrInvalidAttachmentRef.Error(), msg)
+}

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 	"tmf/services/party-management/internal/domain"
@@ -81,4 +82,22 @@ func TestCreateIndividual_WithAttachments(t *testing.T) {
 
 	db.Table("attachment_contents").Where("id = ?", s3Att.ID).Count(&contentCount)
 	assert.Equal(t, int64(0), contentCount, "S3 attachment should NOT exist in attachment_contents table by Attachment ID")
+}
+
+// An attachment url at the 2048-character cap is stored and read back whole.
+func TestCreateIndividual_AttachmentLongRefID(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db)
+	ctx := context.Background()
+	long := "https://example.com/" + strings.Repeat("a", domain.MaxAttachmentURLLength-len("https://example.com/"))
+	ind := &domain.Individual{
+		Party:     domain.Party{ID: "ind-long-ref", Type: domain.PartyTypeIndividual, Status: "Active", CreatedAt: time.Now(), UpdatedAt: time.Now()},
+		GivenName: "Long", FamilyName: "Ref",
+	}
+	ind.Attachments = []domain.Attachment{{ID: "33333333-3333-3333-3333-333333333333", OwnerID: ind.ID, Name: "x", MimeType: "text/plain", RefType: "S3", RefID: long}}
+	require.NoError(t, repo.CreateIndividual(ctx, ind))
+	saved, err := repo.GetIndividual(ctx, ind.ID)
+	require.NoError(t, err)
+	require.Len(t, saved.Attachments, 1)
+	assert.Equal(t, long, saved.Attachments[0].RefID)
 }
