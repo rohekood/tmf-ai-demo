@@ -154,7 +154,7 @@ describe('QualifyPage', () => {
         );
 
         expect(screen.getByText('Super Fiber')).toBeInTheDocument();
-        expect(screen.getByText(/^49,99.€$/)).toBeInTheDocument();
+        expect(screen.getByText(/^€49\.99$/)).toBeInTheDocument();
 
         await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
         expect(mockAddToCart).toHaveBeenCalled();

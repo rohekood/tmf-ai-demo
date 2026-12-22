@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017 review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting (PR #485, https://github.com/rohekood/tmf-ai-demo/pull/485).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/lib/format.ts, services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
   "depends_on": [
@@ -9,16 +9,59 @@
   ],
   "checklist": [
     {
-      "step": "Re-decide the money locale for the English UI: et-EE gives `1234,50 \u20ac` (decimal comma, no 4-digit grouping, U+2212 minus) next to English copy, and OfferingDetailPage lost its browser-locale price. Consider a separate MONEY_LOCALE (e.g. en-IE: `\u20ac1,234.50`) or documenting the Estonian-operator choice in the UI docs; record the decision",
-      "done": false
+      "step": "Re-decide the money locale for the English UI: et-EE gives `1234,50 €` (decimal comma, no 4-digit grouping, U+2212 minus) next to English copy, and OfferingDetailPage lost its browser-locale price. Consider a separate MONEY_LOCALE (e.g. en-IE: `€1,234.50`) or documenting the Estonian-operator choice in the UI docs; record the decision",
+      "done": true
     },
     {
       "step": "MessageFeed.tsx still formats its time with an inline toLocaleTimeString(APP_LOCALE, ...) instead of a helper in lib/format.ts; add formatTime there so all display formatting goes through one module",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke/run.mjs checkFitsCards exempts any element under an overflow:hidden ancestor, but hidden CLIPS rather than scrolls; narrow the exemption to auto/scroll (or exempt only known scroll regions) so a hidden-overflow clip is still reported",
-      "done": false
+      "done": true
+    },
+    {
+      "step": "Pin the decimals of formatMoney's bare-number (missing-currency) path with a test: mutating maximumFractionDigits there survived (found by pr-decision on #485)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T18:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Locale: APP_LOCALE changes from et-EE to en-IE for dates, date-times, times AND money (one locale for everything). Dates become `d MMM yyyy` (`14 Jun 2026`), date-times `14 Jun 2026 09:25:04`, times `09:25:04.007`, money `€1,234.50`. DateInput's native lang attribute follows (en-IE). Clocks use hourCycle h23 instead of hour12:false so midnight is 00, not 24.",
+      "rationale": "Rejected: keeping et-EE (decimal comma, no 4-digit grouping, U+2212 minus next to English copy); a separate MONEY_LOCALE with et-EE dates (two locales in one screen, the inconsistency ui-017 removed); en-GB (GBP-centric symbol rules, USD shown as US$ either way, no gain); en-US (`$`-centric, `12/22/2026` is ambiguous for an Estonian EUR operator); numeric dates `22/12/2026` (day/month ambiguity); browser locale (non-deterministic tests and screenshots). en-IE is English, EUR-native and gives an unambiguous spelled-out month. Side effects, all pinned in format.test.ts: USD renders `US$10.00`, JPY `JP¥1,235`, an unknown well-formed code `XYZ 5.00` (code before the amount), a malformed code stays `5.00 EURO`."
+    },
+    {
+      "timestamp": "2026-12-22T18:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Assertions changed (old -> new): format.test.ts all formatDate/DateTime/Money expectations (`14.06.2026`->`14 Jun 2026`, `31.01.2026`->`31 Jan 2026`, `14.06.2026 09:25:04`->`14 Jun 2026 09:25:04`, `29,90 €`->`€29.90`, `49,99 €`->`€49.99`, `0,00 €`->`€0.00`, `1,01 €`->`€1.01`, `1235 ¥`->`JP¥1,235`, `1 234 567,50 €`->`€1,234,567.50`, `-5,00 €`->`-€5.00`, `5,00 euro`->`5.00 euro`, `10,00 $`->`US$10.00`, bare `10,00`->`10.00`, `5,00 XYZ`->`XYZ 5.00`, `5,00 EURO`->`5.00 EURO`, `5,00 E$`->`5.00 E$`, APP_LOCALE et-EE->en-IE); CatalogListPage.test `14.06.2026`->`14 Jun 2026`; PartyDetailPage.delete.test `15.01.1990`->`15 Jan 1990`; InteractionsList.test `/^14\\.06\\.2026 hh:mm:ss$/`->`/^14 Jun 2026 .../`; TaxExemptionsSection.test `31.01.2026`->`31 Jan 2026`, `14.06.2026`->`14 Jun 2026`; OfferingDetailPage.sparse.test `'10,00'`->`'10.00'` and `/5,00.€.*\\/ month/`->`/€5\\.00.*\\/ month/`; OfferingDetailPage.test `/10,00/`->`/€10\\.00/`; OfferingCard.test and QualifyPage.test `/^49,99.€$/`->`/^€49\\.99$/`; CartPage.test `/^50,00.€$/`->`/^€50\\.00$/`; CheckoutPage.test `/^29,90.€$/`->`/^€29\\.90$/`. smoke/run.mjs: cart `49,95 €`/`29,95 €`/`79,90 €`->`€49.95`/`€29.95`/`€79.90`; qualify-offers `49,95 €`/`1234,50 €`->`€49.95`/`€1,234.50`; checkout summary lines likewise; offering-detail `49,95 € / month`->`€49.95 / month`. New: formatTime tests, midnight tests, MessageFeed time test.",
+      "rationale": "Every assertion changed deliberately to the new locale's output, none loosened; docs/analysis/UI_ANALYSIS.md updated (et-EE -> en-IE, no toLocale* left; UI_ISSUES.md keeps its historical evidence line about the old et-EE code)."
+    },
+    {
+      "timestamp": "2026-12-22T18:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "formatTime added to lib/format.ts (`HH:mm:ss.SSS`, h23, fallback like the others) and MessageFeed.tsx uses it instead of the inline toLocaleTimeString; the inline call and APP_LOCALE import are gone.",
+      "rationale": "One module for all display formatting. Mutation-checked: dropping fractionalSecondDigits, h24/hour12, or replacing the MessageFeed call each fail a test (the MessageFeed one survived until a time assertion was added to MessageFeed.test.tsx)."
+    },
+    {
+      "timestamp": "2026-12-22T18:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "smoke checkFitsCards exemption narrowed from /auto|scroll|hidden/ to /^(auto|scroll)$/ on overflow-x. Verified with a temporary clip (inline-block 900px span under an overflow:hidden div inside the cart card): new check FAILS cart-narrow (`span \"clipme\" right 933 > card content 357`); the old regex let the same clip pass; the temporary markup was removed. All scenarios pass on the final head.",
+      "rationale": "Rejected exempting named scroll regions only: auto/scroll is the real criterion (the user can reach the overflow) and needs no list to maintain."
+    },
+    {
+      "timestamp": "2026-12-22T18:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 4 added and ticked: format.test.ts 'pins the decimals of the bare number' (10.5->10.50, 1.234->1.23, 1.239->1.24, 1234.5->1,234.50). Mutation checked: maximumFractionDigits 2->3 fails 1 test, minimumFractionDigits 2->1 fails 5.",
+      "rationale": "From pr-decision's finding on #485."
+    },
+    {
+      "timestamp": "2026-12-22T18:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Measured visible changes vs main c5dc670c (scratch worktree, getBoundingClientRect on the leaf elements, 1280 and 390 scenarios, removed afterwards). Money text / width x height: cart and cart-narrow line prices `49,95\\u00a0€` 68x25.5 -> `€49.95` 62.9x25.5, `29,95\\u00a0€` likewise, total `79,90\\u00a0€` 100.3x39 -> `€79.90` 93x39; checkout/-narrow lines `49,95\\u00a0€` 56x21 -> `€49.95` 51.8x21, total `79,90\\u00a0€` 68x25.5 -> `€79.90` 62.9x25.5; offering-detail/-narrow `49,95\\u00a0€ / month` 126x24 -> `€49.95 / month` 121.2x24; qualify-offers `49,95\\u00a0€` -> `€49.95` and `1234,50\\u00a0€` -> `€1,234.50`, box stays 210x45 (1280) / 276x45 (390). Dates: catalog-list `15.01.2026` 86.3x20 -> `15 Jan 2026` 90.8x20, `01.02.2026` -> `1 Feb 2026` 82.5x20; party-detail birth `10.12.1815` 75.6x21 -> `10 Dec 1815` 82.3x21; catalog/offering detail `15.01.2026` 86.3 -> `15 Jan 2026` 90.8, `15.01.2026 10:00:00` -> `15 Jan 2026 10:00:00` and `01.01.2026 - End` -> `1 Jan 2026 - End` (container width unchanged 277.7 / 276). Debug feed time `18:10:33,648` -> `18:11:48.124` shape (72x18 unchanged). All single-line, heights unchanged, no wrapping or clipping; checkFitsCards passes; page never wider than the viewport. Screenshots of cart, checkout, offering-detail, qualify-offers, confirmation, debug at both widths inspected.",
+      "rationale": "Measured, not estimated: widths shrink 5-7px for money and grow 4-7px for dates; nothing changes line count or height."
     }
   ]
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { DebugMessage } from '../types';
 import { ArrowRight, Activity, Database, Terminal } from 'lucide-react';
 import { findMessageElement } from '../focusMessage';
-import { APP_LOCALE } from '../../../lib/format';
+import { formatTime } from '../../../lib/format';
 import './MessageFeed.css';
 
 interface MessageFeedProps {
@@ -137,7 +137,7 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
                         <div className="feed-item-header">
                             <span className="feed-topic">{msg.topic}</span>
                             <span className="feed-time">
-                                {new Date(msg.timestamp).toLocaleTimeString(APP_LOCALE, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 })}
+                                {formatTime(msg.timestamp)}
                             </span>
                         </div>
                         <div className="feed-item-meta">

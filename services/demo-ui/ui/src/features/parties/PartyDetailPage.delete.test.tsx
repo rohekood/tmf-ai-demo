@@ -99,7 +99,7 @@ describe('PartyDetailPage rendering branches', () => {
     it('renders all Individual detail branches', () => {
         setup(individual);
         renderPage();
-        expect(screen.getByText('15.01.1990')).toBeInTheDocument(); // Estonian birth date
+        expect(screen.getByText('15 Jan 1990')).toBeInTheDocument(); // birth date, en-IE
         expect(screen.getByText('male')).toBeInTheDocument();
         expect(screen.getByText('+372 1')).toBeInTheDocument();
         expect(screen.getByText('Main 1, Tallinn, EE')).toBeInTheDocument();

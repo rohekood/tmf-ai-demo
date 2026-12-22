@@ -17,11 +17,11 @@ describe('TaxExemptionsSection', () => {
         expect(screen.getByText('No tax exemptions')).toBeInTheDocument();
     });
 
-    it('shows an open-ended validity as Indefinite with an Estonian start date', () => {
+    it('shows an open-ended validity as Indefinite with an en-IE start date', () => {
         render(<TaxExemptionsSection exemptions={[base]} />);
         expect(screen.getByText('Estonia')).toBeInTheDocument();
         expect(screen.getByText('CERT-1')).toBeInTheDocument();
-        expect(screen.getByText(/Valid: 31\.01\.2026 \(Indefinite\)/)).toBeInTheDocument();
+        expect(screen.getByText(/Valid: 31 Jan 2026 \(Indefinite\)/)).toBeInTheDocument();
     });
 
     it('shows a start - end range when an end date is present', () => {
@@ -33,7 +33,7 @@ describe('TaxExemptionsSection', () => {
             },
         };
         render(<TaxExemptionsSection exemptions={[exemption]} />);
-        expect(screen.getByText(/Valid: 31\.01\.2026 - 14\.06\.2026/)).toBeInTheDocument();
+        expect(screen.getByText(/Valid: 31 Jan 2026 - 14 Jun 2026/)).toBeInTheDocument();
     });
 
     it('shows a no-validity message when validFor is absent', () => {

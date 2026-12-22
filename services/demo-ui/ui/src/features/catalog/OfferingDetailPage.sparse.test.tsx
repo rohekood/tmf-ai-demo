@@ -34,9 +34,9 @@ describe('OfferingDetailPage with sparse data', () => {
             }, isLoading: false, error: null,
         } as never)
         renderPage()
-        expect(screen.getByText('10,00')).toBeInTheDocument()
+        expect(screen.getByText('10.00')).toBeInTheDocument()
         expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
-        expect(screen.getByText(/5,00.€.*\/ month/)).toBeInTheDocument()
+        expect(screen.getByText(/€5\.00.*\/ month/)).toBeInTheDocument()
         expect(screen.getByText('2 Prices')).toBeInTheDocument()
     })
 })

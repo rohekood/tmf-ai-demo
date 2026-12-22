@@ -29,7 +29,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
             <input
                 id={inputId}
                 type="date"
-                lang="et-EE"
+                lang="en-IE"
                 ref={ref}
                 className={`date-input ${className}`.trim()}
                 {...props}
