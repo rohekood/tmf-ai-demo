@@ -59,5 +59,10 @@
       }
     ],
     "notes": "Sort order verified: content upsert sorts by RefID (== ID for content-bearing attachments), attachment insert by ID, both Go byte order; all transactions use phase order contents then attachments, so lock graph is acyclic (A content X then attachment X vs B attachment Y then content Y cannot occur, B also locks contents first). Concurrency tests pass -race -count=20. Full suite 100% coverage, gofmt/vet/golangci-lint/standalone-modules clean. Fixed query c.id::text = ref_id is correct; cast on the uuid column prevents PK index use so it is a hash anti-join full scan, fine for a one-off. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:01:30Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: party-management go test -race -count=1 -p 2 -cover ./... all 100%; concurrency tests -race -count=10 pass; gofmt clean; check-modules-standalone.sh passes. Diff read in full: sort by RefID for content upserts and by ID for attachment inserts is consistent lock order; no go.work.sum, no humanMergePaths. Follow-up task filed for replaceRows deadlock class and query case-sensitivity. Board validator clean."
   }
 }
