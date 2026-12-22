@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"tmf/pkg/audituser"
 	"tmf/services/pocv/internal/core/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -14,33 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-type txContextKey struct{}
-
-var transactionContextKey txContextKey
-
-func WithTx(ctx context.Context, tx *gorm.DB) context.Context {
-	return context.WithValue(ctx, transactionContextKey, tx)
-}
-
-func DBFromContext(ctx context.Context) (*gorm.DB, bool) {
-	if tx, ok := ctx.Value(transactionContextKey).(*gorm.DB); ok {
-		return tx, true
-	}
-	return nil, false
-}
-
 var terminalStatuses = []string{string(domain.SagaStatusCompleted), string(domain.SagaStatusFailed), string(domain.SagaStatusTimedOut)}
-
-// SystemUser is the audit identity of POCV's own workers (outbox relay, timeout monitor) and of
-// a message that carries no user (provider replies).
-var SystemUser = audituser.SystemUser("pocv")
-
-// SetAuditUser makes the audit trigger attribute every row change of tx to user. The setting is
-// transaction-local (set_config(..., true)): it only reaches writes made on tx, so it must run
-// on the transaction that does the writing.
-func SetAuditUser(tx *gorm.DB, user string) error {
-	return tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error
-}
 
 type SagaRepository struct {
 	db *gorm.DB
@@ -50,14 +23,9 @@ func NewSagaRepository(db *gorm.DB) *SagaRepository {
 	return &SagaRepository{db: db}
 }
 
-// Helper to retrieve TX from context or use default DB
-func (r *SagaRepository) getDB(ctx context.Context) *gorm.DB {
-	tx, ok := DBFromContext(ctx)
-	if ok {
-		return tx
-	}
-	return r.db.WithContext(ctx)
-}
+// getDB is the transaction the use case opened (TransactionManager.Run) when ctx carries one,
+// else the plain connection.
+func (r *SagaRepository) getDB(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
 
 // GetActiveByCartID returns the cart's saga that has not reached a terminal
 // status. Finished sagas do not hold the cart, so a new checkout may start.
@@ -84,29 +52,25 @@ func isActiveCartViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation && pgErr.ConstraintName == activeCartIndex
 }
 
-// Create stores the saga and its outbox events. It returns an error wrapping
-// domain.ErrActiveSagaExists when the cart already has an active saga.
+// Create stores the saga and its outbox events on the transaction in ctx (the use case runs it
+// in TransactionManager.Run, which also sets the audit user), so both are committed or neither
+// is. It returns an error wrapping domain.ErrActiveSagaExists when the cart already has an
+// active saga.
 func (r *SagaRepository) Create(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 	dao := toDAOSaga(saga)
 	outbox := toDAOOutbox(events)
 
-	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := SetAuditUser(tx, audituser.FromContext(ctx, SystemUser)); err != nil {
-			return err
+	tx := r.getDB(ctx)
+	if err := tx.Create(dao).Error; err != nil {
+		if isActiveCartViolation(err) {
+			return fmt.Errorf("%w: %w", domain.ErrActiveSagaExists, err)
 		}
-		if err := tx.Create(dao).Error; err != nil {
-			if isActiveCartViolation(err) {
-				return fmt.Errorf("%w: %w", domain.ErrActiveSagaExists, err)
-			}
-			return err
-		}
-		if len(outbox) > 0 {
-			if err := tx.Create(&outbox).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+		return err
+	}
+	if len(outbox) > 0 {
+		return tx.Create(&outbox).Error
+	}
+	return nil
 }
 
 func (r *SagaRepository) Get(ctx context.Context, id string) (*domain.SagaInstance, error) {
@@ -121,8 +85,8 @@ func (r *SagaRepository) Get(ctx context.Context, id string) (*domain.SagaInstan
 }
 
 // GetForUpdate is Get with a row lock: the saga stays locked until the transaction
-// opened by InTx commits or rolls back. Outside a transaction the lock is released
-// at once, so callers must use it inside InTx.
+// opened by TransactionManager.Run commits or rolls back. Outside a transaction the lock is
+// released at once, so callers must use it inside Run.
 func (r *SagaRepository) GetForUpdate(ctx context.Context, id string) (*domain.SagaInstance, error) {
 	var dao SagaTable
 	if err := r.getDB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&dao, "id = ?", id).Error; err != nil {
@@ -134,31 +98,19 @@ func (r *SagaRepository) GetForUpdate(ctx context.Context, id string) (*domain.S
 	return toDomainSaga(&dao), nil
 }
 
-// InTx runs fn in a transaction (a savepoint when ctx already carries one).
-func (r *SagaRepository) InTx(ctx context.Context, fn func(ctx context.Context) error) error {
-	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(WithTx(ctx, tx))
-	})
-}
-
+// Update saves the saga and stores its outbox events on the transaction in ctx (see Create).
 func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 	dao := toDAOSaga(saga)
 	outbox := toDAOOutbox(events)
 
-	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := SetAuditUser(tx, audituser.FromContext(ctx, SystemUser)); err != nil {
-			return err
-		}
-		if err := tx.Save(dao).Error; err != nil {
-			return err
-		}
-		if len(outbox) > 0 {
-			if err := tx.Create(&outbox).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	tx := r.getDB(ctx)
+	if err := tx.Save(dao).Error; err != nil {
+		return err
+	}
+	if len(outbox) > 0 {
+		return tx.Create(&outbox).Error
+	}
+	return nil
 }
 
 // ListStalePendingIDs lists the sagas in one of statuses not updated since cutoff

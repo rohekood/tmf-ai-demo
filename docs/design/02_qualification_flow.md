@@ -67,7 +67,7 @@ cleanly).
 
 - The session id is `sessionId` from the command when present (the BFF always sets it). Otherwise it
   is a UUIDv5 derived from `correlationId`, so a redelivered message maps to the same session and
-  the result is written once (`SaveResult` is a no-op for an existing session).
+  the result is written once (`CreateIfAbsent` reports an existing session and the use case then writes nothing more).
 - A redelivered command whose stored session has a different customer or address (compared
   byte-exactly, no trimming or case folding) is a conflict and is dead-lettered, not retried.
 - **Limitation:** a command with neither `sessionId` nor `correlationId` gets a random session id,

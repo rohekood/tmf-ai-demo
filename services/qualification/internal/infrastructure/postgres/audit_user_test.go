@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
@@ -58,11 +59,13 @@ func TestSessionRepositoryAuditsTheActingUser(t *testing.T) {
 	t.Run("Create, Update and Delete", func(t *testing.T) {
 		resetAudit(t, db)
 		s := newSession()
-		_, err := repo.Create(asUser("alice"), s)
-		require.NoError(t, err)
+		require.NoError(t, runTx(db, asUser("alice"), func(ctx context.Context) error {
+			_, err := repo.Create(ctx, s)
+			return err
+		}))
 		s.Status = "Expired"
-		require.NoError(t, repo.Update(asUser("bob"), s))
-		require.NoError(t, repo.Delete(asUser("carol"), s.ID))
+		require.NoError(t, runTx(db, asUser("bob"), func(ctx context.Context) error { return repo.Update(ctx, s) }))
+		require.NoError(t, runTx(db, asUser("carol"), func(ctx context.Context) error { return repo.Delete(ctx, s.ID) }))
 
 		assert.Equal(t, []string{"alice"}, auditUsers(t, db, "qualification_sessions", "I"))
 		assert.Equal(t, []string{"bob"}, auditUsers(t, db, "qualification_sessions", "U"))
@@ -71,25 +74,29 @@ func TestSessionRepositoryAuditsTheActingUser(t *testing.T) {
 
 	t.Run("SaveResult audits the session and the outbox event", func(t *testing.T) {
 		resetAudit(t, db)
-		require.NoError(t, repo.SaveResult(asUser("alice"), newSession(), newEvent("evt.qual.checked")))
+		require.NoError(t, saveResult(db, asUser("alice"), newSession(), newEvent("evt.qual.checked")))
 		assert.Equal(t, []string{"alice"}, auditUsers(t, db, "qualification_sessions", "I"))
 		assert.Equal(t, []string{"alice"}, auditUsers(t, db, "outbox_events", "I"))
 	})
 
 	t.Run("a message without a user is attributed to the system user", func(t *testing.T) {
 		resetAudit(t, db)
-		_, err := repo.Create(context.Background(), newSession())
-		require.NoError(t, err)
+		require.NoError(t, runTx(db, context.Background(), func(ctx context.Context) error {
+			_, err := repo.Create(ctx, newSession())
+			return err
+		}))
 		assert.Equal(t, []string{"system.qualification"}, auditUsers(t, db, "qualification_sessions", "I"))
 		assert.Equal(t, "system.qualification", postgres.SystemUser)
 	})
 
 	t.Run("the user is transaction-local and never leaks to the pooled connection", func(t *testing.T) {
 		resetAudit(t, db)
-		_, err := repo.Create(asUser("alice"), newSession())
-		require.NoError(t, err)
+		require.NoError(t, runTx(db, asUser("alice"), func(ctx context.Context) error {
+			_, err := repo.Create(ctx, newSession())
+			return err
+		}))
 		// A write that bypasses the repository runs on a pooled connection with no user set.
-		_, err = db.Exec(`INSERT INTO qualification_sessions (id, address, qualified_offers, status, created_at, expires_at)
+		_, err := db.Exec(`INSERT INTO qualification_sessions (id, address, qualified_offers, status, created_at, expires_at)
 			VALUES (gen_random_uuid(), '{}', '[]', 'Qualified', now(), now())`)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"alice", "postgres"}, auditUsers(t, db, "qualification_sessions", "I"))
@@ -101,12 +108,11 @@ func TestSessionRepositoryAuditsTheActingUser(t *testing.T) {
 func TestOutboxWorkerAuditsTheSystemUser(t *testing.T) {
 	db, _ := startPG(t)
 	ctx := context.Background()
-	repo := postgres.NewSessionRepository(db)
 	auditOutbox(t, db)
 
 	published, failed := newEvent("evt.ok"), newEvent("evt.fail")
-	require.NoError(t, repo.SaveResult(asUser("alice"), nil, published))
-	require.NoError(t, repo.SaveResult(asUser("alice"), nil, failed))
+	require.NoError(t, saveResult(db, asUser("alice"), nil, published))
+	require.NoError(t, saveResult(db, asUser("alice"), nil, failed))
 	resetAudit(t, db)
 
 	pub := &fakePublisher{failFor: "evt.fail"}
@@ -130,10 +136,66 @@ func TestWritesFailWhenTheAuditUserCannotBeSet(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = broken.Close() })
 
-	repo := postgres.NewSessionRepository(broken)
-	_, err = repo.Create(context.Background(), newSession())
+	ran := false
+	err = runTx(broken, context.Background(), func(context.Context) error { ran = true; return nil })
 	assert.ErrorContains(t, err, "failed to set audit user")
+	assert.False(t, ran, "the function must not run before the audit user is set")
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM qualification_sessions`))
+}
+
+// RunAs attributes the transaction to the given user whatever user ctx carries, and a nested Run
+// joins the running transaction (no savepoint, the outer audit user stays), also when the nested
+// function fails and its caller carries on.
+func TestTxManagerRunAsAndNestedRun(t *testing.T) {
+	db, _ := startPG(t)
+	repo := postgres.NewSessionRepository(db)
+	tm := postgres.NewTxManager(db)
+
+	t.Run("RunAs overrides the context user", func(t *testing.T) {
+		resetAudit(t, db)
+		require.NoError(t, tm.RunAs(asUser("alice"), postgres.SystemUser, func(ctx context.Context) error {
+			_, err := repo.Create(ctx, newSession())
+			return err
+		}))
+		assert.Equal(t, []string{"system.qualification"}, auditUsers(t, db, "qualification_sessions", "I"))
+	})
+
+	t.Run("a failed nested Run keeps the outer audit user", func(t *testing.T) {
+		resetAudit(t, db)
+		boom := errors.New("boom")
+		require.NoError(t, tm.Run(asUser("carol"), func(ctx context.Context) error {
+			assert.ErrorIs(t, tm.Run(ctx, func(context.Context) error { return boom }), boom)
+			_, err := repo.Create(ctx, newSession())
+			return err
+		}))
+		assert.Equal(t, []string{"carol"}, auditUsers(t, db, "qualification_sessions", "I"))
+	})
+}
+
+// GAP-017: the use case owns the transaction. Two repository calls composed in one Run (the
+// session and its outbox event) commit together or not at all.
+func TestComposedRepositoryCallsAreAtomic(t *testing.T) {
+	db, _ := startPG(t)
+	sessions, outbox := postgres.NewSessionRepository(db), postgres.NewOutboxRepository(db)
+	boom := errors.New("boom")
+
+	s := newSession()
+	err := runTx(db, context.Background(), func(ctx context.Context) error {
+		if _, err := sessions.Create(ctx, s); err != nil {
+			return err
+		}
+		if err := outbox.Add(ctx, newEvent("evt.qual.checked")); err != nil {
+			return err
+		}
+		return boom
+	})
+	require.ErrorIs(t, err, boom)
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM qualification_sessions`), "session rolled back")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM outbox_events`), "event rolled back")
+
+	require.NoError(t, saveResult(db, context.Background(), s, newEvent("evt.qual.checked")))
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM qualification_sessions`))
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events`))
 }
 
 func TestDeleteReportsAStatementFailure(t *testing.T) {

@@ -259,7 +259,8 @@ func TestSagaRepository_Create_OutboxInsertError(t *testing.T) {
 		},
 	}
 
-	err := repo.Create(ctx, saga, events)
+	// Both inserts run in the transaction the use case opens.
+	err := NewTransactionManager(db).Run(ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, events) })
 	if err == nil {
 		t.Error("expected error due to duplicate outbox UUID, got nil")
 	}
@@ -326,7 +327,7 @@ func TestSagaRepository_Update_OutboxInsertError(t *testing.T) {
 		},
 	}
 
-	err := repo.Update(ctx, saga, events)
+	err := NewTransactionManager(db).Run(ctx, func(ctx context.Context) error { return repo.Update(ctx, saga, events) })
 	if err == nil {
 		t.Error("expected error due to duplicate outbox UUID in update, got nil")
 	}
