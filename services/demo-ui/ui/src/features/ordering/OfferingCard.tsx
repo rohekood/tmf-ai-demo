@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import './ordering.css';
 import type { QualifiedOffer } from './types';
+import { formatMoney } from '../../lib/format';
 import { Button } from '../../components/button/Button';
 
 interface OfferingCardProps {
@@ -23,8 +24,7 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenti
                 <h3 className="offering-card__name">{offering.offeringName}</h3>
                 {showPrice && (
                     <p className="offering-card__price">
-                        {offering.price.amount}
-                        <span className="offering-card__price-currency">{offering.price.currency}</span>
+                        {formatMoney(offering.price.amount, offering.price.currency)}
                     </p>
                 )}
                 {offering.price.taxIncluded && (

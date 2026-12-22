@@ -193,7 +193,7 @@ describe('router', () => {
             expect(await screen.findByRole('heading', { level: 1, name: /something went wrong/i })).toBeInTheDocument()
             expect(screen.getByRole('main')).toContainElement(screen.getByRole('button', { name: /reload/i }))
             expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
-            expect(screen.queryByText(/TMF Demo Dashboard/)).not.toBeInTheDocument()
+            expect(screen.queryByText(/TMF Demo/)).not.toBeInTheDocument()
             expect(screen.queryByText(/hey developer/i)).not.toBeInTheDocument()
             expect(screen.getByText(/layout exploded/)).toBeInTheDocument()
         })

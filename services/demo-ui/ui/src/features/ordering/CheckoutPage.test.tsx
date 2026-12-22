@@ -34,6 +34,30 @@ describe('CheckoutPage', () => {
         vi.mocked(api.useCheckout).mockReset();
     });
 
+    it('shows line prices and the total as formatted money', () => {
+        vi.mocked(api.useCheckout).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({
+            data: {
+                items: [{ id: '1', name: 'Fibre 500', quantity: 1, price: 29.9, currency: 'EUR' }],
+                totalPrice: 29.9,
+                currency: 'EUR',
+            },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+
+        render(
+            <MemoryRouter>
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
+            </MemoryRouter>
+        );
+
+        expect(screen.getAllByText(/^29,90.€$/)).toHaveLength(2);
+        expect(screen.queryByText(/29\.9 EUR/)).not.toBeInTheDocument();
+    });
+
     it('renders checkout form', async () => {
         const user = userEvent.setup();
         vi.mocked(api.useCheckout).mockReturnValue({

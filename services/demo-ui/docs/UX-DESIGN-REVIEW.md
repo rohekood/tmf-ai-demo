@@ -60,7 +60,7 @@ A hard refresh drops the user back to the login screen (the Auth0 client uses in
 - Set `cacheLocation: 'localstorage'` and `useRefreshTokens: true` on `Auth0Provider` ([`src/auth/client.tsx`](../ui/src/auth/client.tsx)).
 
 **5. Every page's `<h1>` is identical.**
-The banner renders `<h1>TMF Demo Dashboard</h1>` on every route ([`Layout.tsx:52`](../ui/src/components/layout/Layout.tsx#L52)), while the page-specific title (e.g. "Parties") is an `<h2>`. Screen readers announce the same page name everywhere, and the visual hierarchy has two competing titles.
+(Update: the banner is now a plain `<div>` reading `TMF Demo`, no longer a heading, and the "Managed via Golang BFF & RabbitMQ" subtitle was removed by UI-017.) The banner rendered `<h1>TMF Demo Dashboard</h1>` on every route ([`Layout.tsx:52`](../ui/src/components/layout/Layout.tsx#L52)), while the page-specific title (e.g. "Parties") is an `<h2>`. Screen readers announce the same page name everywhere, and the visual hierarchy has two competing titles.
 - Make the page-specific title the `<h1>`; demote the banner to a slimmer contextual header/breadcrumb, or move it into a `<header>` without an `<h1>`.
 
 **6. Page-header alignment is inconsistent.**

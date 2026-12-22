@@ -35,11 +35,11 @@ describe('Layout', () => {
         // Check header. The banner shows app branding as plain text (not a
         // heading) so each page can own the document <h1>.
         expect(screen.getByRole('banner')).toBeInTheDocument();
-        expect(screen.getByText('TMF Demo Dashboard')).toBeInTheDocument();
+        expect(screen.getByText('TMF Demo')).toBeInTheDocument();
         expect(
-            screen.queryByRole('heading', { name: 'TMF Demo Dashboard' })
+            screen.queryByRole('heading', { name: 'TMF Demo' })
         ).not.toBeInTheDocument();
-        expect(screen.getByText('Managed via Golang BFF & RabbitMQ')).toBeInTheDocument();
+        expect(screen.queryByText(/Golang|RabbitMQ|BFF/)).not.toBeInTheDocument();
 
         // Check Sidebar presence
         expect(screen.getByRole('navigation')).toBeInTheDocument();

@@ -127,8 +127,10 @@ button (`CustomerEditForm.tsx:293`, no accessible name); `empty-table-header` on
 (`DataTable.tsx:36`); `heading-order` on detail/form pages (h1 then h3 sections); `landmark-one-main` /
 `region` on the 404 page. Checkout radios are not grouped in a `fieldset`/`legend` (`CheckoutPage.tsx:56-75`).
 
-**L4. Copy and consistency.** Header always reads "TMF Demo Dashboard / Managed via Golang BFF & RabbitMQ"
-(`Layout.tsx:51-52`), implementation detail that means nothing to customers and does not change per page;
+**L4. Copy and consistency.** (Header and price formatting resolved by UI-017: the header now reads just
+"TMF Demo" with the "Managed via Golang BFF & RabbitMQ" subtitle removed, and prices go through
+`formatMoney` in `src/lib/format.ts`; the text below is the original finding.) Header always reads
+"TMF Demo Dashboard / Managed via Golang BFF & RabbitMQ" (`Layout.tsx:51-52`), implementation detail that means nothing to customers and does not change per page;
 prices are shown as `29.9 EUR` (no currency formatting, `CartPage.tsx:64`, `OfferingCard.tsx:15-18`);
 the confirmation page links to "Return to Dashboard" which for customers is the parties admin list; staff
 admin pages (parties, customers, catalog, debug) are mixed into the same navigation as customer ordering
