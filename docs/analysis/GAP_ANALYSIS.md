@@ -343,7 +343,7 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 
 #### GAP-031 Dead code and committed artefacts
 - **Expected:** none stated; hygiene. 100% coverage rule makes dead code expensive.
-- **Actual:** cart `AddItemUseCase` and `CartRepository.AddItem` (`adapter/repository/cart_repo.go:19-48`; both since deleted, the shopping-cart part of `gap-031-dead-code-cleanup-general` is done, only `HandleUpdatePrice` remains), `HandleUpdatePrice` (`rabbitmq_handler.go:55`), POCV `ports.OrderRepository/EventPublisher/OrderUseCase`, `cmd.customer.patch` bound without handler (`customer-management/.../listener.go:69` and the `GetHandler` switch), `tests/e2e/test_output.log` (2026-02-07) and `antigravity_context.md` at the repo root (all carried from CS s.10; no dead-code tool was run).
+- **Actual:** cart `AddItemUseCase` and `CartRepository.AddItem` (`adapter/repository/cart_repo.go:19-48`; both since deleted, the shopping-cart part of `gap-031-dead-code-cleanup-general` is done, only `HandleUpdatePrice` remains), `HandleUpdatePrice` (`rabbitmq_handler.go:55`), POCV `ports.OrderRepository/EventPublisher/OrderUseCase`, `cmd.customer.patch` bound without handler (`customer-management/.../listener.go:69` and the `GetHandler` switch), `tests/e2e/test_output.log` (2026-02-07; removed by #430) and `antigravity_context.md` at the repo root (all carried from CS s.10; no dead-code tool was run).
 - **Impact:** noise; dead paths count in coverage gaps.
 - **Severity:** minor. **Size:** S. **Depends:** GAP-023. **Status:** carried, partly verified (`cmd.customer.patch` binding at `listener.go:69` read today).
 

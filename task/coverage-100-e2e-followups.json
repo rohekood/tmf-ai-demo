@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e review",
   "description": "Non-blocking findings from the review of coverage-100-e2e (PR #430, https://github.com/rohekood/tmf-ai-demo/pull/430).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Harden scripts/coverage-gate.sh: allow '[ok] no statements' only when the module has no non-test .go files (check the file list, e.g. find \"$dir\" -name '*.go' ! -name '*_test.go'), not only when the profile is mode-only. Today this relies on the pinned Go >= 1.22 toolchain instrumenting untested packages; verified by probe that all-skipped, no-test and untested-subpackage modules emit uncovered statement lines",
-      "done": false
+      "done": true
     },
     {
       "step": "Update docs/analysis/CURRENT_STATE.md (lines 428, 530, 552) and docs/analysis/GAP_ANALYSIS.md (line 346) which still describe tests/e2e/test_output.log as a committed artefact; it was removed by #430",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T03:22:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added scripts/coverage-gate.test.sh (plain-shell fixture test, same pattern as check-dockerfile-go-version.test.sh) that copies the gate into a temp workspace; the gate itself needed no ROOT override.",
+      "rationale": "Rejected adding an env override for ROOT (changes the production script only for testability); the gate already derives ROOT from its own location. The mode-only fixture uses a types-only package, since an empty func still yields a statement line."
     }
   ]
 }
