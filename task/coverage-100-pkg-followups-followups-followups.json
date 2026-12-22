@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T10:59:00Z",
@@ -47,5 +47,23 @@
     "pr_number": 463,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/463",
     "pushed_at": "2026-12-22T11:32:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T11:53:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/463",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Merge conflict with main: services/demo-ui/bff/internal/transport/rabbitmq/client.go (#460 replaced the log import with log/slog; this PR adds a slog import and WithLogger on the same NewRPCClient line). Rebase/merge main; resolution is trivial (keep main's imports, add WithLogger(slog.Default()) or drop it, see next finding). The merge result passes gofmt, vet, golangci-lint, coverage gate, e2e.",
+        "file": "services/demo-ui/bff/internal/transport/rabbitmq/client.go",
+        "line": 32
+      },
+      {
+        "summary": "Inaccurate decision rationale and pointless WithLogger(slog.Default()): customer-management run() has a logger parameter in scope (line 100), so 'no logger in scope' is false there; pass logger. The BFF never calls slog.SetDefault (grep services/demo-ui/bff), so contrary to the decision's claim slog.Default() is not a configured logger there and the option is a no-op equal to the default: drop it from the BFF client (or genuinely wire a logger). pocv sets the default in cmd/server/main.go, so slog.Default() there is equivalent to the default; acceptable but note that.",
+        "file": "services/customer-management/cmd/server/main.go",
+        "line": 160
+      }
+    ],
+    "notes": "Verified OK: pkg coverage 100.0% on 8 consecutive runs; full coverage gate go, gofmt, vet, lint, check-modules-standalone and TestE2ESuite pass on a scratch merge of origin/main; CodeQL green, 0 open code-scanning alerts. Mutations: removing the abandon call and swallowing the send write error both fail TestPublisher_WriteFailureIsReportedAndChannelDiscarded; a global mutex in RequestWithHeaders fails all 3 attempts of TestRPCClient_ConcurrentP95 (8.9x, 10.0x, 11.1x vs 5x). gap-022-slog-migration-followups publisher-flake item to be ticked once accepted. No visible surface (smoke not applicable)."
   }
 }
