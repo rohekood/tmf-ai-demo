@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-019-db-pool-settings-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/494).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "pkg/dbpool/gormpool, task",
+  "depends_on": [
+    "gap-019-db-pool-settings-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "gormpool.Open doc comment says options are 'applied to a default gorm.Config', but a *gorm.Config option replaces that default wholesale (gorm.Config.Apply copies the whole struct), so only non-Config options layer on it; reword the comment (and optionally make Open take a *gorm.Config explicitly) so callers do not expect merging",
+      "done": false
+    },
+    {
+      "step": "The decisions recorded on task gap-019-db-pool-settings-followups-followups still say 'dbpool.OpenGorm' and 'shared pkg/dbpool OpenGorm tests'; the shipped helper is pkg/dbpool/gormpool.Open with its tests in pkg/dbpool/gormpool, so correct the decision text",
+      "done": false
+    },
+    {
+      "step": "Service-level tests no longer pin the 'fails startup when the pool cannot be bounded' path (only gormpool does); this is acceptable because dialDB/openDB are one-line calls and the service integration tests catch a swallowed error or an unbounded handle (mutation-checked), but revisit if a service ever injects its own dialector",
+      "done": false
+    }
+  ]
+}
