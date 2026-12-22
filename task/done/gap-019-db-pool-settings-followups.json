@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-019-db-pool-settings review",
   "description": "Non-blocking findings from the review of gap-019-db-pool-settings (PR https://github.com/rohekood/tmf-ai-demo/pull/469).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/*/cmd, services/pocv/internal/app",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T17:45:18Z",
@@ -47,5 +46,12 @@
     "pr_number": 488,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/488",
     "pushed_at": "2026-12-22T18:01:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T18:10:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/488",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt, vet, golangci-lint (9 modules), coverage gate (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL green, 0 open code-scanning alerts. Isolated mutations (drop Sanitize in Apply, drop idle clamp, ignore ConfigureGorm error in customer, restore pocv db.DB() ignored error -> nil panic) each fail a test. Env-path behaviour unchanged (open<2 -> default, negatives -> default, idle>open was clamped by database/sql, now clamped and logged). One non-blocking follow-up filed."
   }
 }
