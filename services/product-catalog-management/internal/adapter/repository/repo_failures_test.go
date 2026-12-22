@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,15 +16,21 @@ import (
 
 // canceledCtx makes every database call fail with a real driver/context error, which is how the
 // repositories' "unexpected database error" branches are reached (distinct from not found).
-func canceledCtx() context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
+//
+// The context carries a transaction begun on a context that is then canceled: writes need a
+// transaction (WriteTx) and the canceled one fails every statement with context.Canceled.
+func canceledCtx(t *testing.T, db *gorm.DB) context.Context {
+	t.Helper()
+	live, cancel := context.WithCancel(context.Background())
+	tx := db.WithContext(live).Begin()
+	require.NoError(t, tx.Error)
 	cancel()
-	return ctx
+	t.Cleanup(func() { _ = tx.Rollback().Error })
+	return context.WithValue(context.Background(), repository.TxKey, tx)
 }
 
 func TestRepositories_DuplicateCreateReturnsErrAlreadyExists(t *testing.T) {
 	db := setupTestDB(t)
-	ctx := context.Background()
 	now := time.Now().UTC()
 
 	catRepo := repository.NewCatalogRepo(db)
@@ -36,10 +44,10 @@ func TestRepositories_DuplicateCreateReturnsErrAlreadyExists(t *testing.T) {
 	off := &domain.ProductOffering{ID: "dup-off", Name: "O", LastUpdate: now, ValidFor: domain.TimePeriod{StartDateTime: &now}}
 
 	for name, create := range map[string]func() error{
-		"catalog":       func() error { return catRepo.Create(ctx, cat) },
-		"category":      func() error { return cgRepo.Create(ctx, cg) },
-		"specification": func() error { return spRepo.Create(ctx, sp) },
-		"offering":      func() error { return offRepo.Create(ctx, off) },
+		"catalog":       func() error { return inTx(db, func(ctx context.Context) error { return catRepo.Create(ctx, cat) }) },
+		"category":      func() error { return inTx(db, func(ctx context.Context) error { return cgRepo.Create(ctx, cg) }) },
+		"specification": func() error { return inTx(db, func(ctx context.Context) error { return spRepo.Create(ctx, sp) }) },
+		"offering":      func() error { return inTx(db, func(ctx context.Context) error { return offRepo.Create(ctx, off) }) },
 	} {
 		require.NoError(t, create(), name)
 		assert.ErrorIs(t, create(), domain.ErrAlreadyExists, name)
@@ -48,7 +56,7 @@ func TestRepositories_DuplicateCreateReturnsErrAlreadyExists(t *testing.T) {
 
 func TestRepositories_DatabaseErrorsArePropagatedNotMappedToNotFound(t *testing.T) {
 	db := setupTestDB(t)
-	ctx := canceledCtx()
+	ctx := canceledCtx(t, db)
 	now := time.Now().UTC()
 
 	catRepo := repository.NewCatalogRepo(db)
@@ -96,7 +104,7 @@ func TestRepositories_DatabaseErrorsArePropagatedNotMappedToNotFound(t *testing.
 
 func TestListFilters_NarrowResults(t *testing.T) {
 	db := setupTestDB(t)
-	ctx := context.Background()
+	ctx := txCtx(t, db)
 	now := time.Now().UTC()
 
 	catRepo := repository.NewCatalogRepo(db)

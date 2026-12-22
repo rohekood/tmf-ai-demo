@@ -19,7 +19,11 @@ func NewCatalogRepo(db *gorm.DB) ports.CatalogRepository {
 
 func (r *CatalogRepo) Create(ctx context.Context, catalog *domain.Catalog) error {
 	model := FromDomainCatalog(catalog)
-	if err := GetTx(ctx, r.db).Create(model).Error; err != nil {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Create(model).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return domain.ErrAlreadyExists
 		}
@@ -61,7 +65,11 @@ func (r *CatalogRepo) List(ctx context.Context, filters map[string]any) ([]*doma
 
 func (r *CatalogRepo) Update(ctx context.Context, catalog *domain.Catalog) error {
 	model := FromDomainCatalog(catalog)
-	result := GetTx(ctx, r.db).Model(&CatalogModel{}).Where("id = ?", catalog.ID).Updates(model)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	result := tx.Model(&CatalogModel{}).Where("id = ?", catalog.ID).Updates(model)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -72,7 +80,11 @@ func (r *CatalogRepo) Update(ctx context.Context, catalog *domain.Catalog) error
 }
 
 func (r *CatalogRepo) Delete(ctx context.Context, id string) error {
-	result := GetTx(ctx, r.db).Delete(&CatalogModel{}, "id = ?", id)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	result := tx.Delete(&CatalogModel{}, "id = ?", id)
 	if result.Error != nil {
 		return result.Error
 	}

@@ -121,3 +121,10 @@ func bindTestHandler(t *testing.T, h *handler.RabbitMQHandler) {
 	})
 	require.NoError(t, h.BindHandlers(cmdConsumer, queryConsumer))
 }
+
+// seed runs fn inside TransactionManager.Run: repository writes need the context's transaction
+// (WriteTx), and the commit makes the seeded rows visible to the handler under test.
+func seed(t *testing.T, fn func(ctx context.Context) error) error {
+	t.Helper()
+	return repository.NewTransactionManager(sharedDB).Run(t.Context(), fn)
+}

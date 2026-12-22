@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-016-audit-current-user-followups review",
+  "description": "Non-blocking findings from the review of PR 509 (task gap-016-audit-current-user-followups, https://github.com/rohekood/tmf-ai-demo/pull/509).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "gap-016-audit-current-user-followups"
+  ],
+  "checklist": [
+    {
+      "step": "write_guard_test.go bareWrites scan misses aliases of the repo's own db (h := r.db; h.Create(...) passes the scan; only the runtime test catches it, verified by mutation), var declarations (var q = GetTx(...)), method values and helper funcs. Taint local variables assigned from r.db/p.db too (and ValueSpec), and add fixture cases",
+      "done": false
+    },
+    {
+      "step": "tests/e2e starts the catalog service but seeds catalog data by direct SQL, so no e2e path covers a catalog write through Run; add one create via the RabbitMQ command so a prod ErrNoTransaction regression shows up end to end",
+      "done": false
+    }
+  ]
+}

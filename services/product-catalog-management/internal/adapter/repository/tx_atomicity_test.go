@@ -208,7 +208,7 @@ func TestRepositories_WritesRollBackWithTransaction(t *testing.T) {
 			assert.Zero(t, count(t, db, a.model, "id = ?", id), "created row must roll back")
 
 			// Update rolls back.
-			require.NoError(t, a.create(ctx, db, id))
+			require.NoError(t, tm.Run(ctx, func(ctx context.Context) error { return a.create(ctx, db, id) }))
 			err = tm.Run(ctx, func(ctx context.Context) error {
 				require.NoError(t, a.update(ctx, db, id))
 				return errRollback
