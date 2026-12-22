@@ -99,5 +99,5 @@
     ],
     "notes": "Overridden by pr-decision. Independent re-run all green (lint, lint:classes, tsc -b, build, build-storybook, test:stories 73, vitest 1228, coverage-gate ui 100%, CodeQL pass, 0 alerts) and isolated mutations (drop focus restore, block Escape, ignore confirm result on CategoryListPage) each fail tests. Sole blocker: toasts raised while a dialog is open are aria-hidden (see comment); it was recorded only as non-blocking follow-up #3 but is an a11y regression introduced by this PR."
   },
-  "stage": "implementing"
+  "stage": "in_review"
 }
