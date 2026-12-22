@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-demo-ui-followups review",
   "description": "Non-blocking findings from the review of PR #419 (https://github.com/rohekood/tmf-ai-demo/pull/419), parent task coverage-100-demo-ui-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "smoke/run.mjs: document `yarn smoke`, SMOKE_BASE_URL, SMOKE_CHROMIUM_PATH and PLAYWRIGHT_BROWSERS_PATH in services/demo-ui/ui/README.md (today only the script header mentions them)",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke/run.mjs: stop vite on SIGINT/SIGTERM (process.on handlers) so Ctrl-C or a CI cancel does not leave an orphaned vite; the try/finally only covers normal and error exits",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke/run.mjs: findChromium hard-codes the linux64 chrome-headless-shell layout and ~/.cache/ms-playwright fallback; fall back to chromium.executablePath() / other platforms",
-      "done": false
+      "done": true
     },
     {
       "step": "eslint.config.js only lints **/*.{ts,tsx}, so smoke/run.mjs and scripts/*.mjs are unlinted; add an .mjs block (node globals) to lint them",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:50:19Z",
+      "recorded_by": "task-worker",
+      "decision": "findChromium searches only PLAYWRIGHT_BROWSERS_PATH for any installed headless shell (any chrome-headless-shell-* subdir, .exe on win32), then falls back to chromium.executablePath(); the ~/.cache default scan was dropped.",
+      "rationale": "Playwright owns the per-platform default cache, so duplicating it was non-portable. Trade-off: where the installed build differs from the one the package expects and PLAYWRIGHT_BROWSERS_PATH is unset (this devcontainer), set PLAYWRIGHT_BROWSERS_PATH or SMOKE_CHROMIUM_PATH; documented in README."
     }
   ]
 }

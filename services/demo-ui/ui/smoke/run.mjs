@@ -16,7 +16,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -94,15 +93,21 @@ function authSeed() {
 function findChromium() {
     if (process.env.SMOKE_CHROMIUM_PATH) return process.env.SMOKE_CHROMIUM_PATH;
     // The Playwright build the installed package expects may not be the one on disk (the
-    // devcontainer has chromium_headless_shell-1260): use any headless shell that is present.
-    const root = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), '.cache', 'ms-playwright');
-    if (!existsSync(root)) return undefined; // let Playwright resolve its own browser
-    const dirs = readdirSync(root).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse();
-    for (const d of dirs) {
-        const p = join(root, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
-        if (existsSync(p)) return p;
+    // devcontainer has chromium_headless_shell-1260): use any headless shell that is present
+    // under PLAYWRIGHT_BROWSERS_PATH, else fall back to Playwright's own resolution (which
+    // knows every platform's layout and cache location).
+    const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    if (root && existsSync(root)) {
+        const dirs = readdirSync(root).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse();
+        for (const d of dirs) {
+            const sub = readdirSync(join(root, d)).find((e) => e.startsWith('chrome-headless-shell-'));
+            if (!sub) continue;
+            const p = join(root, d, sub, process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell');
+            if (existsSync(p)) return p;
+        }
     }
-    return undefined;
+    const own = chromium.executablePath();
+    return existsSync(own) ? own : undefined;
 }
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -123,7 +128,7 @@ async function startVite() {
     const url = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 100; i++) {
         if (child.exitCode !== null) throw new Error(`vite exited early:\n${log}`);
-        try { if ((await fetch(url)).ok) return { url, stop: () => child.kill('SIGTERM') }; } catch { /* not up yet */ }
+        try { if ((await fetch(url)).ok) return { url, stop: () => { if (child.exitCode === null) child.kill('SIGTERM'); } }; } catch { /* not up yet */ }
         await new Promise((r) => setTimeout(r, 200));
     }
     child.kill('SIGTERM');
@@ -165,6 +170,11 @@ async function main() {
     const baseURL = process.env.SMOKE_BASE_URL || server.url;
     const executablePath = findChromium();
     console.log(`smoke: ${baseURL}, browser: ${executablePath ?? '(playwright default)'}`);
+
+    // Ctrl-C / CI cancel: the finally below does not run on a signal, so stop vite here.
+    for (const sig of ['SIGINT', 'SIGTERM']) {
+        process.on(sig, () => { server?.stop(); process.exit(130); });
+    }
 
     const failures = [];
     let browser;

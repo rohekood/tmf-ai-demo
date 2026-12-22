@@ -47,4 +47,13 @@ export default defineConfig([
       'jsx-a11y/anchor-has-content': 'error',
     },
   },
+  {
+    files: ['**/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: globals.node,
+    },
+  },
 ])
