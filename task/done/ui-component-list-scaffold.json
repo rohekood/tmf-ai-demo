@@ -1,7 +1,7 @@
 {
   "title": "Extract SearchBar and DataTable for the list pages",
   "description": "Five list pages repeat the search bar card, the error/loading/empty/table ladder and a useReactTable call (CatalogListPage.tsx:94-150, OfferingListPage.tsx:101-157, SpecificationListPage.tsx:108-164, CustomerListPage.tsx:113-171, PartyListPage.tsx:235-304); the scaffold CSS lives in PartyListPage.css (.search-bar:26, .data-table:67) (REUSABLE_COMPONENTS.md D3). Recommendation: SearchBar, DataTable (state ladder using LoadingState/ErrorState/EmptyState) and a useListSearch hook; support both client-side filtering and the `q` URL-param variant. CategoryListPage is a tree and only adopts what fits.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D3. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/list, services/demo-ui/ui/src/hooks, list pages in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -46,7 +46,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-21T00:47:20Z",
@@ -90,5 +89,12 @@
     "pr_number": 252,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/252",
     "pushed_at": "2026-12-21T00:47:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T08:17:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/252",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Post-merge review of #252 (merged 2026-12-21 as 606d75e2 by the repository owner) against current main. SearchBar, DataTable and useListSearch exist in components/list and hooks; Catalog, Offering, Specification, Customer and Party list pages use them; scaffold CSS lives in SearchBar.css/DataTable.css and is gone from PartyListPage.css (only PartySelector still uses data-table, as justified in decisions). Gates on main: tsc -b, eslint, lint:classes, build, build-storybook pass; scripts/coverage-gate.sh ui 100%; yarn smoke passed (home, catalog-list, party-detail, order-status, debug-console). No findings."
   }
 }
