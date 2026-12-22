@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-017-tx-ownership-gettx review",
+  "description": "Non-blocking findings from the review of PR #475 (gap-017-tx-ownership-gettx).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv, services/qualification",
+  "depends_on": [
+    "gap-017-tx-ownership-gettx"
+  ],
+  "checklist": [
+    {
+      "step": "qualification SessionRepository Create/Update/Delete have no production caller and, now that the repository no longer sets app.current_user, would write unattributed if called outside TxManager.Run: remove the unused methods or have them fail without a transaction in ctx",
+      "done": false
+    },
+    {
+      "step": "qualification TestComposedRepositoryCallsAreAtomic composes the two repository calls by hand; add a use-case level atomicity test (CheckEligibility.store failing on the outbox insert leaves no session) against Postgres, as pocv has",
+      "done": false
+    }
+  ]
+}

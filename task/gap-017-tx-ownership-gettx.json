@@ -64,11 +64,24 @@
       "rationale": "It concerns the catalog service, which this task does not touch."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-017-tx-ownership-gettx",
     "pr_number": 475,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/475",
     "pushed_at": "2026-12-22T14:16:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T14:23:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/475",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "POSTGRES_STANDARDS s.2 says 'Every service has a transaction manager (Run(ctx, fn), plus RunAs ...)'. shopping-cart has none (repository and outbox worker open gorm Transaction themselves), so the sentence introduced by this PR is false. Scope it to the services that have one (catalog, party, customer, POCV, qualification), or state that shopping-cart is pending.",
+        "file": "docs/architecture/POSTGRES_STANDARDS.md",
+        "line": 21
+      }
+    ],
+    "notes": "Everything else verified: gofmt, vet, golangci-lint on all 9 modules clean; coverage-gate go 100% on every module; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL green, no open code-scanning alerts; merge state CLEAN. Mutations: removing tm.Run from POCV inLockedTx fails TestSagaUseCase_RollsBackAStepThatFailsAfterWriting, TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand and TestSagaHandlers_LockSagaInsideTransaction; a qualification TxManager that opens no transaction fails TestComposedRepositoryCallsAreAtomic, TestSaveResultAtomic, TestTxManagerRunAsAndNestedRun and the audit tests; dropping the !inserted short circuit in CheckEligibility.store fails TestCheckEligibilityUseCase_Check (redelivery idempotency). No swallowed inner error keeps using a tx (StartSaga aliases in a fresh Run after the first rolled back); every repository statement inside Run goes through GetTx (no pool deadlock); outbox SKIP LOCKED/claim lease unchanged and tx not held across publish; timeout monitor tx is per saga. Re-review only the doc fix."
   }
 }
