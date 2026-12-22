@@ -1,7 +1,7 @@
 {
   "title": "Replace hand-rolled party deletion polling with a TanStack Query hook",
   "description": "PartyListPage.tsx:57-100 and PartyDetailPage.tsx:25-72 each implement the same recursive setTimeout poll (10 attempts, 1 s, Deleted/Active/DeletionPending/404 branches) via a dynamic import of the API client (UI_ANALYSIS F4, REUSABLE_COMPONENTS.md D6). Recommendation: a `useDeletionPolling` hook using refetchInterval, modelled on useSagaStatus (src/features/ordering/api.ts:94-), keeping the toast texts and the differing post-actions (list invalidates `parties`, detail navigates). Not under src/components/, but it edits pages touched by neighbouring tasks, hence the chain.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D6. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
   "skill": "ui-architecture-review",
@@ -30,7 +30,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:25:19Z",
@@ -64,16 +63,10 @@
     "pushed_at": "2026-12-22T12:54:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T12:46:56Z",
+    "reviewed_at": "2026-12-22T13:00:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/466",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/analysis/REUSABLE_COMPONENTS.md D6 'Resolved by' note no longer matches the final design: it says the hook uses 'TanStack Query refetchInterval' (it is now an imperative loop outside React that outlives the page; refetchInterval was rejected, see decisions) and that the post-action is `onSettled` for both pages (list uses `onOutcome`, which always runs; detail uses `onSettled`, mounted-only). Fix the note: plain app-owned poll loop, deduplicated per party, onOutcome vs onSettled, and why the task's suggested refetchInterval/useSagaStatus model was not used.",
-        "file": "docs/analysis/REUSABLE_COMPONENTS.md",
-        "line": 138
-      }
-    ],
-    "notes": "Round 2. The round-1 regression is fixed and verified: poll outlives the page; list invalidates parties and toasts after unmount (as main); detail does not invalidate anything (as main) and now skips navigate after unmount (main's navigate() still fired after unmount and would have pulled the user back to /parties; deliberate, recorded in decisions, judged an improvement). Deviation from refetchInterval is justified and the decisions entry is accurate; only the D6 doc note is stale. Mutations (drop dedupe, drop mounted guard, drop activePolls.delete, gate onOutcome on mounted) each caught by tests. Full vitest 1255 pass, lint, lint:classes, tsc -b, build, test:stories 73, coverage-gate ui 100%, CodeQL green, 0 open code-scanning alerts. Smoke 4 of 5 runs fully green; one run failed party-delete-list 'toast is outside the viewport' (likely measured mid slide-in animation), tracked as follow-up. party-delete-detail-leave screenshot looked right."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. D6 note now matches the code (imperative app-owned loop, per-party dedupe, onOutcome vs onSettled, maxAttempts 11/16, isPolling). Mutation isPolling->false fails 3 detail tests. useSyncExternalStore subscription is cleaned up on unmount and is StrictMode safe; mounted ref reset in effect. Smoke 4/4 fully green incl. party-delete-list, -detail, -detail-leave. lint, lint:classes, tsc -b, build, stories 73, vitest 1256, coverage-gate ui 100%, CodeQL green, 0 open alerts. Non-blocking: list page rows do not use isPolling after remount (same as main); stale task title; both in followups."
   }
 }
