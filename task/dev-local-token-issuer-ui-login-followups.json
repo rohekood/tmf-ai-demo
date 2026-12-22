@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:00:13Z",
@@ -41,5 +41,11 @@
       "decision": "Fixed devissuer cors() to add Vary: Origin whenever AllowedOrigins is non-empty, before the origin match, and added TestCORS_VaryOriginOnEveryResponse.",
       "rationale": "Rejected setting Vary always (also when no origins are configured): then no CORS logic applies and the response does not depend on Origin."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-ui-login-followups",
+    "pr_number": 436,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/436",
+    "pushed_at": "2026-12-22T04:02:27Z"
+  }
 }
