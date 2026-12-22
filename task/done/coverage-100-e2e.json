@@ -1,7 +1,7 @@
 {
   "title": "Raise tests/e2e test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. tests/e2e measured 0.0% (needs RabbitMQ container) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "tests/e2e",
   "skill": "go-test-coverage-validation",
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:56:34Z",
@@ -46,5 +45,12 @@
     "pr_number": 430,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/430",
     "pushed_at": "2026-12-22T02:56:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:58:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/430",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate loophole probes (throwaway modules, go 1.26): all-tests-skipped, no test files, statements only in an untested subpackage, all still emit statement lines with count 0, so the mode-only branch is not reachable for a module with statements; go test failure still fails the gate before the check. Go toolchain pinned to 1.26.2 in go.work and every go.mod. scripts/coverage-gate.sh go: all 8 modules 100.0%, tests/e2e no statements. TestE2ESuite ok. bash -n ok, shellcheck not installed. go.work.sum not in diff. No tracked file matches test_*.log. No visible surface to smoke-test. Non-blocking hardening tracked in coverage-100-e2e-followups."
   }
 }
