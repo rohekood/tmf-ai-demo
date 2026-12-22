@@ -64,6 +64,16 @@ func replyStatus(code string, fallback int) int {
 	}
 }
 
+// statusLogLevel picks the log level for an error answered with status: 4xx are expected
+// client outcomes (a deleted party, a duplicate, invalid input) and log at Info; 5xx
+// (e.g. 502 from a service INTERNAL reply) are operator-actionable and log at Warn.
+func statusLogLevel(status int) slog.Level {
+	if status >= http.StatusInternalServerError {
+		return slog.LevelWarn
+	}
+	return slog.LevelInfo
+}
+
 // writeServiceReply writes respBytes as a JSON error response (same {error,
 // correlationId} body as writeRPCFailure) when it is an {"error": "..."} envelope and
 // reports whether it did. The status comes from replyStatus(code, fallback).
@@ -81,7 +91,7 @@ func writeServiceReply(w http.ResponseWriter, op string, respBytes []byte, fallb
 	}
 	id := uuid.New().String()
 	status := replyStatus(env.Code, fallback)
-	slog.Warn("service replied with an error", "operation", op, "code", env.Code, "status", status, "correlation_id", id, "error", *env.Error)
+	slog.Log(context.Background(), statusLogLevel(status), "service replied with an error", "operation", op, "code", env.Code, "status", status, "correlation_id", id, "error", *env.Error)
 	writeJSON(w, status, rpcFailureBody{Error: *env.Error, CorrelationID: id})
 	return true
 }
@@ -91,6 +101,6 @@ func writeServiceReply(w http.ResponseWriter, op string, respBytes []byte, fallb
 // message is a fixed, client-safe string; it is logged with the correlation id.
 func writeBadRequest(w http.ResponseWriter, msg string) {
 	id := uuid.New().String()
-	slog.Warn("bad request", "correlation_id", id, "error", msg)
+	slog.Log(context.Background(), statusLogLevel(http.StatusBadRequest), "bad request", "correlation_id", id, "error", msg)
 	writeJSON(w, http.StatusBadRequest, rpcFailureBody{Error: msg, CorrelationID: id})
 }
