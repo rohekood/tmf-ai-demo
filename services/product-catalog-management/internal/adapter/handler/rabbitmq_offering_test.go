@@ -32,11 +32,11 @@ func TestRabbitMQHandler_CreateProductOffering(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := catalog.NewCreateCatalog(repo, pub, repository.NewTransactionManager(sharedDB))
 	listUC := catalog.NewListCatalogs(repo)
-	createCatUC := category.NewCreateCategory(catRepo, pub, &repository.NoOpTransactionManager{})
-	createSpecUC := specification.NewCreateProductSpecification(specRepo, pub, &repository.NoOpTransactionManager{})
-	createOfferingUC := offering.NewCreateProductOffering(offeringRepo, specRepo, pub, &repository.NoOpTransactionManager{})
+	createCatUC := category.NewCreateCategory(catRepo, pub, repository.NewTransactionManager(sharedDB))
+	createSpecUC := specification.NewCreateProductSpecification(specRepo, pub, repository.NewTransactionManager(sharedDB))
+	createOfferingUC := offering.NewCreateProductOffering(offeringRepo, specRepo, pub, repository.NewTransactionManager(sharedDB))
 
 	h := handler.NewRabbitMQHandler(
 		sharedPub,
@@ -49,7 +49,7 @@ func TestRabbitMQHandler_CreateProductOffering(t *testing.T) {
 
 	specID := "spec-for-offering"
 	spec := &domain.ProductSpecification{ID: specID, Name: "Spec For Offering", ProductNumber: "SFO-001"}
-	err = specRepo.Create(context.Background(), spec)
+	err = seed(t, func(ctx context.Context) error { return specRepo.Create(ctx, spec) })
 	require.NoError(t, err)
 
 	ch, err := rabbitConn.Channel()
@@ -90,7 +90,7 @@ func TestRabbitMQHandler_Offering_AdvancedFeatures(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createOfferingUC := offering.NewCreateProductOffering(offeringRepo, specRepo, pub, &repository.NoOpTransactionManager{})
+	createOfferingUC := offering.NewCreateProductOffering(offeringRepo, specRepo, pub, repository.NewTransactionManager(sharedDB))
 	getOfferingUC := offering.NewGetProductOffering(offeringRepo, specRepo, catRepo)
 	listOfferingUC := offering.NewListProductOfferings(offeringRepo)
 
@@ -105,11 +105,11 @@ func TestRabbitMQHandler_Offering_AdvancedFeatures(t *testing.T) {
 
 	specID := "adv-spec-001"
 	spec := &domain.ProductSpecification{ID: specID, Name: "Advanced Feature Spec", ProductNumber: "AFS-001"}
-	require.NoError(t, specRepo.Create(context.Background(), spec))
+	require.NoError(t, seed(t, func(ctx context.Context) error { return specRepo.Create(ctx, spec) }))
 
 	catID := "adv-cat-001"
 	cat := &domain.Category{ID: catID, Name: "Advanced Category"}
-	require.NoError(t, catRepo.Create(context.Background(), cat))
+	require.NoError(t, seed(t, func(ctx context.Context) error { return catRepo.Create(ctx, cat) }))
 
 	ch, err := rabbitConn.Channel()
 	require.NoError(t, err)

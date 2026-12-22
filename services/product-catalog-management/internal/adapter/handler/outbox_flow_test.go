@@ -93,7 +93,7 @@ func TestOutboxFlow_CreateOffering(t *testing.T) {
 		ProductNumber:   "PRE-001",
 		LifecycleStatus: "Active", // Must be active
 	}
-	require.NoError(t, specRepo.Create(ctx, spec))
+	require.NoError(t, seed(t, func(ctx context.Context) error { return specRepo.Create(ctx, spec) }))
 
 	input := ports.CreateProductOfferingInput{
 		Name:            "Outbox Offering",

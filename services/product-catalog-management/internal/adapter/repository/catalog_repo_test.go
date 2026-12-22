@@ -1,7 +1,6 @@
 package repository_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -37,7 +36,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 func TestCatalogRepository_CRUD(t *testing.T) {
 	db := setupTestDB(t)
 	repo := repository.NewCatalogRepo(db)
-	ctx := context.Background()
+	ctx := txCtx(t, db)
 
 	// 1. Create
 	id := uuid.New().String()

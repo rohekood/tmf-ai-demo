@@ -14,7 +14,7 @@
     },
     {
       "step": "catalog GetTx falls back to the bare db when ctx has no transaction, so a future repository write outside TransactionManager.Run is audited with no user silently. Add a guard (test or lint) that audited-table writes only happen under Run",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -23,6 +23,18 @@
       "recorded_by": "task-worker",
       "decision": "pocv savepoint item resolved by gap-017: the transaction manager sets the user once in the outer transaction and a nested Run joins it (no savepoint).",
       "rationale": "Test TestTransactionManager_NestedRunKeepsTheOuterAuditUser covers a failed nested Run followed by an audited write."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog guard is a runtime guard plus two tests: repository.WriteTx(ctx) returns ErrNoTransaction when ctx has no transaction; repository Create/Update/Delete and the outbox publisher take their handle from WriteTx, GetTx stays for reads. write_guard_test.go drives every write method on a bare context (error, no row written) and scans the source for a write on a GetTx handle or on the repository's own db (scanner self-tested on fixtures).",
+      "rationale": "Fails loudly at the call site and does not touch reads. Rejected: a DB trigger that raises when app.current_user is unset - migrations, psql maintenance and the tests' direct inserts legitimately write without a user and fall back to session_user (POSTGRES_STANDARDS s.5), and it would change every service's shared trigger; a test-only or scan-only guard - the scan cannot see a handle passed through a variable chain it does not model, the runtime guard can. NoOpTransactionManager stays for mocked use case tests; handler tests that use real repositories now use the real GormTransactionManager."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Other services share the weakness; filed gap-016-write-guard-other-services instead of widening this task.",
+      "rationale": "party (GetTx falls back, but its repository sets the user itself in withUser), customer (sets the user only when UserContextKey is on the context, GetTx falls back), pocv and qualification (their managers set the user, GetTx/DBTX falls back to the bare connection) each need their own helper and tests."
     }
   ]
 }

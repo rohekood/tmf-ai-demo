@@ -1,7 +1,6 @@
 package repository_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -15,7 +14,7 @@ import (
 func TestSpecificationRepository_CRUD(t *testing.T) {
 	db := setupTestDB(t)
 	repo := repository.NewProductSpecificationRepo(db)
-	ctx := context.Background()
+	ctx := txCtx(t, db)
 
 	id := uuid.New().String()
 	now := time.Now().UTC().Truncate(time.Second)
