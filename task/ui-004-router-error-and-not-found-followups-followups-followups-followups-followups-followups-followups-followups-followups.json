@@ -15,6 +15,10 @@
     {
       "step": "party-management: infrastructure/rabbitmq.Publisher (and GetChannel) is unused by production wiring (pkg/rabbitmq is used); remove it or document why it remains.",
       "done": false
+    },
+    {
+      "step": "party ARCHITECTURE.md 7.1 snippet shows criteria[\"id\"] as a known key, but HandleSearchParty never sets an \"id\" criterion (query.party.search has no id field; the id match is via the \"search\" filter). Note this in the doc so readers do not expect an id filter.",
+      "done": false
     }
   ]
 }

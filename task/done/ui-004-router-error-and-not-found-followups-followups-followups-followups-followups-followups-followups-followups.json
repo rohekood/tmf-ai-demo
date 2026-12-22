@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups (PR #446, https://github.com/rohekood/tmf-ai-demo/pull/446).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -62,37 +62,10 @@
     "pushed_at": "2026-12-22T06:28:14Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T06:37:32Z",
+    "reviewed_at": "2026-12-22T06:46:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/449",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Section 6 'Deployment Diagram' appears twice (lines 118 and 134). The second copy is the stale original (no outbox, 'Reply: Party JSON'); the first is the updated one. Delete the duplicate heading and diagram.",
-        "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": 134
-      },
-      {
-        "summary": "Section 5 item 1 and 1.1 attribute the publisher to internal/infrastructure/rabbitmq (Publisher publishes outbox events and RPC replies). cmd/server/main.go wires pkg/rabbitmq (NewNamedPublisher, a confirm-based supervised publisher) for both; infrastructure/rabbitmq.Publisher is not used in production wiring (only ConnectionManager and CustomerCheckerRPC are). Name pkg/rabbitmq as the publisher and drop the claim for the infrastructure Publisher.",
-        "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": 105
-      },
-      {
-        "summary": "Section 3.3 says search matches 'a case-insensitive substring over id, type, given name...'; the id comparison in SearchParties is an exact match (parties.id = ?), only type and the names are ILIKE substrings (party_repository.go:393).",
-        "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": null
-      },
-      {
-        "summary": "Section 3.1 Middleware bullet says 'every command' passes AuthMiddleware/JWTMiddleware; queries (query.party.get/search) go through the same chain (listener.go handleCommand), so a query without an Authorization header is rejected too. Also state that the missing-Authorization reply is {\"error\":\"missing Authorization header\"} with NO code (classifyError returns an empty code), unlike the {error, code} shape that sections 1.2 and 3.1 'Failure behaviour' describe.",
-        "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": null
-      },
-      {
-        "summary": "Failure behaviour: the dead-letter route party.commands -> tmf.dlx -> party.dlq is only configured when AutoDeclareTopology is on (x-dead-letter-exchange is set only on auto-declare, listener.go); with it off the queue arguments are whatever was provisioned out-of-band. Qualify the claim in 2.2/3.1.",
-        "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": null
-      }
-    ],
-    "notes": "Round 2. Diff since round-1 accepted head d028dddd is ARCHITECTURE.md plus task JSON only, so code and UI gates not rerun; gofmt -l clean; board validator clean. Verified correct against code: command/query/event tables, reply shapes, purge reply, nine search filters and camelCase spellings, outbox 500ms/50/oldest-first/no SKIP LOCKED/5s detached ctx, exchanges tmf.party/tmf.events/tmf.dlx(fanout), queues party.commands/party.events/party.dlq, ack/nack/ReplyTo behaviour, classifyError codes, TracingMiddleware commented out, set_config/unknown, 7.1 pattern. Remaining inaccuracies listed in comments."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (final). Head f9dfbcd4. Diff since d028dddd: main merge (qualification, shopping-cart, pocv only) plus party ARCHITECTURE.md and task JSON; no party-management or UI code change. Whole ARCHITECTURE.md verified claim by claim against listener.go (Start, declareQueue passive vs declare, DLX arg only on autoDeclare, party.events/party.dlq declared without args, unknown key nack), config.go (RABBITMQ_AUTO_DECLARE default false), definitions.json (party.commands, party.events x-dead-letter-exchange tmf.dlx, tmf.dlx->party.dlq binding), main.go wiring (NewNamedPublisher, superviseListener, health/metrics), handlers, error_reply, middleware, outbox worker. No inaccuracy found; the doc cites no main.go line numbers. Party-management go test -race -p 2: all packages 100%; UI coverage gate 100%; gofmt clean; check-modules-standalone ok; board validator clean."
+  }
 }
