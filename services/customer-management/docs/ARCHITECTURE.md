@@ -70,6 +70,7 @@ Adhering to TMF629 Notification patterns:
 | `evt.customer.created` | `Customer` | Successfully onboarded a customer. |
 | `evt.customer.updated` | `Customer` | Successfully updated a customer profile. |
 | `evt.customer.deleted` | `CustomerDeleteNotification` | Successfully removed a customer. |
+| `evt.party.deletion_initiated` (consumed) | `{id}` | Answered with `cmd.party.cancel_deletion` when a customer of the party is active (any status except `Closed` and `Suspended`), else `cmd.party.finalize_deletion`. party-management's pre-check applies the same rule; the single source is `testdata/customer-status/statuses.json`, read by a test in each service (customer-management's also fails when a `domain.CustomerStatus*` constant is missing from it). |
 | `evt.customer.statusChanged` | `CustomerStatusChange` | Customer state changed (e.g., Active -> Suspended). |
 
 ### 3.3 Queries (Async Request-Reply)

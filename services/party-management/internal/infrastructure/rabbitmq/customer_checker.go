@@ -16,7 +16,8 @@ const (
 	customerRPCTimeout  = 5 * time.Second
 
 	// Customer statuses that do not block a party deletion; keep in step with
-	// customer-management's domain.CustomerStatusClosed / CustomerStatusSuspended.
+	// customer-management's domain.CustomerStatusClosed / CustomerStatusSuspended. The single
+	// source is testdata/customer-status/statuses.json, which both services' tests assert against.
 	statusClosed    = "Closed"
 	statusSuspended = "Suspended"
 )
