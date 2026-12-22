@@ -17,10 +17,6 @@
       "done": false
     },
     {
-      "step": "Tests that run the real main()/app.Run with default config bind the fixed port 8080 (qualification cmd/server TestMain_StopsOnSigterm, pocv app TestRun_ConsumedQueuesMatchDefinitions, likely the same for cart/catalog), so they fail whenever 8080 is taken (docker compose BFF, another test run). Set HTTP_PORT=0/free port in those tests, as the e2e suite and the other tests already do",
-      "done": false
-    },
-    {
       "step": "health unit tests do not kill two mutations: dropping the conn.IsClosed() check and removing the 2 s ping timeout both still pass (only the integration tests cover the closed connection; no test blocks the ping until ctx.Done). Add unit cases: a closed *amqp.Connection is DOWN, and a ping that blocks on ctx returns 503 within pingTimeout",
       "done": false
     },
