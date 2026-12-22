@@ -68,9 +68,15 @@
       "recorded_by": "task-worker",
       "decision": "Rescoped POSTGRES_STANDARDS s.2/s.5 to what the code does: manager only in catalog/party/customer/pocv/qualification (customer's is RunInTransaction; RunAs only in pocv/qualification; party's manager does not set the audit user, its repository does); shopping-cart has none; relays/workers and party repository still open transactions.",
       "rationale": "Reviewer found 'every service has a transaction manager' false. Grep showed further overclaims (audit user set by manager in all, rollback tests everywhere), so those were narrowed or dropped rather than just patching one sentence."
+    },
+    {
+      "timestamp": "2026-12-22T14:27:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2 rework: rewrote POSTGRES_STANDARDS s.2 transaction bullet and s.5 application-logic bullet with only grep-verified claims; docs only.",
+      "rationale": "Each sentence checked against code (full claim->file:line list in scratch gap017r2/verification.md). Nested Run joins only in POCV (DBFromContext check, transaction_manager.go:72) and qualification (txContextKey check, tx_manager.go:56); catalog (:47), party (:29), customer (:18) call tm.db.Transaction without reading ctx, so nested Run opens an independent transaction. Audit user: catalog/POCV/qualification set it first with system-user fallback; customer only when domain.UserContextKey is on ctx (tx_manager.go:21-26), else no set_config; party manager sets none, repository withUser does (party_repository.go:697-722). Shopping-cart: only exported WithUser (postgres_repo.go:26-34) sets the user; outbox_worker.go:82 opens a transaction with no set_config (grep: only postgres_repo.go:34). Party repository transactions: GetIndividual :83, GetOrganization :171, withUser :720 (grep .Transaction( finds no others besides outbox_repo and the manager). Direct-transaction relays: catalog worker :136, customer outbox_repo :45, party outbox_repo :50, shopping-cart worker :82. Rejected: broad statements about all services (inaccurate) and dropping the relay list (still correct)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-017-tx-ownership-gettx",
     "pr_number": 475,
