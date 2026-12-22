@@ -15,6 +15,10 @@
     {
       "step": "Add the shopping cart page to the demo-ui smoke run (or a one-off axe check) so link/danger-button colour changes there are screenshotted",
       "done": false
+    },
+    {
+      "step": "Comment-precision nits (pre-existing, not from this PR): index.css --text-faint comment says ~4.9:1 on --bg-app but it is 4.84:1; PartyFormPage.css comment says white on --primary is 4.46:1 but it is 4.47:1 (index.css says 4.47)",
+      "done": false
     }
   ]
 }
