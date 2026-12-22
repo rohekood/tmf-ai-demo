@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T23:26:53Z",
@@ -35,5 +35,11 @@
       "decision": "Keep both user and X-User-ID in pocv rows and document why in pocv ARCHITECTURE s.5.2.",
       "rationale": "pkg/rabbitmq consumer reads only X-User-ID (BFF hub, audituser, shopping-cart); party-management and customer-management read the raw user header. Converging would break one family. Rejected: dropping either key."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pocv-outbox-store-request-headers-followups",
+    "pr_number": 514,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/514",
+    "pushed_at": "2026-12-22T23:42:47Z"
+  }
 }
