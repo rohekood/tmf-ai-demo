@@ -61,6 +61,8 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 		{"payment authorized while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPLETED", 0},
 		{"payment declined after failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "FAILED", 0},
 		{"payment declined while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 0},
+		{"payment declined while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPLETED", 0},
+		{"payment declined while timed out", "PAYMENT", "TIMED_OUT", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "TIMED_OUT", 0},
 		{"inventory failed after failed", "INVENTORY", "FAILED", func(id string) error { return uc.HandleInventoryFailed(ctx, id) }, "evt.order.saga.status.changed", "INVENTORY", "FAILED", 0},
 		{"order created after completed", "ORDER_CREATION", "COMPLETED", func(id string) error { return uc.HandleOrderCreated(ctx, id, uuid.New().String()) }, "evt.order.saga.status.changed", "ORDER_CREATION", "COMPLETED", 0},
 	}
