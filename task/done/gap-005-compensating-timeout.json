@@ -1,7 +1,7 @@
 {
   "title": "Time out COMPENSATING sagas (lost evt.inventory.resource.released)",
   "description": "Split from gap-005-saga-timeout-monitor-followups. TimeoutMonitor only handles PENDING and IN_PROGRESS sagas; a COMPENSATING saga whose evt.inventory.resource.released is lost stays COMPENSATING forever and keeps holding the cart's active-saga slot. Design: add a compensation_attempts counter (migration 000009, default 0) and let the monitor also list stale COMPENSATING sagas (extend the partial index idx_saga_instances_pending_updated predicate to include COMPENSATING, keep the EXPLAIN test green). Under SELECT ... FOR UPDATE, while attempts < SAGA_COMPENSATION_MAX_ATTEMPTS (default 3) re-queue cmd.inventory.resource.release (idempotent for the provider) and bump attempts and updated_at in the same transaction; at the limit set the terminal status FAILED (reason CompensationTimedOut, logged at Error for an operator) and publish evt.order.saga.status.changed so the cart slot is freed. Reuse the monitor's timeout and interval settings. Release is idempotent so a late released reply after FAILED is ignored like any late reply.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:28:15Z",
@@ -65,5 +64,12 @@
     "pr_number": 433,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/433",
     "pushed_at": "2026-12-22T03:29:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:35:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/433",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pocv go test -race -p 2 100% in every package; TwoReplicas tests pass -count=5; gofmt/vet/golangci-lint clean; check-modules-standalone ok; e2e TestE2ESuite ok. No smoke run: no UI/HTTP/contract change (existing release command re-sent). Six non-blocking findings filed in gap-005-compensating-timeout-followups."
   }
 }
