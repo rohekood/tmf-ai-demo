@@ -286,7 +286,7 @@ func newOutboxEvent(topic string, payload []byte, userID string) domain.OutboxEv
 }
 
 // statusEvent is the evt.order.saga.status.changed event for the saga's current
-// state, stamped with the saga's user. The BFF binds the order exchange's evt.#
+// state, stamped with the saga's user. The BFF binds the order exchange's evt.order.saga.#
 // and forwards it to that user's /ws/events connection (sagaId lets the UI pick
 // its own order out).
 func statusEvent(saga *domain.SagaInstance) domain.OutboxEvent {

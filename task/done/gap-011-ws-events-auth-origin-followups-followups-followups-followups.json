@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/411).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "gap-011-ws-events-auth-origin-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "OrderStatusPage refetches only on events whose payload sagaId matches the page's sagaId (UI tests added).",
+      "done": true
+    },
+    {
+      "step": "Narrowed the q.bff.events bindings to evt.order.saga.# (ex.domain.order) and evt.qual.# (ex.domain.market); catalog_events unchanged; pkg guard test updated.",
+      "done": true
+    },
+    {
+      "step": "BFF-level test against a real broker loaded with definitions.json: order-exchange event with X-User-ID reaches that user's /ws/events client only (TestRun_EventsChain_BrokerToUserWebSocket).",
+      "done": true
+    },
+    {
+      "step": "Documented in services/pocv/docs/ARCHITECTURE.md (5.1) that sagas with user_id '' (pre-000007) fall back to polling; no backfill.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 (tmf-gitops Binding objects) removed from this repo's task: it moved to the tmf-gitops board. Bindings to add on q.bff.events: (1) source ex.domain.order, routing key evt.order.saga.#; (2) source ex.domain.market, routing key evt.qual.#; (the catalog_events evt.# binding already exists/unchanged), mirroring scripts/rabbitmq/definitions.json.",
+      "rationale": "The owner decided gitops work goes on the tmf-gitops board; the routing keys are the final ones from the narrowing. Rejected: editing tmf-gitops from here."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Narrowed to evt.order.saga.# and evt.qual.# only after grepping: the only UI user of /ws/events is OrderStatusPage (useEventsWebSocket), which reads sagaId events; the BFF hub forwards any payload for a user and relies on no other topic.",
+      "rationale": "Other evt.* topics carry no X-User-ID and were dropped anyway. Rejected: keeping evt.# (wasted deliveries and a log line each)."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Full-chain test lives in the BFF (cmd/server/main_broker_test.go) and drives run() with the real events consumer, RABBITMQ_PASSIVE_DECLARE=true (as production) and definitions.json imported via the management API.",
+      "rationale": "The e2e suite does not run the BFF, so the hop q.bff.events -> hub -> websocket cannot be exercised there without adding the BFF to it; the BFF test covers it with a real broker. Negative checks: another user receives nothing, and events outside the narrowed bindings are not delivered. Compose smoke skipped (optional)."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Pre-000007 sagas documented in services/pocv/docs/ARCHITECTURE.md section 5.1 (no RELEASE_NOTES convention for pocv; only party-management has one).",
+      "rationale": "Rejected a backfill: the owner is not reliably derivable from the cart."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups-followups",
+    "pr_number": 417,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/417",
+    "pushed_at": "2026-12-22T01:30:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:37:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/417",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Hub forwards the raw payload (no envelope), so e.sagaId matches what statusEvent writes. Bindings narrowing breaks no consumer (debug page uses its own queues; cart events go to ex.domain.commerce). Broker test uses deadline-based reads, cleans up the container, passes -race -count=3. pkg/BFF 100%, e2e, fmt/vet/lint, standalone modules, UI gate 100%, lint, lint:classes, build all pass. ARCHITECTURE 5.1 matches migration 000007 and hub routing. Smoke: no new visible surface beyond the existing status page logic; covered by UI tests."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:42:28Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head fd4f3b1 with origin/main 6757210 in a throwaway worktree: pkg and BFF go test -race -count=1 -p 2 -cover 100%, e2e TestE2ESuite ok, gofmt clean, check-modules-standalone ok, coverage-gate ui 100%, yarn build ok. Read full diff: sagaId filter, narrowed bindings (guard test pins exact keys), broker chain test cleans its container via startBroker t.Cleanup Terminate, ARCHITECTURE 5.1 accurate. No go.work.sum or humanMergePaths in diff; board validator clean."
+  }
+}

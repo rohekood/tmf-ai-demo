@@ -674,10 +674,11 @@ func TestDefinitionsMatchConsumerTopology(t *testing.T) {
 }
 
 // TestDefinitionsBindBFFEventsToDomainExchanges pins that the BFF /ws/events queue
-// receives the events the domain services publish: the BFF consumes q.bff.events,
-// which was bound to catalog_events only, so evt.order.saga.status.changed (pocv,
+// receives the events a user can act on: the BFF consumes q.bff.events, which was
+// bound to catalog_events only, so evt.order.saga.status.changed (pocv,
 // ex.domain.order) and evt.qual.checked (qualification, ex.domain.market) never
-// reached any user's WebSocket.
+// reached any user's WebSocket. The domain exchanges are bound narrowly (not evt.#):
+// every other event carries no X-User-ID and would only be a wasted delivery.
 func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
 	if err != nil {
@@ -693,15 +694,23 @@ func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
 	if err := json.Unmarshal(raw, &defs); err != nil {
 		t.Fatal(err)
 	}
-	for _, ex := range []string{"catalog_events", "ex.domain.order", "ex.domain.market"} {
-		found := false
-		for _, b := range defs.Bindings {
-			if b.Source == ex && b.Destination == "q.bff.events" && b.DestinationType == "queue" && b.Key == "evt.#" {
-				found = true
-			}
+	want := map[string]string{
+		"catalog_events":   "evt.#",
+		"ex.domain.order":  "evt.order.saga.#",
+		"ex.domain.market": "evt.qual.#",
+	}
+	got := map[string][]string{}
+	for _, b := range defs.Bindings {
+		if b.Destination == "q.bff.events" && b.DestinationType == "queue" {
+			got[b.Source] = append(got[b.Source], b.Key)
 		}
-		if !found {
-			t.Errorf("q.bff.events must be bound to %s with evt.#", ex)
+	}
+	for ex, key := range want {
+		if len(got[ex]) != 1 || got[ex][0] != key {
+			t.Errorf("q.bff.events must be bound to %s with exactly %s, got %v", ex, key, got[ex])
 		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("q.bff.events has bindings from unexpected exchanges: %v", got)
 	}
 }

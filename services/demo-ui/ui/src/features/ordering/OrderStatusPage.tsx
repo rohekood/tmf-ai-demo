@@ -13,11 +13,12 @@ export default function OrderStatusPage() {
 
     const { data: statusData, isLoading, error, failureReason, refetch } = useSagaStatus(sagaId);
 
-    // Live updates for logged-in users: any event on the user's /ws/events stream refetches
-    // the saga status at once. Polling (useSagaStatus) stays on as the fallback, and is the only
+    // Live updates for logged-in users: an event of this page's saga (payload sagaId, as carried
+    // by evt.order.saga.status.changed) on the user's /ws/events stream refetches the saga status
+    // at once; events of the user's other orders or topics are ignored (no refetch storms). Polling (useSagaStatus) stays on as the fallback, and is the only
     // mechanism for anonymous users, for whom the hook never connects.
     const { events } = useEventsWebSocket();
-    const latestEvent = events[0];
+    const latestEvent = events.find((e) => e.sagaId === sagaId);
     useEffect(() => {
         if (latestEvent) void refetch();
     }, [latestEvent, refetch]);

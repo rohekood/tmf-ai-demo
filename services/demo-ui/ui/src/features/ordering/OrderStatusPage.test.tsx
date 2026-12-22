@@ -141,8 +141,36 @@ describe('OrderStatusPage', () => {
         const { rerender } = render(view());
         expect(refetch).not.toHaveBeenCalled();
 
-        const events: LiveEvent[] = [{ orderId: 'o1' }];
+        const events: LiveEvent[] = [{ sagaId: 'saga1' }];
         vi.mocked(useEventsWebSocket).mockReturnValue({ events, status: 'live', isConnected: true });
+        rerender(view());
+        expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores live events of other sagas or without a sagaId, and refetches for its own', () => {
+        const refetch = vi.fn();
+        vi.mocked(api.useSagaStatus).mockReturnValue({
+            data: { status: 'PROCESSING' },
+            isLoading: false,
+            refetch,
+        } as unknown as ReturnType<typeof api.useSagaStatus>);
+        const view = () => (
+            <MemoryRouter initialEntries={['/order/status/saga1']}>
+                <Routes>
+                    <Route path="/order/status/:sagaId" element={<OrderStatusPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+        vi.mocked(useEventsWebSocket).mockReturnValue({ events: [], status: 'live', isConnected: true });
+        const { rerender } = render(view());
+
+        const other: LiveEvent[] = [{ sagaId: 'saga2', status: 'PROCESSING' }, { orderId: 'o1' }];
+        vi.mocked(useEventsWebSocket).mockReturnValue({ events: other, status: 'live', isConnected: true });
+        rerender(view());
+        expect(refetch).not.toHaveBeenCalled();
+
+        const own: LiveEvent[] = [{ sagaId: 'saga2' }, { sagaId: 'saga1', status: 'COMPLETED' }, ...other];
+        vi.mocked(useEventsWebSocket).mockReturnValue({ events: own, status: 'live', isConnected: true });
         rerender(view());
         expect(refetch).toHaveBeenCalledTimes(1);
     });

@@ -494,7 +494,7 @@
       "vhost": "/",
       "destination": "q.bff.events",
       "destination_type": "queue",
-      "routing_key": "evt.#",
+      "routing_key": "evt.order.saga.#",
       "arguments": {}
     },
     {
@@ -502,7 +502,7 @@
       "vhost": "/",
       "destination": "q.bff.events",
       "destination_type": "queue",
-      "routing_key": "evt.#",
+      "routing_key": "evt.qual.#",
       "arguments": {}
     },
     {
