@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, lint, lint:classes, build pass. Microtask deferral is correct under React 19 (eviction blur fires inside commit; layout effect runs before the microtask). Tab-away and click-to-body then eviction do not refocus. Smoke screenshot shows focus kept on a neighbour after a flood."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:50:43Z",
+    "verdict": "merge",
+    "notes": "Read the diff (MessageFeed microtask-deferred blur, body-only eviction refocus, new focus and StrictMode tests). Trial-merged with origin/main 39f9502: coverage-gate ui 100%, yarn build ok, yarn smoke exit 0 incl. debug-console with no vite left behind. No go.work.sum, no humanMergePaths touched."
   }
 }
