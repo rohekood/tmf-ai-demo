@@ -2,7 +2,7 @@ package auth
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -181,8 +181,8 @@ func newValidator(issuer, audience string) (TokenValidator, error) {
 // EnsureValidToken is a middleware that will check the validity of our JWT.
 func EnsureValidToken(tokenValidator TokenValidator, domain, audience string) func(next http.Handler) http.Handler {
 	errorHandler := func(w http.ResponseWriter, r *http.Request, err error) {
-		log.Printf("Encountered error while validating JWT: %v", err)
-		log.Printf("DEBUG: Expected Domain: %s, Audience: %s", domain, audience)
+		slog.Error("Encountered error while validating JWT", "error", err)
+		slog.Debug("JWT validation expectations", "domain", domain, "audience", audience)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"message":"Failed to validate JWT."}`))

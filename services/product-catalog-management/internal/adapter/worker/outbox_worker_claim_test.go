@@ -93,7 +93,7 @@ func TestOutboxWorker_ReportDead_QueryErrorIsLogged(t *testing.T) {
 
 	w.ReportDead(ctx)
 
-	assert.Contains(t, logs.String(), "Error counting DEAD outbox events")
+	assert.Contains(t, logs.String(), "error counting DEAD outbox events")
 }
 
 // Start reports DEAD events right away and then on every report interval.

@@ -1,7 +1,7 @@
 {
   "title": "Replace log.* calls with log/slog in BFF, POCV and catalog",
   "description": "Minor. docs/architecture/GENERAL_STANDARDS.md s.4 and docs/ARCHITECTURE.md s.1.4 require log/slog. 22 log.Print*/Fatal* calls in the BFF (cmd/server/main.go 10, internal/transport/http/websocket.go 6), 8 in POCV (adapter/handler/rabbitmq_handler.go 7, adapter/worker/outbox_worker.go 1) and 8 in catalog (adapter/worker/outbox_worker.go 6, adapter/publisher/rabbitmq_publisher.go 2) (counts from grep on analysis day; re-count). Unstructured lines in otherwise JSON logs. Source: docs/analysis/GAP_ANALYSIS.md GAP-022. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/bff, services/pocv, services/product-catalog-management",
   "skill": "go-lint-validation",
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "No log.Print*/Fatal*/Panic* remains in non-test code of the three services (grep proves it; consider a lint rule such as forbidigo, recorded as a decision, not weakening existing rules)",
-      "done": false
+      "done": true
     },
     {
       "step": "Behaviour-preserving: tests assert the log fields where logs carry meaning",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -32,6 +32,37 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: BFF main.go/websocket.go are also edited by GAP-011.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T10:28:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-count: 48 non-test log.Print*/Fatal* calls (plus one commented-out) across the three services (BFF 25 incl. cmd/devissuer, internal/auth, internal/events, internal/transport/rabbitmq/client.go and ws_auth.go which the analysis-day count missed; POCV 10; catalog 13 incl. the publisher and worker). All migrated to slog with key/value fields (levels: Info for lifecycle, Warn for rejected/dropped input, Error for failures).",
+      "rationale": "The task says re-count; migrating only the listed files would leave unstructured lines in the same JSON logs, and the forbidigo rule would not pass."
+    },
+    {
+      "timestamp": "2026-12-22T10:28:09Z",
+      "recorded_by": "task-worker",
+      "decision": "log.Fatalf replaced by a shared logx.Fatalf in the BFF (slog.Error + os.Exit(1) behind an overridable exit var); the existing fatalf test seams are kept.",
+      "rationale": "Keeps the tests that stub fatalf unchanged and keeps the exit behaviour. Rejected returning an error from the hub subscribe/listen goroutines: the hub constructor and the server goroutine have no error path to the caller, so that would be a structural change beyond this task. The trailing newline in the listen fatal message was dropped (slog records are single lines)."
+    },
+    {
+      "timestamp": "2026-12-22T10:28:09Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'DEBUG: Expected Domain/Audience' line in auth middleware is now slog.Debug, so it is not emitted at the default Info level.",
+      "rationale": "It was a debug aid printed on every rejected token; slog has a real debug level. Rejected keeping it at Info to preserve the exact behaviour because it is noise in production logs. Covered by a test using a Debug-level handler."
+    },
+    {
+      "timestamp": "2026-12-22T10:28:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Added a root .golangci.yml (golangci-lint v2) keeping the default linters and enabling forbidigo to forbid log.Print*/Fatal*/Panic* outside _test.go files, for every module.",
+      "rationale": "Locks the migration in. No config existed, so no existing rule is weakened; all 9 modules lint clean. Test files are excluded because testcontainers TestMain files use log.Fatalf legitimately and the task scopes non-test code. Not in humanMergePaths (.claude/ only)."
+    },
+    {
+      "timestamp": "2026-12-22T10:28:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Standard log's own output (timestamp prefix, plain text) is gone for these services; they now rely on the slog default handler (JSON in pocv/catalog where main sets one). The BFF main does not set a JSON default handler, which is unchanged and out of scope.",
+      "rationale": "Setting a BFF-wide handler would change the format of all BFF logs including already-slog lines; flagged here rather than done silently."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

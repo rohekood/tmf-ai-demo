@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -200,8 +199,9 @@ func TestOriginPolicy(t *testing.T) {
 
 func TestServeWs_DebugOriginAndNoTokenLogging(t *testing.T) {
 	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	defer log.SetOutput(os.Stderr)
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
 
 	hub := newRunningHub(t)
 	hub.SetTokenValidator(claimsValidator{})
@@ -222,8 +222,20 @@ func TestServeWs_DebugOriginAndNoTokenLogging(t *testing.T) {
 		t.Fatalf("allowed origin + token must connect: %v", err)
 	}
 	_ = c.Close()
-	if strings.Contains(buf.String(), "secret-jwt") {
-		t.Errorf("the token must never be logged: %s", buf.String())
+	out := buf.String()
+	if strings.Contains(out, "secret-jwt") {
+		t.Errorf("the token must never be logged: %s", out)
+	}
+	for _, want := range []string{
+		`"level":"WARN"`,
+		`"msg":"WebSocket /ws/debug rejected: origin not allowed"`,
+		`"origin":"https://evil.example.com"`,
+		`"msg":"WebSocket connection rejected"`,
+		`"error":`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log missing %s: %s", want, out)
+		}
 	}
 }
 

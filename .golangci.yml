@@ -1,0 +1,19 @@
+version: "2"
+
+linters:
+  # Keep golangci-lint's default set (errcheck, govet, ineffassign, staticcheck,
+  # unused) and add forbidigo.
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      forbid:
+        # docs/architecture/GENERAL_STANDARDS.md s.4: structured logging via
+        # log/slog only. Test code is exempt (see exclusions below).
+        - pattern: ^log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln)$
+          msg: use log/slog (slog.Info/Warn/Error) instead of the standard log package
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - forbidigo

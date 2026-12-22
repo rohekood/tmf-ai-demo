@@ -7,7 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -17,10 +17,11 @@ import (
 	"time"
 
 	"tmf/services/demo-ui/bff/internal/devissuer"
+	"tmf/services/demo-ui/bff/internal/logx"
 )
 
 // fatalf exits on an unrecoverable error; a variable so tests can observe it.
-var fatalf = log.Fatalf
+var fatalf = logx.Fatalf
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -65,7 +66,7 @@ func run(ctx context.Context, getenv func(string) string) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 	srv := &http.Server{Handler: iss.Handler(), ReadHeaderTimeout: 5 * time.Second}
-	log.Printf("DEV-ONLY token issuer %s listening on %s: mints tokens for anyone, never deploy", getenv("ISSUER_URL"), ln.Addr())
+	slog.Warn("DEV-ONLY token issuer listening: mints tokens for anyone, never deploy", "issuer_url", getenv("ISSUER_URL"), "addr", ln.Addr().String())
 
 	stopped := make(chan struct{})
 	go func() { _ = srv.Serve(ln); close(stopped) }() // Serve returns http.ErrServerClosed after Shutdown
