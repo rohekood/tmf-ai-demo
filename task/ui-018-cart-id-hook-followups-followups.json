@@ -13,14 +13,6 @@
       "done": false
     },
     {
-      "step": "Mutation survivor: changing the catch in getCartId to `return undefined` instead of `return memoryCartId` passes all tests. Add a test where a successful setCartId is followed by getItem alone throwing (memoryOnly still false) and expect the last set id",
-      "done": false
-    },
-    {
-      "step": "Mutation survivor: removing `memoryOnly = false` from the success path of clearCartId passes all tests. Add a test: write fails (memoryOnly true), storage recovers, clearCartId succeeds, then another-tab style localStorage.setItem must be visible through getCartId",
-      "done": false
-    },
-    {
       "step": "Document (comment or test) the accepted edge cases of the fallback: while memoryOnly, a `storage` event from another tab notifies subscribers but getCartId still returns the in-memory id; and after a successful write, a later throwing getItem can return a memory id that another tab has since changed",
       "done": false
     }
