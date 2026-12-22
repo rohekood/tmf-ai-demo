@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #426 (task coverage-100-party-management-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:09:53Z",
@@ -77,5 +76,12 @@
     "pr_number": 434,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/434",
     "pushed_at": "2026-12-22T03:34:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:55:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/434",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed PR #434: pkg/customer-management/product-catalog 100% under -race; count=10 on supervise/backoff/P99 green; other pkg importers and e2e green; gofmt/vet/lint/standalone clean. P99 mutation (global mutex around RequestWithHeaders) fails the test at ratio ~9x. No visible surface. Non-blocking findings filed in follow-ups."
   }
 }
