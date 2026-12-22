@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T13:42:31Z",
@@ -74,5 +74,11 @@
       "decision": "Unmigrated, justified: CategoryListPage tree-row `btn-outline*` links/button and `btn-icon-toggle`, and the sidebar `sidebar-logout-btn`. CustomerEditForm's `btn-outline-danger` and `btn-danger-outline` (dead class) now use secondary / danger variants.",
       "rationale": "The outline and toggle styles are distinct 24-32px square controls with their own CSS and no Button variant; adding variants for one page was out of proportion. The global page overrides of .btn-danger, .btn-link, .btn-secondary, .btn-primary.form-submit and the one-off `.btn` selectors in ordering.css/PartyPicker.css still work because the class names are unchanged; unifying them changes visuals and is tracked in ui-component-button-followups."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-button",
+    "pr_number": 472,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/472",
+    "pushed_at": "2026-12-22T13:43:07Z"
+  }
 }
