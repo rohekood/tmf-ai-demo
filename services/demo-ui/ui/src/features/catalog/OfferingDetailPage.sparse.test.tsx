@@ -23,7 +23,7 @@ describe('OfferingDetailPage with sparse data', () => {
         expect(screen.getByText('0 Prices')).toBeInTheDocument()
     })
 
-    it('formats prices in USD when no currency unit is given and keys by index when ids are missing', () => {
+    it('formats a price with no currency unit as a bare number (no guessed currency) and keys by index when ids are missing', () => {
         vi.mocked(api.useOffering).mockReturnValue({
             data: {
                 id: 'o1', name: 'P', description: 'd', lifecycleStatus: 'Active', validFor: {},
@@ -34,8 +34,9 @@ describe('OfferingDetailPage with sparse data', () => {
             }, isLoading: false, error: null,
         } as never)
         renderPage()
-        expect(screen.getByText(/\$10\.00/)).toBeInTheDocument()
-        expect(screen.getByText(/5\.00.*\/ month/)).toBeInTheDocument()
+        expect(screen.getByText('10,00')).toBeInTheDocument()
+        expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
+        expect(screen.getByText(/5,00.€.*\/ month/)).toBeInTheDocument()
         expect(screen.getByText('2 Prices')).toBeInTheDocument()
     })
 })

@@ -18,7 +18,7 @@ export interface DateInputProps extends Omit<React.InputHTMLAttributes<HTMLInput
  * its calendar indicator renders black (invisible in dark mode). This component
  * applies the dark field styling, recolours the calendar icon to white, and
  * shows a pointer cursor when hovering the icon. Values use the native ISO
- * (`yyyy-MM-dd`) format; display-only dates are formatted via `lib/date`.
+ * (`yyyy-MM-dd`) format; display-only dates are formatted via `lib/format`.
  */
 export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
     ({ label, id, className = '', ...props }, ref) => {

@@ -7,6 +7,7 @@ import { ErrorState } from '../../components/state/ErrorState';
 import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { CART_ID_KEY } from './storage';
+import { formatMoney } from '../../lib/format';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 
@@ -72,7 +73,7 @@ export default function CartPage() {
                                 </div>
                                 <div className="row" style={{ gap: '1.5rem' }}>
                                     <p className="cart-item__price">
-                                        {item.price} {item.currency}
+                                        {formatMoney(item.price, item.currency)}
                                     </p>
                                     <Button
                                         variant="link"
@@ -86,11 +87,11 @@ export default function CartPage() {
                             </li>
                         ))}
                     </ul>
-                    <div className="card-footer row-between">
+                    <div className="card-footer row-between row-wrap">
                         <div>
                             <p className="cart-total__label">Total</p>
                             <p className="cart-total__amount">
-                                {cart.totalPrice} {cart.currency}
+                                {formatMoney(cart.totalPrice, cart.currency)}
                             </p>
                         </div>
                         <Button variant="primary" size="lg" onClick={() => navigate('/order/checkout')}>

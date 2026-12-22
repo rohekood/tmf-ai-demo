@@ -73,6 +73,122 @@ func TestConfigFromEnvInvalidFallsBackToDefault(t *testing.T) {
 	}
 }
 
+// Both entry points, the environment and a programmatic Config, must apply the same rules.
+func TestPoolRulesHoldOnEnvAndProgrammaticPaths(t *testing.T) {
+	def := dbpool.DefaultConfig()
+	cases := []struct {
+		name string
+		env  map[string]string
+		cfg  dbpool.Config
+		want dbpool.Config
+	}{
+		{
+			name: "open below minimum falls back to default",
+			env:  map[string]string{"DB_MAX_OPEN_CONNS": "1"},
+			cfg:  dbpool.Config{MaxOpenConns: 1, MaxIdleConns: 5, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: def,
+		},
+		{
+			name: "open zero falls back to default",
+			env:  map[string]string{"DB_MAX_OPEN_CONNS": "0"},
+			cfg:  dbpool.Config{MaxOpenConns: 0, MaxIdleConns: 5, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: def,
+		},
+		{
+			name: "minimum of 2 is accepted, idle lowered to it",
+			env:  map[string]string{"DB_MAX_OPEN_CONNS": "2"},
+			cfg:  dbpool.Config{MaxOpenConns: 2, MaxIdleConns: 5, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: dbpool.Config{MaxOpenConns: 2, MaxIdleConns: 2, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+		},
+		{
+			name: "idle above open is lowered to open",
+			env:  map[string]string{"DB_MAX_OPEN_CONNS": "20", "DB_MAX_IDLE_CONNS": "50"},
+			cfg:  dbpool.Config{MaxOpenConns: 20, MaxIdleConns: 50, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: dbpool.Config{MaxOpenConns: 20, MaxIdleConns: 20, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+		},
+		{
+			name: "idle one above open is lowered to open",
+			env:  map[string]string{"DB_MAX_OPEN_CONNS": "8", "DB_MAX_IDLE_CONNS": "9"},
+			cfg:  dbpool.Config{MaxOpenConns: 8, MaxIdleConns: 9, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: dbpool.Config{MaxOpenConns: 8, MaxIdleConns: 8, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+		},
+		{
+			name: "idle equal to open is kept",
+			env:  map[string]string{"DB_MAX_OPEN_CONNS": "8", "DB_MAX_IDLE_CONNS": "8"},
+			cfg:  dbpool.Config{MaxOpenConns: 8, MaxIdleConns: 8, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: dbpool.Config{MaxOpenConns: 8, MaxIdleConns: 8, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+		},
+		{
+			name: "negative idle falls back to default",
+			env:  map[string]string{"DB_MAX_IDLE_CONNS": "-1"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: -1, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: def,
+		},
+		{
+			name: "zero idle (no idling) is valid",
+			env:  map[string]string{"DB_MAX_IDLE_CONNS": "0"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 0, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 0, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: def.ConnMaxIdleTime},
+		},
+		{
+			name: "negative lifetime falls back to default",
+			env:  map[string]string{"DB_CONN_MAX_LIFETIME": "-1m"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 5, ConnMaxLifetime: -time.Minute, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: def,
+		},
+		{
+			name: "lifetime of -1ns falls back to default",
+			env:  map[string]string{"DB_CONN_MAX_LIFETIME": "-1ns"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 5, ConnMaxLifetime: -time.Nanosecond, ConnMaxIdleTime: def.ConnMaxIdleTime},
+			want: def,
+		},
+		{
+			name: "idle time of -1ns falls back to default",
+			env:  map[string]string{"DB_CONN_MAX_IDLE_TIME": "-1ns"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 5, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: -time.Nanosecond},
+			want: def,
+		},
+		{
+			name: "negative idle time falls back to default",
+			env:  map[string]string{"DB_CONN_MAX_IDLE_TIME": "-1s"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 5, ConnMaxLifetime: def.ConnMaxLifetime, ConnMaxIdleTime: -time.Second},
+			want: def,
+		},
+		{
+			name: "zero durations (unlimited) are valid",
+			env:  map[string]string{"DB_CONN_MAX_LIFETIME": "0", "DB_CONN_MAX_IDLE_TIME": "0s"},
+			cfg:  dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 5},
+			want: dbpool.Config{MaxOpenConns: 10, MaxIdleConns: 5},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+"/env", func(t *testing.T) {
+			if got := dbpool.ConfigFromEnv(env(tc.env)); got != tc.want {
+				t.Fatalf("ConfigFromEnv = %+v, want %+v", got, tc.want)
+			}
+		})
+		t.Run(tc.name+"/programmatic", func(t *testing.T) {
+			if got := tc.cfg.Sanitize(); got != tc.want {
+				t.Fatalf("Sanitize = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSanitizeValidConfigIsUnchanged(t *testing.T) {
+	if got := dbpool.DefaultConfig().Sanitize(); got != dbpool.DefaultConfig() {
+		t.Fatalf("Sanitize changed the defaults: %+v", got)
+	}
+}
+
+func TestApplySanitizesProgrammaticConfig(t *testing.T) {
+	db := openDB(t)
+	dbpool.Apply(db, dbpool.Config{MaxOpenConns: 1, MaxIdleConns: 1})
+	if got := db.Stats().MaxOpenConnections; got != dbpool.DefaultConfig().MaxOpenConns {
+		t.Fatalf("MaxOpenConnections = %d, want the default %d", got, dbpool.DefaultConfig().MaxOpenConns)
+	}
+}
+
 func TestApplySetsPoolLimits(t *testing.T) {
 	db := openDB(t)
 	dbpool.Apply(db, dbpool.Config{MaxOpenConns: 12, MaxIdleConns: 3})
@@ -98,13 +214,18 @@ func (f fakeGorm) DB() (*sql.DB, error) { return f.db, f.err }
 
 func TestConfigureGorm(t *testing.T) {
 	db := openDB(t)
-	dbpool.ConfigureGorm(fakeGorm{db: db}, env(map[string]string{"DB_MAX_OPEN_CONNS": "13"}))
+	if err := dbpool.ConfigureGorm(fakeGorm{db: db}, env(map[string]string{"DB_MAX_OPEN_CONNS": "13"})); err != nil {
+		t.Fatal(err)
+	}
 	if got := db.Stats().MaxOpenConnections; got != 13 {
 		t.Fatalf("MaxOpenConnections = %d, want 13", got)
 	}
 }
 
 func TestConfigureGormDBError(t *testing.T) {
-	// Must not panic; there is no pool to configure.
-	dbpool.ConfigureGorm(fakeGorm{err: errors.New("boom")}, env(nil))
+	boom := errors.New("boom")
+	err := dbpool.ConfigureGorm(fakeGorm{err: boom}, env(nil))
+	if !errors.Is(err, boom) {
+		t.Fatalf("ConfigureGorm error = %v, want it to wrap %v", err, boom)
+	}
 }

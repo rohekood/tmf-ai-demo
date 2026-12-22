@@ -3,7 +3,7 @@ import { Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle, Coins, Paperclip, 
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useOffering } from './api';
 import type { ProductOfferingPrice } from './types';
-import { formatDate, formatDateTime } from '../../lib/date';
+import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { safeHref } from '../../lib/claims';
 import './SpecificationListPage.css';
 import './CatalogDetail.css';
@@ -19,12 +19,8 @@ const PRICE_TYPE_LABELS: Record<ProductOfferingPrice['priceType'], string> = {
     usage: 'Usage',
 };
 
-function formatMoney(price: ProductOfferingPrice): string {
-    const { unit, value } = price.price;
-    const amount = new Intl.NumberFormat(undefined, {
-        style: 'currency',
-        currency: unit || 'USD',
-    }).format(value);
+function formatPrice(price: ProductOfferingPrice): string {
+    const amount = formatMoney(price.price.value, price.price.unit);
     return price.unitOfMeasure ? `${amount} / ${price.unitOfMeasure}` : amount;
 }
 
@@ -125,7 +121,7 @@ export default function OfferingDetailPage() {
                                     <div className="char-header">
                                         <div className="char-title">
                                             <Coins size={16} />
-                                            <strong>{formatMoney(price)}</strong>
+                                            <strong>{formatPrice(price)}</strong>
                                             <span className="char-type-badge">{PRICE_TYPE_LABELS[price.priceType]}</span>
                                         </div>
                                         {price.priceAlteration && (

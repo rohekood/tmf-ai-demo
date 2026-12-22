@@ -8,6 +8,7 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { CART_ID_KEY } from './storage';
+import { formatMoney } from '../../lib/format';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { DetailSection } from '../../components/DetailSection/DetailSection';
@@ -113,12 +114,12 @@ export default function CheckoutPage() {
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>
-                            <span style={{ color: 'var(--text)', fontWeight: 600 }}>{item.price} {item.currency}</span>
+                            <span style={{ color: 'var(--text)', fontWeight: 600 }}>{formatMoney(item.price, item.currency)}</span>
                         </div>
                     ))}
                     <div className="summary-total">
                         <span>Total</span>
-                        <span>{cart?.totalPrice} {cart?.currency}</span>
+                        <span>{formatMoney(cart?.totalPrice, cart?.currency)}</span>
                     </div>
                     <Button
                         variant="primary"

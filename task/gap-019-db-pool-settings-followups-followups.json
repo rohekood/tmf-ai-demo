@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-019-db-pool-settings-followups review",
+  "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/488).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/*/cmd, services/pocv/internal/app",
+  "depends_on": [
+    "gap-019-db-pool-settings-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Four services (customer, party, catalog, cart) carry an identical bindDB helper and a copy of the notSQLPool error-path test; consider moving the open-and-bound step into pkg/dbpool (e.g. dbpool.OpenGorm) so there is one implementation and one test",
+      "done": false
+    }
+  ]
+}

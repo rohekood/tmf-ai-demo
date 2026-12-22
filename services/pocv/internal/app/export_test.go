@@ -48,6 +48,9 @@ func ConnectionNames() []string {
 	return []string{connectionName, publisherConnectionName, rpcConnectionName}
 }
 
+// OpenDB exposes openDB to the tests.
+var OpenDB = openDB
+
 // SetApplyPool swaps the function that applies the pool limits and returns a restore func.
 func SetApplyPool(apply func(*sql.DB, dbpool.Config)) (restore func()) {
 	old := applyPool

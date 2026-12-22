@@ -234,10 +234,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 // openDB opens the database and bounds its connection pool from the DB_* environment
 // (pkg/dbpool).
 func openDB(dsn string, getEnv func(string) string) (*gorm.DB, error) {
-	db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+	return bindDB(gormPostgres.Open(dsn), getEnv)
+}
+
+// bindDB opens the database through dialector and bounds its pool (pkg/dbpool). If gorm has no
+// *sql.DB to bound it fails, rather than serving with an unbounded pool.
+func bindDB(dialector gorm.Dialector, getenv func(string) string) (*gorm.DB, error) {
+	db, err := gorm.Open(dialector, &gorm.Config{})
 	if err != nil {
 		return nil, err
 	}
-	dbpool.ConfigureGorm(db, getEnv)
+	if err := dbpool.ConfigureGorm(db, getenv); err != nil {
+		return nil, err
+	}
 	return db, nil
 }

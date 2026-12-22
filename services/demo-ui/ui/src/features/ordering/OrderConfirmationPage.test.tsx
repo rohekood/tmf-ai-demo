@@ -13,7 +13,7 @@ vi.mock('react-router-dom', async () => {
 });
 
 describe('OrderConfirmationPage', () => {
-    it('renders confirmation message and allows return to dashboard', () => {
+    it('renders confirmation message and links back to Check Availability, not the admin start page', () => {
         render(
             <MemoryRouter>
                 <OrderConfirmationPage />
@@ -22,8 +22,9 @@ describe('OrderConfirmationPage', () => {
 
         expect(screen.getByText('Order Confirmed!')).toBeInTheDocument();
         
-        const link = screen.getByRole('link', { name: /Return to Dashboard/i });
+        expect(screen.queryByRole('link', { name: /Dashboard/i })).not.toBeInTheDocument();
+        const link = screen.getByRole('link', { name: /Check availability for another address/i });
         expect(link).toBeInTheDocument();
-        expect(link).toHaveAttribute('href', '/');
+        expect(link).toHaveAttribute('href', '/order/qualify');
     });
 });

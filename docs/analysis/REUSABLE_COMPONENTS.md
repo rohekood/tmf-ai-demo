@@ -43,7 +43,7 @@ has `IconButton`, `IconButtonArea`, `DateInput`, `EmptyState`, `PageLoader`, `To
 `ToastProvider`; stories exist for `ButtonArea`, `DateInput`, `IconButton`, `IconButtonArea`,
 `PageLoader`, `ToastItem` and `features/catalog/components/CategoryPicker.stories.tsx`;
 **`EmptyState` has no story** (no `EmptyState.stories.tsx` in the directory listing).
-Shared helpers: `src/hooks/useReactTable.ts`, `src/lib/date.ts` (`formatDate`, `formatDateTime`).
+Shared helpers: `src/hooks/useReactTable.ts`, `src/lib/format.ts` (`formatDate`, `formatDateTime`, `formatMoney`).
 
 Shell: `src/components/layout/{Layout,Sidebar}.tsx` and `src/components/auth/*` (the only files in
 `src/components/`), plus the unused design-system `layout/{Sidebar,TopBar,Footer}.tsx` (F3).
@@ -172,9 +172,9 @@ On current `main` the `title-with-badge` grep returns 0 (it was absorbed by the 
   respectively (grep of imports) but have different data sources and `CategoryPicker` is a tree
   (`CategoryPicker.css` has 20 hard-coded hex colours, UI_ANALYSIS section E). A shared combobox would need a
   deeper look; not planned.
-- Dates: `src/lib/date.ts` already centralises formatting; the remaining ad hoc `new Date(...)`
-  uses (`MessageFeed.tsx:40`, `PartyFormPage.tsx:557-563`, `OfferingDetailPage.tsx:17` for
-  `Intl.NumberFormat` price formatting) are single-site and left to the UX/issue analyses.
+- Dates and money: `src/lib/format.ts` already centralises formatting (`formatDate`, `formatDateTime`,
+  `formatMoney`; `OfferingDetailPage` prices go through it too); the remaining ad hoc `new Date(...)`
+  uses (`MessageFeed.tsx:140`, `PartyFormPage.tsx:557-563`) are single-site and left to the UX/issue analyses.
 - Orphan `features/auth/LoginPage` (F13) is dead code, not a reuse candidate (removed in ui-015).
 
 ## 3. Proposed components (API, stories, tests)

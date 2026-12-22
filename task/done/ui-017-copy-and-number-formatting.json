@@ -1,0 +1,125 @@
+{
+  "title": "Customer-facing copy, price and date formatting",
+  "description": "The shell header always reads `TMF Demo Dashboard / Managed via Golang BFF & RabbitMQ` (Layout.tsx:51-52), an implementation detail; prices render as `29.9 EUR` (OfferingCard.tsx:15-18, CartPage.tsx:64, CheckoutPage.tsx:84,89) with no currency formatting while OfferingDetailPage.tsx:21 already uses Intl.NumberFormat; the confirmation page links `Return to Dashboard` which for a customer is the parties admin list (OrderConfirmationPage.tsx:19); dates use a fixed `et-EE` locale (MessageFeed.tsx:40, lib/date.ts) (UX L4, UI_ANALYSIS section E).\n\nSource: docs/analysis/UI_ISSUES.md (UI-017). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/lib/format.ts, services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-001-checkout-uses-stored-cart",
+    "ui-007-offering-eligibility-reasons",
+    "ui-011-ordering-feedback-states",
+    "ui-012-checkout-review-details",
+    "ui-009-skip-link-and-page-landmarks"
+  ],
+  "checklist": [
+    {
+      "step": "formatMoney(amount, currency) helper (Intl.NumberFormat) used by the offer card, cart, checkout and OfferingDetailPage (lives in src/lib/format.ts with the date helpers); unit tested",
+      "done": true
+    },
+    {
+      "step": "Layout header no longer mentions Golang/RabbitMQ; decide the replacement (page-independent title or none, or route-aware so the 404 and error pages do not read 'TMF Demo Dashboard' above their own heading; folded in from the removed ui-004-layout-header-route-aware) and record it",
+      "done": true
+    },
+    {
+      "step": "Confirmation link goes to Check Availability / Cart rather than the admin start page; decide and record",
+      "done": true
+    },
+    {
+      "step": "Decide whether the fixed et-EE date locale stays (documented in lib/date.ts) and record",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "One fixed display locale, et-EE (APP_LOCALE), for dates, date-times AND money. src/lib/date.ts became src/lib/format.ts (git mv; DATE_LOCALE renamed APP_LOCALE; formatDate/formatDateTime unchanged) and gained formatMoney(amount, currency, fallback). MessageFeed's debug timestamp uses APP_LOCALE too. The fixed locale stays, now documented in format.ts.",
+      "rationale": "The mixed-locale problem (et-EE dates next to browser-locale/raw prices) is solved by using one locale everywhere: the demo operator is Estonian and bills in EUR, a fixed locale makes text identical for every viewer, test run and screenshot. Rejected: browser locale (undefined) because output then differs per machine and tests/screenshots become non-deterministic; en-IE/en-GB because it would change every existing date for no operator benefit and the dd.MM.yyyy contract is already tested. Consequence of et-EE: amounts read `49,95 €` (decimal comma, no-break space, sign after), 4-digit numbers are not grouped (`1234,50 €`), 7-digit are (`1 234 567,50 €`), negatives use U+2212."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "formatMoney never guesses a currency: missing/blank currency renders the bare number with two decimals (`10,00`); a code Intl rejects (RangeError, e.g. `EURO`) renders `5,00 EURO` (number then the code as given); an unknown but well-formed code (`XYZ`) is accepted by Intl (`5,00 XYZ`); codes are trimmed and upper-cased; missing/non-finite amount returns `fallback` (default ''). Formatters are cached per currency.",
+      "rationale": "OfferingDetailPage previously defaulted a missing unit to USD, which prints a wrong currency sign for an EUR operator; showing no sign is honest. Rejected: defaulting to EUR (also a guess), throwing (a pricing glitch must not blank a page)."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Layout header: the subtitle `Managed via Golang BFF & RabbitMQ` is removed (with its dead .layout-subtitle CSS) and the brand text `TMF Demo Dashboard` becomes `TMF Demo` (also index.html <title>). The header stays page-independent app branding, not route-aware.",
+      "rationale": "There is no dashboard page, so 'Dashboard' misleads, and a bare app name cannot clash with the 404/error pages' own heading (the header text is not a heading, each page owns its h1). Rejected: route-aware titles (every page already has an h1/PageHeader; a second per-route title duplicates it and needs a route table to maintain), and removing the brand (loses the mobile header's anchor)."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "OrderConfirmationPage link `← Return to Dashboard` (to `/`, the parties admin list) becomes `Check availability for another address` linking to /order/qualify.",
+      "rationale": "A customer who just ordered has no reason to land on the parties admin list; the next customer action is ordering another service, and Check Availability is where ordering starts. Rejected: link to the Cart (just ordered, it is empty)."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Price display: OfferingCard renders one formatted string in .offering-card__price; the small `.offering-card__price-currency` span and its CSS are removed (so the sign is now the same size as the amount). CartPage and CheckoutPage use formatMoney for line prices and totals; OfferingDetailPage's local formatMoney became formatPrice (adds ` / unit`) on top of the shared helper. Other money places: none found (grep of toLocale/Intl/currency; PriceEditor is an input form). Dates: all display sites already used lib/date.",
+      "rationale": "Keeps one price element per card. Rejected: formatToParts to keep a small currency sign (extra code for a cosmetic nuance)."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Existing assertions changed deliberately: OfferingCard.test `/49.99/` + `/EUR/` -> `/^49,99.€$/`; QualifyPage.test same two assertions -> `/^49,99.€$/`; OfferingDetailPage.test `/10\\.00/` -> `/10,00/` (euro-sign and no-dollar assertions kept); OfferingDetailPage.sparse.test `/\\$10\\.00/` (USD guess) -> `getByText('10,00')` plus no `$` anywhere, and `/5\\.00.*\\/ month/` -> `/5,00.€.*\\/ month/` (test title renamed); Layout.test brand `TMF Demo Dashboard` -> `TMF Demo` and the Golang/RabbitMQ line now asserted ABSENT (/Golang|RabbitMQ|BFF/); router.test shell-less error page `/TMF Demo Dashboard/` -> `/TMF Demo/` absent (kept meaningful); OrderConfirmationPage.test link name/href `/Return to Dashboard/` + `/` -> `/Check availability for another address/` + `/order/qualify`, and no link named Dashboard. New assertions: CartPage and CheckoutPage formatted line and total prices (and no `50 EUR`/`29.9 EUR`), format.test.ts (APP_LOCALE, formatMoney: 0, decimals/rounding, large, negative, JPY, lower-case/padded code, other currency, missing currency, malformed/unknown code, cache, missing/non-finite amount, invalid-date fallback). smoke/run.mjs: checkout summary `79.9 EUR` -> `79,90 €` etc.; new scenarios cart, confirmation, offering-detail, qualify-offers (wide and narrow) with a method-keyed (`POST /api/...`) mock.",
+      "rationale": "Each change follows from the copy/format change; none was weakened to pass."
+    },
+    {
+      "timestamp": "2026-12-22T17:02:20Z",
+      "recorded_by": "task-worker",
+      "decision": "MEASURED visible changes vs origin/main 20d0c777 (probe via the smoke mocks in a scratch worktree, removed afterwards; getBoundingClientRect and innerText; viewports 1280x800 and 390x800). TEXT before -> after: header `TMF Demo Dashboard` + `Managed via Golang BFF & RabbitMQ` -> `TMF Demo` (every page); document title `TMF Demo Dashboard` -> `TMF Demo`; offer card `49.95EUR` -> `49,95 €`, `1234.5EUR` -> `1234,50 €`; cart/checkout `49.95 EUR`, `29.95 EUR`, `79.9 EUR` -> `49,95 €`, `29,95 €`, `79,90 €`; offering detail `€49.95 / month` -> `49,95 € / month`; confirmation link `← Return to Dashboard` -> `Check availability for another address` (href `/` -> `/order/qualify`; new link measured 246x15 at x=647 (1280) and x=72 (390), one line; the main link was not measured, its text is one line in source). LAYOUT: header height 112 -> 91 at 1280 and 151 -> 94 at 390, so <main> starts 21px (1280) / 57px (390) higher and every page's content moves up by that much (document heights drop by the same, e.g. qualify 835 -> 814, party-form-new-narrow 2257 -> 2200). SUPERSEDED (cart footer layout at 390, see the round-2 entry: at 68af33c7 the one-line total pushed the checkout button out of its card; the footer now wraps) Cart total amount at 390: 69x78 (wrapped to two lines `79.9`/`EUR`) -> 100x39 (one line); cart line price at 390: 82 -> 68 wide (x 175 -> 189), at 1280 82 -> 68 (x 997 -> 1011); total at 1280 106 -> 100 wide. Offer card at 1280 unchanged 260x212 (price block 210x45 both); at 390 card 326x194 and price 276x45 both. No page becomes wider than the viewport (smoke asserts it). Debug-console times differ only by the clock.",
+      "rationale": "Required by the task: every visible change recorded measured."
+    },
+    {
+      "timestamp": "2026-12-22T17:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: fixed stale src/lib/date.ts references in UI_ANALYSIS.md and REUSABLE_COMPONENTS.md (repo-wide grep finds no other lib/date reference outside done/); annotated UX_ANALYSIS L4 and UX-DESIGN-REVIEW #5 as resolved by UI-017 (header now a plain `TMF Demo` div, subtitle removed, prices via formatMoney). Moved formatMoney imports above the CSS import. Removed the redundant toUpperCase() in formatMoney.",
+      "rationale": "Intl accepts lower-case currency codes and the invalid-code echo must show the code as given, so upper-casing only added a pointless transformation; kept trim() (tested with ' eur '). Added tests for 'eur' (valid, formatted) and 'euro' (echoed as given). Rejected keeping toUpperCase with a test: no observable behaviour to pin."
+    },
+    {
+      "timestamp": "2026-12-22T17:37:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 2 (blocking: cart `Proceed to Checkout` clipped at 390px). Cause: CartPage footer `card-footer row-between` is a non-wrapping flex row; the total `79,90 €` no longer wraps (100px wide) so 100+12+188 exceeded the 278px content width and the button ran from x=169 to 364 against a card content edge of 357. Fix: the footer gets the existing `row-wrap` utility (`card-footer row-between row-wrap`), so the button drops under the total when it does not fit; no new CSS. Rejected: a CSS media query with a new class (the utility already does it); full-width button (changes the 1280 look nothing asks for). MEASURED (cart scenario mocks, getBoundingClientRect, main 20d0c777 vs this head): 1280x800 footer 818x100 on both, total 106 wide on main vs 100 now, button 195x45 at x=960 on both (unchanged layout). 390x800: main footer 324x139, total 69x78 (two lines) with the button beside it at x=138; broken head 68af33c7 button x=169..364 beyond the card content edge 357 (clipped); fixed head footer 324x157, total 100x39 and button 195x45 stacked below it at x=57 (left edge of the content), fully inside the card. 320px: cart footer stacks the same way, and checkout, offering detail, confirmation and qualify cards show nothing past their card content (smoke run with all narrow viewports at 320, screenshots viewed). Other row-between users on changed pages: none (only AttachmentManager, not on a changed page). Smoke now asserts (a) at <=640px the cart button's bounding box is inside its card, and (b) generic checkFitsCards on cart/checkout/confirmation/qualify-offers/offering-detail narrow scenarios: no element's right edge beyond its card's content box unless inside an overflow auto/scroll/hidden ancestor; offering-detail-narrow scenario added. Both assertions were run against the broken head first and failed on cart-narrow only (`button.btn Proceed to Checkout right 364 > card content 357`), then passed after the fix.",
+      "rationale": "Smallest fix with existing tokens; the assertion keeps the regression from returning."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting",
+    "pr_number": 485,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/485",
+    "pushed_at": "2026-12-22T17:04:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T17:52:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/485",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at 5d295212 (mergeStateStatus CLEAN; main 1 commit ahead (#484, no UI files), merge-tree clean). Fix is one class: CartPage footer `card-footer row-between row-wrap`. Verified by reverting only CartPage.tsx to 68af33c7: smoke fails on cart-narrow with both new assertions (checkFitsCards: button.btn 'Proceed to Checkout' right 364 > card content 357; cart button not inside card); restored, passes. checkFitsCards is not vacuous: probe counts at 390 were checkout 2 cards/26 elements, offering-detail 4/50, cart 1/20, confirmation 1/2, qualify 1/15. Screenshots viewed (cart, checkout, offering-detail, confirmation, qualify at 1280 and 390): cart footer at 1280 unchanged (total left, button right), at 390 total with button stacked below inside the card; no clip or overflow elsewhere. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories 105, vitest 147 files/1361 tests, coverage-gate ui 100%, smoke passed, gh pr checks green, 0 open code-scanning alerts on refs/pull/485/merge; decisions entry for round 2 present with measurements. Non-blocking (tracked in ui-017-copy-and-number-formatting-followups): checkFitsCards exempts overflow:hidden ancestors, which clip rather than scroll."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T17:56:26Z",
+    "verdict": "merge",
+    "notes": "Round 2 final pass after merging origin/main. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1361), coverage-gate ui 100%. yarn smoke passed; viewed 390px cart (footer wraps, checkout button inside card), checkout, offering-detail, qualify-offers, confirmation and header: no clipping/overflow. Own mutations: dropping the isFinite guard in formatMoney is caught by format.test.ts; widening maximumFractionDigits of the bare-number formatter survived (minor test gap, not blocking). Board validator clean; CodeQL passing and no open code-scanning alerts."
+  }
+}

@@ -1,5 +1,5 @@
 import type { CustomerInteraction } from '../types';
-import { formatDateTime } from '../../../lib/date';
+import { formatDateTime } from '../../../lib/format';
 
 interface InteractionsListProps {
     items: CustomerInteraction[];

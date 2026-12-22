@@ -87,6 +87,12 @@ const apiRoutes = {
     '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
     '/api/categories/cg-3': categoryTree[2],
     '/api/orders/saga/saga-1': saga,
+    '/api/offerings/off-1': {
+        id: 'off-1', name: 'Fibre 500', description: 'Fibre to the home', lifecycleStatus: 'Active', isBundle: false, isSellable: true,
+        validFor: { startDateTime: '2026-01-01T00:00:00Z' }, lastUpdate: '2026-01-15T10:00:00Z',
+        productOfferingPrice: [{ id: 'pr-1', priceType: 'recurring', price: { unit: 'EUR', value: 49.95 }, unitOfMeasure: 'month' }],
+        categories: [],
+    },
     '/api/cart/cart-1': {
         id: 'cart-1', state: 'ACTIVE', totalPrice: 79.9, currency: 'EUR',
         items: [
@@ -147,6 +153,75 @@ async function checkDetailOutline(page, problems, sections) {
     }
 }
 
+const qualifyRoutes = {
+    'POST /api/qualification/check': {
+        sessionId: 'qs-1', status: 'Qualified',
+        qualifiedOffers: [
+            { offeringId: 'off-1', offeringName: 'Fibre 500', price: { amount: 49.95, currency: 'EUR', taxIncluded: true }, priceType: 'customer', eligibility: 'QUALIFIED' },
+            { offeringId: 'off-3', offeringName: 'Fibre 1000', price: { amount: 1234.5, currency: 'EUR', taxIncluded: false }, priceType: 'generic', eligibility: 'QUALIFIED' },
+        ],
+    },
+};
+
+// Intl puts no-break spaces between an amount and its currency sign; compare with plain spaces.
+const plainSpaces = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
+
+// Cart page: line prices and the total are formatted money (`49,95 €`), not `49.95 EUR`.
+async function checkCart(page, problems) {
+    const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+    for (const want of ['49,95 €', '29,95 €', '79,90 €']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
+    if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
+    const vp = page.viewportSize();
+    if (vp.width <= 640) {
+        const btn = await page.getByRole('button', { name: 'Proceed to Checkout' }).boundingBox();
+        const card = await page.locator('.card', { has: page.getByRole('button', { name: 'Proceed to Checkout' }) }).first().boundingBox();
+        if (!btn || !card || btn.x < card.x || btn.x + btn.width > card.x + card.width) problems.push(`Proceed to Checkout (${JSON.stringify(btn)}) is not inside its card (${JSON.stringify(card)})`);
+    }
+}
+
+// Narrow layouts: nothing inside a card may stick out past the card's content box (a non-wrapping
+// price/button row once clipped "Proceed to Checkout"). Elements inside a horizontally scrolling
+// region (data tables) are exempt: they scroll on purpose.
+async function checkFitsCards(page, problems) {
+    const bad = await page.evaluate(() => {
+        const out = [];
+        for (const card of globalThis.document.querySelectorAll('.card')) {
+            const cs = globalThis.getComputedStyle(card);
+            const limit = card.getBoundingClientRect().right - Number.parseFloat(cs.paddingRight) - Number.parseFloat(cs.borderRightWidth);
+            for (const el of card.querySelectorAll('*')) {
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 || r.right <= limit + 0.5) continue;
+                let scrolls = false;
+                for (let a = el; a && a !== card; a = a.parentElement) {
+                    if (/auto|scroll|hidden/.test(globalThis.getComputedStyle(a).overflowX)) scrolls = true;
+                }
+                if (!scrolls) out.push(`${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).split(' ')[0] : ''} "${(el.textContent ?? '').trim().slice(0, 30)}" right ${Math.round(r.right)} > card content ${Math.round(limit)}`);
+            }
+        }
+        return out;
+    });
+    bad.slice(0, 5).forEach((b) => problems.push(`narrow: element sticks out of its card: ${b}`));
+}
+
+// Order confirmation: the way on goes to Check Availability, not the admin start page.
+async function checkConfirmation(page, problems) {
+    const link = page.getByRole('link', { name: 'Check availability for another address' });
+    if (await link.getAttribute('href') !== '/order/qualify') problems.push('confirmation link does not go to /order/qualify');
+}
+
+// Qualify results: offer cards show formatted prices.
+async function checkQualifyOffers(page, problems) {
+    await page.getByLabel('Street').fill('Main St');
+    await page.getByLabel('Number').fill('1');
+    await page.getByLabel('City').fill('Tallinn');
+    await page.getByLabel('ZIP').fill('10111');
+    await page.getByRole('button', { name: /check/i }).first().click();
+    await page.getByText('Fibre 500').first().waitFor({ timeout: 15_000 });
+    const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+    for (const want of ['49,95 €', '1234,50 €']) if (!text.includes(want)) problems.push(`offer cards lack ${want}`);
+    if (/\bEUR\b/.test(text)) problems.push('offer cards still show a raw currency code');
+}
+
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
 // visible and the order summary shows each cart line and the total.
 async function checkCheckout(page, problems) {
@@ -155,7 +230,7 @@ async function checkCheckout(page, problems) {
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
-    for (const want of ['Fibre 500', 'Static IP', '79.9 EUR']) if (!summary.includes(want)) problems.push(`order summary lacks ${want}`);
+    for (const want of ['Fibre 500', 'Static IP', '49,95 €', '29,95 €', '79,90 €']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
 }
 
@@ -264,6 +339,24 @@ const scenarios = [
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 },
         check: (page, problems) => checkCheckout(page, problems),
+    },
+    { name: 'offering-detail', path: '/catalog/offerings/off-1', expect: 'Fibre to the home',
+        check: async (page, problems) => {
+            if (!plainSpaces((await page.locator('main').textContent()) ?? '').includes('49,95 € / month')) problems.push('offering price is not formatted money');
+        } },
+    { name: 'offering-detail-narrow', path: '/catalog/offerings/off-1', expect: 'Fibre to the home', viewport: { width: 390, height: 800 } },
+    { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
+    { name: 'cart-narrow', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
+        viewport: { width: 390, height: 800 }, check: checkCart },
+    { name: 'confirmation', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!', check: checkConfirmation },
+    { name: 'confirmation-narrow', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!',
+        viewport: { width: 390, height: 800 }, check: checkConfirmation },
+    {
+        name: 'qualify-offers', path: '/order/qualify', expect: 'Street', routes: qualifyRoutes, check: checkQualifyOffers,
+    },
+    {
+        name: 'qualify-offers-narrow', path: '/order/qualify', expect: 'Street', routes: qualifyRoutes,
+        viewport: { width: 390, height: 800 }, check: checkQualifyOffers,
     },
     { name: 'customers-list-narrow', path: '/customers', expect: 'Zed Communications', viewport: { width: 390, height: 800 },
         check: (page, problems) => checkCustomersTable(page, problems, { narrow: true }) },
@@ -585,6 +678,9 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         const routes = { ...apiRoutes, ...scenario.routes };
         if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
+        // Non-GET mocks are keyed `POST /api/...` in the scenario's routes.
+        const methodKey = `${route.request().method()} ${pathname}`;
+        if (methodKey in routes) return route.fulfill({ json: routes[methodKey] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
     });
@@ -632,6 +728,7 @@ async function main() {
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
                 if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));

@@ -17,7 +17,7 @@ export default function OrderConfirmationPage() {
             </div>
 
             <div style={{ paddingTop: '1.5rem' }}>
-                <ButtonLink variant="link" to="/">&larr; Return to Dashboard</ButtonLink>
+                <ButtonLink variant="link" to="/order/qualify">Check availability for another address</ButtonLink>
             </div>
         </div>
     );

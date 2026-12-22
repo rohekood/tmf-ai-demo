@@ -29,16 +29,19 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 ## 4. Connection Management
 *   **Config**: Use `pgx` driver via GORM: `gorm.Open(postgres.Open(dsn), ...)`.
 *   **Resilience**: Configure connection pooling (`SetMaxIdleConns`, `SetMaxOpenConns`, `SetConnMaxLifetime`, `SetConnMaxIdleTime`). Every service does this through `pkg/dbpool` right after opening the `*sql.DB` (`db.DB()` for GORM), so unbounded connections cannot exhaust Postgres `max_connections` when replicas scale.
-    *   Environment variables (identical in every service; invalid values are logged and fall back to the default):
+    *   Environment variables (identical in every service; unparsable or out-of-range values are logged and fall back to the default):
 
         | Variable | Default | Meaning |
         |----------|---------|---------|
         | `DB_MAX_OPEN_CONNS` | `10` (minimum `2`) | Max open connections per process |
-        | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept (`0` keeps none) |
+        | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept (`0` keeps none; capped at `DB_MAX_OPEN_CONNS`) |
         | `DB_CONN_MAX_LIFETIME` | `30m` | Max age of a connection (`0` = unlimited) |
         | `DB_CONN_MAX_IDLE_TIME` | `5m` | Max idle time of a connection (`0` = unlimited) |
 
     *   Sizing rule: Postgres sees `replicas x DB_MAX_OPEN_CONNS` from each service; keep the sum over all services below `max_connections`. The transactional-outbox relay holds one connection for its whole claim-publish-mark transaction (`FOR UPDATE SKIP LOCKED`), so the pool must always leave connections for request traffic: that is why the minimum is 2 and the default (10) is well above the single relay worker each service runs. Helm charts expose the values as `dbPool.*`.
+    *   One rule set for every entry point: `dbpool.Config.Sanitize` (used by `ConfigFromEnv` and by `dbpool.Apply`, so also by pocv's programmatic `Config.DBPool`) replaces a `MaxOpenConns` below 2, a negative `MaxIdleConns` and a negative duration with the default, and lowers `MaxIdleConns` to `MaxOpenConns` when it is larger (e.g. `DB_MAX_OPEN_CONNS=3` gives at most 3 idle connections, not the default 5).
+    *   Startup fails if a GORM handle has no `*sql.DB` to bound: `dbpool.ConfigureGorm` returns the `db.DB()` error and every service returns it instead of running with an unbounded pool.
+    *   Local runs: set the same variables on the service, for example `DB_MAX_OPEN_CONNS=4 go run ./cmd/server`, or under a service's `environment:` in `docker-compose.yml` (see the commented example at the top of that file). Unset variables keep the defaults above, which match the Helm `dbPool` values.
 
 ## 5. Security & Auditing
 *   **Credentials**: Never hardcode. Load from Environment Variables (Secrets).

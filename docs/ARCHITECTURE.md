@@ -20,7 +20,7 @@ This document establishes the mandatory architectural standards for all services
 - **Graceful Shutdown**: Implement `Close()` methods for all long-running components (Servers, Consumers).
 - **Signal Handling**: Use `os.Signal` to catch `SIGINT` / `SIGTERM` and wait for active processes to finish (`sync.WaitGroup`).
 - **Connection Managers**: Use retry logic for infrastructure connections (RabbitMQ, Postgres).
-- **Database Pools**: Bound every service's `*sql.DB` with `pkg/dbpool` (`DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME`, `DB_CONN_MAX_IDLE_TIME`; see `docs/architecture/POSTGRES_STANDARDS.md` s.4). The outbox relay holds a connection during its publish transaction, so the pool is never smaller than 2.
+- **Database Pools**: Bound every service's `*sql.DB` with `pkg/dbpool` (`DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME`, `DB_CONN_MAX_IDLE_TIME`; see `docs/architecture/POSTGRES_STANDARDS.md` s.4). The outbox relay holds a connection during its publish transaction, so the pool is never smaller than 2 (enforced by `Config.Sanitize` for every entry point, env or programmatic).
 
 ### 1.4 Logging
 - **Structured Logging**: Use `log/slog`.

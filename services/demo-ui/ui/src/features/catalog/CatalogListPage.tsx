@@ -11,7 +11,7 @@ import { useReactTable } from '../../hooks/useReactTable';
 import { useConfirm } from '../../components/dialogs/Confirm';
 import { Plus, Eye, Edit, Trash2, Book } from 'lucide-react';
 import { EmptyState } from '../../components/state/EmptyState';
-import { formatDate } from '../../lib/date';
+import { formatDate } from '../../lib/format';
 import { useCatalogs, useCatalogDelete } from './api';
 import type { Catalog } from './types';
 import './SpecificationListPage.css'; // Reuse common catalog styles
