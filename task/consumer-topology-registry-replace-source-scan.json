@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T08:24:30Z",
@@ -47,5 +47,18 @@
     "pr_number": 458,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/458",
     "pushed_at": "2026-12-22T08:34:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T09:06:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/458",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The qualification topology test is not in the PR: services/qualification/.gitignore has an unanchored `server` pattern that ignores cmd/server/topology_test.go, so the file exists only in the worker's worktree. In CI/main q.qual.command and q.qual.rpc (covered by the old scan) are no longer checked against definitions.json, and mutating q.qual.rpc is not caught. Anchor the ignore pattern (`/server`) or `git add -f` the file, and confirm with git ls-files.",
+        "file": "services/qualification/cmd/server/topology_test.go",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else verified: pkg + 7 modules 100% under -race (one qualification cache flake from a testcontainers port clash, passes on rerun), gofmt/vet/golangci-lint clean, standalone modules ok, e2e TestE2ESuite ok. Mutations (drop a cart queue, break a DLX arg, add a bypass NewConsumer) all caught. Old scan queue list (13 queues) is fully covered by the new lists once the qualification test is committed. party-management uses its own amqp listener (not pkg/rabbitmq), was never covered by the old scan, and already has listener_topology_test.go on main. Possible textual conflict with PR #456 in services/pocv/internal/app/app.go (adjacent hunk near the consumer comment, line ~129)."
   }
 }
