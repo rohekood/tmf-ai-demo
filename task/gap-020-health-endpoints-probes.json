@@ -81,5 +81,11 @@
       "rationale": "A real broker connection loss is the only honest check of the supervisor-state wiring."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-020-health-endpoints-probes",
+    "pr_number": 473,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/473",
+    "pushed_at": "2026-12-22T14:02:06Z"
+  }
 }
