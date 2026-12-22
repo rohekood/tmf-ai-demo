@@ -97,8 +97,9 @@ func (m *TimeoutMonitor) Run(ctx context.Context) {
 }
 
 // Tick handles every pending or COMPENSATING saga older than the timeout (times
-// it out, re-sends its release or fails it) and returns how many this call acted on. A saga that fails is logged and skipped, the first
-// error is returned after the rest were tried.
+// it out, re-sends its release or fails it) and returns how many this call acted
+// on. A saga that fails is logged and skipped, the first error is returned after
+// the rest were tried.
 func (m *TimeoutMonitor) Tick(ctx context.Context) (int, error) {
 	cutoff := m.now().Add(-m.timeout)
 	ids, err := m.repo.ListStalePendingIDs(ctx, domain.MonitoredStatuses(), cutoff, timeoutBatch)
@@ -177,7 +178,8 @@ func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.S
 	if saga.CompensationAttempts >= m.maxAttempts {
 		saga.Status = domain.SagaStatusFailed
 		slog.ErrorContext(ctx, "Compensation timed out; saga failed, inventory release unconfirmed",
-			"sagaId", saga.ID, "reason", "CompensationTimedOut", "attempts", saga.CompensationAttempts)
+			"sagaId", saga.ID, "cartId", saga.CartID, "userId", saga.UserID,
+			"reason", "CompensationTimedOut", "attempts", saga.CompensationAttempts)
 		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
 	}
 	saga.CompensationAttempts++

@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Add cartId (and customerId/userId) to the Error log 'Compensation timed out; saga failed, inventory release unconfirmed' in services/pocv/internal/usecase/timeout_monitor.go compensationTimeout; today only sagaId and attempts are logged, and an operator releasing inventory by hand needs the cart. The reservation reference is the sagaId, already logged; say so in the log message or a field",
-      "done": false
+      "done": true
     },
     {
       "step": "services/pocv/docs/ARCHITECTURE.md 6.2: state explicitly that FAILED reached through CompensationTimedOut may leave inventory held (release never confirmed), that it is indistinguishable from a clean FAILED in the saga status/API (only the Error log tells), and what an operator does (release by sagaId). Consider a history entry or reason on the saga so it can be queried",
-      "done": false
+      "done": true
     },
     {
       "step": "Document release idempotency as a provider requirement (a real inventory must treat repeated cmd.inventory.resource.release for the same sagaId as a no-op that re-confirms): docs/design/04_order_capture_saga.md 4.3 only says releasing twice is harmless, and the mock-inventory comment says it holds no state; put it in the inventory interface doc under docs/interfaces/",
@@ -30,7 +30,7 @@
     },
     {
       "step": "Tidy: the Tick doc comment in timeout_monitor.go has an over-long line after the edit; reflow it",
-      "done": false
+      "done": true
     }
   ]
 }

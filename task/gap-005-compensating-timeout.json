@@ -78,5 +78,5 @@
     ],
     "notes": "pocv go test -race -p 2 100% in every package; TwoReplicas tests pass -count=5; gofmt/vet/golangci-lint clean; check-modules-standalone ok; e2e TestE2ESuite ok. No smoke run: no UI/HTTP/contract change (existing release command re-sent). Six non-blocking findings filed in gap-005-compensating-timeout-followups. OVERRIDDEN by pr-decision: trial merge with origin/main 0d7ac0c was green (pocv 100% -race, e2e, gofmt, standalone modules), but the 6.2 wording and the missing cartId are fixed in this PR rather than deferred."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

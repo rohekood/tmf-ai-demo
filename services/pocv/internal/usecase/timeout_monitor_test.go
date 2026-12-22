@@ -292,6 +292,7 @@ func TestTimeoutMonitor_CompensatingResendsThenFails(t *testing.T) {
 	repo := newStateRepo(saga("s", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Hour)))
 	m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now, WithCompensationMaxAttempts(2))
 	ctx := context.Background()
+	logs := captureLogs(t)
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		before := len(repo.events)
@@ -337,6 +338,20 @@ func TestTimeoutMonitor_CompensatingResendsThenFails(t *testing.T) {
 	_ = json.Unmarshal(ev[0].Payload, &body)
 	if body["status"] != "FAILED" || body["sagaId"] != "s" {
 		t.Errorf("status event = %v", body)
+	}
+
+	// The Error log carries what an operator needs to release by hand.
+	var found bool
+	for _, rec := range logs() {
+		if rec["level"] == "ERROR" && rec["reason"] == "CompensationTimedOut" {
+			found = true
+			if rec["sagaId"] != "s" || rec["cartId"] != "c-s" || rec["userId"] != "u1" {
+				t.Errorf("error log = %v, want sagaId s, cartId c-s, userId u1", rec)
+			}
+		}
+	}
+	if !found {
+		t.Error("no CompensationTimedOut Error log")
 	}
 
 	// FAILED is terminal: later ticks do nothing.
