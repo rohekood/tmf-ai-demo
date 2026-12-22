@@ -1197,6 +1197,77 @@ func (s *E2ESuite) Test12_PartyDelete_ClosedCustomerDoesNotBlock() {
 	s.awaitPartyStatus(p.partyDB, p.id, "Deleted")
 }
 
+// Test13: a catalog write issued over the RabbitMQ command path runs under
+// TransactionManager.Run, so it persists and the audit trigger attributes every row change to the
+// user of the X-User-ID header. A write outside Run fails (ErrNoTransaction) or is audited as the
+// database login, and either shows up here: the other tests seed the catalog by SQL.
+func (s *E2ESuite) Test13_CatalogWrites_PersistAndAreAuditedAsTheCommandUser() {
+	const user = "auth0|e2e-catalog-user"
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	catalogDB := s.dbConn("catalog")
+	defer func() { _ = catalogDB.Close(s.ctx) }()
+	reply := s.bindReplyQueue(ch)
+
+	// send publishes a catalog command as the user and returns the reply body.
+	send := func(routingKey, payload string) []byte {
+		s.Require().NoError(ch.PublishWithContext(s.ctx, "catalog_events", routingKey, false, false, amqp.Publishing{
+			ContentType:   "application/json",
+			Body:          []byte(payload),
+			CorrelationId: uuid.New().String(),
+			ReplyTo:       reply.name,
+			Headers:       amqp.Table{rabbitmq.HeaderUserID: user},
+		}))
+		return s.next(reply.msgs, routingKey).Body
+	}
+	// auditedUsers lists the users the audit trigger recorded for one action on a catalog row.
+	auditedUsers := func(id, action string) []string {
+		rows, err := catalogDB.Query(s.ctx, `
+			SELECT user_name FROM audit.logged_actions
+			WHERE table_name = 'catalogs' AND action = $1 AND coalesce(new_data->>'id', original_data->>'id') = $2`, action, id)
+		s.Require().NoError(err)
+		defer rows.Close()
+		var users []string
+		for rows.Next() {
+			var u string
+			s.Require().NoError(rows.Scan(&u))
+			users = append(users, u)
+		}
+		s.Require().NoError(rows.Err())
+		return users
+	}
+
+	// Create
+	var created struct {
+		ID string `json:"id"`
+	}
+	body := send("cmd.catalog.catalog.create", `{"name":"E2E audited catalog","description":"created over RabbitMQ"}`)
+	s.Require().NoError(json.Unmarshal(body, &created), string(body))
+	s.Require().NotEmpty(created.ID, string(body))
+	var name string
+	s.Require().NoError(catalogDB.QueryRow(s.ctx, "SELECT name FROM catalogs WHERE id = $1", created.ID).Scan(&name))
+	s.Equal("E2E audited catalog", name)
+	s.Equal([]string{user}, auditedUsers(created.ID, "I"), "the insert must be audited as the command's user")
+
+	// Update
+	body = send("cmd.catalog.catalog.update", fmt.Sprintf(`{"id":%q,"name":"E2E renamed catalog"}`, created.ID))
+	s.Require().NoError(json.Unmarshal(body, &created), string(body))
+	s.Require().NoError(catalogDB.QueryRow(s.ctx, "SELECT name FROM catalogs WHERE id = $1", created.ID).Scan(&name))
+	s.Equal("E2E renamed catalog", name)
+	s.Equal([]string{user}, auditedUsers(created.ID, "U"), "the update must be audited as the command's user")
+
+	// Delete
+	send("cmd.catalog.catalog.delete", fmt.Sprintf(`{"id":%q}`, created.ID))
+	var n int
+	s.Require().NoError(catalogDB.QueryRow(s.ctx, "SELECT count(*) FROM catalogs WHERE id = $1", created.ID).Scan(&n))
+	s.Zero(n, "the catalog must be deleted")
+	s.Equal([]string{user}, auditedUsers(created.ID, "D"), "the delete must be audited as the command's user")
+}
+
 // replyQueue is an exclusive queue for RPC replies.
 type replyQueue struct {
 	name string
