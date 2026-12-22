@@ -1,7 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DELETION_POLL_INTERVAL_MS, useDeletionPolling } from './useDeletionPolling'
-import { createQueryWrapper } from '../../test/queryWrapper'
 import { advancePolling } from '../../test/advancePolling'
 
 const getMock = vi.fn()
@@ -10,14 +9,10 @@ const showToast = vi.fn()
 vi.mock('../../design-system/components/common/Toast', () => ({ useNotification: () => ({ showToast }) }))
 
 const onSettled = vi.fn()
+const onOutcome = vi.fn()
 
 function setup(options: { maxAttempts?: number; initialDelayMs?: number } = {}) {
-    const { wrapper } = createQueryWrapper()
-    const hook = renderHook(
-        () => useDeletionPolling({ maxAttempts: 3, onSettled, ...options }),
-        { wrapper },
-    )
-    return hook
+    return renderHook(() => useDeletionPolling({ maxAttempts: 3, onSettled, onOutcome, ...options }))
 }
 
 const startPolling = async (hook: ReturnType<typeof setup>, id = 'p1') => {
@@ -78,8 +73,7 @@ describe('useDeletionPolling outcomes', () => {
         expect(onSettled).not.toHaveBeenCalled()
         await advancePolling(DELETION_POLL_INTERVAL_MS - 10)
         expect(getMock).toHaveBeenCalledTimes(2)
-        await advancePolling(10 + 5) // the interval counts from when the previous result landed, a tick or so later
-        await advancePolling(0)
+        await advancePolling(10)
         expect(getMock).toHaveBeenCalledTimes(3)
         expect(onSettled).toHaveBeenCalledExactlyOnceWith({ kind: 'deleted' })
     })
@@ -121,6 +115,13 @@ describe('useDeletionPolling outcomes', () => {
         consoleError.mockRestore()
     })
 
+    it('calls onOutcome and onSettled with the same outcome', async () => {
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        const hook = setup()
+        await startPolling(hook)
+        expect(onOutcome).toHaveBeenCalledExactlyOnceWith({ kind: 'deleted' })
+    })
+
     it('can be started again for the same party after it settled', async () => {
         getMock.mockResolvedValue({ data: { status: 'Active' } })
         const hook = setup()
@@ -131,7 +132,7 @@ describe('useDeletionPolling outcomes', () => {
     })
 })
 
-describe('useDeletionPolling initial delay and cleanup', () => {
+describe('useDeletionPolling initial delay', () => {
     it('waits initialDelayMs before the first check', async () => {
         getMock.mockResolvedValue({ data: { status: 'Deleted' } })
         const hook = setup({ initialDelayMs: 500 })
@@ -140,47 +141,72 @@ describe('useDeletionPolling initial delay and cleanup', () => {
         await advancePolling(499)
         expect(getMock).not.toHaveBeenCalled()
         await advancePolling(1)
-        await advancePolling(0)
         expect(getMock).toHaveBeenCalledTimes(1)
         expect(onSettled).toHaveBeenCalledExactlyOnceWith({ kind: 'deleted' })
     })
+})
 
-    it('does not poll after unmount, mid-poll', async () => {
-        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+describe('useDeletionPolling outlives the page', () => {
+    it('still toasts and calls onOutcome when unmounted mid-poll, but not onSettled', async () => {
+        getMock
+            .mockResolvedValueOnce({ data: { status: 'DeletionPending' } })
+            .mockResolvedValueOnce({ data: { status: 'DeletionPending' } })
+            .mockResolvedValueOnce({ data: { status: 'Deleted' } })
         const hook = setup({ maxAttempts: 10 })
         await startPolling(hook)
-        expect(getMock).toHaveBeenCalledTimes(1)
+        hook.unmount()
+        await advancePolling(5 * DELETION_POLL_INTERVAL_MS)
+        expect(getMock).toHaveBeenCalledTimes(3)
+        expect(showToast).toHaveBeenCalledExactlyOnceWith('Party deleted successfully', 'success')
+        expect(onOutcome).toHaveBeenCalledExactlyOnceWith({ kind: 'deleted' })
+        expect(onSettled).not.toHaveBeenCalled()
+    })
+
+    it('delivers the timeout toast after unmount', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        const hook = setup({ maxAttempts: 3 })
+        await startPolling(hook)
         hook.unmount()
         await advancePolling(10 * DELETION_POLL_INTERVAL_MS)
-        expect(getMock).toHaveBeenCalledTimes(1)
-        expect(showToast).not.toHaveBeenCalled()
-        expect(onSettled).not.toHaveBeenCalled()
+        expect(getMock).toHaveBeenCalledTimes(3)
+        expect(showToast).toHaveBeenCalledExactlyOnceWith('Deletion operation timed out. Please check status manually.', 'info')
+        expect(onOutcome).toHaveBeenCalledExactlyOnceWith({ kind: 'timeout' })
     })
 
-    it('does not check at all when unmounted during the initial delay', async () => {
-        const clear = vi.spyOn(globalThis, 'clearTimeout')
-        const hook = setup({ initialDelayMs: 500 })
+    it('does not poll the same party twice', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        const hook = setup({ maxAttempts: 3 })
         await startPolling(hook)
-        const pending = vi.getTimerCount()
-        clear.mockClear()
-        hook.unmount()
-        expect(clear).toHaveBeenCalled() // the delay timer is cleared, not left to fire
-        expect(vi.getTimerCount()).toBeLessThanOrEqual(pending)
-        await advancePolling(5000)
-        expect(getMock).not.toHaveBeenCalled()
-        expect(onSettled).not.toHaveBeenCalled()
+        await startPolling(hook)
+        const other = setup({ maxAttempts: 3 })
+        await startPolling(other)
+        expect(getMock).toHaveBeenCalledTimes(1)
+        await advancePolling(10 * DELETION_POLL_INTERVAL_MS)
+        expect(getMock).toHaveBeenCalledTimes(3)
+        expect(onOutcome).toHaveBeenCalledTimes(1)
     })
 
-    it('a restart for another party drops the previous party poll', async () => {
+    it('leaves no timers behind once settled', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        const hook = setup({ maxAttempts: 2, initialDelayMs: 100 })
+        await startPolling(hook)
+        await advancePolling(10 * DELETION_POLL_INTERVAL_MS)
+        expect(onOutcome).toHaveBeenCalledTimes(1)
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('a finished poll of one party does not clear the busy flag of another', async () => {
         getMock.mockImplementation(async (url: string) => ({
-            data: { status: url.endsWith('/p1') ? 'DeletionPending' : 'Deleted' },
+            data: { status: url.endsWith('/p1') ? 'Deleted' : 'DeletionPending' },
         }))
         const hook = setup({ maxAttempts: 10 })
-        await startPolling(hook, 'p1')
-        await startPolling(hook, 'p2')
-        expect(onSettled).toHaveBeenCalledExactlyOnceWith({ kind: 'deleted' })
-        getMock.mockClear()
-        await advancePolling(5 * DELETION_POLL_INTERVAL_MS)
-        expect(getMock).not.toHaveBeenCalled()
+        act(() => {
+            hook.result.current.start('p1')
+            hook.result.current.start('p2')
+        })
+        await advancePolling(0)
+        expect(hook.result.current.deletingId).toBe('p2')
+        hook.unmount()
+        await advancePolling(20 * DELETION_POLL_INTERVAL_MS)
     })
 })

@@ -30,25 +30,25 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:25:19Z",
       "recorded_by": "task-worker",
-      "decision": "useDeletionPolling is party-specific (features/parties), owns the outcome toasts, and hands each page an onSettled(outcome) callback for the differing post-action; maxAttempts counts total status checks (list 11, detail 16).",
-      "rationale": "Both pages share every toast text, so the hook shows them once; the post-actions (list invalidates parties except on timeout/error, detail navigates except on active/error) stay in the pages. The docs' generic fetchStatus/isDone signature was rejected: only parties poll and the texts are party-specific. maxAttempts of 11/16 reproduces the old 'attempts > 10/15' limits."
+      "decision": "useDeletionPolling is party-specific (features/parties), owns the outcome toasts, and gives each page two callbacks: onOutcome (always runs) and onSettled (only while the page is still mounted); maxAttempts counts total status checks (list 11, detail 16).",
+      "rationale": "Both pages share every toast text, so the hook shows them once; the post-actions differ (list invalidates parties except on timeout/error and must run even after the user left; detail navigates except on active/error and only makes sense while mounted). The docs' generic fetchStatus/isDone signature was rejected: only parties poll and the texts are party-specific. maxAttempts of 11/16 reproduces the old 'attempts > 10/15' limits."
     },
     {
       "timestamp": "2026-12-22T12:25:19Z",
       "recorded_by": "task-worker",
-      "decision": "The timeout toast now appears right after the last pending check instead of one interval later; polling stops on unmount, so leaving the page mid-poll no longer shows a late toast or invalidates the list.",
-      "rationale": "refetchInterval stops as soon as the final check is pending; the old code waited one more second to notice. The unmount behaviour is requested (no polling after unmount); the list refetches on next mount, so keeping the old orphaned poll was rejected."
+      "decision": "The timeout toast now appears right after the last pending check instead of one interval later. The poll is app-owned, not page-owned: it keeps running after the page unmounts (as on main), so the outcome toast and the list invalidation still happen; only the detail page's navigate is skipped once unmounted.",
+      "rationale": "The old code waited one more second after the last check to notice the limit; the new loop stops at the last pending check. An earlier revision used useQuery/refetchInterval, which died with the page and lost the toast and the parties invalidation (staleTime 60s leaves a stale row up to a minute); rejected as a regression. The poll is now an imperative loop outside React, deduplicated per party id by a module-level set; it uses the app-level toast function and queryClient, which outlive pages. A page restarting the same party while its poll runs is ignored."
     },
     {
       "timestamp": "2026-12-22T12:25:19Z",
       "recorded_by": "task-worker",
-      "decision": "Page tests now wrap in a QueryClientProvider and advance timers through a shared test helper (src/test/advancePolling.ts); smoke gained party-delete-list and party-delete-detail scenarios with mocked DELETE and status sequences.",
-      "rationale": "TanStack Query notifies through 0 ms timers and React flushes per act(), so fake-timer tests need several zero ticks. Assertions were not weakened; new ones were added for unmount, cancel, and post-action differences."
+      "decision": "Page tests wrap in a QueryClientProvider and advance timers through a shared test helper (src/test/advancePolling.ts); smoke gained party-delete-list, party-delete-detail and party-delete-detail-leave scenarios with mocked DELETE and status sequences.",
+      "rationale": "React flushes per act(), so fake-timer tests advance with several zero ticks. Assertions were not weakened; new ones cover unmount mid-poll still toasting/invalidating, no navigate after unmount, no duplicate polls, no leaked timers, cancel, and post-action differences."
     }
   ],
   "git": {

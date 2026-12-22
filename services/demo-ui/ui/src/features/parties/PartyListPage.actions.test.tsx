@@ -236,16 +236,18 @@ describe('PartyListPage deletion polling', () => {
         await cancelConfirm()
     })
 
-    it('stops polling when the page unmounts and never shows a late toast', async () => {
-        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+    it('keeps polling after the page unmounts, then toasts and invalidates the list', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } })
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
         const { unmount } = await startDelete()
         expect(getMock).toHaveBeenCalledTimes(1)
         showToast.mockClear()
+        invalidateQueries.mockClear()
         unmount()
         await advancePolling(20000)
-        expect(getMock).toHaveBeenCalledTimes(1)
-        expect(showToast).not.toHaveBeenCalled()
-        expect(invalidateQueries).not.toHaveBeenCalled()
+        expect(getMock).toHaveBeenCalledTimes(2)
+        expect(showToast).toHaveBeenCalledExactlyOnceWith('Party deleted successfully', 'success')
+        expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: ['parties'] })
     })
 
     it('declining the confirm starts no polling and leaves no timers', async () => {

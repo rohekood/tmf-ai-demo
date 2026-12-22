@@ -50,7 +50,7 @@ export default function PartyListPage() {
     const { showToast } = useNotification();
     const { start: startDeletionPolling, deletingId } = useDeletionPolling({
         maxAttempts: 11,
-        onSettled: (outcome) => {
+        onOutcome: (outcome) => {
             // A timeout or a failed status check leaves the list as it was.
             if (outcome.kind !== 'timeout' && outcome.kind !== 'error') {
                 queryClient.invalidateQueries({ queryKey: ['parties'] });

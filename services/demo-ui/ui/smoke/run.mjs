@@ -280,6 +280,26 @@ const scenarios = [
             await shot('party-delete-detail-done');
         },
     },
+    {
+        // The poll outlives the page: leave the detail page mid-poll, the outcome toast still arrives.
+        name: 'party-delete-detail-leave', path: '/parties/p-1', expect: 'ada@example.com',
+        deletes: ['/api/parties/p-1'],
+        afterDelete: {
+            '/api/parties/p-1': [{ ...party, status: 'DeletionPending' }, { ...party, status: 'DeletionPending' }, { ...party, status: 'Deleted' }],
+            '/api/parties': [[org]],
+        },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Delete', exact: true }).click();
+            await page.getByRole('dialog', { name: 'Delete party' }).getByRole('button', { name: 'Delete', exact: true }).click();
+            await page.getByText('Deletion initiated...').waitFor({ timeout: 5_000 });
+            await page.getByRole('link', { name: 'Parties' }).first().click();
+            await page.getByText('Analytical Engines Ltd').first().waitFor({ timeout: 5_000 });
+            const toast = page.getByText('Party deleted successfully');
+            await toast.waitFor({ timeout: 10_000 });
+            if (!(await toast.isVisible())) problems.push('success toast is not visible after leaving the page');
+            await shot('party-delete-detail-leave-toast');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
 ];
 
