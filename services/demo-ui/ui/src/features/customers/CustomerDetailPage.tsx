@@ -79,6 +79,13 @@ export default function CustomerDetailPage() {
                 backTo={{ to: '/customers', label: 'Back to Customers' }}
                 actions={
                     <>
+                        <Button
+                            variant="secondary"
+                            onClick={() => setShowLogInteraction(true)}
+                        >
+                            <MessageSquarePlus size={18} />
+                            <span>Log Interaction</span>
+                        </Button>
                         <ButtonLink variant="secondary" to={`/customers/${id}/edit`} >
                             <Edit size={18} />
                             <span>Edit</span>
@@ -195,15 +202,7 @@ export default function CustomerDetailPage() {
 
 
                 {/* Interactions */}
-                <DetailSection
-                    title="Interactions"
-                    actions={
-                        <Button variant="secondary" size="sm" onClick={() => setShowLogInteraction(true)}>
-                            <MessageSquarePlus size={16} aria-hidden="true" />
-                            <span>Log Interaction</span>
-                        </Button>
-                    }
-                >
+                <DetailSection title="Interactions">
                     <InteractionsList items={customer.customerInteractions || []} />
                 </DetailSection>
             </div>

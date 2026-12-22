@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "`.empty-text` has one definition, in index.css (the party style: centered, italic, padded); the per-page copies, .count-badge, .badge-secondary, and the .detail-card/.info-card/.detail-section h3 rules were deleted. Customer Log Interaction button moved from the page header into the Interactions section actions.",
       "rationale": "Forms and lists outside DetailSection also use .empty-text, so a global class avoids relying on whichever page stylesheet happened to be loaded. The section header divider line of the party cards was dropped to match the catalog cards."
+    },
+    {
+      "timestamp": "2026-12-22T14:33:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1. Log Interaction is back in the customer PageHeader actions (first, before Edit and Delete), exactly as on main; the Interactions section has no action button, so there is a single entry point. It supersedes the earlier statement that the button moved into the Interactions section. Accepted visual changes versus main, compared in yarn smoke screenshots at 1280 and 390px (main vs this branch): (1) party AND customer cards lost the divider line under the card title (it came from the party stylesheet's global `.detail-card h3` rule, which also applied to the customer page); the catalog/category/specification/offering cards never had it. (2) Count badges on party AND customer cards changed from the accent-filled `.count-badge` (--color-primary, white text) to the neutral StatusBadge (grey); catalog keeps its neutral look. (3) Because the divider and its 0.75rem padding are gone, party and customer cards are about 13-30px shorter and the list content sits closer to the title. (4) Titles are h2 instead of h3 on every detail page, with the same 1rem size; the title colour is the --text token instead of the hardcoded #f8fafc of the party cards. (5) Empty-text and catalog cards are otherwise unchanged. No other visual difference was seen.",
+      "rationale": "The earlier record named only the party divider and was inexact. Restoring the divider and accent badge would bring back the per-page CSS the shared DetailSection replaces and make party/customer differ from the catalog pages again, so the neutral, divider-free look is kept and documented. Rejected: duplicating Log Interaction in the section (two entry points need two sets of tests and add nothing); moving Interactions higher (changes page order)."
     }
   ],
   "git": {
@@ -106,5 +112,5 @@
     ],
     "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), vitest (1311) all pass; coverage gate ui 100%; smoke 2x green; CI+CodeQL green, 0 open code-scanning alerts for the PR merge ref. Existing tests untouched (additions only). Isolated mutations (h2->h3, drop sr-only items, wrong aria-labelledby, isEmpty off, re-added .empty-text in a page css) each caught by tests. Compared party/customer/catalog/category/spec/offering at 1280 and 390 with main: no layout break; Log Interaction now sits in the Interactions section (last card, bottom of page at 390px). Non-blocking findings in ui-component-detail-section-followups. | pr-decision override: gates re-run green (lint, lint:classes, tsc, build, storybook, 103 stories, 1311 vitest, coverage 100%, smoke), but the Log Interaction relocation is a primary-action regression and the decision record is inexact about the visual changes; both were filed only as non-blocking follow-ups. Fix both in this PR (then the matching followups items can be dropped)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

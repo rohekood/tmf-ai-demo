@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Log Interaction moved from the customer page header to the Interactions card, the last card of the page (bottom of a long scroll at 390px). Reconsider keeping a header shortcut, or ordering Interactions higher, so the primary action is not hidden below 8 cards.",
-      "done": false
-    },
-    {
-      "step": "Count badges lost the accent colour on the customer page (now neutral) and customer cards also lost their header divider; the recorded decision only mentions the party cards. Confirm the intended look and correct the decision text.",
-      "done": false
-    },
-    {
       "step": "Offering Categories section shows the visible count label 'Items' ('1 Items'); use singular/plural or the default sr-only count. Pre-existing text, now more visible beside the title.",
       "done": false
     },
