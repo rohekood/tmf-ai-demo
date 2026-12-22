@@ -764,8 +764,10 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 }
 
 // loadIndividual reads the individual of a party whose base row exists. A missing individual row
-// is an inconsistency redelivery cannot fix (rabbitmq.Permanent, so it dead-letters at once); any
-// other error is a database failure that is returned unmarked so a retry can succeed.
+// is an inconsistency redelivery cannot fix, so the error is marked rabbitmq.Permanent; any other
+// error is a database failure returned unmarked. The marker is only a classification: this
+// service's listener does not consult rabbitmq.IsPermanent, so both kinds are handled the same
+// way (a failed command is nacked without requeue, a failed request is answered with an error).
 func (h *Handlers) loadIndividual(ctx context.Context, id string) (*domain.Individual, error) {
 	ind, err := h.repo.GetIndividual(ctx, id)
 	if err != nil {
