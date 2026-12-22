@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-013-outbox-skip-locked review",
   "description": "Non-blocking findings from the review of PR #462 (task gap-013-outbox-skip-locked, https://github.com/rohekood/tmf-ai-demo/pull/462).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv, docs/analysis",
   "depends_on": [
@@ -60,16 +60,15 @@
     "pushed_at": "2026-12-22T16:08:49Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T16:16:17Z",
+    "reviewed_at": "2026-12-22T16:41:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/481",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "severity": "blocking",
-        "summary": "Retried (attempts>0) and migration-replayed FAILED saga commands are published without checking the saga state, so a stale cmd.inventory.resource.reserve / payment authorize / order create can reach providers after the saga is TIMED_OUT/compensated; late successes are not compensated (gap-005 open) so the effect leaks. Not reachable on main (FAILED was terminal). Fix: skip/mark DEAD a retried or replayed saga command whose saga is no longer in the issuing step, with tests; document stale BFF status-event ordering in pocv ARCHITECTURE.md s.5.2; fix flaky TestOutboxWorker_StartReportsDeadPeriodically (poll with deadline). Fold in gap-013-outbox-skip-locked-followups-followups and remove it. See PR comment. [addressed in rework round 1]"
+        "severity": "non-blocking",
+        "summary": "Unit tests only prove the guard mapping for reserve/INVENTORY as a published case; mutating authorize->INVENTORY or order.create->PAYMENT survives the pocv worker tests (caught only by e2e TestE2ESuite Test1). Tracked in gap-013-outbox-skip-locked-followups-followups."
       }
     ],
-    "notes": "Head 0f594167, mergeStateStatus CLEAN. gofmt/vet/golangci-lint clean in all 9 modules; scripts/coverage-gate.sh go fully run: 100% in every module; check-modules-standalone ok; e2e TestE2ESuite ok; pocv worker and migrate tests pass. CodeQL and all checks green, 0 open code-scanning alerts for refs/pull/481/merge. Mutations (each restored): dropping the ctx check in the batch loop, dropping the ctx check in publishEvent, '>=' to '>' for DEAD, reportDead 'n > 0' to 'n >= 0', breaking the due filter: all fail tests. Shutdown: a cancelled publish is not saved; a publish whose confirm wait was cancelled may have reached the broker and is republished (at-least-once), same as every worker; saga handlers are required idempotent (docs/design/04 s.5, tests for redelivery/late replies) and the design needs no per-saga outbox ordering (steps are reply-driven), so not blocking. Claim query keeps FOR UPDATE SKIP LOCKED in the tx; ordering vs main not regressed (main never retried a FAILED row; later rows already overtook it). Migration 000010: ADD COLUMN with constant default is metadata-only, partial index covers only the small FAILED set so non-CONCURRENTLY is fine; down is reversible and tested on populated rows. Docs verified against code (line refs, semantics of the other five workers, DEAD replay SQL is correct). Non-blocking findings in gap-013-outbox-skip-locked-followups-followups. No UI surface, smoke not applicable. || pr-decision override: the 'not blocking' stale-command replay in the followups task is blocking; backoff (up to ~10 min) exceeds the 5m saga timeout and the release compensation (newer, fewer attempts) can overtake the older reserve; gap-005 is open so nothing compensates the late success. Full gates not re-run since the verdict is more_work."
-  },
-  "stage": "in_review"
+    "notes": "Head 63c32f76, mergeStateStatus CLEAN, all checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/481/merge. gofmt/vet/golangci-lint clean in all modules; scripts/coverage-gate.sh go fully run: 100% everywhere; check-modules-standalone ok; e2e TestE2ESuite 7/7 pass (saga happy path and payment-declined complete with the guard active). Guard mapping verified against saga_lifecycle.go: the step advances and the outbox row is written in the same tx (create: IN_PROGRESS/INVENTORY; payment authorized: step PAYMENT; order create: step ORDER_CREATION), so a legitimately outstanding command always matches; awaitingStep uses the same IsPending()+step predicate. The only compensation command is cmd.inventory.resource.release (payment declined, timeout, compensation retry), never guarded; no payment void/order cancel exists. Timeout monitor writes TIMED_OUT and the release row in one tx (repo.Update under GetForUpdate), so the guard sees committed consistent state; unlocked read race is one publish wide, acceptable. Unknown saga publish: no code path deletes saga_instances (saga_id FK/uuid), so only manual deletion; acceptable. Mutations: authorize->INVENTORY survived unit tests (non-blocking follow-up); order.create->PAYMENT failed e2e Test1 (hangs to timeout), so the mapping is proven end to end. DEAD-log test polls under a deadline. Migration 000010 up/down tested on populated rows incl. SKIPPED_STALE. Docs s.5.2 match code; DEAD replay recipe safe because the guard applies. No UI surface; smoke not applicable."
+  }
 }
