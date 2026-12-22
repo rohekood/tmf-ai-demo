@@ -3,7 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
@@ -24,7 +24,7 @@ func NewRabbitMQHandler(uc ports.SagaUseCase, pub rabbitmq.Publisher) *RabbitMQH
 // Dispatcher
 func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) error {
 	routingKey, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string)
-	// log.Printf("POCV: Dispatching event: %s", routingKey)
+	// slog.Debug("POCV: dispatching event", "routing_key", routingKey)
 
 	switch routingKey {
 	case rabbitmq.CmdOrderCheckoutSubmit:
@@ -48,24 +48,24 @@ func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) e
 func (h *RabbitMQHandler) HandleSubmitOrder(ctx context.Context, payload []byte) error {
 	var cmd domain.SubmitOrderCommand
 	if err := json.Unmarshal(payload, &cmd); err != nil {
-		log.Printf("POCV: Error unmarshaling order command: %v", err)
+		slog.Error("POCV: error unmarshaling order command", "error", err)
 		return nil // Don't retry malformed
 	}
 
 	if cmd.SagaID != "" {
 		if _, err := uuid.Parse(cmd.SagaID); err != nil {
-			log.Printf("POCV: Dropping order command with malformed sagaId %q: %v", cmd.SagaID, err)
+			slog.Warn("POCV: dropping order command with malformed sagaId", "saga_id", cmd.SagaID, "error", err)
 			return nil // Don't retry malformed
 		}
 	}
 
 	// Start Saga
 	if err := h.useCase.StartSaga(ctx, cmd.CartID, cmd.SagaID); err != nil {
-		log.Printf("POCV: Error starting saga: %v", err)
+		slog.Error("POCV: error starting saga", "error", err)
 		return err // Retry
 	}
 
-	log.Printf("POCV: Saga Started for Cart: %s", cmd.CartID)
+	slog.Info("POCV: saga started", "cart_id", cmd.CartID)
 	return nil
 }
 
@@ -75,16 +75,16 @@ func (h *RabbitMQHandler) HandleInventoryReserved(ctx context.Context, payload [
 	}
 	var evt InventoryReservedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
-		log.Printf("POCV: Error unmarshaling inventory event: %v", err)
+		slog.Error("POCV: error unmarshaling inventory event", "error", err)
 		return nil
 	}
 
 	if err := h.useCase.HandleInventoryReserved(ctx, evt.OrderID); err != nil {
-		log.Printf("POCV: Error processing inventory reserved: %v", err)
+		slog.Error("POCV: error processing inventory reserved", "error", err)
 		return err
 	}
 
-	log.Printf("POCV: Inventory Processed for Saga: %s", evt.OrderID)
+	slog.Info("POCV: inventory processed", "saga_id", evt.OrderID)
 	return nil
 }
 
@@ -158,11 +158,11 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 		return nil
 	}
 	if evt.SagaID == "" {
-		log.Printf("POCV: Dropping order created event without a sagaId")
+		slog.Warn("POCV: dropping order created event without a sagaId")
 		return nil // Don't retry malformed
 	}
 	if _, err := uuid.Parse(evt.OrderID); err != nil {
-		log.Printf("POCV: Dropping order created event for saga %s with malformed orderId %q: %v", evt.SagaID, evt.OrderID, err)
+		slog.Warn("POCV: dropping order created event with malformed orderId", "saga_id", evt.SagaID, "order_id", evt.OrderID, "error", err)
 		return nil // Don't retry malformed
 	}
 

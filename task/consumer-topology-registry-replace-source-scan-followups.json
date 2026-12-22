@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from consumer-topology-registry-replace-source-scan review",
+  "description": "Non-blocking findings from the review of PR #458 (https://github.com/rohekood/tmf-ai-demo/pull/458) for task consumer-topology-registry-replace-source-scan.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "consumer-topology-registry-replace-source-scan"
+  ],
+  "checklist": [
+    {
+      "step": "Make TestEveryServiceConsumerGoesThroughARecordedSeam also assert that each recordedSeams entry has a topology_test.go in its package that calls topologytest.AssertConsumes, so a missing or gitignored topology test (as happened with qualification in PR #458) fails the guard",
+      "done": false
+    }
+  ]
+}

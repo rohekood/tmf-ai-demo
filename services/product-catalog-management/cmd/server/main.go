@@ -191,40 +191,40 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	// die with it: the shared consumer's delivery loop ends silently and never resubscribes.
 	// The supervisor builds them on the first connection and rebuilds them on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		// Literal queue names at each newConsumerFunc call: pkg/rabbitmq's
-		// TestDefinitionsMatchConsumerTopology scans for them.
 		var consumers []rabbitmq.Consumer
 		stop := func() {
 			for _, c := range consumers {
 				_ = c.Close()
 			}
 		}
-
-		cmdConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_commands")
-		if err != nil {
-			stop()
-			return nil, fmt.Errorf("failed to create command consumer: %w", err)
+		consume := func(queue, what string, opts ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+			c, err := newConsumerFunc(conn, "catalog_events", queue, opts...)
+			if err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to create %s consumer: %w", what, err)
+			}
+			consumers = append(consumers, c)
+			return c, nil
 		}
-		consumers = append(consumers, cmdConsumer)
 
-		queryConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_queries")
+		cmdConsumer, err := consume("catalog_commands", "command")
 		if err != nil {
-			stop()
-			return nil, fmt.Errorf("failed to create query consumer: %w", err)
+			return nil, err
 		}
-		consumers = append(consumers, queryConsumer)
+		queryConsumer, err := consume("catalog_queries", "query")
+		if err != nil {
+			return nil, err
+		}
 
 		if err := rabbitHandler.BindHandlers(cmdConsumer, queryConsumer); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to bind CRUD handlers: %w", err)
 		}
 
-		rpcConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
+		rpcConsumer, err := consume("catalog_rpc_queue", "RPC", rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
-			stop()
-			return nil, fmt.Errorf("failed to create RPC consumer: %w", err)
+			return nil, err
 		}
-		consumers = append(consumers, rpcConsumer)
 
 		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
 			stop()

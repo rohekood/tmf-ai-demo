@@ -1,0 +1,158 @@
+package topologytest
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeTB collects failures instead of failing the real test.
+type fakeTB struct {
+	errors []string
+	fatal  bool
+}
+
+func (f *fakeTB) Helper() {}
+func (f *fakeTB) Errorf(format string, args ...any) {
+	f.errors = append(f.errors, fmt.Sprintf(format, args...))
+}
+func (f *fakeTB) Fatalf(format string, args ...any) {
+	f.fatal = true
+	f.errors = append(f.errors, fmt.Sprintf(format, args...))
+}
+
+func (f *fakeTB) joined() string { return strings.Join(f.errors, "\n") }
+
+const goodDefs = `{
+ "exchanges": [{"name":"q.a.dlx","type":"fanout","durable":true}],
+ "queues": [
+  {"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},
+  {"name":"q.a.dlq","durable":true,"arguments":{}}
+ ],
+ "bindings": [
+  {"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"},
+  {"source":"ex","destination":"q.a","destination_type":"queue"},
+  {"source":"ex","destination":"x","destination_type":"exchange"}
+ ]
+}`
+
+func writeDefs(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "definitions.json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestRecorder_RecordsDistinctSortedQueues(t *testing.T) {
+	var r Recorder
+	c, err := r.NewConsumerWithConnection(nil, "ex", "q.b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Subscribe("#", nil); err != nil || c.Close() != nil {
+		t.Fatal("the recorded consumer must be a no-op")
+	}
+	r.Record("q.a")
+	r.Record("q.b") // a supervisor rebuild records the same queue again
+	if got := strings.Join(r.Queues(), ","); got != "q.a,q.b" {
+		t.Errorf("Queues = %s", got)
+	}
+}
+
+func TestRecorder_Await(t *testing.T) {
+	var r Recorder
+	if r.Await(1, 20*time.Millisecond) {
+		t.Error("Await must time out with nothing recorded")
+	}
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		r.Record("q.a")
+	}()
+	if !r.Await(1, 5*time.Second) {
+		t.Error("Await must see the queue recorded later")
+	}
+}
+
+func TestAssertConsumesAt(t *testing.T) {
+	path := writeDefs(t, goodDefs)
+	var r Recorder
+	r.Record("q.a")
+
+	ok := &fakeTB{}
+	assertConsumesAt(ok, path, &r, []string{"q.a", "q.a"})
+	if len(ok.errors) != 0 {
+		t.Errorf("matching consumption failed: %s", ok.joined())
+	}
+
+	extra := &fakeTB{}
+	r.Record("q.new")
+	assertConsumesAt(extra, path, &r, []string{"q.a"})
+	if !strings.Contains(extra.joined(), "consumed queues = [q.a q.new], want [q.a]") || !strings.Contains(extra.joined(), `"q.new" is consumed via NewConsumer but missing`) {
+		t.Errorf("an unregistered consumer must fail twice (expectation and definitions): %s", extra.joined())
+	}
+
+	dropped := &fakeTB{}
+	var one Recorder
+	one.Record("q.a")
+	assertConsumesAt(dropped, path, &one, []string{"q.a", "q.gone"})
+	if !strings.Contains(dropped.joined(), "want [q.a q.gone]") {
+		t.Errorf("a consumer that was dropped must fail: %s", dropped.joined())
+	}
+}
+
+func TestAssertDefinitionsAt_Violations(t *testing.T) {
+	cases := []struct {
+		name, defs, want string
+	}{
+		{"missing queue", `{}`, `"q.a" is consumed via NewConsumer but missing`},
+		{"not durable", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":false,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be durable"},
+		{"dlq not durable", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":false}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be durable"},
+		{"wrong dlx", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"tmf.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "x-dead-letter-exchange = tmf.dlx"},
+		{"extra args", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx","x-max-length":5}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "unexpected extra arguments"},
+		{"dlx not fanout", `{"exchanges":[{"name":"q.a.dlx","type":"topic","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be a durable fanout"},
+		{"dlx not durable", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":false}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be a durable fanout"},
+		{"missing dlq", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}}]}`, `dead-letter queue "q.a.dlq" missing`},
+		{"missing binding", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}]}`, `binding "q.a.dlx" -> "q.a.dlq" missing`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tb := &fakeTB{}
+			assertDefinitionsAt(tb, writeDefs(t, tc.defs), []string{"q.a"})
+			if !strings.Contains(tb.joined(), tc.want) {
+				t.Errorf("errors %q do not contain %q", tb.joined(), tc.want)
+			}
+		})
+	}
+}
+
+func TestAssertDefinitionsAt_UnreadableDefinitionsAreFatal(t *testing.T) {
+	missing := &fakeTB{}
+	assertDefinitionsAt(missing, filepath.Join(t.TempDir(), "nope.json"), []string{"q.a"})
+	if !missing.fatal {
+		t.Error("a missing definitions file must be fatal")
+	}
+	bad := &fakeTB{}
+	assertDefinitionsAt(bad, writeDefs(t, "{"), []string{"q.a"})
+	if !bad.fatal || !strings.Contains(bad.joined(), "parse") {
+		t.Errorf("malformed definitions must be fatal: %s", bad.joined())
+	}
+}
+
+// The exported entry points read the repository's real definitions.json.
+func TestAssertDefinitions_RealFile(t *testing.T) {
+	AssertDefinitions(t, "q.bff.events", "q.mock.billing")
+	var r Recorder
+	r.Record("q.pocv.rpc")
+	AssertConsumes(t, &r, "q.pocv.rpc")
+
+	bad := &fakeTB{}
+	AssertDefinitions(bad, "q.not.defined")
+	if len(bad.errors) == 0 {
+		t.Error("an undefined queue must fail against the real definitions")
+	}
+}

@@ -3,7 +3,6 @@ package worker
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"log/slog"
 	"time"
 
@@ -89,7 +88,7 @@ func NewOutboxWorker(db *gorm.DB, rabbitPublisher *publisher.RabbitMQPublisher) 
 }
 
 func (w *OutboxWorker) Start(ctx context.Context) {
-	log.Println("Starting Outbox Worker...")
+	slog.Info("starting outbox worker")
 	ticker := time.NewTicker(w.pollInterval)
 	defer ticker.Stop()
 	deadTicker := time.NewTicker(w.deadReportInterval)
@@ -99,7 +98,7 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			log.Println("Stopping Outbox Worker...")
+			slog.Info("stopping outbox worker")
 			return
 		case <-ticker.C:
 			w.processBatch(ctx)
@@ -117,7 +116,7 @@ func (w *OutboxWorker) reportDead(ctx context.Context) {
 	err := w.db.WithContext(ctx).Model(&repository.OutboxEventModel{}).
 		Where("status = ?", repository.StatusDead).Count(&n).Error
 	if err != nil {
-		log.Printf("Error counting DEAD outbox events: %v", err)
+		slog.Error("error counting DEAD outbox events", "error", err)
 		return
 	}
 	if n > 0 {
@@ -136,12 +135,12 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 	defer cancel()
 	tx := w.db.WithContext(txCtx).Begin()
 	if tx.Error != nil {
-		log.Printf("Error processing outbox batch: %v", tx.Error)
+		slog.Error("error processing outbox batch", "error", tx.Error)
 		return
 	}
 	defer func() {
 		if err := tx.Commit().Error; err != nil {
-			log.Printf("Error committing outbox batch: %v", err)
+			slog.Error("error committing outbox batch", "error", err)
 		}
 	}()
 
@@ -154,7 +153,7 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 		Limit(w.batchSize).
 		Find(&events).Error
 	if err != nil {
-		log.Printf("Error processing outbox batch: %v", err)
+		slog.Error("error processing outbox batch", "error", err)
 		return
 	}
 
@@ -183,7 +182,7 @@ func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *rep
 				publishCtx = context.WithValue(publishCtx, domain.AuthContextKey, auth)
 			}
 		} else {
-			log.Printf("Failed to unmarshal headers for event %s: %v", event.ID, err)
+			slog.Warn("failed to unmarshal outbox event headers", "event_id", event.ID, "error", err)
 		}
 	}
 
@@ -193,13 +192,13 @@ func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *rep
 	if err != nil {
 		if ctx.Err() != nil {
 			// The publish was cut short by shutdown, not rejected: don't burn an attempt.
-			log.Printf("Publish of outbox event %s interrupted by shutdown: %v", event.ID, err)
+			slog.Warn("publish of outbox event interrupted by shutdown", "event_id", event.ID, "error", err)
 			return false
 		}
-		log.Printf("Failed to publish outbox event %s: %v", event.ID, err)
+		slog.Error("failed to publish outbox event", "event_id", event.ID, "error", err)
 		event.Attempts++
 		if event.Attempts >= w.maxAttempts {
-			log.Printf("Outbox event %s is dead after %d attempts", event.ID, event.Attempts)
+			slog.Error("outbox event is dead", "event_id", event.ID, "attempts", event.Attempts)
 			event.Status = repository.StatusDead
 			event.NextAttemptAt = nil
 		} else {
@@ -216,7 +215,7 @@ func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *rep
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
 	if err := tx.WithContext(saveCtx).Save(event).Error; err != nil {
-		log.Printf("Failed to update status for outbox event %s: %v", event.ID, err)
+		slog.Error("failed to update status for outbox event", "event_id", event.ID, "error", err)
 		return false
 	}
 	return true

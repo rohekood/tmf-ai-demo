@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log"
-	"os"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -43,8 +42,9 @@ func (l *lockedBuffer) String() string {
 func captureLog(t *testing.T) *lockedBuffer {
 	t.Helper()
 	buf := &lockedBuffer{}
-	log.SetOutput(buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	return buf
 }
 
@@ -75,7 +75,7 @@ func TestOutboxWorker_ProcessBatch_FetchErrorIsLoggedAndNothingPublished(t *test
 
 	w.ProcessBatch(ctx)
 
-	assert.Contains(t, logs.String(), "Error processing outbox batch")
+	assert.Contains(t, logs.String(), "error processing outbox batch")
 	assert.Contains(t, logs.String(), context.Canceled.Error())
 	mockPub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
@@ -123,8 +123,8 @@ func TestOutboxWorker_ProcessBatch_StatusUpdateFailureIsLogged(t *testing.T) {
 
 	w.ProcessBatch(context.Background())
 
-	assert.Contains(t, logs.String(), "Failed to update status for outbox event")
-	assert.Contains(t, logs.String(), "Error committing outbox batch")
+	assert.Contains(t, logs.String(), "failed to update status for outbox event")
+	assert.Contains(t, logs.String(), "error committing outbox batch")
 	var stored repository.OutboxEventModel
 	require.NoError(t, sharedDB.First(&stored, "id = ?", event.ID).Error)
 	assert.Equal(t, repository.StatusPending, stored.Status, "status must stay pending so the event is retried")
@@ -265,7 +265,8 @@ func TestOutboxWorker_ProcessBatch_EventBecomesDeadAfterMaxAttempts(t *testing.T
 	assert.Equal(t, repository.StatusDead, dead.Status)
 	assert.Equal(t, 3, dead.Attempts)
 	assert.Nil(t, dead.NextAttemptAt)
-	assert.Contains(t, logs.String(), "is dead after 3 attempts")
+	assert.Contains(t, logs.String(), `msg="outbox event is dead"`)
+	assert.Contains(t, logs.String(), "attempts=3")
 
 	w.ProcessBatch(context.Background())
 	mockPub.AssertNumberOfCalls(t, "Publish", 3)
@@ -334,6 +335,6 @@ func TestOutboxWorker_ProcessBatch_BeginErrorIsLogged(t *testing.T) {
 
 	w.ProcessBatch(context.Background())
 
-	assert.Contains(t, logs.String(), "Error processing outbox batch")
+	assert.Contains(t, logs.String(), "error processing outbox batch")
 	mockPub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
