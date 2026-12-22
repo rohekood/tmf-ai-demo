@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:56:57Z",
@@ -27,5 +27,11 @@
       "decision": "Do not make shuffle permanent in vitest.config; add a `test:shuffle` yarn script instead.",
       "rationale": "Full suite passed under seeds 11, 222, 3333, 44444, 555555 (153 files, 1428 tests each) plus router.test.tsx alone under 3 seeds, so no other order dependence was found. But file-level shuffle only reorders within a file and a permanent random order makes CI failures non-reproducible unless the seed is surfaced; vitest already prints 'Running tests with seed ...' so test:shuffle logs it and a failure is replayable with --sequence.seed. Rejected enabling by default: risk of intermittent CI red for little extra signal; can be revisited."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups-followups",
+    "pr_number": 511,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/511",
+    "pushed_at": "2026-12-22T23:01:34Z"
+  }
 }
