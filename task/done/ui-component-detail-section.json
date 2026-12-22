@@ -106,5 +106,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 2 re-review. Re-ran main (e3c31ef6) vs head f2eae757 for party, customer, catalog, category, specification, offering, with/without data, at 1280 and 390px: every figure in the 14:48:27Z decision matches (party 251->238, 168->160, 155->147; customer 222->209, 171->163, 154->141; empty catalog cards 103->147 at 1280, 127->171 at 390; catalog/offering with-data heights identical). Divider, badge, empty-text and h2/colour changes are all recorded. Code diff since 4c84f551 is only the main merge (Go) plus task JSON. Gates pass: lint, lint:classes, tsc -b, build, vitest 1312, coverage-gate ui 100%, yarn smoke, gh pr checks green, 0 open code-scanning alerts. Known gap, tracked in followups: demo-ui-ci.yml has no pull_request trigger."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:01:43Z",
+    "verdict": "merge",
+    "notes": "Head d8e1b6f8, CLEAN, checks and CodeQL pass, 0 open code-scanning alerts. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), full vitest (1312), coverage-gate ui 100%, yarn smoke. customer-detail.png and -narrow.png show Log Interaction first in the PageHeader actions before Edit and Delete. Mutation: moving the button into the Interactions section fails the new header test; restored. Decision 14:48:27Z checked against reviewer measurements of main vs head: party 251->238, customer 222->209, empty spec Characteristics 103->147 (1280) and 127->171 (390), offering Pricing 103->147; all match. Diff skimmed in full."
   }
 }
