@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-020-runtime-config-and-ws-proxy review",
   "description": "Non-blocking findings from the review of PR #371 (https://github.com/rohekood/tmf-ai-demo/pull/371), parent task ui-020-runtime-config-and-ws-proxy.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:14:58Z",
@@ -33,16 +32,10 @@
     "pushed_at": "2026-12-22T02:15:09Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T02:17:30Z",
+    "reviewed_at": "2026-12-22T02:18:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/425",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Wrong PR attribution: the WS Origin enforcement (NewWSUpgrader/CheckOrigin, WS_ALLOWED_ORIGINS, /ws/events auth) came from #330 (a9490d5, gap-011-ws-events-auth-origin) with refinements in #352 (33954cd). #417 (e46e1cc) only filtered order refetch by sagaId and narrowed q.bff.events bindings and never touched ws_auth.go. Replace '#417' with '#330 (and #352)' at CURRENT_STATE.md lines 78 (F6), 374 (open items) and 485 (CORS/WebSocket).",
-        "file": "docs/analysis/CURRENT_STATE.md",
-        "line": 78
-      }
-    ],
-    "notes": "Round 2. All content claims verified against nginx.conf, runtime.ts (strips trailing / and /api, empty = page origin), 40-generate-config.sh, docker-compose.yml (API_URL empty, BFF_HOST bff, lines 65-67), ws_auth.go/config.go/main.go:162 (NewWSUpgrader, WSAllowedOrigins). UI_ANALYSIS F1/F12/table/question 1 and ARCHITECTURE $http_host are accurate and the documents no longer contradict each other; the unverified compose handshake is stated. Only the #417 credit is wrong. Board validator passes. Non-blocking: ws_auth.go comment still says $host (tracked in followups-followups)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Round-2 finding fixed: afe466e replaces #417 with '#330 (and #352)' at CURRENT_STATE.md F6, open items and CORS/WebSocket; git log for ws_auth.go shows exactly a9490d5 (#330) and 33954cd (#352). Diff since round 2 is only those three lines plus the stage. Docs-only, no smoke surface. Non-blocking ws_auth.go $host comment is tracked in the followups-followups task."
   }
 }
