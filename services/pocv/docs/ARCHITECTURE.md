@@ -72,7 +72,7 @@ stateDiagram-v2
 internal/
 ├── core/
 │   ├── domain/             # Entities
-│   │   ├── saga.go         # SagaInstance Struct & State Constants
+│   │   ├── saga.go         # SagaInstance Struct & State Constants (no gorm tags: persistence models are the DAOs in adapter/repository/dao.go; purity_test.go guards the imports)
 │   │   └── steps.go        # Logic for each step (Payload generation)
 │   └── ports/              # Interfaces
 │       ├── repository.go   # SagaRepository
