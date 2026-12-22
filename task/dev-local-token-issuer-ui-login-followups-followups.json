@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:19:22Z",
@@ -25,5 +25,11 @@
       "decision": "Chose option (a): commit a refreshed go.work.sum (391 -> 970 lines). Explicit one-off exception to the 'never commit go.work.sum' rule.",
       "rationale": "Cause: the committed go.work.sum was last touched in #206 and is stale; modules have since gained dependencies, so go test/vet/lint in workspace mode append ~578 go.mod/go.sum hashes (the first test run added 578, a full vet+lint+test run reached 970 lines). Stability evidence: after committing the 970-line result, a second full run (vet, golangci-lint, build, test in all 9 modules, BFF go test -race, check-modules-standalone.sh) left go.work.sum byte-identical (same md5) and git status clean. Rejected (b), a doc/script warning: it leaves every run dirty and relies on people remembering."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-ui-login-followups-followups",
+    "pr_number": 438,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/438",
+    "pushed_at": "2026-12-22T04:19:30Z"
+  }
 }
