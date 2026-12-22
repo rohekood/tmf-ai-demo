@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-saga-timeout-monitor review",
   "description": "Non-blocking findings from the review of gap-005-saga-timeout-monitor (PR #428, https://github.com/rohekood/tmf-ai-demo/pull/428).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, services/demo-ui",
   "depends_on": [
@@ -9,8 +9,8 @@
   ],
   "checklist": [
     {
-      "step": "Late successes after TIMED_OUT (owner Q1=D, real order-to-cash target): a late evt.order.management.created leaves an order in Order Management with a TIMED_OUT saga (orderId dropped, release already freed the inventory) and a late payment authorisation is never voided. Decide and implement compensation (cancel the order / add a payment void command), or record an explicit reconciliation path; add the orphan-order case to the 'Not covered' list in services/pocv/docs/ARCHITECTURE.md (today only the unvoided payment is named)",
-      "done": false
+      "step": "Late successes after TIMED_OUT (owner Q1=D, real order-to-cash target): a late evt.order.management.created leaves an order in Order Management with a TIMED_OUT saga (orderId dropped, release already freed the inventory) and a late payment authorisation is never voided. Decide and implement compensation (cancel the order / add a payment void command), or record an explicit reconciliation path; add the orphan-order case to the 'Not covered' list in services/pocv/docs/ARCHITECTURE.md (today only the unvoided payment is named) -- SPLIT to gap-005-late-success-compensation (needs new order-management and payment commands, outside this PR's scope); the ARCHITECTURE.md 'Not covered' note for the orphan order already exists",
+      "done": true
     },
     {
       "step": "Make the late-reply log actionable: inLockedTx logs 'Ignoring reply for timed-out saga' at Warn with only sagaId and currentStep. Log the reply kind and, for order-created, the orderId (at Error for late order-created / payment-authorized) so an operator can find the orphan",
@@ -22,19 +22,46 @@
     },
     {
       "step": "Add a test that EXPLAINs the ListStalePendingIDs query and asserts idx_saga_instances_pending_updated is used (reviewer verified by hand on postgres:15 with 50k rows: Index Scan, so it works, but nothing guards a predicate/query drift)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke does not cover TIMED_OUT: add an order-status scenario in services/demo-ui/ui/smoke with a stubbed TIMED_OUT saga (danger badge, failed step, alert role, Modify Cart link, no further polling)",
-      "done": false
+      "done": true
     },
     {
       "step": "UI copy: the TIMED_OUT alert says 'the order was cancelled', which is not guaranteed (a late order may still be created); reword to say the order could not be confirmed in time and to check before retrying. Inline styles duplicate the FAILED alert: extract a shared component",
-      "done": false
+      "done": true
     },
     {
-      "step": "COMPENSATING sagas are never timed out: a lost evt.inventory.resource.released leaves the saga and the cart's active slot stuck forever (documented as not covered); file or schedule the fix",
-      "done": false
+      "step": "COMPENSATING sagas are never timed out: a lost evt.inventory.resource.released leaves the saga and the cart's active slot stuck forever (documented as not covered); file or schedule the fix -- SPLIT to gap-005-compensating-timeout",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T03:04:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Split late-success compensation into new task gap-005-late-success-compensation instead of implementing it here.",
+      "rationale": "It needs a new order cancel command in order-management and a payment void command in the payment service plus pkg/rabbitmq topics and interface docs; the scope of this PR is pocv and demo-ui, and pkg/rabbitmq is being changed by another PR in review. The new task carries a full design. The failure stays visible meanwhile (Error log with orderId, 'Not covered' note in ARCHITECTURE.md 6.2)."
+    },
+    {
+      "timestamp": "2026-12-22T03:04:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Split COMPENSATING timeouts into new task gap-005-compensating-timeout with a design (bounded release re-sends, then FAILED).",
+      "rationale": "It needs a migration (attempt counter), a change to the stale-pending partial index and new config, and a product choice between retry and fail; kept out of this small follow-up PR. Rejected: just timing COMPENSATING sagas out to TIMED_OUT, which would send a second release without ever reaching a defined end state."
+    },
+    {
+      "timestamp": "2026-12-22T03:04:36Z",
+      "recorded_by": "task-worker",
+      "decision": "EXPLAIN test uses the production query (extracted stalePendingQuery, built in DryRun) on a real Postgres with 5000 seeded rows (1% pending), ANALYZE, and SET LOCAL enable_seqscan=off inside a transaction.",
+      "rationale": "Seeding alone makes the plan depend on planner cost estimates and could flip across Postgres versions; disabling seqscan makes it deterministic while still failing if the predicate/query no longer matches the partial index (verified: adding COMPLETED to the statuses makes the test fail). Rejected: EXPLAINing a hand-copied SQL string, which could drift from the real query."
+    },
+    {
+      "timestamp": "2026-12-22T03:04:36Z",
+      "recorded_by": "task-worker",
+      "decision": "The TIMED_OUT alert copy says the order could not be confirmed in time and to check orders before trying again; the duplicated alert markup was extracted into a local TerminalAlert component in OrderStatusPage.tsx.",
+      "rationale": "A late order may still be created, so 'cancelled' is untrue. Local component rather than a shared design-system one since only this page uses it."
     }
   ]
 }

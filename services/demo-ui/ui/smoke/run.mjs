@@ -54,6 +54,7 @@ const apiRoutes = {
     '/api/parties/p-2': org,
     '/api/catalogs': catalogs,
     '/api/orders/saga/saga-1': saga,
+    '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
 
 // ---- Scenarios -------------------------------------------------------------
@@ -63,6 +64,25 @@ const scenarios = [
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
     { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com' },
     { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1' },
+    {
+        name: 'order-status-timed-out', path: '/order/status/saga-timed-out', expect: 'Order timed out',
+        // TIMED_OUT is terminal: danger badge, failed step, alert, a way back to the cart, no polling.
+        async check(page, problems, requests) {
+            const badge = await page.getByText('TIMED_OUT', { exact: true }).getAttribute('class');
+            if (!badge?.includes('badge-danger')) problems.push(`TIMED_OUT badge is not danger: ${badge}`);
+            if (await page.getByTestId('step-payment').getAttribute('data-status') !== 'failed') problems.push('payment step is not failed');
+            const alert = page.getByRole('alert');
+            const text = (await alert.textContent()) ?? '';
+            if (!/could not confirm your order in time/i.test(text)) problems.push(`alert copy unexpected: ${text}`);
+            if (/cancel/i.test(text)) problems.push(`alert must not say cancelled: ${text}`);
+            if (await alert.getByRole('link', { name: 'Modify Cart' }).getAttribute('href') !== '/order/cart') problems.push('Modify Cart link missing');
+            // polling interval is 3s for pending sagas: wait past it and expect no further status request
+            const polls = () => requests.filter((r) => r.endsWith('/saga-timed-out')).length;
+            const before = polls();
+            await page.waitForTimeout(3500);
+            if (polls() !== before) problems.push(`status polled again after TIMED_OUT (${polls() - before} request(s))`);
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
 ];
 
@@ -120,7 +140,7 @@ async function startVite() {
     throw new Error(`vite did not start:\n${log}`);
 }
 
-async function newContext(browser, baseURL, problems) {
+async function newContext(browser, baseURL, problems, requests) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
     const host = new URL(baseURL).hostname;
     await context.addCookies([{ name: `auth0.${CLIENT_ID}.is.authenticated`, value: 'true', domain: host, path: '/' }]);
@@ -135,6 +155,7 @@ async function newContext(browser, baseURL, problems) {
     // Predicate, not a glob: Vite serves source files under /src/api/ too.
     await context.route((url) => url.pathname.startsWith('/api/'), (route) => {
         const { pathname } = new URL(route.request().url());
+        requests.push(pathname);
         if (route.request().method() === 'GET' && pathname in apiRoutes) return route.fulfill({ json: apiRoutes[pathname] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
@@ -174,13 +195,15 @@ async function main() {
         browser = await chromium.launch({ executablePath });
         for (const s of scenarios) {
             const problems = [];
-            const context = await newContext(browser, baseURL, problems);
+            const requests = []; // /api paths requested, in order
+            const context = await newContext(browser, baseURL, problems, requests);
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                if (s.check) await s.check(page, problems, requests);
                 if (s.expectUrl && !s.expectUrl.test(new URL(page.url()).pathname)) problems.push(`unexpected URL ${page.url()}`);
             } catch (e) {
                 problems.push(`expected text "${s.expect}" not shown (at ${page.url()}): ${e.message.split('\n')[0]}`);
