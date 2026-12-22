@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Vary test correct (404/405/400 x 3 origins, exact [Origin]). go.work.sum refresh is additive: 1 line dropped (x/net v0.62.0/go.mod, already in party-management go.sum so redundant), 580 added, none duplicate any module go.sum, go mod verify OK in all 9 modules. Stable: gofmt, vet, golangci-lint x9, BFF go test -race (100% all pkgs), check-modules-standalone.sh left git status clean. Go 1.26.3 toolchain, go.work/go.mod 1.26.2. Follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:28:09Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head with origin/main d8c233d in a throwaway worktree (main has no go.mod/go.work changes since PR base). go vet and compile-only tests clean in all 9 modules; BFF go test -race -p 2 -cover 100% in all pkgs; go.work.sum sha unchanged and git status clean afterwards. Read Vary test diff (404/405/400 x 3 origins, exact [Origin]). No humanMergePaths touched; go.work.sum change is the intended exception. Board validator run."
   }
 }
