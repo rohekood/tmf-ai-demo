@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at ef01772. Plain `env -u PLAYWRIGHT_BROWSERS_PATH -u SMOKE_CHROMIUM_PATH yarn smoke` exits 0 (5/5 scenarios, headless shell 1260 found via default cache; screenshots party-detail and debug-console inspected). SIGTERM by PID mid-run: exit 143, vite and chrome gone. Numeric sort verified (1260 before 999). coverage-gate ui 100%, lint, lint:classes, build pass. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:57:59Z",
+    "verdict": "merge",
+    "notes": "Read full diff (5 files; no go.work.sum, screenshots or humanMergePaths). Trial-merged with origin/main 4649191 in a throwaway worktree: plain 'env -u PLAYWRIGHT_BROWSERS_PATH -u SMOKE_CHROMIUM_PATH yarn smoke' exit 0, 5/5 scenarios, headless shell 1260 via default cache; SIGINT mid-run (1.5s and 3.5s) exit 130 and SIGTERM exit 143, no vite or headless-shell left; coverage-gate ui 100%; yarn lint and build pass. Minor: the task-worker decisions entry says the default ~/.cache scan was dropped, but round 2 restored it (README is correct); stale history, not blocking."
   }
 }
