@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Committed diff vs main contains only the intended logIgnoredReply logic/comment, design/04 s5, and table-test changes (no leftovers). Comment, s5 and decision match code for every (reply,state) pair; 'every other reply: Warn' holds (kinds reaching logIgnoredReply: reserved, failed, authorized, declined, created; released not routed there). Mutations on each branch (created Error, authorized IsPending, COMPLETED guard, authorized pending Error, other-reply Warn) all killed by TestSagaHandlers_IgnoredReplyLogLevel; tree restored. Gates green: gofmt, vet, golangci-lint (9 modules), coverage-gate go 100% full run, check-modules-standalone, e2e TestE2ESuite, CI+CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN, origin/main already merged. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T23:23:30Z",
+    "verdict": "merge",
+    "notes": "Pulled (5ca71dfe present), merged origin/main (was 1 behind), pushed. Re-ran gofmt, go vet + golangci-lint on all 9 modules (clean), scripts/coverage-gate.sh go full run (100% all modules), check-modules-standalone, e2e TestE2ESuite (ok), board validator (no violations). Mutation: replaced the authorized !IsPending guard with false; TestSagaHandlers_IgnoredReplyLogLevel failed on authorized after FAILED/COMPENSATING; restored. Read full diff: comment, design/04 s5 Guards and both decisions match logIgnoredReply exactly for every reply/state; COMPLETED is set only in handleOrderCreated, which requires step ORDER_CREATION, which only the payment-authorized handler sets, so the claim holds."
   }
 }
