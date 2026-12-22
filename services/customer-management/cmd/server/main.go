@@ -37,9 +37,26 @@ var (
 	// shutdownSettle is the pause at the end of run that lets background goroutines finish
 	// logging before the process exits; a variable so tests can skip the wait.
 	shutdownSettle = 1 * time.Second
-	// closeConn closes the shared RabbitMQ connection; a variable so tests can make it fail.
-	closeConn = func(c *amqp.Connection) error { return c.Close() }
+	// rabbitRetryDelay is the pause between attempts to re-establish a lost broker connection;
+	// a variable so tests can shorten it.
+	rabbitRetryDelay = 2 * time.Second
 )
+
+// Connection names the broker UI lists, so the service's connections can be told apart.
+const (
+	connectionName          = "tmf-customer-management"
+	publisherConnectionName = "tmf-customer-management-publisher"
+	partyRPCConnectionName  = "tmf-customer-management-party-rpc"
+)
+
+// commandListener is what runs the command consumer: a *transportRabbit.Listener in production.
+type commandListener interface {
+	Start(ctx context.Context, handlers *transportRabbit.Handlers) error
+}
+
+// errListenerStopped is reported when the command listener returns nil while its context is live:
+// the service would keep running with no command consumer.
+var errListenerStopped = errors.New("listener stopped unexpectedly without an error")
 
 func main() {
 	// Initialize structured logging
@@ -52,10 +69,12 @@ func main() {
 
 	if err := run(ctx, getEnv,
 		func(dsn string) (*gorm.DB, error) { return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{}) },
-		amqp.Dial,
+		func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) },
 		runMigrations,
-		rabbitmq.NewPublisherWithConnection,
-		transportRabbit.NewListener,
+		func(url string) (rabbitmq.Publisher, error) {
+			return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+		},
+		func(conn *amqp.Connection) (commandListener, error) { return transportRabbit.NewListener(conn) },
 		func(conn *amqp.Connection) (rabbitmq.Consumer, error) {
 			return rabbitmq.NewConsumerWithConnection(conn, "customer.events", "customer_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
 		},
@@ -70,8 +89,8 @@ func run(ctx context.Context,
 	dbDialFn func(string) (*gorm.DB, error),
 	rabbitDialFn func(string) (*amqp.Connection, error),
 	runMigrationsFn func(string) error,
-	newPublisherFn func(*amqp.Connection) (rabbitmq.Publisher, error),
-	newListenerFn func(*amqp.Connection) (*transportRabbit.Listener, error),
+	newPublisherFn func(url string) (rabbitmq.Publisher, error),
+	newListenerFn func(*amqp.Connection) (commandListener, error),
 	newRpcConsumerFn func(*amqp.Connection) (rabbitmq.Consumer, error),
 	logger *slog.Logger) error {
 	slog.Info("starting customer management service")
@@ -107,24 +126,18 @@ func run(ctx context.Context,
 	outboxRepo := postgres.NewOutboxRepository(db)
 	eventPublisher := postgres.NewOutboxPublisher(outboxRepo)
 
-	// 3. RabbitMQ Connection
+	// 3. RabbitMQ: the first connection is dialled here so a broker that is down at startup fails
+	// the process; after that the supervisor owns it (step 4.2).
 	conn, err := rabbitDialFn(rabbitURL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
 	}
-	defer func() {
-		if conn != nil {
-			defer func() { _ = recover() }() // Catch amqp091-go panics on empty structs
-			// The publisher shares this connection and closes it on a clean stop, so an
-			// already-closed connection is expected and not an error.
-			if err := closeConn(conn); err != nil && !errors.Is(err, amqp.ErrClosed) {
-				slog.Error("Failed to close RabbitMQ connection", "error", err)
-			}
-		}
-	}()
 
-	publisher, err := newPublisherFn(conn)
+	// The publisher dials and redials its own connection, so outbox publishes and RPC replies
+	// resume after a broker connection loss (a publisher on the shared connection cannot).
+	publisher, err := newPublisherFn(rabbitURL)
 	if err != nil {
+		_ = conn.Close()
 		return fmt.Errorf("failed to create publisher: %w", err)
 	}
 	defer func() {
@@ -139,31 +152,58 @@ func run(ctx context.Context,
 	handlers := transportRabbit.NewHandlers(repo, publisher, tm, eventPublisher)
 
 	// Wire party checker for onboarding validation.
-	partyRPCClient, err := rabbitmq.NewRPCClient(rabbitURL)
+	partyRPCClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithConnectionName(partyRPCConnectionName))
 	if err != nil {
 		slog.Warn("failed to create party RPC client, onboarding party check disabled", "error", err)
 	} else {
+		defer func() { _ = partyRPCClient.Close() }()
 		handlers.WithPartyChecker(infraRabbit.NewPartyCheckerRPC(partyRPCClient))
-	}
-
-	listener, err := newListenerFn(conn)
-	if err != nil {
-		return fmt.Errorf("failed to create listener: %w", err)
 	}
 
 	// 4.1 Initialize RPC Handler for pricing queries
 	rpcHandler := transportRabbit.NewRPCHandler(repo, publisher, logger)
 
-	// 4.2 Create RPC consumer
-	rpcConsumer, err := newRpcConsumerFn(conn)
+	// 4.2 Everything that consumes runs on the broker connection and dies with it: the command
+	// listener and the RPC consumer. The supervisor builds them on the first connection and
+	// rebuilds them on every reconnect, so the service keeps consuming after a connection loss.
+	// A listener that stops on a healthy connection (missing topology) is reported through
+	// sup.Err, which ends run with the error so the orchestrator restarts the process.
+	setup := func(ctx context.Context, conn *amqp.Connection, fail func(error)) (func(), error) {
+		listener, err := newListenerFn(conn)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create listener: %w", err)
+		}
+		rpcConsumer, err := newRpcConsumerFn(conn)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create RPC consumer: %w", err)
+		}
+		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
+			_ = rpcConsumer.Close()
+			return nil, fmt.Errorf("failed to bind RPC handlers: %w", err)
+		}
+		if listener != nil {
+			go func() {
+				err := listener.Start(ctx, handlers)
+				if ctx.Err() != nil {
+					return // stopping: the connection was lost or the service is shutting down
+				}
+				if err == nil {
+					err = errListenerStopped
+				}
+				slog.Error("listener stopped", "error", err)
+				fail(err)
+			}()
+		}
+		return func() { _ = rpcConsumer.Close() }, nil
+	}
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return rabbitDialFn(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
 	if err != nil {
-		return fmt.Errorf("failed to create RPC consumer: %w", err)
+		_ = conn.Close()
+		return err
 	}
-
-	// 4.3 Bind RPC handlers
-	if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
-		return fmt.Errorf("failed to bind RPC handlers: %w", err)
-	}
+	// Closes the current connection (the publisher closes its own).
+	defer func() { _ = sup.Close() }()
 
 	// 5. Start Service
 	// Create another cancellable context for internal workers tied to the run lifecycle
@@ -190,22 +230,8 @@ func run(ctx context.Context,
 	}()
 	defer outboxWorker.Stop()
 
-	// A listener that stops with an error (broker closed its connection or channel) leaves
-	// the service unable to serve commands while /health may still be UP (a channel-only
-	// closure keeps the connection open), so it is reported to run, which then exits with
-	// the error and lets the orchestrator restart the process.
-	listenerErr := make(chan error, 1)
-	go func() {
-		if conn != nil && listener != nil {
-			if err := listener.Start(workerCtx, handlers); err != nil {
-				slog.Error("listener stopped", "error", err)
-				listenerErr <- err
-			}
-		}
-	}()
-
 	// 6. Start Health Check Server
-	healthHandler := transportHttp.NewHealthHandler(db, conn)
+	healthHandler := transportHttp.NewSupervisedHealthHandler(db, sup.Conn)
 	metricsHandler := transportHttp.MetricsHandler()
 
 	mux := http.NewServeMux()
@@ -232,14 +258,15 @@ func run(ctx context.Context,
 	var runErr error
 	select {
 	case <-ctx.Done():
-	case err := <-listenerErr:
+	case err := <-sup.Err():
 		runErr = fmt.Errorf("listener stopped: %w", err)
 	}
 
 	slog.Info("Shutting down Customer Management service...")
 	if workerCancel != nil {
-		workerCancel() // Cancel background listeners
+		workerCancel() // Cancel background workers
 	}
+	_ = sup.Close() // stop consuming before the HTTP server drains
 
 	// Shutdown HTTP Server
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)

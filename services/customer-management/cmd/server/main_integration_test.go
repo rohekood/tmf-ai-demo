@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -207,8 +209,8 @@ type deps struct {
 	env       map[string]string
 	dbDial    func(string) (*gorm.DB, error)
 	rabbit    func(string) (*amqp.Connection, error)
-	publisher func(*amqp.Connection) (rabbitmq.Publisher, error)
-	listener  func(*amqp.Connection) (*transportRabbit.Listener, error)
+	publisher func(string) (rabbitmq.Publisher, error)
+	listener  func(*amqp.Connection) (commandListener, error)
 	consumer  func(*amqp.Connection) (rabbitmq.Consumer, error)
 }
 
@@ -219,8 +221,8 @@ func newDeps(t *testing.T) *deps {
 			return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
 		},
 		rabbit:    amqp.Dial,
-		publisher: func(*amqp.Connection) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil },
-		listener:  transportRabbit.NewListener,
+		publisher: func(string) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil },
+		listener:  func(c *amqp.Connection) (commandListener, error) { return transportRabbit.NewListener(c) },
 		consumer:  func(*amqp.Connection) (rabbitmq.Consumer, error) { return &mockConsumer{}, nil },
 	}
 	return d
@@ -265,18 +267,16 @@ func TestRun_TelemetryFailuresAreNotFatal(t *testing.T) {
 	}
 }
 
-func TestRun_CleanupFailuresAreLoggedNotReturned(t *testing.T) {
+func TestRun_PublisherCloseFailureIsLoggedNotReturned(t *testing.T) {
+	logs := captureDefaultLogs(t)
 	d := newDeps(t)
-	d.rabbit = func(string) (*amqp.Connection, error) { return closedConn(t), nil } // Close() will fail
-	d.publisher = func(*amqp.Connection) (rabbitmq.Publisher, error) {
+	d.publisher = func(string) (rabbitmq.Publisher, error) {
 		return &mockPublisher{closeErr: fmt.Errorf("publisher close failed")}, nil
 	}
-	// The closed connection also stops the listener, so run returns that error; the failing
-	// connection and publisher closes are only logged and never replace it.
-	err := d.run(context.Background())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "listener stopped")
-	assert.NotContains(t, err.Error(), "close failed")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	require.NoError(t, d.run(ctx))
+	assert.Contains(t, logs.String(), "Failed to close publisher")
 }
 
 func TestRun_BindRPCHandlersError(t *testing.T) {
@@ -323,7 +323,11 @@ func captureDefaultLogs(t *testing.T) *lockedBuffer {
 func TestRun_ListenerStartFailureIsReturnedAndLogged(t *testing.T) {
 	logs := captureDefaultLogs(t)
 	d := newDeps(t)
-	d.rabbit = func(string) (*amqp.Connection, error) { return closedConn(t), nil }
+	// The supervised connection is healthy; the listener was built on a closed one, so its
+	// Start fails with the connection up: a real failure, not a connection loss.
+	d.listener = func(*amqp.Connection) (commandListener, error) {
+		return transportRabbit.NewListener(closedConn(t))
+	}
 
 	err := d.run(context.Background())
 	require.Error(t, err)
@@ -332,36 +336,20 @@ func TestRun_ListenerStartFailureIsReturnedAndLogged(t *testing.T) {
 	assert.Contains(t, logs.String(), "Stopping Outbox Worker")
 }
 
-// A broker-side loss of the command delivery channel while the process is healthy (the
-// connection is closed under the listener) ends run with an error instead of leaving a
-// dead listener behind a healthy-looking process.
-func TestRun_ListenerStopsWhileRunning(t *testing.T) {
-	logs := captureDefaultLogs(t)
+// stubListener is a commandListener whose Start returns what the test wants.
+type stubListener struct{ err error }
+
+func (s stubListener) Start(context.Context, *transportRabbit.Handlers) error { return s.err }
+
+// Start returning nil while the context is live would leave the service running with no
+// command consumer: it takes the process down like any other listener failure.
+func TestRun_ListenerReturningNilWhileRunningIsAnError(t *testing.T) {
 	d := newDeps(t)
-	connCh := make(chan *amqp.Connection, 1)
-	d.rabbit = func(url string) (*amqp.Connection, error) {
-		conn, err := amqp.Dial(url)
-		connCh <- conn
-		return conn, err
-	}
-	port := d.env["HTTP_PORT"]
+	d.listener = func(*amqp.Connection) (commandListener, error) { return stubListener{}, nil }
 
-	done := make(chan error, 1)
-	go func() { done <- d.run(context.Background()) }()
-	waitHealthy(t, port)
-	// Let the listener finish consuming, then drop the connection under it.
-	time.Sleep(500 * time.Millisecond)
-	_ = (<-connCh).Close()
-
-	select {
-	case err := <-done:
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "command delivery channel closed")
-	case <-time.After(30 * time.Second):
-		t.Fatal("run kept running after the listener stopped")
-	}
-	assert.Contains(t, logs.String(), `"msg":"listener stopped"`)
-	assert.Contains(t, logs.String(), "Stopping Outbox Worker")
+	err := d.run(context.Background())
+	require.ErrorIs(t, err, errListenerStopped)
+	assert.Contains(t, err.Error(), "listener stopped")
 }
 
 func TestRun_HealthServerCannotListen(t *testing.T) {
@@ -437,7 +425,7 @@ func TestRun_StalledOutboxPublishDoesNotHangShutdown(t *testing.T) {
 	t.Cleanup(func() { close(pub.release) })
 
 	d := newDeps(t)
-	d.publisher = func(*amqp.Connection) (rabbitmq.Publisher, error) { return pub, nil }
+	d.publisher = func(string) (rabbitmq.Publisher, error) { return pub, nil }
 	d.dbDial = func(dsn string) (*gorm.DB, error) {
 		db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
 		if err != nil {
@@ -467,12 +455,12 @@ func TestRun_StalledOutboxPublishDoesNotHangShutdown(t *testing.T) {
 	assert.Contains(t, logs.String(), "Timed out waiting for outbox worker to stop")
 }
 
-// A clean stop closes the shared connection once (the real publisher owns it); the deferred
-// connection close must not then log an ERROR for the already-closed connection.
+// A clean stop closes the supervised connection and the publisher's own one without logging
+// an ERROR for either.
 func TestRun_CleanShutdownLogsNoCloseError(t *testing.T) {
 	logs := captureDefaultLogs(t)
 	d := newDeps(t)
-	d.publisher = rabbitmq.NewPublisherWithConnection
+	d.publisher = rabbitmq.NewPublisher
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -494,18 +482,140 @@ func TestRun_CleanShutdownLogsNoCloseError(t *testing.T) {
 	assert.NotContains(t, logs.String(), `"level":"ERROR"`)
 }
 
-// A connection close failing for a reason other than already being closed is still logged.
-func TestRun_ConnectionCloseFailureIsLogged(t *testing.T) {
-	logs := captureDefaultLogs(t)
-	old := closeConn
-	t.Cleanup(func() { closeConn = old })
-	closeConn = func(c *amqp.Connection) error { _ = c.Close(); return fmt.Errorf("broker unreachable") }
+// brokerConnectionNames lists the connection_name of every connection on the broker.
+func brokerConnectionNames(t *testing.T, rmq *rabbitContainer.RabbitMQContainer) []string {
+	t.Helper()
+	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	require.NoError(t, err)
+	req.SetBasicAuth("guest", "guest")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var conns []struct {
+		Props map[string]any `json:"client_properties"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
+	var names []string
+	for _, c := range conns {
+		if n, ok := c.Props["connection_name"].(string); ok {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// The production failure: the broker drops the service's connections while it runs. The service
+// must keep working afterwards, not just stay up: the command listener and the RPC consumer are
+// rebuilt on the reconnected connection (they consume again) and the publisher redials (the
+// replies, which go through it, are published again). Runs against a broker this test owns:
+// close_all_connections drops every client connection on it.
+func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T) {
+	ctx := context.Background()
+	rmq, err := rabbitContainer.Run(ctx, "rabbitmq:3-management",
+		testcontainers.WithWaitStrategy(wait.ForAll(
+			wait.ForLog("Server startup complete"),
+			wait.ForListeningPort("5672/tcp"),
+		).WithDeadline(60*time.Second)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
+	url, err := rmq.AmqpURL(ctx)
+	require.NoError(t, err)
+	require.NoError(t, declareListenerTopology(url))
+
+	oldDelay := rabbitRetryDelay
+	rabbitRetryDelay = 100 * time.Millisecond
+	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
 
 	d := newDeps(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	d.env["RABBITMQ_URL"] = url
+	d.rabbit = func(u string) (*amqp.Connection, error) { return rabbitmq.DialNamed(u, connectionName) }
+	d.publisher = func(u string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(u, publisherConnectionName)
+	}
+	d.consumer = func(conn *amqp.Connection) (rabbitmq.Consumer, error) {
+		return rabbitmq.NewConsumerWithConnection(conn, "customer.events", "customer_rpc_queue")
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	require.NoError(t, d.run(ctx))
-	assert.Contains(t, logs.String(), "Failed to close RabbitMQ connection")
+	done := make(chan error, 1)
+	go func() { done <- d.run(runCtx) }()
+	waitHealthy(t, d.env["HTTP_PORT"])
+
+	// roundTrip sends one command to the listener and one RPC query to the RPC consumer; each
+	// is answered through the service's publisher, so a reply proves both consume and publish.
+	roundTrip := func() {
+		t.Helper()
+		var conn *amqp.Connection
+		require.Eventually(t, func() bool {
+			var err error
+			conn, err = amqp.Dial(url)
+			return err == nil
+		}, 30*time.Second, 100*time.Millisecond)
+		defer func() { _ = conn.Close() }()
+		ch, err := conn.Channel()
+		require.NoError(t, err)
+		q, err := ch.QueueDeclare("", false, true, true, false, nil)
+		require.NoError(t, err)
+		replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+		require.NoError(t, err)
+
+		// The listener binds its queue when it starts, and a command published before that (or
+		// while it is being rebuilt) is unroutable, so the requests are repeated until both
+		// are answered.
+		send := func() {
+			require.NoError(t, ch.PublishWithContext(ctx, transportRabbit.CommandExchange, "query.customer.search", false, false,
+				amqp.Publishing{
+					ContentType: "application/json", ReplyTo: q.Name, CorrelationId: "search",
+					Headers: amqp.Table{"Authorization": "Bearer test-token", "user": "tester"},
+					Body:    []byte(`{}`),
+				}))
+			require.NoError(t, ch.PublishWithContext(ctx, "customer.events", "query.customer.get", false, false,
+				amqp.Publishing{
+					ContentType: "application/json", ReplyTo: q.Name, CorrelationId: "rpc",
+					Body: []byte(`{"customerId":"does-not-exist"}`),
+				}))
+		}
+		got := map[string]bool{}
+		deadline := time.After(60 * time.Second)
+		retry := time.NewTicker(2 * time.Second)
+		defer retry.Stop()
+		send()
+		for len(got) < 2 {
+			select {
+			case r := <-replies:
+				got[r.CorrelationId] = true
+			case <-retry.C:
+				send()
+			case <-deadline:
+				t.Fatalf("missing replies (got %v): the service did not consume or publish", got)
+			}
+		}
+	}
+
+	roundTrip()
+	require.Eventually(t, func() bool {
+		names := brokerConnectionNames(t, rmq)
+		return slices.Contains(names, connectionName) && slices.Contains(names, publisherConnectionName) &&
+			slices.Contains(names, partyRPCConnectionName)
+	}, 20*time.Second, 200*time.Millisecond, "connection names in the broker UI")
+
+	code, _, err := rmq.Exec(ctx, []string{"rabbitmqctl", "close_all_connections", "test"})
+	require.NoError(t, err)
+	require.Equal(t, 0, code)
+
+	roundTrip()
+	waitHealthy(t, d.env["HTTP_PORT"]) // /health follows the replacement connection
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
+	}
 }
 
 // stallProxy forwards TCP between a client and the broker until freeze is called, after which
@@ -618,9 +728,10 @@ func TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex(t *testi
 	pub := &freezingPublisher{proxy: proxy, started: make(chan struct{})}
 
 	d := newDeps(t)
-	d.env["RABBITMQ_URL"] = proxyURL.String()
-	d.publisher = func(conn *amqp.Connection) (rabbitmq.Publisher, error) {
-		real, err := rabbitmq.NewPublisherWithConnection(conn)
+	// Only the publisher goes through the proxy: freezing it must not stall the service's other
+	// connections.
+	d.publisher = func(string) (rabbitmq.Publisher, error) {
+		real, err := rabbitmq.NewPublisher(proxyURL.String())
 		pub.Publisher = real
 		return pub, err
 	}

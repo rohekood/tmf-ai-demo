@@ -11,11 +11,18 @@ import (
 )
 
 type HealthHandler struct {
-	db         *gorm.DB
-	rabbitConn *amqp.Connection
+	db *gorm.DB
+	// rabbitConn returns the current broker connection (nil or closed means disconnected).
+	rabbitConn func() *amqp.Connection
 }
 
 func NewHealthHandler(db *gorm.DB, rabbitConn *amqp.Connection) *HealthHandler {
+	return NewSupervisedHealthHandler(db, func() *amqp.Connection { return rabbitConn })
+}
+
+// NewSupervisedHealthHandler reports the connection rabbitConn returns at request time, so the
+// health follows a connection that is replaced after a broker connection loss.
+func NewSupervisedHealthHandler(db *gorm.DB, rabbitConn func() *amqp.Connection) *HealthHandler {
 	return &HealthHandler{
 		db:         db,
 		rabbitConn: rabbitConn,
@@ -36,7 +43,7 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check RabbitMQ
-	if h.rabbitConn == nil || h.rabbitConn.IsClosed() {
+	if conn := h.rabbitConn(); conn == nil || conn.IsClosed() {
 		status = "DOWN"
 		details["rabbitmq"] = "disconnected"
 	} else {

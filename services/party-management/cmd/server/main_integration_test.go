@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -402,6 +404,67 @@ func TestSuperviseListener_StopsWhenContextEndsWhileWaiting(t *testing.T) {
 	}
 }
 
+// stubListener is a listenerStarter whose Start returns what the test wants.
+type stubListener struct{ err error }
+
+func (s stubListener) Start(context.Context, *rabbitTransport.Handlers) error { return s.err }
+
+// Start returning nil while the context is live would leave the service running with no
+// consumer: it is reported as an error instead, whether or not the connection is healthy.
+func TestSuperviseListener_UnexpectedNilReturnIsAnError(t *testing.T) {
+	_, url := stack(t)
+	live, err := amqp.Dial(url)
+	require.NoError(t, err)
+	defer func() { _ = live.Close() }()
+	closed, err := amqp.Dial(url)
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+
+	for name, conn := range map[string]*amqp.Connection{"healthy connection": live, "lost connection": closed} {
+		t.Run(name, func(t *testing.T) {
+			mgr := &fakeConnManager{conn: conn}
+			err := superviseListener(context.Background(), mgr, stubListener{}, true, nil,
+				func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
+					t.Error("must not rebuild after an unexpected nil return")
+					return nil, nil
+				}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+			require.ErrorIs(t, err, errListenerStopped)
+		})
+	}
+}
+
+// A nil return after shutdown began is the normal stop, not an error.
+func TestSuperviseListener_NilReturnAfterShutdownIsNotAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.NoError(t, superviseListener(ctx, &fakeConnManager{}, stubListener{}, true, nil, nil,
+		slog.New(slog.NewTextHandler(os.Stderr, nil))))
+}
+
+// brokerConnectionNames lists the connection_name of every connection on the test broker.
+func brokerConnectionNames(t *testing.T) []string {
+	t.Helper()
+	base, err := rmqC.PortEndpoint(context.Background(), "15672/tcp", "http")
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	require.NoError(t, err)
+	req.SetBasicAuth("guest", "guest")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var conns []struct {
+		Props map[string]any `json:"client_properties"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
+	var names []string
+	for _, c := range conns {
+		if n, ok := c.Props["connection_name"].(string); ok {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
 // killBrokerConnections makes the broker drop every client connection (a broker restart as the
 // service sees it).
 func killBrokerConnections(t *testing.T) {
@@ -493,6 +556,14 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 			}
 		}
 	}
+
+	// The service's three connections are distinguishable in the broker UI.
+	require.Eventually(t, func() bool {
+		names := brokerConnectionNames(t)
+		return slices.Contains(names, managerConnectionName) &&
+			slices.Contains(names, publisherConnectionName) &&
+			slices.Contains(names, rpcConnectionName)
+	}, 20*time.Second, 200*time.Millisecond, "connection names in the broker UI")
 
 	// Unique ids: the database outlives -count=N repetitions of this test.
 	run := time.Now().UnixNano()

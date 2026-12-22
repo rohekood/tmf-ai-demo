@@ -32,11 +32,19 @@ import (
 // reach failure paths a healthy broker or database cannot produce.
 var (
 	exit               = os.Exit
-	dialRabbit         = amqp.Dial
+	dialRabbit         = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	rabbitRetryDelay   = 2 * time.Second
 	migrationsSource   = "file://internal/adapter/repository/migrations"
-	newSharedPublisher = rabbitmq.NewPublisherWithConnection
-	newConsumerFunc    = rabbitmq.NewConsumerWithConnection
+	newSharedPublisher = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
+	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+)
+
+// Connection names the broker UI lists, so the service's connections can be told apart.
+const (
+	connectionName          = "tmf-product-catalog-management"
+	publisherConnectionName = "tmf-product-catalog-management-publisher"
 )
 
 func getenvDefault(key, def string) string {
@@ -101,11 +109,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to RabbitMQ after retries: %w", err)
 	}
-	defer func() {
-		if err := conn.Close(); err != nil {
-			logger.Error("Error closing RabbitMQ connection", "error", err)
-		}
-	}()
 
 	// 4. Init Adapters (Repositories)
 	catalogRepo := repository.NewCatalogRepo(db)
@@ -114,11 +117,15 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	offeringRepo := repository.NewProductOfferingRepo(db)
 
 	// 5. Init Publisher & Transaction Manager
-	// Create shared Publisher from pkg/rabbitmq
-	sharedPublisher, err := newSharedPublisher(conn)
+	// Create shared Publisher from pkg/rabbitmq. It dials and redials its own connection, so
+	// publishes (events, RPC replies) resume after a broker connection loss; a publisher on
+	// the consumers' connection cannot.
+	sharedPublisher, err := newSharedPublisher(rabbitURL)
 	if err != nil {
+		_ = conn.Close()
 		return fmt.Errorf("failed to initialize shared rabbitmq publisher: %w", err)
 	}
+	defer func() { _ = sharedPublisher.Close() }()
 	// Wrap it in adapter
 	rabbitPublisher := publisher.NewRabbitMQPublisher(sharedPublisher, "catalog_events")
 
@@ -177,37 +184,61 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		listProductOfferingsUC,
 	)
 
-	// 7.1 Create CRUD consumers
-	cmdConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_commands")
-	if err != nil {
-		return fmt.Errorf("failed to create command consumer: %w", err)
-	}
-	defer func() { _ = cmdConsumer.Close() }()
-
-	queryConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_queries")
-	if err != nil {
-		return fmt.Errorf("failed to create query consumer: %w", err)
-	}
-	defer func() { _ = queryConsumer.Close() }()
-
-	if err := rabbitHandler.BindHandlers(cmdConsumer, queryConsumer); err != nil {
-		return fmt.Errorf("failed to bind CRUD handlers: %w", err)
-	}
-
 	// 7.2 Init RPC Handler for pricing queries
 	rpcHandler := handler.NewCatalogRPCHandler(offeringRepo, sharedPublisher, logger)
 
-	// 7.3 Create RPC consumer
-	rpcConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
-	if err != nil {
-		return fmt.Errorf("failed to create RPC consumer: %w", err)
-	}
-	defer func() { _ = rpcConsumer.Close() }()
+	// 7.3 The consumers (CRUD commands, queries, pricing RPC) run on the broker connection and
+	// die with it: the shared consumer's delivery loop ends silently and never resubscribes.
+	// The supervisor builds them on the first connection and rebuilds them on every reconnect.
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		// Literal queue names at each newConsumerFunc call: pkg/rabbitmq's
+		// TestDefinitionsMatchConsumerTopology scans for them.
+		var consumers []rabbitmq.Consumer
+		stop := func() {
+			for _, c := range consumers {
+				_ = c.Close()
+			}
+		}
 
-	// 7.4 Bind RPC handlers
-	if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
-		return fmt.Errorf("failed to bind RPC handlers: %w", err)
+		cmdConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_commands")
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create command consumer: %w", err)
+		}
+		consumers = append(consumers, cmdConsumer)
+
+		queryConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_queries")
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create query consumer: %w", err)
+		}
+		consumers = append(consumers, queryConsumer)
+
+		if err := rabbitHandler.BindHandlers(cmdConsumer, queryConsumer); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to bind CRUD handlers: %w", err)
+		}
+
+		rpcConsumer, err := newConsumerFunc(conn, "catalog_events", "catalog_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create RPC consumer: %w", err)
+		}
+		consumers = append(consumers, rpcConsumer)
+
+		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to bind RPC handlers: %w", err)
+		}
+		return stop, nil
 	}
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer func() { _ = sup.Close() }()
 
 	// 8. Start
 	go outboxWorker.Start(ctx)
