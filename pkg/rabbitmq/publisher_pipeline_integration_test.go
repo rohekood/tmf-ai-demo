@@ -357,3 +357,54 @@ func BenchmarkPublisher_Publish(b *testing.B) {
 		})
 	})
 }
+
+// Publishes overlap: while publish A's confirm wait is held open (it has already written its
+// message), publish B must complete its write and its confirm and return. If the confirm wait
+// were serialised (held under a lock shared by publishes), B could not finish until A is
+// released. The hold is a channel, so nothing here depends on timing.
+func TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld(t *testing.T) {
+	pub, err := rabbitmq.NewPublisher(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	ex, q := uniq("ex.overlap"), uniq("q.overlap")
+	_, ch := rawChannel(t)
+	declareBoundQueue(t, ch, ex, q, "k")
+
+	var calls atomic.Int32
+	held := make(chan struct{})
+	release := make(chan struct{})
+	rabbitmq.SetConfirmWaiter(pub, func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) {
+		if calls.Add(1) == 1 { // publish A
+			close(held)
+			<-release
+		}
+		return dc.WaitContext(ctx)
+	})
+
+	aDone := make(chan error, 1)
+	go func() { aDone <- pub.Publish(context.Background(), ex, "k", "a") }()
+	select {
+	case <-held:
+	case <-time.After(30 * time.Second):
+		t.Fatal("publish A never reached its confirm wait")
+	}
+
+	bDone := make(chan error, 1)
+	go func() { bDone <- pub.Publish(context.Background(), ex, "k", "b") }()
+	select {
+	case err := <-bDone:
+		require.NoError(t, err, "B must be confirmed while A's confirm is held")
+	case <-time.After(10 * time.Second):
+		close(release) // let A and B finish before failing
+		t.Fatal("publish B did not complete while publish A's confirm was held: publishes are serialised")
+	}
+
+	select {
+	case err := <-aDone:
+		t.Fatalf("A returned while its confirm was held: %v", err)
+	default:
+	}
+	close(release)
+	require.NoError(t, <-aDone)
+}

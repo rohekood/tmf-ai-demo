@@ -27,7 +27,10 @@ type Publisher interface {
 var ErrUnroutable = errors.New("rabbitmq: message returned by the broker as unroutable")
 
 // ErrNacked is returned when the broker negatively acknowledged a publish (it did not take
-// responsibility for the message).
+// responsibility for the message). It also covers a sibling in-flight publish whose confirm was
+// lost because another publish's timeout discarded the shared channel: the broker may already
+// have routed that message. ErrNacked is retryable, but a retry can duplicate the message, so
+// consumers must be idempotent.
 var ErrNacked = errors.New("rabbitmq: publish was nacked by the broker")
 
 type mandatoryKey struct{}
@@ -39,6 +42,9 @@ type mandatoryKey struct{}
 // It is opt-in because a topic exchange legitimately drops events nobody subscribes to (most of
 // this system's domain events have no consumer in some deployments), and failing those would
 // retry them into a DEAD outbox state. Use it for messages that must have a receiver.
+//
+// A mandatory publish sets Publishing.MessageId to a per-publisher unique value (it is how the
+// broker's return is matched to the publish), overwriting any MessageId the caller set.
 func WithMandatory(ctx context.Context) context.Context {
 	return context.WithValue(ctx, mandatoryKey{}, true)
 }
@@ -53,13 +59,14 @@ func isMandatory(ctx context.Context) bool {
 const confirmTimeout = 5 * time.Second
 
 // maxInFlight bounds the publishes awaiting a confirm at once on one Publisher. It also bounds
-// the basic.return backlog (see returnBuffer), so the connection's reader goroutine can never
-// block delivering a return.
+// the basic.return backlog (see returnBuffer), so the listener is not expected to fill.
 const maxInFlight = 64
 
 // returnBuffer is the capacity of the basic.return listener. Each in-flight publish yields at
 // most one return; the factor of two leaves room for returns of publishes already abandoned
-// (a caller's context ended first) that nobody has drained yet.
+// that nobody has drained yet. If the listener did fill, amqp091 would block the connection's
+// reader for up to 5s and then drop the return, which would surface as a successful publish;
+// the sizing makes that unreachable in practice.
 const returnBuffer = 2 * maxInFlight
 
 // rabbitPublisher publishes with publisher confirms. Every publish waits for the broker's ack;
@@ -87,7 +94,8 @@ type rabbitPublisher struct {
 
 	inflight       chan struct{} // semaphore: one slot per publish awaiting its confirm
 	confirmTimeout time.Duration
-	seq            atomic.Uint64 // source of MessageIds for mandatory publishes
+	waitConfirm    func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) // test seam around the confirm wait
+	seq            atomic.Uint64                                                          // source of MessageIds for mandatory publishes
 }
 
 // pubChannel is one confirm-mode channel plus the bookkeeping that matches basic.return
@@ -163,6 +171,9 @@ func newRabbitPublisher(conn *amqp.Connection) (*rabbitPublisher, error) {
 	p := &rabbitPublisher{
 		inflight:       make(chan struct{}, maxInFlight),
 		confirmTimeout: confirmTimeout,
+		waitConfirm: func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) {
+			return dc.WaitContext(ctx)
+		},
 	}
 	p.conn.Store(conn)
 	if err := p.openChannel(conn); err != nil {
@@ -315,7 +326,7 @@ func (p *rabbitPublisher) publishConfirmed(ctx context.Context, exchange, key st
 		}
 		return err
 	}
-	acked, err := dc.WaitContext(ctx)
+	acked, err := p.waitConfirm(ctx, dc)
 	if err != nil {
 		p.abandon(caller, pc, id)
 		return fmt.Errorf("no publisher confirm: %w", err)
