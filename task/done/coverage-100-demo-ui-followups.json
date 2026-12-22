@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, yarn lint, lint:classes, build pass. yarn smoke passed; all 5 screenshots inspected (home, catalog-list, party-detail, order-status, debug-console render correctly). CartPage remove still works (test asserts cartId/itemId and query invalidation). Payload tests match party-management contract (type, mimeType). 4 non-blocking findings tracked in coverage-100-demo-ui-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:47:04Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main e46e1cc in a throwaway worktree: scripts/coverage-gate.sh ui 100%, yarn build ok, yarn smoke exit 0 (5 scenarios ok), no vite/headless process left behind. Read the full diff: CartPage/CategoryEditPage narrowing preserves behaviour; no go.work.sum, screenshots or humanMergePaths touched; follow-ups filed. Board validator run."
   }
 }
