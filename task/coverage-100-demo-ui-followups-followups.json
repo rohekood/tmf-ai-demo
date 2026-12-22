@@ -23,9 +23,17 @@
     {
       "step": "eslint.config.js only lints **/*.{ts,tsx}, so smoke/run.mjs and scripts/*.mjs are unlinted; add an .mjs block (node globals) to lint them",
       "done": true
+    },
+    {
+      "step": "smoke/run.mjs: restore a default-cache scan for chromium_headless_shell-* as final fallback so plain `yarn smoke` works with no env (blocking, review of #421)",
+      "done": false
+    },
+    {
+      "step": "smoke/run.mjs: exit 143 on SIGTERM, register signal handlers before startVite, close the browser on signal (non-blocking)",
+      "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:50:19Z",
@@ -39,5 +47,23 @@
     "pr_number": 421,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/421",
     "pushed_at": "2026-12-22T01:50:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:52:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/421",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Regression: plain `yarn smoke` (no env) fails in this devcontainer: Playwright expects chromium_headless_shell-1217, only 1260 is installed, PLAYWRIGHT_BROWSERS_PATH is unset. The ~/.cache/ms-playwright scan removed from findChromium worked after #419. Fix: as the last fallback before chromium.executablePath(), scan the platform default Playwright cache (PLAYWRIGHT_BROWSERS_PATH, else linux ~/.cache/ms-playwright, mac ~/Library/Caches/ms-playwright, win %LOCALAPPDATA%\\ms-playwright via os.homedir()/path) for any chromium_headless_shell-* build; update the README row.",
+        "file": "services/demo-ui/ui/smoke/run.mjs",
+        "line": 115
+      },
+      {
+        "summary": "Non-blocking: SIGTERM exits 130 (SIGINT convention); use 143 for SIGTERM. Handlers are registered after startVite/findChromium so a signal during vite startup is not covered, and the browser is not closed on signal.",
+        "file": "services/demo-ui/ui/smoke/run.mjs",
+        "line": 165
+      }
+    ],
+    "notes": "Coverage gate ui 100%, lint, lint:classes, build pass. README accurate to the code but documents the regressing behaviour."
   }
 }
