@@ -55,5 +55,10 @@
       }
     ],
     "notes": "Items 1-2 verified accurate against services/pocv/docs/ARCHITECTURE.md (Payment void at the timeout), docs/design/04 (Timeout void), docs/interfaces/billing.json. Rename is behaviour-neutral: reason value \"SagaTimedOut\" was already the const value for the late-reply path since #489 (git log -S), unchanged on the wire. New test passes; mutation checks: dropping the void append fails it (2 rows, no void), disabling the stale skip fails it (authorize PUBLISHED). gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL and checks green, 0 open code-scanning alerts on the merge ref. No visible surface (no wire change): smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T19:50:39Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase) and re-ran on the merged tree: gofmt, go vet and golangci-lint on all 9 modules clean; scripts/coverage-gate.sh go 100% on every module; check-modules-standalone ok; e2e TestE2ESuite ok. Own mutation: disabling the holdsPaymentAuthorization void append in timeout_monitor.go made TestTimeoutMonitor_PaymentTimeoutVoidIsQueuedAndPublishedAtomically fail (2 rows, no void); restored, test passes. Read the full diff: rename is behaviour-neutral, wire reason SagaTimedOut unchanged, docs match. The const doc 'same one the release carries' is true by value; using the const in the monitor stays as the filed follow-up."
   }
 }
