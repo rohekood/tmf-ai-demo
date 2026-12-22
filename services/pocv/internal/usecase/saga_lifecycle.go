@@ -155,6 +155,26 @@ func logLateReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind
 	slog.WarnContext(ctx, "Ignoring reply for timed-out saga", args...)
 }
 
+// awaitingStep reports whether the saga is still waiting for a reply to the
+// command of step: pending and at that step. Any other saga (finished,
+// compensating, or already past the step) has handled the reply before.
+func awaitingStep(saga *domain.SagaInstance, step domain.SagaStep) bool {
+	return saga.Status.IsPending() && saga.CurrentStep == step
+}
+
+// logIgnoredReply records a reply that no longer fits its saga (a redelivery, or a
+// reply for a saga that finished or is compensating). It is a Warn, except an
+// order-created reply for a saga that did not complete: an order now exists that
+// the saga does not account for, the same Error as for a timed-out saga.
+func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any) {
+	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "status", string(saga.Status), "currentStep", saga.CurrentStep}, attrs...)
+	if kind == replyOrderCreated && saga.Status != domain.SagaStatusCompleted {
+		slog.ErrorContext(ctx, "Order created for a saga that is not awaiting it; order not accounted for", args...)
+		return
+	}
+	slog.WarnContext(ctx, "Ignoring reply that does not fit the saga's state", args...)
+}
+
 func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string) error {
 	return u.inLockedTx(ctx, sagaID, replyInventoryReserved, nil, u.handleInventoryReserved)
 }
@@ -193,6 +213,11 @@ func (u *sagaUseCase) HandleInventoryFailed(ctx context.Context, sagaID string) 
 }
 
 func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.SagaInstance) error {
+	if !awaitingStep(saga, domain.StepInventory) {
+		logIgnoredReply(ctx, saga, replyInventoryFailed, nil)
+		return nil // Idempotency
+	}
+
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
 
@@ -236,6 +261,13 @@ func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) 
 }
 
 func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.SagaInstance) error {
+	if !awaitingStep(saga, domain.StepPayment) {
+		// A redelivery (already COMPENSATING) or a late reply (already FAILED):
+		// neither may move the saga back or queue a second release.
+		logIgnoredReply(ctx, saga, replyPaymentDeclined, nil)
+		return nil // Idempotency
+	}
+
 	saga.Status = domain.SagaStatusCompensating
 	saga.UpdatedAt = time.Now().UTC()
 
@@ -280,6 +312,11 @@ func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderID st
 }
 
 func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaInstance, orderID string) error {
+	if !awaitingStep(saga, domain.StepOrderCreation) {
+		logIgnoredReply(ctx, saga, replyOrderCreated, []any{"orderId", orderID})
+		return nil // Idempotency
+	}
+
 	saga.Status = domain.SagaStatusCompleted
 	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
