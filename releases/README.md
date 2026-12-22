@@ -197,6 +197,8 @@ e.g. `--set mock-gis.enabled=true --set mock-inventory.enabled=true --set mock-b
   from `services/pocv/Dockerfile` with `CMD_PATH=./cmd/mock-billing/main.go`), as in `docker-compose.yml`.
   CI does not publish these images yet; they must be built and pushed before enabling the charts.
 - Env: only `RABBITMQ_URL`, from `tmf-secrets` key `RABBITMQ_URL` like the other consumers.
-- Restarts: the mocks exit 1 when the broker connection is lost and rely on being restarted. A
-  Deployment pod always uses `restartPolicy: Always`, so the kubelet restarts the container (with
-  CrashLoopBackOff backoff); there is no HTTP endpoint, so no liveness probe is configured.
+- Restarts: the mocks fail fast on connection loss: they do not reconnect in-process, they exit 1
+  (`mock-gis` and `mock-inventory` after a 2s pause, so an outage does not spin) and rely on being
+  restarted. A Deployment pod always uses `restartPolicy: Always`, so the kubelet restarts the
+  container, and CrashLoopBackOff supplies the backoff that compose's restart policy lacks; there is
+  no HTTP endpoint, so no liveness probe is configured.

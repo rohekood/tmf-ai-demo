@@ -73,6 +73,10 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
 
 	// Database schema: SQL migrations (golang-migrate), never gorm AutoMigrate.
 	if err := pgmigrations.Migrate(cfg.DatabaseURL); err != nil {

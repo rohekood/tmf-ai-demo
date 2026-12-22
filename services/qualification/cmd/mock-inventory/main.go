@@ -25,11 +25,14 @@ var errConsumerLost = errors.New("broker connection lost: consumer deliveries en
 // minimum reconnect backoff.
 const failPause = 2 * time.Second
 
+// connectionName labels the mock's broker connection in the RabbitMQ management UI.
+const connectionName = "tmf-mock-inventory"
+
 // Seams for tests: the process exit, the pause before it, and the broker dialer.
 var (
 	osExit = os.Exit
 	sleep  = time.Sleep
-	dial   = amqpconn.Dial
+	dial   = func(url string) (amqpconn.Connection, error) { return amqpconn.DialNamed(url, connectionName) }
 )
 
 func main() {

@@ -71,3 +71,16 @@ func TestDial_ChannelLifecycle(t *testing.T) {
 	assert.Error(t, err, "a closed connection cannot open channels")
 	assert.Nil(t, ch)
 }
+
+func TestDialNamed_SetsConnectionName(t *testing.T) {
+	conn, err := amqpconn.DialNamed(brokerURL(t), "tmf-test-named")
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	assert.Equal(t, "tmf-test-named", amqpconn.Underlying(conn).Config.Properties["connection_name"])
+}
+
+func TestDialNamed_Unreachable(t *testing.T) {
+	conn, err := amqpconn.DialNamed("amqp://guest:guest@127.0.0.1:1/", "x")
+	require.Error(t, err)
+	assert.Nil(t, conn)
+}
