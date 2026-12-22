@@ -1,7 +1,7 @@
 {
   "title": "Extract a DetailSection with count badge and empty text",
   "description": "Detail pages repeat a section header with title, count-badge and an `empty-text` fallback (empty-text in 33 lines / 22 files incl. `.css` (31 / 20 in `.tsx`), defined twice: CatalogDetail.css:224 and PartyDetailPage.css:335; count-badge e.g. CustomerDetailPage.tsx:153,179, TaxExemptionsSection.tsx:15, ExternalReferencesSection.tsx:14; REUSABLE_COMPONENTS.md D8). Recommendation: `<DetailSection title count? actions? emptyText?>`. Whether the customer/party list+form pairs can be generalised was not verified: investigate and record in decisions, do not force it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D8. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -82,11 +82,17 @@
       "rationale": "Forms and lists outside DetailSection also use .empty-text, so a global class avoids relying on whichever page stylesheet happened to be loaded. The section header divider line of the party cards was dropped to match the catalog cards."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-component-detail-section",
     "pr_number": 474,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
     "pushed_at": "2026-12-22T14:13:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T14:25:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), vitest (1311) all pass; coverage gate ui 100%; smoke 2x green; CI+CodeQL green, 0 open code-scanning alerts for the PR merge ref. Existing tests untouched (additions only). Isolated mutations (h2->h3, drop sr-only items, wrong aria-labelledby, isEmpty off, re-added .empty-text in a page css) each caught by tests. Compared party/customer/catalog/category/spec/offering at 1280 and 390 with main: no layout break; Log Interaction now sits in the Interactions section (last card, bottom of page at 390px). Non-blocking findings in ui-component-detail-section-followups."
   }
 }
