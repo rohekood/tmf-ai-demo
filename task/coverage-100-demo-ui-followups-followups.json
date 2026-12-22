@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:50:19Z",
@@ -33,5 +33,11 @@
       "decision": "findChromium searches only PLAYWRIGHT_BROWSERS_PATH for any installed headless shell (any chrome-headless-shell-* subdir, .exe on win32), then falls back to chromium.executablePath(); the ~/.cache default scan was dropped.",
       "rationale": "Playwright owns the per-platform default cache, so duplicating it was non-portable. Trade-off: where the installed build differs from the one the package expects and PLAYWRIGHT_BROWSERS_PATH is unset (this devcontainer), set PLAYWRIGHT_BROWSERS_PATH or SMOKE_CHROMIUM_PATH; documented in README."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-demo-ui-followups-followups",
+    "pr_number": 421,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/421",
+    "pushed_at": "2026-12-22T01:50:31Z"
+  }
 }
