@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg -race -count=10 supervise tests, -count=3 reconnect tests, 100% coverage in pkg/party/customer/catalog, other services + BFF + e2e pass, fmt/vet/lint/standalone clean, no binaries. Six non-blocking findings filed in coverage-100-party-management-followups-followups-followups-followups-followups. No smoke: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:05:42Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main c4b6c09 (clean, PR 11 commits behind). Re-ran with -race -count=1 -cover: pkg, party-management, customer-management, product-catalog-management all 100.0%; plain go test for bff, qualification, shopping-cart, pocv pass (one pocv handler test failed once under load, passed on isolated rerun); e2e TestE2ESuite ok; gofmt clean; check-modules-standalone ok; board validator clean. Diff has no go.work.sum, binaries or humanMergePaths. Read supervise.go and customer-management main.go: follow-up 3 is non-blocking, NewListener only stores the conn and Start (the only goroutine and channel) runs after every later setup step succeeded; a failed setup leaves no goroutine or consumer and reconnect closes the fresh connection."
   }
 }
