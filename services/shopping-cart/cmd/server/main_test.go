@@ -598,16 +598,22 @@ func TestRun_ClosesTheDatabasePool(t *testing.T) {
 }
 
 // TestRun_WaitsForTheOutboxWorker: run does not return before the outbox worker has stopped,
-// so a tick cannot hit the closed pool or publisher.
+// so a tick cannot hit the closed pool or publisher. The order is on channels: the stub, once
+// its context ends, blocks until the test releases it, and the test releases it only after
+// seeing run still not returned for a settle period (a run that does not wait returns within a
+// small fraction of it). run returning must then follow the release.
 func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 	started := make(chan struct{})
-	var stopped atomic.Bool
+	ctxEnded := make(chan struct{})
+	release := make(chan struct{})
+	stopped := make(chan struct{})
 	old := runOutbox
 	runOutbox = func(ctx context.Context, _ *worker.OutboxWorker) {
 		close(started)
 		<-ctx.Done()
-		time.Sleep(300 * time.Millisecond) // a tick still in flight when the context ends
-		stopped.Store(true)
+		close(ctxEnded)
+		<-release // a tick still in flight when the context ends
+		close(stopped)
 	}
 	defer func() { runOutbox = old }()
 
@@ -621,6 +627,18 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 		t.Fatal("the outbox worker was not started")
 	}
 	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("run returned (%v) while the outbox worker was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
 	require.NoError(t, <-done)
-	require.True(t, stopped.Load(), "run returned before the outbox worker stopped")
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the outbox worker stopped")
+	}
 }
