@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T16:43:40Z",
@@ -43,5 +43,11 @@
       "decision": "customer-management CheckParty treats only an error envelope with code NOT_FOUND as ErrPartyNotFound; any other envelope (INTERNAL, INVALID_INPUT, unknown code, no code such as missing Authorization) is a plain 'party lookup failed' error.",
       "rationale": "HandleOnboardCustomer classifies unknown errors as INTERNAL, which the BFF maps to a retryable 5xx, so a transient party-management failure is no longer shown to the user as 'the party was not found' (INVALID_INPUT). A new domain sentinel was not needed because the default classification already yields INTERNAL."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-017-tx-ownership-gettx-followups-followups-followups",
+    "pr_number": 484,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/484",
+    "pushed_at": "2026-12-22T16:58:13Z"
+  }
 }
