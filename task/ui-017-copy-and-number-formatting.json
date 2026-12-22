@@ -92,11 +92,29 @@
       "rationale": "Required by the task: every visible change recorded measured."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/ui-017-copy-and-number-formatting",
     "pr_number": 485,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/485",
     "pushed_at": "2026-12-22T17:04:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T17:14:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/485",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stale references to the renamed file: docs/analysis/UI_ANALYSIS.md:105 (cross-feature code list names src/lib/date.ts) and :123 (dates formatted via src/lib/date.ts, `documented in the file`), docs/analysis/REUSABLE_COMPONENTS.md:46 (shared helpers) and :175 (`src/lib/date.ts already centralises formatting`) now point at a file the PR deleted (git mv to src/lib/format.ts). Update the paths (and mention formatMoney/APP_LOCALE where the text describes the helper), or note them as a dated snapshot.",
+        "file": "docs/analysis/UI_ANALYSIS.md",
+        "line": 105
+      },
+      {
+        "summary": "Same stale src/lib/date.ts reference (lines 46 and 175).",
+        "file": "docs/analysis/REUSABLE_COMPONENTS.md",
+        "line": 46
+      }
+    ],
+    "notes": "All gates green at e9f8ac6b: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1361), coverage-gate ui 100%, smoke 28 scenarios (every changed page screenshot viewed at 1280 and 390), board validator, gh pr checks, 0 open code-scanning alerts. Measured on main 20d0c777 in a scratch worktree (removed): header 112->91 (1280) and 151->94 (390), cart total at 390 69x78 -> 100x39, cart line price 82->68 wide, confirmation link on main `Return to Dashboard` 155x15 one line (the recorded decision said unmeasured; now verified, so no regression), new link 246x15 one line; all recorded figures confirmed. Mutations killed: currency trim, link href, checkout total formatting, isFinite guard; `toUpperCase` removal survives only because Intl accepts lower-case codes itself (equivalent mutant, non-blocking). Locale: et-EE was already the date locale on main; the docs/UI_ISSUES UI-017 text asks for consistency, not a specific locale; the recorded one-locale decision is defensible (deterministic text, Estonian EUR operator), but `1234,50 €` next to English copy and the loss of the browser-locale price on OfferingDetailPage is a surprising product trade-off, tracked as a follow-up rather than blocking. formatMoney edge cases verified (no currency -> `10,00`, bad code -> `5,00 EURO`, non-finite -> fallback, no blank prices). Only blocking item: stale docs path after the rename."
   }
 }
