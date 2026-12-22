@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens review",
+  "description": "Non-blocking findings from the review of PR #457 (https://github.com/rohekood/tmf-ai-demo/pull/457) for task ui-006-contrast-tokens.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens"
+  ],
+  "checklist": [
+    {
+      "step": "PartyFormPage.css `.type-desc`: the sed replacement left a misleading comment ('var(--text-muted) on the dark option backgrounds is 3.1:1') above a hard-coded `color: #94a3b8`; use `var(--text-muted)` and fix the comment",
+      "done": false
+    },
+    {
+      "step": "index.contrast.test.ts: extend the hard-coded-colour guard so other sub-4.5:1 greys cannot creep back in (e.g. list the known failing hexes, or scan text `color:` literals), and also cover `.tsx` inline styles/index.html if any use colours",
+      "done": false
+    },
+    {
+      "step": "Add the shopping cart page to the demo-ui smoke run (or a one-off axe check) so link/danger-button colour changes there are screenshotted",
+      "done": false
+    }
+  ]
+}
