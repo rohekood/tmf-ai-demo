@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "POSTGRES_STANDARDS s.2 says a failed statement in a joined Run aborts the whole unit of work; in party the GetIndividual/GetOrganization reads run in a savepoint, so a failed statement there is rolled back to the savepoint and does not abort: qualify the sentence",
-      "done": false
-    },
-    {
       "step": "party handlers HandleFinalizeDeletion, cancel-deletion and the customer-created race handler ignore the error of `ind, _ := h.repo.GetIndividual(...)` / GetOrganization and then dereference the result (nil pointer panic on not found): handle the error",
       "done": false
     },

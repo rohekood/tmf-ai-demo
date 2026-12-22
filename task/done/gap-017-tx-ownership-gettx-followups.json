@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "gofmt, vet, golangci-lint (all modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL green, no open code-scanning alerts. Mutation checks: removing the join from each of catalog, party and customer managers fails the new join tests; bypassing tm.Run in CheckEligibility fails TestCheckEligibilityIsAtomicOnPostgres. Audit of every production Run/RunInTransaction in catalog, party, customer: none is nested (use cases and handlers call it once at the top, bodies only use repo/publisher on the context tx; outbox relays open their own transactions outside Run), so no path relied on independent commit or swallows an inner error. Party read savepoints do not affect app.current_user: every write calls set_config inside withUser right before the write. No Run body uses a second connection. qualification Create/Update/Delete have no caller in any module; no production UPDATE/DELETE on qualification_sessions exists. Doc claims verified against the cited lines. 5 non-blocking findings tracked in gap-017-tx-ownership-gettx-followups-followups. No visible surface, smoke run not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:47:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, vet, golangci-lint (all modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite: all pass. Mutation: inverted the join condition in customer RunInTransaction, join test failed; restored. Grepped every production Run/RunInTransaction in catalog, party, customer: all single top-level calls in use cases/handlers, bodies only use repo/publisher on the tx ctx; no nested path. Fixed POSTGRES_STANDARDS s.2 sentence introduced by this PR: a failed statement aborts the unit of work except party's GetIndividual/GetOrganization read savepoints (party_repository.go:83,171); dropped that follow-up item."
   }
 }
