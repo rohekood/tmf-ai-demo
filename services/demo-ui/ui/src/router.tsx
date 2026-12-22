@@ -3,7 +3,8 @@ import { Layout } from './components/layout/Layout';
 import { RequireAuth } from './components/auth/RequireAuth';
 import { ProvisioningGate } from './components/auth/ProvisioningGate';
 import { IndexRedirect } from './components/auth/IndexRedirect';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { LazyRoute } from './components/LazyRoute/LazyRoute';
 import { RouteErrorBoundary } from './features/errors/RouteErrorBoundary';
 import { RootErrorPage } from './features/errors/RootErrorPage';
 import NotFoundPage from './features/errors/NotFoundPage';
@@ -44,9 +45,6 @@ const DebugConsolePage = lazy(() => import('./features/debug/DebugConsolePage'))
 
 const CompleteProfilePage = lazy(() => import('./features/provisioning/CompleteProfilePage'));
 
-// Loading fallback component
-import { PageLoader } from './design-system/components/common/PageLoader';
-
 export const router = createBrowserRouter([
     {
         path: '/',
@@ -59,321 +57,321 @@ export const router = createBrowserRouter([
             {
                 errorElement: <RouteErrorBoundary />,
                 children: [
-            // Landing redirect: authenticated -> dashboard, anonymous -> Check Availability
-            {
-                index: true,
-                element: <IndexRedirect />,
-            },
-            // --- Public (anonymous-accessible): Check Availability only ---
-            {
-                path: 'order/qualify',
-                element: (
-                    <Suspense fallback={<PageLoader />}>
-                        <QualifyPage />
-                    </Suspense>
-                ),
-            },
-            // --- Protected: everything else requires authentication ---
-            {
-                element: <RequireAuth />,
-                children: [
-                    // Provisioning form: authenticated but NOT behind the
-                    // provisioning gate (otherwise it would redirect to itself).
+                    // Landing redirect: authenticated -> dashboard, anonymous -> Check Availability
                     {
-                        path: 'complete-profile',
+                        index: true,
+                        element: <IndexRedirect />,
+                    },
+                    // --- Public (anonymous-accessible): Check Availability only ---
+                    {
+                        path: 'order/qualify',
                         element: (
-                            <Suspense fallback={<PageLoader />}>
-                                <CompleteProfilePage />
-                            </Suspense>
+                            <LazyRoute>
+                                <QualifyPage />
+                            </LazyRoute>
                         ),
                     },
-                    // Everything else also requires a provisioned customer.
+                    // --- Protected: everything else requires authentication ---
                     {
-                        element: <ProvisioningGate />,
+                        element: <RequireAuth />,
                         children: [
-                    // Party routes
-                    {
-                        path: 'parties',
-                        children: [
+                            // Provisioning form: authenticated but NOT behind the
+                            // provisioning gate (otherwise it would redirect to itself).
                             {
-                                index: true,
+                                path: 'complete-profile',
                                 element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyListPage />
-                                    </Suspense>
+                                    <LazyRoute>
+                                        <CompleteProfilePage />
+                                    </LazyRoute>
                                 ),
                             },
+                            // Everything else also requires a provisioned customer.
                             {
-                                path: 'new',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyFormPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyDetailPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id/edit',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyFormPage />
-                                    </Suspense>
-                                ),
-                            },
-                        ],
-                    },
-                    // Customer routes
-                    {
-                        path: 'customers',
-                        children: [
-                            {
-                                index: true,
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerListPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'new',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerOnboardPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerDetailPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id/edit',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerEditPage />
-                                    </Suspense>
-                                ),
-                            },
-                        ],
-                    },
-                    // Catalog routes
-                    {
-                        path: 'catalog',
-                        children: [
-                            {
-                                path: 'catalogs',
+                                element: <ProvisioningGate />,
                                 children: [
+                                    // Party routes
                                     {
-                                        index: true,
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogListPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'parties',
+                                        children: [
+                                            {
+                                                index: true,
+                                                element: (
+                                                    <LazyRoute>
+                                                        <PartyListPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: 'new',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <PartyFormPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <PartyDetailPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id/edit',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <PartyFormPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                        ],
                                     },
+                                    // Customer routes
                                     {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogEditPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'customers',
+                                        children: [
+                                            {
+                                                index: true,
+                                                element: (
+                                                    <LazyRoute>
+                                                        <CustomerListPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: 'new',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <CustomerOnboardPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <CustomerDetailPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id/edit',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <CustomerEditPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                        ],
                                     },
+                                    // Catalog routes
                                     {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogDetailPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'catalog',
+                                        children: [
+                                            {
+                                                path: 'catalogs',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CatalogListPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CatalogEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CatalogDetailPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CatalogEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                ]
+                                            },
+                                            {
+                                                path: 'categories',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CategoryListPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CategoryEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CategoryDetailPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <CategoryEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                ],
+                                            },
+                                            {
+                                                path: 'specifications',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <SpecificationListPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <SpecificationEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <SpecificationDetailPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <SpecificationEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                ],
+                                            },
+                                            {
+                                                path: 'offerings',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <OfferingListPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <OfferingEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <OfferingDetailPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <LazyRoute>
+                                                                <OfferingEditPage />
+                                                            </LazyRoute>
+                                                        ),
+                                                    },
+                                                ],
+                                            },
+                                        ],
                                     },
+                                    // Protected ordering routes (cart, checkout, status, confirmation)
                                     {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogEditPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'order',
+                                        children: [
+                                            {
+                                                path: 'cart',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <CartPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: 'checkout',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <CheckoutPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: 'status/:sagaId',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <OrderStatusPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                            {
+                                                path: 'confirmation/:orderId',
+                                                element: (
+                                                    <LazyRoute>
+                                                        <OrderConfirmationPage />
+                                                    </LazyRoute>
+                                                ),
+                                            },
+                                        ],
                                     },
-                                ]
-                            },
-                            {
-                                path: 'categories',
-                                children: [
+                                    // Debug route
                                     {
-                                        index: true,
+                                        path: 'debug',
                                         element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryListPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryDetailPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryEditPage />
-                                            </Suspense>
+                                            <LazyRoute>
+                                                <DebugConsolePage />
+                                            </LazyRoute>
                                         ),
                                     },
                                 ],
                             },
-                            {
-                                path: 'specifications',
-                                children: [
-                                    {
-                                        index: true,
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationListPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationDetailPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                ],
-                            },
-                            {
-                                path: 'offerings',
-                                children: [
-                                    {
-                                        index: true,
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingListPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingDetailPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                ],
-                            },
                         ],
                     },
-                    // Protected ordering routes (cart, checkout, status, confirmation)
-                    {
-                        path: 'order',
-                        children: [
-                            {
-                                path: 'cart',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CartPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'checkout',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CheckoutPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'status/:sagaId',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <OrderStatusPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'confirmation/:orderId',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <OrderConfirmationPage />
-                                    </Suspense>
-                                ),
-                            },
-                        ],
-                    },
-                    // Debug route
-                    {
-                        path: 'debug',
-                        element: (
-                            <Suspense fallback={<PageLoader />}>
-                                <DebugConsolePage />
-                            </Suspense>
-                        ),
-                    },
-                        ],
-                    },
-                ],
-            },
-            // Unknown URL: public, so anonymous visitors see the 404 rather than a login redirect.
-            { path: '*', element: <NotFoundPage /> },
+                    // Unknown URL: public, so anonymous visitors see the 404 rather than a login redirect.
+                    { path: '*', element: <NotFoundPage /> },
                 ],
             },
         ],

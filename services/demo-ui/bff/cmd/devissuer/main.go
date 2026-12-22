@@ -24,6 +24,7 @@ import (
 var fatalf = logx.Fatalf
 
 func main() {
+	logx.Init(os.Stdout)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Getenv); err != nil {

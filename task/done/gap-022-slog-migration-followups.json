@@ -1,0 +1,70 @@
+{
+  "title": "Follow-ups from gap-022-slog-migration review",
+  "description": "Non-blocking findings from the review of PR #460 (https://github.com/rohekood/tmf-ai-demo/pull/460), parent task gap-022-slog-migration.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff, pkg/rabbitmq",
+  "depends_on": [
+    "gap-022-slog-migration"
+  ],
+  "checklist": [
+    {
+      "step": "Fix the flaky coverage of pkg/rabbitmq/publisher.go (publishConfirmed 95.5% / send 92.9% in some runs, 100% in others; reproduced on origin/main, pre-existing, timing-dependent) so scripts/coverage-gate.sh go is deterministic",
+      "done": true,
+      "note": "resolved by PR #463"
+    },
+    {
+      "step": "BFF cmd/server/main.go never sets a default slog handler, so BFF logs are slog's text format (via the std log package), not the JSON that docs/architecture/GENERAL_STANDARDS.md s.4 requires (pocv/catalog set JSON). Install a JSON handler in the BFF main (and cmd/devissuer) and test it",
+      "done": true,
+      "note": "logx.Init(os.Stdout) installs a JSON default handler; called first in cmd/server and cmd/devissuer main. Tests: logx.TestInitInstallsJSONDefault, and both TestMain_* assert the default handler is *slog.JSONHandler after main()."
+    },
+    {
+      "step": "pocv rabbitmq_handler.go HandleSagaEvent carries a commented-out slog.Debug line (converted from a commented log.Printf); delete it or enable it as a real debug log",
+      "done": true,
+      "note": "deleted"
+    },
+    {
+      "step": "pkg/rabbitmq/publisher.go: removing the abandon call after waitConfirm failed no test for the pending-return bookkeeping; add a deterministic test that fails without it and mutation-check it",
+      "done": true,
+      "note": "TestPublisher_AbandonedMandatoryPublishIsForgotten; mutation-checked: removing the abandon call makes it fail (pending stays 1)"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T14:44:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Added logx.Init(w io.Writer) in the BFF's internal/logx and call it first in both BFF mains; no log level configuration.",
+      "rationale": "Other services call slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil))) inline with no level config, so the BFF matches that behaviour; a shared helper avoids duplicating it across the two BFF binaries and makes the format unit-testable. Rejected: inline in each main (untestable without capturing os.Stdout), adding a LOG_LEVEL env (no other service has one, out of scope)."
+    },
+    {
+      "timestamp": "2026-12-22T14:44:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted the commented-out slog.Debug in pocv HandleSagaEvent instead of enabling it.",
+      "rationale": "It would fire on every saga message and the routing key is already carried in context and logged by the individual handlers; enabling it adds per-message noise and needs a new test for no diagnostic gain."
+    },
+    {
+      "timestamp": "2026-12-22T14:44:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The abandon test targets the pending-return bookkeeping (pubChannel.finish) with a caller-cancelled mandatory publish, not the channel discard.",
+      "rationale": "abandon does two things: finish(id) forgets the MessageId so a late basic.return is not stored forever, and discards the channel on a non-caller timeout. The discard half is already caught by TestPublisher_BuiltInConfirmTimeoutDiscardsChannel (verified by mutation); the finish half was untested. A caller cancellation keeps the channel so the bookkeeping stays observable. Rejected: a stall-proxy timeout test (discards the channel, hiding the state)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-022-slog-migration-followups",
+    "pr_number": 476,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/476",
+    "pushed_at": "2026-12-22T14:59:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T15:09:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/476",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean on all modules; coverage gate 100% twice; check-modules-standalone ok; e2e ok; abandon test passes -race -count=50 and fails when abandon removed; logx.Init removal fails both BFF main tests; BFF binaries emit JSON (std log also routed through the JSON handler by slog.SetDefault); waitConfirm seam pre-exists, no production change; no open code-scanning alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:13:30Z",
+    "verdict": "merge",
+    "notes": "Pulled; head 5bf230f5 contained. Re-ran gofmt, vet, golangci-lint on all 9 modules (clean); coverage-gate go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite ok; abandon test -race -count=20 ok in pkg/rabbitmq; board validator clean. Mutation: removed logx.Init from BFF cmd/server main.go -> TestMain_ReportsRunError fails (TextHandler, want JSON); restored. Skimmed full diff: no regressions, comments accurate. gh pr checks all pass incl. CodeQL, no open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
