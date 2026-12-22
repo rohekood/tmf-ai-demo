@@ -62,9 +62,15 @@
       "recorded_by": "task-worker",
       "decision": "Catalog GetTx bare-db fallback guard (second item of gap-016-audit-current-user-followups) left open.",
       "rationale": "It concerns the catalog service, which this task does not touch."
+    },
+    {
+      "timestamp": "2026-12-22T14:23:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Rescoped POSTGRES_STANDARDS s.2/s.5 to what the code does: manager only in catalog/party/customer/pocv/qualification (customer's is RunInTransaction; RunAs only in pocv/qualification; party's manager does not set the audit user, its repository does); shopping-cart has none; relays/workers and party repository still open transactions.",
+      "rationale": "Reviewer found 'every service has a transaction manager' false. Grep showed further overclaims (audit user set by manager in all, rollback tests everywhere), so those were narrowed or dropped rather than just patching one sentence."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-017-tx-ownership-gettx",
     "pr_number": 475,
