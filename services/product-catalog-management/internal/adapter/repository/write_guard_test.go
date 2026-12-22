@@ -109,9 +109,11 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 // It is a per-function, name-based scan, not dataflow. False negatives (a bad write it cannot
 // see): a bare handle passed as an argument or returned from a helper (func w(ctx) *gorm.DB {
 // return GetTx(...) } then w(ctx).Create), a handle stored in a struct field, slice, map or
-// channel, a handle assigned through a multi-value call (a, b := f(r.db)), and a write reached
-// through an interface or reflection. The runtime test above (every write method refuses a
-// context without a transaction) is the backstop for all of these.
+// channel, a handle assigned through a multi-value call (a, b := f(r.db)), a handle held in an
+// interface-typed variable that does not originate from GetTx or a db field in the same function
+// (var w Writer = r.db; w.Create(m) is flagged), and a write reached through reflection. The
+// runtime test above (every write method refuses a context without a transaction) is the
+// backstop for all of these.
 //
 // False positives (a good write it flags): a name, once tainted, stays tainted for the whole
 // function. Reassigning it to a WriteTx handle (q := r.db; q, _ = WriteTx(ctx); q.Create(m)) or

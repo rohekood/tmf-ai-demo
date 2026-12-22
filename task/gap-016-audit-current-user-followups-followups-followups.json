@@ -15,10 +15,6 @@
     {
       "step": "bareWrites cannot follow a bare handle through a helper function or struct field (listed as a blind spot, only the runtime test covers it). Add a runtime assertion or scan rule for helper funcs in the repository package that return *gorm.DB from GetTx/db, so the commonest bypass shape is caught statically",
       "done": false
-    },
-    {
-      "step": "bareWrites doc comment lists 'a write reached through an interface' as a false negative, but `var w Writer = r.db; w.Create(m)` IS flagged (taint follows the ValueSpec). Only an interface-typed handle that does not originate from GetTx/db inside the same function (parameter, field, helper result) is missed; reword so it does not suggest interface assignment hides a write",
-      "done": false
     }
   ]
 }
