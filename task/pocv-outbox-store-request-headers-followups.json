@@ -21,13 +21,13 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T23:26:53Z",
       "recorded_by": "task-worker",
       "decision": "Keep reply-driven outbox rows carrying the correlation id of the reply being handled (timeout-monitor rows none); do not persist the originating request's id on the saga. Documented in pocv ARCHITECTURE s.5.2 (Correlation id).",
-      "rationale": "No consumer acts on X-Correlation-ID: the BFF hub deliberately does not route on it (client-controlled) and pocv code never reads it. Persisting it needs a saga column, a migration and handler changes for traceability only, and the sagaId in every payload already links messages. Rejected: persisting on the saga (not cheap, no consumer benefit)."
+      "rationale": "No consumer acts or routes on X-Correlation-ID: the BFF hub deliberately does not route on it (client-controlled); pocv only stores and forwards it, mock-billing forwards it on its replies and mock-inventory echoes only its capacity RPC id. Persisting it needs a saga column, a migration and handler changes for traceability only, and the sagaId in every payload already links messages. Rejected: persisting on the saga (not cheap, no consumer benefit)."
     },
     {
       "timestamp": "2026-12-22T23:26:53Z",
