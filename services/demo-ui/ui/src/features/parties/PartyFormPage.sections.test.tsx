@@ -357,6 +357,27 @@ describe('PartyFormPage repeatable sections', () => {
         expect(updateMock.mock.calls[0][0].attachments).toEqual([stored]);
     });
 
+    it('explains why a stored attachment url is read-only and links the hint to the input', () => {
+        const stored = { id: 'a1', ownerId: 'pf', name: 'N', mimeType: 'text/plain', attachmentType: 'Doc', refType: 'S3', refId: 'https://example.com/stored.pdf' };
+        setup(vi.fn(), vi.fn(), { id: 'pf', '@type': 'Individual', givenName: 'A', familyName: 'B', status: 'Active', attachments: [stored] });
+        renderEdit('pf');
+        const url = screen.getByLabelText('URL');
+        const hint = screen.getByText(/cannot be changed/i);
+        expect(hint).toHaveClass('field-hint');
+        expect(hint).toHaveTextContent(/remove the attachment and add a new one/i);
+        expect(url).toHaveAttribute('aria-describedby', hint.id);
+    });
+
+    it('shows no read-only hint for a new attachment, whose url is editable', () => {
+        setup(vi.fn());
+        renderNew();
+        fireEvent.click(screen.getByRole('button', { name: /Add Attachment/i }));
+        const url = screen.getByLabelText('URL *');
+        expect(url).not.toHaveAttribute('readonly');
+        expect(url).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText(/cannot be changed/i)).not.toBeInTheDocument();
+    });
+
     it('creates an Organization with all sub-resources populated', async () => {
         const createMock = vi.fn().mockResolvedValue({});
         setup(createMock);
