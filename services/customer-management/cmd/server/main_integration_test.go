@@ -40,6 +40,7 @@ var (
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
+	shutdownSettle = 10 * time.Millisecond // production pauses 1s on exit; tests need not
 
 	pg, err := postgres.Run(ctx, "postgres:15",
 		postgres.WithDatabase("testdb"), postgres.WithUsername("postgres"), postgres.WithPassword("password"),
@@ -49,7 +50,10 @@ func TestMain(m *testing.M) {
 		log.Fatalf("failed to start postgres: %v", err)
 	}
 	rabbit, err := rabbitContainer.Run(ctx, "rabbitmq:3-management",
-		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(60*time.Second)))
+		testcontainers.WithWaitStrategy(wait.ForAll(
+			wait.ForLog("Server startup complete"),
+			wait.ForListeningPort("5672/tcp"),
+		).WithDeadline(60*time.Second)))
 	if err != nil {
 		_ = pg.Terminate(ctx)
 		log.Fatalf("failed to start rabbitmq: %v", err)
@@ -77,10 +81,23 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// dialWithRetry retries the first connection: the published port can refuse or reset
+// connections briefly after the container reports ready, especially under parallel load.
+func dialWithRetry(url string) (*amqp.Connection, error) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		conn, err := amqp.Dial(url)
+		if err == nil || time.Now().After(deadline) {
+			return conn, err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 // declareListenerTopology creates what production provisions externally (the listener only
 // passively declares its queues).
 func declareListenerTopology(url string) error {
-	conn, err := amqp.Dial(url)
+	conn, err := dialWithRetry(url)
 	if err != nil {
 		return err
 	}
@@ -462,6 +479,10 @@ func TestRun_CleanShutdownLogsNoCloseError(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- d.run(ctx) }()
 	waitHealthy(t, d.env["HTTP_PORT"])
+	// /health answers before the listener is consuming; stopping then would make the listener
+	// log an ERROR for the connection closing under its setup, which is not a close error.
+	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "listener started") },
+		30*time.Second, 20*time.Millisecond)
 	cancel()
 
 	select {
@@ -626,7 +647,7 @@ func TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex(t *testi
 	case <-time.After(30 * time.Second):
 		t.Fatal("the outbox worker never published")
 	}
-	time.Sleep(500 * time.Millisecond) // let the write fill the buffers and block
+	time.Sleep(200 * time.Millisecond) // let the write fill the buffers and block (if it has not, run's close succeeds and the final assertion fails)
 	cancel()
 
 	select {

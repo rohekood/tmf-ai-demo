@@ -87,8 +87,10 @@ func TestMain(m *testing.M) {
 	rabbit, err := rabbitContainer.Run(ctx,
 		"rabbitmq:3-management",
 		testcontainers.WithWaitStrategy(
-			wait.ForLog("Server startup complete").
-				WithStartupTimeout(60*time.Second)),
+			wait.ForAll(
+				wait.ForLog("Server startup complete"),
+				wait.ForListeningPort("5672/tcp"),
+			).WithDeadline(60*time.Second)),
 	)
 	if err != nil {
 		log.Fatalf("failed to start rabbitmq: %v", err)
@@ -101,7 +103,7 @@ func TestMain(m *testing.M) {
 	}
 	sharedRabbitURL = rabbitURL
 
-	sharedConn, err = amqp.Dial(rabbitURL)
+	sharedConn, err = dialBroker(rabbitURL)
 	if err != nil {
 		log.Fatalf("failed to connect to rabbitmq: %v", err)
 	}
@@ -170,6 +172,7 @@ func TestMain(m *testing.M) {
 
 // 1. Onboard Customer Use Case
 func TestUseCase_OnboardNewCustomer(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -227,6 +230,7 @@ func TestUseCase_OnboardNewCustomer(t *testing.T) {
 }
 
 func TestUseCase_Onboard_AutoGenerateIDs(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -263,6 +267,7 @@ func TestUseCase_Onboard_AutoGenerateIDs(t *testing.T) {
 }
 
 func TestUseCase_Onboard_NewTMFFeatures(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -322,6 +327,7 @@ func TestUseCase_Onboard_NewTMFFeatures(t *testing.T) {
 
 // 2. Update Customer Use Case
 func TestUseCase_UpdateCustomerProfile(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -408,6 +414,7 @@ func TestUseCase_UpdateCustomerProfile(t *testing.T) {
 
 // 3. Get Customer Use Case (RPC)
 func TestUseCase_RetrieveCustomer(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -473,6 +480,7 @@ func TestUseCase_RetrieveCustomer(t *testing.T) {
 
 // 4. Search Customer Use Case
 func TestUseCase_SearchCustomers(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -513,6 +521,7 @@ func TestUseCase_SearchCustomers(t *testing.T) {
 
 // 5. Delete Customer Use Case
 func TestUseCase_DeleteCustomer(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -541,6 +550,7 @@ func TestUseCase_DeleteCustomer(t *testing.T) {
 
 // 6. Party Events Use Cases
 func TestUseCase_PartyEvent_Update(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -577,6 +587,7 @@ func TestUseCase_PartyEvent_Update(t *testing.T) {
 }
 
 func TestUseCase_PartyEvent_Delete(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -605,6 +616,7 @@ func TestUseCase_PartyEvent_Delete(t *testing.T) {
 
 // 7. Audit Logging Use Case
 func TestUseCase_AuditLogging(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -639,6 +651,7 @@ func TestUseCase_AuditLogging(t *testing.T) {
 
 // 8. Party Deletion Saga Use Cases
 func TestUseCase_PartyEvent_DeletionInitiated_ActiveCustomer(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
@@ -695,6 +708,7 @@ func TestUseCase_PartyEvent_DeletionInitiated_ActiveCustomer(t *testing.T) {
 }
 
 func TestUseCase_PartyEvent_DeletionInitiated_NoCustomer(t *testing.T) {
+	resetCustomers(t)
 	ctx := context.Background()
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 

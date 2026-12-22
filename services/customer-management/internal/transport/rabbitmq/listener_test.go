@@ -46,7 +46,8 @@ func TestListener_Start(t *testing.T) {
 		t.Skip("Skipping integration test: sharedConn not initialized")
 	}
 
-	l, err := NewListener(sharedConn)
+	conn := newBrokerConn(t)
+	l, err := NewListener(conn)
 	assert.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -67,8 +68,8 @@ func TestListener_Start(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 
 	// Publish an event message
-	ch, err := sharedConn.Channel()
-	assert.NoError(t, err)
+	ch, err := conn.Channel()
+	require.NoError(t, err)
 
 	err = ch.PublishWithContext(context.Background(),
 		EventExchange,
@@ -122,7 +123,7 @@ func TestListener_Start_ChannelError(t *testing.T) {
 	}
 
 	// Create a new connection and immediately close it so Channel() fails
-	conn, err := amqp.Dial(sharedRabbitURL)
+	conn, err := dialBroker(sharedRabbitURL)
 	require.NoError(t, err)
 	_ = conn.Close()
 

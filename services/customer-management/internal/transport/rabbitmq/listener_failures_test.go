@@ -35,7 +35,7 @@ func newVhostConn(t *testing.T, topo topology) *amqp.Connection {
 	}
 	t.Cleanup(func() { _, _, _ = rabbitInstance.Exec(ctx, []string{"rabbitmqctl", "delete_vhost", vhost}) })
 
-	conn, err := amqp.Dial(strings.TrimSuffix(sharedRabbitURL, "/") + "/" + vhost)
+	conn, err := dialBroker(strings.TrimSuffix(sharedRabbitURL, "/") + "/" + vhost)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 
@@ -177,7 +177,8 @@ func TestListener_Dispatch_UnknownRoutingKeyIsNacked(t *testing.T) {
 // Without an Authorization header the middleware chain rejects the command; the sender
 // waiting on ReplyTo must be told why, and the message goes to the dead letter exchange.
 func TestListener_Dispatch_FailedCommandRepliesWithTheError(t *testing.T) {
-	ch, err := sharedConn.Channel()
+	conn := newBrokerConn(t)
+	ch, err := conn.Channel()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ch.Close() })
 	q, err := ch.QueueDeclare("", false, true, true, false, nil)
@@ -185,7 +186,7 @@ func TestListener_Dispatch_FailedCommandRepliesWithTheError(t *testing.T) {
 	replies, err := ch.Consume(q.Name, "", true, false, false, false, nil)
 	require.NoError(t, err)
 
-	l, _ := NewListener(sharedConn)
+	l, _ := NewListener(conn)
 	f := &fakeAck{}
 	l.dispatch(context.Background(), &Handlers{}, amqp.Delivery{
 		Acknowledger: f, RoutingKey: "cmd.customer.delete", ReplyTo: q.Name, CorrelationId: "corr-9", Body: []byte(`{"id":"x"}`),
@@ -204,12 +205,12 @@ func TestListener_Dispatch_FailedCommandRepliesWithTheError(t *testing.T) {
 func TestListener_ReplyError_ChannelAndPublishFailures(t *testing.T) {
 	d := amqp.Delivery{ReplyTo: "q", CorrelationId: "c"}
 
-	closed, err := amqp.Dial(sharedRabbitURL)
+	closed, err := dialBroker(sharedRabbitURL)
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
 	(&Listener{conn: closed}).replyError(context.Background(), d, errors.New("e")) // channel cannot be opened
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	(&Listener{conn: sharedConn}).replyError(ctx, d, errors.New("e")) // publish is refused
+	(&Listener{conn: newBrokerConn(t)}).replyError(ctx, d, errors.New("e")) // publish is refused
 }
