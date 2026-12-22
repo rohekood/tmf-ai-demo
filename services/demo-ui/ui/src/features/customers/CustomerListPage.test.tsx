@@ -4,6 +4,7 @@ import CustomerListPage from './CustomerListPage';
 import { MemoryRouter } from 'react-router-dom';
 import * as api from './api';
 import { type Customer } from './types';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 
 // Mock the hooks
 vi.mock('./api');
@@ -50,7 +51,7 @@ describe('CustomerListPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerListPage />
+                <ConfirmProvider><CustomerListPage /></ConfirmProvider>
             </MemoryRouter>
         );
         expect(screen.getByRole('status')).toHaveTextContent('Loading customers...');
@@ -65,7 +66,7 @@ describe('CustomerListPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerListPage />
+                <ConfirmProvider><CustomerListPage /></ConfirmProvider>
             </MemoryRouter>
         );
 
@@ -107,7 +108,7 @@ describe('CustomerListPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerListPage />
+                <ConfirmProvider><CustomerListPage /></ConfirmProvider>
             </MemoryRouter>
         );
 
@@ -125,7 +126,7 @@ describe('CustomerListPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerListPage />
+                <ConfirmProvider><CustomerListPage /></ConfirmProvider>
             </MemoryRouter>
         );
 

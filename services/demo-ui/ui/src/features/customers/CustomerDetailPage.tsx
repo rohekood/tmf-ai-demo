@@ -1,5 +1,6 @@
 
 import { useState } from 'react';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Edit, Trash2, CreditCard, Shield, ExternalLink, MessageSquarePlus } from 'lucide-react';
@@ -22,6 +23,7 @@ export default function CustomerDetailPage() {
     const { data: customer, isLoading, error } = useCustomer(id);
     const deleteMutation = useDeleteCustomer();
     const [showLogInteraction, setShowLogInteraction] = useState(false);
+    const confirmAction = useConfirm();
 
     if (isLoading) {
         return (
@@ -43,8 +45,14 @@ export default function CustomerDetailPage() {
         );
     }
 
-    const handleDelete = () => {
-        if (confirm(`Are you sure you want to delete customer "${customer.name}" ? `)) {
+    const handleDelete = async () => {
+        const confirmed = await confirmAction({
+            title: 'Delete customer',
+            message: `Are you sure you want to delete customer "${customer.name}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             deleteMutation.mutate(customer.id, {
                 onSuccess: () => navigate('/customers'),
             });

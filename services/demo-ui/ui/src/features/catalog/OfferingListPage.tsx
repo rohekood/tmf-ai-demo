@@ -8,6 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { Plus, Eye, Edit, Trash2, ShoppingCart } from 'lucide-react';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useOfferings, useDeleteOffering } from './api';
@@ -30,13 +31,20 @@ export default function OfferingListPage() {
 
     const { data: offerings = [], isLoading, error } = useOfferings();
     const deleteMutation = useDeleteOffering();
+    const confirmAction = useConfirm();
     const search = useListSearch({ items: offerings, getSearchText: searchText });
 
-    const handleDelete = useCallback((id: string, name: string) => {
-        if (confirm(`Are you sure you want to delete offering "${name}"?`)) {
+    const handleDelete = useCallback(async (id: string, name: string) => {
+        const confirmed = await confirmAction({
+            title: 'Delete offering',
+            message: `Are you sure you want to delete offering "${name}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             deleteMutation.mutate(id);
         }
-    }, [deleteMutation]);
+    }, [deleteMutation, confirmAction]);
 
     const columns = useMemo(
         () => [

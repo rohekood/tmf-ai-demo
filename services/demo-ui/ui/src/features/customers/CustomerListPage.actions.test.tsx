@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import CustomerListPage from './CustomerListPage'
 import * as api from './api'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
 vi.mock('./api')
 const mutate = vi.fn()
@@ -13,7 +15,7 @@ const customers = [
 ]
 
 function renderPage(entry = '/customers') {
-    return render(<MemoryRouter initialEntries={[entry]}><CustomerListPage /></MemoryRouter>)
+    return render(<MemoryRouter initialEntries={[entry]}><ConfirmProvider><CustomerListPage /></ConfirmProvider></MemoryRouter>)
 }
 
 beforeEach(() => {
@@ -51,14 +53,15 @@ describe('CustomerListPage behaviours', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to load customers: nope')
     })
 
-    it('deletes only after confirmation', () => {
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    it('deletes only after confirmation', async () => {
         renderPage()
         fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await cancelConfirm()
         expect(mutate).not.toHaveBeenCalled()
         fireEvent.click(screen.getAllByTitle('Delete')[0])
+        expect(await findConfirmDialog()).toHaveTextContent('Are you sure you want to delete customer "Zed Corp"?')
+        await acceptConfirm()
         expect(mutate).toHaveBeenCalledWith('1')
-        expect(confirmSpy).toHaveBeenLastCalledWith('Are you sure you want to delete customer "Zed Corp"?')
     })
 
     it('sorts ascending then descending by Name', () => {

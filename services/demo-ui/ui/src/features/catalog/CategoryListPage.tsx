@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Eye, Edit, Trash2, ChevronRight, ChevronDown, FolderTree } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
@@ -16,6 +17,7 @@ export default function CategoryListPage() {
     const navigate = useNavigate();
     const { data: categories = [], isLoading, isError } = useCategories();
     const deleteMutation = useDeleteCategory();
+    const confirmAction = useConfirm();
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
     // Build the tree structure
@@ -42,7 +44,13 @@ export default function CategoryListPage() {
     };
 
     const handleDelete = async (id: string) => {
-        if (confirm('Are you sure you want to delete this category?')) {
+        const confirmed = await confirmAction({
+            title: 'Delete category',
+            message: 'Are you sure you want to delete this category?',
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             await deleteMutation.mutateAsync(id);
         }
     };

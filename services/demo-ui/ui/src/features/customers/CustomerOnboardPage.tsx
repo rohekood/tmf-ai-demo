@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ErrorState } from '../../components/state/ErrorState';
 import { saveErrorMessage } from '../../lib/saveError';
+import { useNotification } from '../../design-system/components/common/Toast';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { UserPlus, Loader2 } from 'lucide-react';
 import { useOnboardCustomer } from './api';
@@ -25,6 +26,7 @@ export default function CustomerOnboardPage() {
     const navigate = useNavigate();
     const [formError, setFormError] = useState<string | null>(null);
     const onboardMutation = useOnboardCustomer();
+    const { showToast } = useNotification();
 
     const [selectedParty, setSelectedParty] = useState<PartyUnion | null>(null);
     const [customerName, setCustomerName] = useState('');
@@ -44,7 +46,7 @@ export default function CustomerOnboardPage() {
         setFormError(null);
 
         if (!selectedParty || !customerName) {
-            alert('Please select a party and enter a customer name');
+            showToast('Please select a party and enter a customer name', 'error');
             return;
         }
 

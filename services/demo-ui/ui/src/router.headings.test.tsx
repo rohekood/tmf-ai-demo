@@ -49,6 +49,7 @@ vi.mock('./features/ordering/CartPage', () => ({
     },
 }))
 
+import { ConfirmProvider } from './components/dialogs/ConfirmProvider'
 import { NotificationProvider } from './design-system/components/common/ToastProvider'
 import { router } from './router'
 
@@ -88,7 +89,7 @@ const renderAt = (path: string) => {
     render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
             <NotificationProvider>
-                <RouterProvider router={memory} />
+                <ConfirmProvider><RouterProvider router={memory} /></ConfirmProvider>
             </NotificationProvider>
         </QueryClientProvider>,
     )

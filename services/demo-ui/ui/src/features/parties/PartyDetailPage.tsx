@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users } from 'lucide-react';
@@ -21,6 +22,7 @@ export default function PartyDetailPage() {
     const { data: party, isLoading, error } = useParty(id);
     const deleteMutation = useDeleteParty();
     const { showToast } = useNotification();
+    const confirmAction = useConfirm();
     const [isDeleting, setIsDeleting] = useState(false);
 
     const checkDeletionStatus = useCallback(async function checkDeletionStatus(partyId: string, attempts = 0) {
@@ -73,8 +75,13 @@ export default function PartyDetailPage() {
         }
     }, [showToast, navigate]);
 
-    const handleDelete = () => {
-        if (party && confirm(`Are you sure you want to delete "${getPartyDisplayName(party)}"?`)) {
+    const handleDelete = async () => {
+        if (party && await confirmAction({
+            title: 'Delete party',
+            message: `Are you sure you want to delete "${getPartyDisplayName(party)}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        })) {
             setIsDeleting(true);
             deleteMutation.mutate(party.id, {
                 onSuccess: () => {

@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, within } from 'storybook/test';
+import { Modal } from './Modal';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmProvider } from './ConfirmProvider';
+import { useConfirm } from './Confirm';
+
+const meta = {
+    title: 'Components/Dialogs',
+    tags: ['autodocs'],
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const ModalWithForm: Story = {
+    render: () => (
+        <Modal open onClose={() => {}} title="Log Interaction">
+            <form className="form-grid">
+                <div className="form-group"><label htmlFor="s-type">Type</label><input id="s-type" /></div>
+                <div className="form-group"><label htmlFor="s-ch">Channel</label><input id="s-ch" /></div>
+            </form>
+            <div className="modal-actions">
+                <button type="button" className="btn btn-secondary">Cancel</button>
+                <button type="button" className="btn btn-primary">Log Interaction</button>
+            </div>
+        </Modal>
+    ),
+};
+
+export const ModalWithError: Story = {
+    render: () => (
+        <Modal open onClose={() => {}} title="Log Interaction">
+            <p className="modal-error" role="alert">Interaction store unavailable</p>
+            <div className="modal-actions">
+                <button type="button" className="btn btn-secondary">Cancel</button>
+                <button type="button" className="btn btn-primary">Log Interaction</button>
+            </div>
+        </Modal>
+    ),
+};
+
+export const ConfirmDefault: Story = {
+    render: () => (
+        <ConfirmDialog open title="Publish catalog" message="Publish this catalog to all channels?"
+            confirmLabel="Publish" onConfirm={() => {}} onCancel={() => {}} />
+    ),
+};
+
+export const ConfirmDestructive: Story = {
+    render: () => (
+        <ConfirmDialog open tone="danger" title="Delete customer"
+            message={'Are you sure you want to delete customer "Zed Communications"?'}
+            confirmLabel="Delete" onConfirm={() => {}} onCancel={() => {}} />
+    ),
+};
+
+export const ConfirmBusy: Story = {
+    render: () => (
+        <ConfirmDialog open busy tone="danger" title="Delete customer" message="Deleting..."
+            confirmLabel="Delete" onConfirm={() => {}} onCancel={() => {}} />
+    ),
+};
+
+function UseConfirmDemo() {
+    const confirmAction = useConfirm();
+    const [answer, setAnswer] = useState('not asked');
+    return (
+        <div>
+            <button className="btn btn-danger" onClick={async () => {
+                const ok = await confirmAction({ title: 'Delete item', message: 'This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' });
+                setAnswer(ok ? 'confirmed' : 'cancelled');
+            }}>Delete item</button>
+            <p>Answer: <span data-testid="answer">{answer}</span></p>
+        </div>
+    );
+}
+
+export const UseConfirmHook: Story = {
+    render: () => <ConfirmProvider><UseConfirmDemo /></ConfirmProvider>,
+    play: async ({ canvasElement }) => {
+        const body = within(canvasElement.ownerDocument.body);
+        await userEvent.click(body.getByRole('button', { name: 'Delete item' }));
+        await userEvent.keyboard('{Escape}');
+        await expect(await body.findByText('cancelled')).toBeInTheDocument();
+        await expect(body.getByRole('button', { name: 'Delete item' })).toHaveFocus();
+    },
+};

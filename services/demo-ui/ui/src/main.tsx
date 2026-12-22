@@ -6,6 +6,7 @@ import { router } from './router'
 import { holdRequestsUntilAuthReady, onLateAuthReady } from './api/client'
 import { AuthTokenSync } from './components/auth/AuthTokenSync'
 import { NotificationProvider } from './design-system/components/common/ToastProvider'
+import { ConfirmProvider } from './components/dialogs/ConfirmProvider'
 import { AuthProvider } from './auth/client'
 import './index.css'
 
@@ -30,9 +31,11 @@ createRoot(document.getElementById('root')!).render(
     <AuthProvider>
       <AuthTokenSync />
       <NotificationProvider>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
+        <ConfirmProvider>
+          <QueryClientProvider client={queryClient}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
+        </ConfirmProvider>
       </NotificationProvider>
     </AuthProvider>
   </StrictMode>,

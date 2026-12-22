@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { BrowserRouter } from 'react-router-dom'
 import SpecificationListPage from './SpecificationListPage'
 import * as api from './api'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
 vi.mock('./api', () => ({ useSpecifications: vi.fn(), useDeleteSpecification: vi.fn() }))
 
@@ -15,7 +17,7 @@ function setup(data: unknown[] | undefined, opts: { isLoading?: boolean; error?:
     vi.mocked(api.useSpecifications).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null } as never)
     vi.mocked(api.useDeleteSpecification).mockReturnValue({ mutate: opts.mutate ?? vi.fn(), isPending: opts.isPending ?? false } as never)
 }
-const renderPage = () => render(<BrowserRouter><SpecificationListPage /></BrowserRouter>)
+const renderPage = () => render(<BrowserRouter><ConfirmProvider><SpecificationListPage /></ConfirmProvider></BrowserRouter>)
 
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.restoreAllMocks())
@@ -77,15 +79,16 @@ describe('SpecificationListPage', () => {
         expect(names()).toEqual([...asc].reverse())
     })
 
-    it('deletes after confirmation and not when cancelled', () => {
+    it('deletes after confirmation and not when cancelled', async () => {
         const mutate = vi.fn()
         setup(rows, { mutate })
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
         renderPage()
         fireEvent.click(screen.getAllByTitle('Delete')[0])
+        expect(await findConfirmDialog()).toHaveTextContent('delete specification')
+        await cancelConfirm()
         expect(mutate).not.toHaveBeenCalled()
         fireEvent.click(screen.getAllByTitle('Delete')[0])
-        expect(confirmSpy).toHaveBeenLastCalledWith(expect.stringContaining('specification'))
+        await acceptConfirm()
         expect(mutate).toHaveBeenCalledWith((rows[0] as { id: string }).id)
     })
 

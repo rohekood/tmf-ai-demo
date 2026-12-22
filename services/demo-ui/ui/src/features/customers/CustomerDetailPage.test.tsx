@@ -4,6 +4,7 @@ import CustomerDetailPage from './CustomerDetailPage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import * as api from './api';
 import { type Customer } from './types';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 
 vi.mock('./api');
 
@@ -46,7 +47,7 @@ describe('CustomerDetailPage', () => {
         render(
             <MemoryRouter initialEntries={['/customers/c1']}>
                 <Routes>
-                    <Route path="/customers/:id" element={<CustomerDetailPage />} />
+                    <Route path="/customers/:id" element={<ConfirmProvider><CustomerDetailPage /></ConfirmProvider>} />
                 </Routes>
             </MemoryRouter>
         );
@@ -64,7 +65,7 @@ describe('CustomerDetailPage', () => {
         render(
             <MemoryRouter initialEntries={['/customers/c1']}>
                 <Routes>
-                    <Route path="/customers/:id" element={<CustomerDetailPage />} />
+                    <Route path="/customers/:id" element={<ConfirmProvider><CustomerDetailPage /></ConfirmProvider>} />
                 </Routes>
             </MemoryRouter>
         );
@@ -101,7 +102,7 @@ describe('CustomerDetailPage', () => {
         render(
             <MemoryRouter initialEntries={['/customers/c1']}>
                 <Routes>
-                    <Route path="/customers/:id" element={<CustomerDetailPage />} />
+                    <Route path="/customers/:id" element={<ConfirmProvider><CustomerDetailPage /></ConfirmProvider>} />
                 </Routes>
             </MemoryRouter>
         );

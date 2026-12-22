@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import CustomerEditForm from './CustomerEditForm';
 import CustomerOnboardPage from './CustomerOnboardPage';
 import * as api from './api';
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('../parties/components/PartyPicker', () => ({ default: () => <div /> }));
 vi.mock('./components/RelatedPartiesForm', () => ({ default: () => <div /> }));
@@ -30,7 +31,7 @@ describe('customer forms icon-button accessible names', () => {
 
     it('names the account and consent remove buttons on the onboarding page', () => {
         vi.mocked(api.useOnboardCustomer).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never);
-        render(<MemoryRouter><CustomerOnboardPage /></MemoryRouter>);
+        render(<MemoryRouter><NotificationProvider><CustomerOnboardPage /></NotificationProvider></MemoryRouter>);
         fireEvent.click(screen.getByRole('button', { name: 'Add Account' }));
         fireEvent.click(screen.getByRole('button', { name: 'Add Consent' }));
         expect(screen.getByRole('button', { name: 'Remove account 1' })).toBeInTheDocument();

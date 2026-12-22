@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom';
 import CatalogListPage from './CatalogListPage';
 import * as api from './api';
 import type { Catalog } from './types';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
 vi.mock('./api', async () => {
     const actual = await vi.importActual('./api');
@@ -20,7 +22,7 @@ function setup(data: Catalog[] | undefined, opts: { isLoading?: boolean; error?:
     vi.mocked(api.useCatalogDelete).mockReturnValue({ mutate: opts.mutate ?? vi.fn(), isPending: opts.isPending ?? false } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-const renderPage = () => render(<BrowserRouter><CatalogListPage /></BrowserRouter>);
+const renderPage = () => render(<BrowserRouter><ConfirmProvider><CatalogListPage /></ConfirmProvider></BrowserRouter>);
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -83,23 +85,23 @@ describe('CatalogListPage', () => {
         expect(screen.getAllByRole('row')[1]).toHaveTextContent('Consumer');
     });
 
-    it('deletes a catalog after confirmation', () => {
+    it('deletes a catalog after confirmation', async () => {
         const mutate = vi.fn();
         setup(catalogs, { mutate });
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         renderPage();
         fireEvent.click(screen.getAllByTitle('Delete')[0]);
+        expect(await findConfirmDialog()).toHaveTextContent('delete catalog');
+        expect(mutate).not.toHaveBeenCalled();
+        await acceptConfirm();
         expect(mutate).toHaveBeenCalledWith('c1');
-        confirmSpy.mockRestore();
     });
 
-    it('does not delete when confirmation is cancelled', () => {
+    it('does not delete when confirmation is cancelled', async () => {
         const mutate = vi.fn();
         setup(catalogs, { mutate });
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
         renderPage();
         fireEvent.click(screen.getAllByTitle('Delete')[0]);
+        await cancelConfirm();
         expect(mutate).not.toHaveBeenCalled();
-        confirmSpy.mockRestore();
     });
 });

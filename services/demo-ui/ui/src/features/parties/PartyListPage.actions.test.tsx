@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import PartyListPage from './PartyListPage'
 import * as api from './api'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
 vi.mock('./api')
 const showToast = vi.fn()
@@ -28,12 +30,11 @@ function setup(data: unknown[] = [john, acme], error: unknown = null) {
     vi.mocked(api.useDeleteParty).mockReturnValue(deleteMutation as never)
     vi.mocked(api.usePurgeParty).mockReturnValue({ mutate: purge, isPending: false } as never)
 }
-const renderPage = (entry = '/parties') => render(<MemoryRouter initialEntries={[entry]}><PartyListPage /></MemoryRouter>)
+const renderPage = (entry = '/parties') => render(<MemoryRouter initialEntries={[entry]}><ConfirmProvider><PartyListPage /></ConfirmProvider></MemoryRouter>)
 
 beforeEach(() => {
     vi.clearAllMocks()
     deleteMutation = { mutate: del, isPending: false }
-    window.confirm = vi.fn(() => true)
     setup()
 })
 afterEach(() => vi.useRealTimers())
@@ -100,13 +101,15 @@ describe('PartyListPage table', () => {
         expect(screen.getByTitle('Permanently Delete')).toBeInTheDocument()
     })
 
-    it('purges after confirmation, toasting and refreshing', () => {
+    it('purges after confirmation, toasting and refreshing', async () => {
         setup([gone])
         renderPage()
-        vi.mocked(window.confirm).mockReturnValueOnce(false)
         fireEvent.click(screen.getByTitle('Permanently Delete'))
+        expect(await findConfirmDialog()).toHaveTextContent('This cannot be undone.')
+        await cancelConfirm()
         expect(purge).not.toHaveBeenCalled()
         fireEvent.click(screen.getByTitle('Permanently Delete'))
+        await acceptConfirm('Delete permanently')
         expect(purge).toHaveBeenCalledWith('p3', expect.any(Object))
         purge.mock.calls[0][1].onSuccess()
         expect(showToast).toHaveBeenCalledWith('Party permanently deleted', 'success')
@@ -117,18 +120,21 @@ describe('PartyListPage table', () => {
 })
 
 describe('PartyListPage delete initiation errors', () => {
-    const clickDelete = () => fireEvent.click(screen.getAllByTitle('Delete')[0])
+    const clickDelete = async () => {
+        fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await acceptConfirm()
+    }
 
-    it('does nothing when the confirmation is declined', () => {
-        vi.mocked(window.confirm).mockReturnValue(false)
+    it('does nothing when the confirmation is declined', async () => {
         renderPage()
-        clickDelete()
+        fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await cancelConfirm()
         expect(del).not.toHaveBeenCalled()
     })
 
-    it('explains a 409 conflict, using the server message when present', () => {
+    it('explains a 409 conflict, using the server message when present', async () => {
         renderPage()
-        clickDelete()
+        await clickDelete()
         const { onError } = del.mock.calls[0][1]
         onError({ response: { status: 409, data: 'Has customers' } })
         expect(showToast).toHaveBeenLastCalledWith('Has customers', 'error')
@@ -138,9 +144,9 @@ describe('PartyListPage delete initiation errors', () => {
         expect(showToast).toHaveBeenLastCalledWith('Cannot delete: party has linked customers.', 'error')
     })
 
-    it('reports other failures with their message', () => {
+    it('reports other failures with their message', async () => {
         renderPage()
-        clickDelete()
+        await clickDelete()
         del.mock.calls[0][1].onError(new Error('boom'))
         expect(showToast).toHaveBeenLastCalledWith('Failed to initiate deletion: boom', 'error')
     })
@@ -151,6 +157,7 @@ describe('PartyListPage deletion polling', () => {
         vi.useFakeTimers()
         renderPage()
         fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await acceptConfirm()
         await act(async () => { del.mock.calls[0][1].onSuccess() })
         expect(showToast).toHaveBeenCalledWith('Deletion initiated...', 'info')
     }

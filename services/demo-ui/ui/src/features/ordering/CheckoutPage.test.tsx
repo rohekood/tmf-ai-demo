@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
 import * as api from './api';
 import { CART_ID_KEY } from './storage';
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api', () => ({
     useCheckout: vi.fn(),
@@ -46,7 +47,7 @@ describe('CheckoutPage', () => {
 
         render(
             <MemoryRouter>
-                <CheckoutPage />
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -76,7 +77,7 @@ describe('CheckoutPage', () => {
 
         render(
             <MemoryRouter>
-                <CheckoutPage />
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -110,7 +111,7 @@ describe('CheckoutPage', () => {
 
         render(
             <MemoryRouter>
-                <CheckoutPage />
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
             </MemoryRouter>
         );
 

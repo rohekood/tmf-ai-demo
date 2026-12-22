@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
@@ -31,6 +32,7 @@ export default function PartyListPage() {
     const [sorting, setSorting] = useState<SortingState>([]);
     const [showDeleted, setShowDeleted] = useState(false);
     const queryClient = useQueryClient();
+    const confirmAction = useConfirm();
 
     const queryParams = {
         ...(search.query ? { search: search.query } : {}),
@@ -93,8 +95,14 @@ export default function PartyListPage() {
         }
     }, [showToast, queryClient]);
 
-    const handleDelete = useCallback((id: string, name: string) => {
-        if (confirm(`Are you sure you want to delete "${name}"?`)) {
+    const handleDelete = useCallback(async (id: string, name: string) => {
+        const confirmed = await confirmAction({
+            title: 'Delete party',
+            message: `Are you sure you want to delete "${name}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             deleteMutation.mutate(id, {
                 onSuccess: () => {
                     showToast('Deletion initiated...', 'info');
@@ -111,10 +119,16 @@ export default function PartyListPage() {
                 }
             });
         }
-    }, [deleteMutation, showToast, checkDeletionStatus]);
+    }, [deleteMutation, showToast, checkDeletionStatus, confirmAction]);
 
-    const handlePurge = useCallback((id: string, name: string) => {
-        if (confirm(`Permanently delete "${name}"? This cannot be undone.`)) {
+    const handlePurge = useCallback(async (id: string, name: string) => {
+        const confirmed = await confirmAction({
+            title: 'Permanently delete party',
+            message: `Permanently delete "${name}"? This cannot be undone.`,
+            confirmLabel: 'Delete permanently',
+            tone: 'danger',
+        });
+        if (confirmed) {
             purgeMutation.mutate(id, {
                 onSuccess: () => {
                     showToast('Party permanently deleted', 'success');
@@ -125,7 +139,7 @@ export default function PartyListPage() {
                 }
             });
         }
-    }, [purgeMutation, showToast, queryClient]);
+    }, [purgeMutation, showToast, queryClient, confirmAction]);
 
     const columns = useMemo(
         () => [

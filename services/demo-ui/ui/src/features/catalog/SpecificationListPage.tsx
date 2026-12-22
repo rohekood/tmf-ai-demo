@@ -8,6 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { Plus, Eye, Edit, Trash2, Package } from 'lucide-react';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useSpecifications, useDeleteSpecification } from './api';
@@ -30,13 +31,20 @@ export default function SpecificationListPage() {
 
     const { data: specifications = [], isLoading, error } = useSpecifications();
     const deleteMutation = useDeleteSpecification();
+    const confirmAction = useConfirm();
     const search = useListSearch({ items: specifications, getSearchText: searchText });
 
-    const handleDelete = useCallback((id: string, name: string) => {
-        if (confirm(`Are you sure you want to delete specification "${name}"?`)) {
+    const handleDelete = useCallback(async (id: string, name: string) => {
+        const confirmed = await confirmAction({
+            title: 'Delete specification',
+            message: `Are you sure you want to delete specification "${name}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             deleteMutation.mutate(id);
         }
-    }, [deleteMutation]);
+    }, [deleteMutation, confirmAction]);
 
     const columns = useMemo(
         () => [

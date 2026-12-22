@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CategoryListPage from './CategoryListPage';
 import * as api from './api';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -26,7 +28,7 @@ const renderComponent = () => {
     return render(
         <QueryClientProvider client={queryClient}>
             <BrowserRouter>
-                <CategoryListPage />
+                <ConfirmProvider><CategoryListPage /></ConfirmProvider>
             </BrowserRouter>
         </QueryClientProvider>
     );
@@ -126,16 +128,15 @@ describe('CategoryListPage', () => {
             isLoading: false,
             isError: false,
         } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
         renderComponent();
         screen.getByTitle('Delete category').click();
+        await acceptConfirm();
 
         await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith('1'));
-        confirmSpy.mockRestore();
     });
 
-    it('does not delete when confirmation is cancelled', () => {
+    it('does not delete when confirmation is cancelled', async () => {
         const mutateAsync = vi.fn();
         vi.mocked(api.useDeleteCategory).mockReturnValue({ mutateAsync } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
         vi.mocked(api.useCategories).mockReturnValue({
@@ -143,12 +144,11 @@ describe('CategoryListPage', () => {
             isLoading: false,
             isError: false,
         } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
 
         renderComponent();
         screen.getByTitle('Delete category').click();
+        await cancelConfirm();
 
         expect(mutateAsync).not.toHaveBeenCalled();
-        confirmSpy.mockRestore();
     });
 });

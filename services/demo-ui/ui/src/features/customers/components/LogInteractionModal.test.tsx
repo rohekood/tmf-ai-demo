@@ -22,7 +22,8 @@ describe('LogInteractionModal', () => {
 
     it('renders correctly', () => {
         render(<LogInteractionModal customerId={customerId} onClose={mockOnClose} />);
-        expect(screen.getByRole('heading', { level: 3, name: 'Log Interaction' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Log Interaction' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Log Interaction' })).toBeInTheDocument();
         expect(screen.getByLabelText('Type')).toBeInTheDocument();
         expect(screen.getByLabelText('Description')).toBeInTheDocument();
     });
