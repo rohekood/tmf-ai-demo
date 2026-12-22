@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	prabbit "tmf/pkg/rabbitmq"
 
 	"github.com/google/uuid"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -227,6 +231,17 @@ func TestRun_MigrationUpFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to run migrations")
 }
 
+func TestRun_RabbitDialFails(t *testing.T) {
+	orig := dialRabbit
+	dialRabbit = func(string) (*amqp.Connection, error) { return nil, errors.New("broker down") }
+	defer func() { dialRabbit = orig }()
+
+	err := run(context.Background(), testEnv)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to RabbitMQ")
+}
+
 func TestRun_RPCClientFails(t *testing.T) {
 	orig := newRPCClient
 	newRPCClient = func(string, ...prabbit.RPCClientOption) (*prabbit.RPCClient, error) {
@@ -266,7 +281,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			n := 0
 			orig := newConsumerFunc
-			newConsumerFunc = func(string, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 				n++
 				if n == tc.n {
 					return nil, errors.New("channel refused")
@@ -297,7 +312,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		t.Run("subscribe "+tc.name, func(t *testing.T) {
 			calls, failOn := 0, tc.n
 			orig := newConsumerFunc
-			newConsumerFunc = func(string, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 				return fakeConsumer{calls: &calls, failOn: &failOn}, nil
 			}
 			defer func() { newConsumerFunc = orig }()
@@ -355,4 +370,178 @@ func TestRun_ConsumedUserReachesAuditRow(t *testing.T) {
 	}, 30*time.Second, 500*time.Millisecond)
 
 	assert.Equal(t, []string{"alice"}, users)
+}
+
+// brokerConnectionNames lists the connection_name of every connection on the broker.
+func brokerConnectionNames(t *testing.T, rmq *rabbitmq.RabbitMQContainer) []string {
+	t.Helper()
+	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	require.NoError(t, err)
+	req.SetBasicAuth("guest", "guest")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var conns []struct {
+		Props map[string]any `json:"client_properties"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
+	var names []string
+	for _, c := range conns {
+		if n, ok := c.Props["connection_name"].(string); ok {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// The production failure: the broker drops the service's connections while it runs. The service
+// must keep working afterwards, not just stay up: the three consumers are rebuilt on the
+// reconnected connection (an add-item command creates a cart again, a catalog queue and the RPC
+// queue have a consumer again) and the publisher redials (the RPC reply goes through it). Runs
+// against a broker this test owns: close_all_connections drops every client connection on it.
+func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T) {
+	ctx := context.Background()
+	rmq, err := rabbitmq.Run(ctx, "rabbitmq:3.12-management-alpine")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
+	url, err := rmq.AmqpURL(ctx)
+	require.NoError(t, err)
+
+	oldDelay := rabbitRetryDelay
+	rabbitRetryDelay = 100 * time.Millisecond
+	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
+
+	dbURL := newDatabase(t, "reconnect_e2e")
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(runCtx, func(k string) string {
+			switch k {
+			case "DB_URL":
+				return dbURL
+			case "RABBITMQ_URL":
+				return url
+			}
+			return ""
+		})
+	}()
+
+	dial := func() *amqp.Connection {
+		var conn *amqp.Connection
+		require.Eventually(t, func() bool {
+			var err error
+			conn, err = amqp.Dial(url)
+			return err == nil
+		}, 30*time.Second, 100*time.Millisecond)
+		return conn
+	}
+
+	// roundTrip adds an item to a new cart through the command queue (the cart row proves the
+	// command was consumed) and fetches the cart through the RPC queue (the reply is published
+	// through the service's publisher). The queues are bound when the consumers start, and a
+	// message published before that is unroutable, so the requests are repeated.
+	roundTrip := func() {
+		t.Helper()
+		conn := dial()
+		defer func() { _ = conn.Close() }()
+		ch, err := conn.Channel()
+		require.NoError(t, err)
+		q, err := ch.QueueDeclare("", false, true, true, false, nil)
+		require.NoError(t, err)
+		replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+		require.NoError(t, err)
+		// Publishing to a missing exchange closes the channel, so publish on a separate one that
+		// is reopened as needed and keep the reply consumer's channel safe.
+		pch, err := conn.Channel()
+		require.NoError(t, err)
+
+		cartID := uuid.New().String()
+		add := func() {
+			body, _ := json.Marshal(map[string]any{"cartId": cartID, "offeringId": uuid.New().String(), "quantity": 1})
+			// The exchange is declared by the consumers; ignore the publish while it is missing.
+			_ = pch.PublishWithContext(ctx, "ex.domain.commerce", prabbit.CmdCartItemAdd, false, false,
+				amqp.Publishing{ContentType: "application/json", Body: body})
+		}
+		get := func() {
+			body, _ := json.Marshal(map[string]any{"cartId": cartID})
+			_ = pch.PublishWithContext(ctx, "ex.domain.commerce", prabbit.QueryCartGet, false, false,
+				amqp.Publishing{ContentType: "application/json", ReplyTo: q.Name, CorrelationId: "rpc", Body: body})
+		}
+		deadline := time.After(60 * time.Second)
+		retry := time.NewTicker(time.Second)
+		defer retry.Stop()
+		add()
+		for {
+			select {
+			case _, ok := <-replies:
+				require.True(t, ok, "reply channel closed")
+				return
+			case <-retry.C:
+				if pch.IsClosed() {
+					pch, err = conn.Channel()
+					require.NoError(t, err)
+				}
+				add()
+				var n int64
+				if db.Raw("SELECT count(*) FROM carts WHERE id = ?", cartID).Scan(&n).Error == nil && n > 0 {
+					get()
+				}
+			case <-deadline:
+				t.Fatal("no reply: the service did not consume or publish")
+			}
+		}
+	}
+
+	// consumerCount reports the consumers on a queue, -1 while it does not exist.
+	consumerCount := func(conn *amqp.Connection, queue string) int {
+		ch, err := conn.Channel()
+		require.NoError(t, err)
+		q, err := ch.QueueDeclarePassive(queue, true, false, false, false, nil)
+		if err != nil {
+			return -1 // the failed passive declare closed ch
+		}
+		_ = ch.Close()
+		return q.Consumers
+	}
+	waitConsumers := func() {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			conn := dial()
+			defer func() { _ = conn.Close() }()
+			return consumerCount(conn, "q.cart.commands") == 1 && consumerCount(conn, "q.cart.catalog.sync") == 1 &&
+				consumerCount(conn, "q.cart.rpc.v2") == 1
+		}, 60*time.Second, 200*time.Millisecond, "every cart queue must have a consumer")
+	}
+
+	waitConsumers()
+	roundTrip()
+	require.Eventually(t, func() bool {
+		names := brokerConnectionNames(t, rmq)
+		return slices.Contains(names, connectionName) && slices.Contains(names, publisherConnectionName) &&
+			slices.Contains(names, rpcConnectionName)
+	}, 30*time.Second, 200*time.Millisecond, "connection names in the broker UI")
+
+	code, _, err := rmq.Exec(ctx, []string{"rabbitmqctl", "close_all_connections", "test"})
+	require.NoError(t, err)
+	require.Equal(t, 0, code)
+
+	waitConsumers()
+	roundTrip()
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
+	}
 }

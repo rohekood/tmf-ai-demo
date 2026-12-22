@@ -1,7 +1,7 @@
 {
   "title": "Supervise broker connections for the NewConsumer-based services (qualification, shopping-cart, pocv)",
   "description": "Split from coverage-100-party-management-followups-followups-followups-followups: that task fixed the never-redial / never-resubscribe bug in party-management, customer-management and product-catalog-management using pkg/rabbitmq's Supervisor (supervise.go). qualification (q.qual.command, q.qual.rpc), shopping-cart (q.cart.commands, q.cart.catalog.sync, q.cart.rpc.v2) and pocv (q.pocv.saga, q.pocv.rpc) create their consumers with rabbitmq.NewConsumer, which dials a private connection whose delivery loop ends silently when the broker drops it; the process stays up with no consumer. Their publishers (rabbitmq.NewPublisher) and RPC clients already redial. qualification's mock-gis and mock-inventory (amqpconn.Dial once) and pocv's mock-billing have the same pattern.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "qualification server: build q.qual.command and q.qual.rpc inside a rabbitmq.Supervise setup (NewConsumerWithConnection on the supervised connection, literal queue names so TestDefinitionsMatchConsumerTopology still scans them), name the connection and the publisher (DialNamed, NewNamedPublisher); close_all_connections integration test against a test-owned broker; 100% coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "shopping-cart server: same for q.cart.commands, q.cart.catalog.sync and q.cart.rpc.v2",
-      "done": false
+      "done": true
     },
     {
       "step": "pocv server: same for q.pocv.saga and q.pocv.rpc",
-      "done": false
+      "done": true
     },
     {
       "step": "qualification mock-gis / mock-inventory and pocv mock-billing: decide whether the mocks need supervision or only fail-fast exit on connection loss, and implement it with a test",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T05:19:30Z",
+      "recorded_by": "task-worker",
+      "decision": "qualification, shopping-cart and pocv servers use the catalog/customer pattern: one named connection from a dialRabbit seam (rabbitmq.DialNamed), consumers built by a rabbitmq.Supervise SetupFunc via NewConsumerWithConnection with literal queue names at each call, a rabbitRetryDelay seam passed to WithSuperviseRetryDelay, and rabbitmq.NewNamedPublisher for the publisher; the RPC clients also get WithConnectionName. pkg/rabbitmq is unchanged.",
+      "rationale": "Reuses the already-merged Supervisor, so nothing shared had to change (the consumer-topology-registry task will touch pkg later). pocv keeps its cfg.QueueName argument at the same call expression so the dynamicConsumerCalls entry 'pocv/internal/app/app.go|cfg.QueueName' still matches. Rejected: a retry loop on the first dial (catalog has one; these services failed fast on a missing broker before, because the publisher dials first, so behaviour is unchanged) and a new pocv Config field for the retry delay (a package seam plus export_test setter avoids growing the public Config)."
+    },
+    {
+      "timestamp": "2026-12-22T05:19:30Z",
+      "recorded_by": "task-worker",
+      "decision": "mock-gis and mock-inventory fail fast: run returns errConsumerLost when a serve loop ends (its delivery channel closed while ctx is still live), main exits 1, and compose's restart: unless-stopped starts a fresh process that redeclares the topology. mock-billing is supervised with rabbitmq.Supervise instead.",
+      "rationale": "The qualification mocks have a hand-written channel/serve-loop design on the amqpconn interface; the Supervisor would need a *amqp.Connection and a rewrite of that seam for a dev-only mock, whereas the delivery channel closing is already the loss signal and needs no new code in amqpconn. Both are restart: unless-stopped in compose. mock-billing uses the shared Consumer, which exposes no loss signal, so fail-fast would have required a pkg/rabbitmq change; Supervise needs none and mirrors the servers. Rejected: adding NotifyClose to amqpconn.Connection (more surface for the same result)."
+    },
+    {
+      "timestamp": "2026-12-22T05:19:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Each touched module gets a close_all_connections integration test on a test-owned broker (qualification server, shopping-cart server, pocv app, pocv mock-billing) asserting every queue has a consumer again and a request round-trip is answered through the publisher, plus the connection names listed by the management API. The mocks get fake-channel and real-connection tests of the errConsumerLost exit. A compose smoke was not run: startup wiring is exercised by the real-infrastructure run tests and the e2e suite.",
+      "rationale": "Matches the customer/catalog test pattern. The compose smoke is for UI and contract changes; no HTTP or message contract changed here, so the shared compose lock was not taken."
     }
   ]
 }

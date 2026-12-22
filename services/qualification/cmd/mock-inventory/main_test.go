@@ -634,3 +634,66 @@ func TestServeReservations_UnknownCommandIsAckedAndIgnored(t *testing.T) {
 		}
 	}
 }
+
+// The mock does not rebuild its consumers after a connection loss: when either delivery
+// channel closes while it still runs, run returns errConsumerLost (the process exits non-zero
+// and the container restart policy starts a fresh one).
+func TestRun_ExitsWhenADeliveryChannelCloses(t *testing.T) {
+	for _, name := range []string{"rpc", "order"} {
+		t.Run(name, func(t *testing.T) {
+			conn := &fakeConn{ch: newFakeChannel("")}
+			swapDial(t, conn, nil)
+			done := make(chan error, 1)
+			go func() { done <- run(context.Background(), env(nil)) }()
+			<-conn.ch.consumed
+			if name == "rpc" {
+				close(conn.ch.msgs)
+			} else {
+				close(conn.ch.orderMsgs)
+			}
+
+			select {
+			case err := <-done:
+				if !errors.Is(err, errConsumerLost) {
+					t.Fatalf("expected errConsumerLost, got %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("run did not return after a delivery channel closed")
+			}
+			if !conn.ch.closed || !conn.closed {
+				t.Fatal("channel and connection must be closed on return")
+			}
+		})
+	}
+}
+
+// Against a real broker: closing the connection under the running mock ends run with
+// errConsumerLost.
+func TestRun_ExitsWhenTheBrokerConnectionIsLost(t *testing.T) {
+	url := brokerURL(t)
+	connCh := make(chan amqpconn.Connection, 1)
+	old := dial
+	dial = func(u string) (amqpconn.Connection, error) {
+		c, err := old(u)
+		if err == nil {
+			connCh <- c
+		}
+		return c, err
+	}
+	t.Cleanup(func() { dial = old })
+
+	done := make(chan error, 1)
+	go func() { done <- run(context.Background(), env(map[string]string{"RABBITMQ_URL": url})) }()
+	conn := <-connCh
+	time.Sleep(500 * time.Millisecond) // let the consumers start
+	_ = conn.Close()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, errConsumerLost) {
+			t.Fatalf("expected errConsumerLost, got %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not return after the connection was lost")
+	}
+}

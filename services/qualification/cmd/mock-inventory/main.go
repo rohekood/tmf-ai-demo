@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -13,6 +14,10 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/infrastructure/amqpconn"
 )
+
+// errConsumerLost is returned when the broker connection drops under the running mock: the
+// process exits non-zero and is restarted by the container runtime.
+var errConsumerLost = errors.New("broker connection lost: consumer deliveries ended")
 
 // Seams for tests: the process exit and the broker dialer.
 var (
@@ -109,11 +114,26 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	logger.Info("Mock Inventory Started. Waiting for RPC queries...")
 
-	go serveInventory(ch, msgs, logger)
-	go serveReservations(ch, exchangeOrder, msgsOrder, logger)
+	// The serve loops end only when their delivery channel closes: the connection or channel
+	// was lost (or ctx ended and the deferred Close ran). The mock does not rebuild its
+	// topology, it exits so the container restart policy starts a fresh process that dials the
+	// broker again.
+	lost := make(chan struct{}, 2)
+	go func() {
+		defer func() { lost <- struct{}{} }()
+		serveInventory(ch, msgs, logger)
+	}()
+	go func() {
+		defer func() { lost <- struct{}{} }()
+		serveReservations(ch, exchangeOrder, msgsOrder, logger)
+	}()
 
-	<-ctx.Done()
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-lost:
+		return errConsumerLost
+	}
 }
 
 // serveInventory answers resource-capacity RPC queries until msgs is closed.

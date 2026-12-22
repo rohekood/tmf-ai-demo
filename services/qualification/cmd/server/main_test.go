@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -170,8 +173,11 @@ var errBoom = errors.New("boom")
 // install swaps every infrastructure constructor for a fake.
 func (f *fakes) install(t *testing.T) {
 	t.Helper()
-	oldPub, oldRPC, oldCons := newPublisher, newRPCClient, newConsumerFunc
-	t.Cleanup(func() { newPublisher, newRPCClient, newConsumerFunc = oldPub, oldRPC, oldCons })
+	oldPub, oldRPC, oldCons, oldDial := newPublisher, newRPCClient, newConsumerFunc, dialRabbit
+	t.Cleanup(func() { newPublisher, newRPCClient, newConsumerFunc, dialRabbit = oldPub, oldRPC, oldCons, oldDial })
+	// The consumers' connection is a real one (the supervisor needs an *amqp.Connection); the
+	// consumers built on it are fakes.
+	dialRabbit = func(string) (*amqp.Connection, error) { return amqp.Dial(rabbitURL(t)) }
 	f.pub = &fakePublisher{}
 	newPublisher = func(url string) (rabbitmq.Publisher, error) {
 		f.pubURL = url
@@ -191,7 +197,7 @@ func (f *fakes) install(t *testing.T) {
 		f.rpcs = append(f.rpcs, c)
 		return c, nil
 	}
-	newConsumerFunc = func(_, _, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+	newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.consumerFailAt == len(f.consumers)+1 {
@@ -360,6 +366,9 @@ func TestRun_Errors(t *testing.T) {
 		want  string
 	}
 	cases := []tc{
+		{"rabbit dial", func(t *testing.T, _ *fakes, _ map[string]string) {
+			dialRabbit = func(string) (*amqp.Connection, error) { return nil, errBoom }
+		}, "failed to connect to RabbitMQ"},
 		{"publisher", func(_ *testing.T, f *fakes, _ map[string]string) { f.pubErr = errBoom }, "failed to create Publisher"},
 		{"migrations database unreachable", func(_ *testing.T, _ *fakes, v map[string]string) {
 			v["POSTGRES_URL"] = "postgres://u:p@127.0.0.1:1/db?sslmode=disable"
@@ -534,5 +543,180 @@ func TestMain_StopsOnSigterm(t *testing.T) {
 	}
 	if len(*codes) != 0 {
 		t.Fatalf("expected no exit, got %v", *codes)
+	}
+}
+
+// brokerConnectionNames lists the connection_name of every connection on the broker.
+func brokerConnectionNames(t *testing.T, rmq *tcrabbit.RabbitMQContainer) []string {
+	t.Helper()
+	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth("guest", "guest")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var conns []struct {
+		Props map[string]any `json:"client_properties"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&conns); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range conns {
+		if n, ok := c.Props["connection_name"].(string); ok {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// The production failure: the broker drops the service's connections while it runs. The service
+// must keep working afterwards, not just stay up: the command and RPC consumers are rebuilt on
+// the reconnected connection (each queue has a consumer again) and the publisher redials (the
+// RPC reply, which goes through it, is published again). Runs against a broker this test owns:
+// close_all_connections drops every client connection on it.
+func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T) {
+	ctx := context.Background()
+	rmq, err := tcrabbit.Run(ctx, "rabbitmq:3.12-management",
+		tcrabbit.WithAdminUsername("guest"), tcrabbit.WithAdminPassword("guest"))
+	if err != nil {
+		t.Fatalf("cannot start rabbitmq: %v", err)
+	}
+	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
+	url, err := rmq.AmqpURL(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldDelay := rabbitRetryDelay
+	rabbitRetryDelay = 100 * time.Millisecond
+	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1"})
+	done := make(chan error, 1)
+	go func() { done <- run(runCtx, getEnv) }()
+
+	probe, err := amqp.Dial(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = probe.Close() }()
+
+	// consumers reports the number of consumers on a queue, -1 while it does not exist yet.
+	consumers := func(queue string) int {
+		ch, err := probe.Channel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := ch.QueueDeclarePassive(queue, true, false, false, false, nil)
+		if err != nil {
+			return -1 // the failed passive declare closed ch
+		}
+		_ = ch.Close()
+		return q.Consumers
+	}
+	waitConsumers := func() {
+		t.Helper()
+		deadline := time.Now().Add(60 * time.Second)
+		for consumers("q.qual.command") != 1 || consumers("q.qual.rpc") != 1 {
+			if time.Now().After(deadline) {
+				t.Fatal("the command and rpc queues never had a consumer")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+
+	// roundTrip asks the RPC consumer for an unknown session; the error envelope is published
+	// through the service's publisher, so a reply proves consume and publish.
+	roundTrip := func() {
+		t.Helper()
+		ch, err := probe.Channel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ch.Close() }()
+		q, err := ch.QueueDeclare("", false, true, true, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.After(60 * time.Second)
+		retry := time.NewTicker(time.Second)
+		defer retry.Stop()
+		send := func() {
+			err := ch.PublishWithContext(ctx, "ex.domain.market", "query.qual.session.get", false, false, amqp.Publishing{
+				ContentType: "application/json", ReplyTo: q.Name, CorrelationId: "rpc",
+				Body: []byte(`{"sessionId":"does-not-exist"}`),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		send()
+		for {
+			select {
+			case _, ok := <-replies:
+				if !ok {
+					t.Fatal("reply channel closed")
+				}
+				return
+			case <-retry.C:
+				send()
+			case <-deadline:
+				t.Fatal("no reply: the service did not consume or publish")
+			}
+		}
+	}
+
+	waitConsumers()
+	roundTrip()
+	// The management API reports connections with a delay.
+	var names []string
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		names = brokerConnectionNames(t, rmq)
+		if slices.Contains(names, connectionName) && slices.Contains(names, publisherConnectionName) && slices.Contains(names, gisRPCConnectionName) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("connection names not listed on the broker (got %v)", names)
+		}
+	}
+
+	code, _, err := rmq.Exec(ctx, []string{"rabbitmqctl", "close_all_connections", "test"})
+	if err != nil || code != 0 {
+		t.Fatalf("close_all_connections: code %d err %v", code, err)
+	}
+	// The probe was dropped as well.
+	probe, err = amqp.Dial(url)
+	for err != nil {
+		time.Sleep(100 * time.Millisecond)
+		probe, err = amqp.Dial(url)
+	}
+	defer func() { _ = probe.Close() }()
+
+	waitConsumers()
+	roundTrip()
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected nil, got %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
 	}
 }
