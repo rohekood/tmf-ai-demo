@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"tmf/services/party-management/internal/domain"
 
@@ -577,8 +579,10 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 		return err
 	}
 
-	for i := range p.Attachments {
-		att := &p.Attachments[i]
+	// Writes go in ascending id order (contents, then attachments), the same for every
+	// transaction, so two parties that send the same new ids in opposite order wait for each
+	// other in one direction only and never deadlock. p.Attachments keeps the caller's order.
+	for _, att := range sortedBy(p.Attachments, func(a domain.Attachment) string { return a.RefID }) {
 		if len(att.ContentData) == 0 {
 			continue
 		}
@@ -601,13 +605,20 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 	}
 
 	if len(p.Attachments) > 0 {
-		rows := mapSlice(p.Attachments, attachmentToModel)
+		rows := mapSlice(sortedBy(p.Attachments, func(a domain.Attachment) string { return a.ID }), attachmentToModel)
 		if err := tx.Create(&rows).Error; err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// sortedBy returns a copy of items ordered by key (stable); items itself is left untouched.
+func sortedBy[T any](items []T, key func(T) string) []T {
+	out := slices.Clone(items)
+	slices.SortStableFunc(out, func(a, b T) int { return strings.Compare(key(a), key(b)) })
+	return out
 }
 
 // foreignAttachmentIDs returns the attachment ids in atts that belong to another party, as an

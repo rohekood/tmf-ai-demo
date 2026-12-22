@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #400 (https://github.com/rohekood/tmf-ai-demo/pull/400), task gap-018-domain-purity-party-management-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/party-management",
+  "depends_on": [
+    "gap-018-domain-purity-party-management-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Two updates of DIFFERENT parties that send the same new client-chosen attachment ids in opposite order (A: X,Y; B: Y,X) still deadlock (SQLSTATE 40P01 -> 500): each blocks on the other's uncommitted insert into attachment_contents / party_attachments (reproduced 14 of 30 rounds with a scratch test). The PR's lock order only covers update vs DeleteParty. Fix by inserting contents/attachments in a deterministic order (sort by id) and/or map 40P01 to a retry, and add a concurrency test for it",
+      "done": true
+    },
+    {
+      "step": "Residual existence oracle (a taken client id comes back as a different attachment id) is documented only in the task decision, not in RELEASE_NOTES.md or the API docs. Add a short 'known residual' note there",
+      "done": true
+    },
+    {
+      "step": "The release-notes detection query (Internal attachments whose ref_id has no attachment_contents row) is not exercised by any test; add an assertion in TestMigration000013_BackfillAndDown that it returns exactly the known-loss attachment. It also matches Internal attachments that never had bytes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:53:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the opposite-order deadlock by writing attachment_contents upserts and party_attachments inserts in ascending id order inside updateSubResources (shared by create and update); no transaction retry on 40P01/40001.",
+      "rationale": "Consistent lock order removes the cause (verified: the new test failed in round 0 before, passes 10x with -race after). A retry would mask real lock-order bugs and is awkward when the repository runs inside a caller-owned transaction (TxKey). Rejected: retry-only (leaves deadlocks, adds latency). The sort works on a copy so the caller's attachment order in the response is unchanged."
+    },
+    {
+      "timestamp": "2026-12-21T23:53:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the detection query text in a test constant and assert docs/RELEASE_NOTES.md contains it verbatim; the test also runs it and expects exactly the one seeded dangling row.",
+      "rationale": "One query, two places kept in sync by a test, rather than embedding the markdown in code. The test found the documented query was invalid (uuid = varchar, SQLSTATE 42883); fixed with c.id::text = ref_id in both places."
+    },
+    {
+      "timestamp": "2026-12-21T23:53:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Existence-oracle note added to RELEASE_NOTES.md only; no API docs exist for attachments in party-management or docs/interfaces.",
+      "rationale": "Nothing else to update."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups-followups",
+    "pr_number": 405,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/405",
+    "pushed_at": "2026-12-21T23:53:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-21T23:57:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/405",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Other child tables (contact mediums, identifications, related parties, characteristics, external references, tax exemptions) still insert client-chosen primary-key ids in caller order via replaceRows; two parties sending the same ids in opposite order can deadlock (40P01) the same way. Non-blocking, tracked as follow-up.",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 659
+      }
+    ],
+    "notes": "Sort order verified: content upsert sorts by RefID (== ID for content-bearing attachments), attachment insert by ID, both Go byte order; all transactions use phase order contents then attachments, so lock graph is acyclic (A content X then attachment X vs B attachment Y then content Y cannot occur, B also locks contents first). Concurrency tests pass -race -count=20. Full suite 100% coverage, gofmt/vet/golangci-lint/standalone-modules clean. Fixed query c.id::text = ref_id is correct; cast on the uuid column prevents PK index use so it is a hash anti-join full scan, fine for a one-off. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:01:30Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main in a throwaway worktree: party-management go test -race -count=1 -p 2 -cover ./... all 100%; concurrency tests -race -count=10 pass; gofmt clean; check-modules-standalone.sh passes. Diff read in full: sort by RefID for content upserts and by ID for attachment inserts is consistent lock order; no go.work.sum, no humanMergePaths. Follow-up task filed for replaceRows deadlock class and query case-sensitivity. Board validator clean."
+  }
+}

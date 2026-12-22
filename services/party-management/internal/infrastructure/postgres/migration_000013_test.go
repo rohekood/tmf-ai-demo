@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,6 +16,10 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+// danglingContentQuery is the detection query published in docs/RELEASE_NOTES.md; the test below
+// runs it and checks the notes still contain exactly this text.
+const danglingContentQuery = "SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id::text = ref_id);"
 
 var migrationDBSeq atomic.Int64
 
@@ -78,11 +83,23 @@ func TestMigration000013_BackfillAndDown(t *testing.T) {
 	att(owned, "mig-p1", "Internal", owned)                // owned: own id
 	att(exploited, "mig-p1", "Internal", exploited)        // owner of the content ...
 	att(uuid.NewString(), "mig-p2", "Internal", exploited) // ... and a foreign attachment pointing at it
-	att(uuid.NewString(), "mig-p3", "Internal", refOnly)   // refId only, id differs: the known loss
-	att(s3Typed, "mig-p3", "S3", "s3://b/k")               // id matches but not Internal
+	lostID := uuid.NewString()
+	att(lostID, "mig-p3", "Internal", refOnly) // refId only, id differs: the known loss
+	att(s3Typed, "mig-p3", "S3", "s3://b/k")   // id matches but not Internal
 	// unowned has no attachment at all
 
 	require.NoError(t, m.Migrate(13))
+
+	// The release-notes query returns exactly the attachments left without bytes: the known loss
+	// (its content was deleted) and nothing else (owned and S3 rows, and a foreign attachment
+	// whose refId still points at surviving content).
+	type dangling struct{ ID, OwnerID, Name string }
+	var lost []dangling
+	require.NoError(t, db.Raw(danglingContentQuery).Scan(&lost).Error)
+	assert.Equal(t, []dangling{{ID: lostID, OwnerID: "mig-p3", Name: "n"}}, lost)
+	notes, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "RELEASE_NOTES.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(notes), danglingContentQuery, "the documented query is the tested one")
 
 	assert.Equal(t, map[string]string{owned: "mig-p1", exploited: "mig-p1"}, contentOwners(t, db),
 		"only content owned through attachment.id survives, and never goes to the party that merely references it")
