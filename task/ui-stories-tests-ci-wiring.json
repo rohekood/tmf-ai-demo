@@ -1,0 +1,20 @@
+{
+  "title": "Wire yarn test:stories into demo-ui CI",
+  "description": "Follow-up of ui-component-storybook-repair-followups. `yarn test:stories` (services/demo-ui/ui, vitest.stories.config.ts) runs every Storybook story as a browser test in headless Chromium but is not run in CI. Add a step to .github/workflows/demo-ui-ci.yml that installs the browser (`yarn playwright install --with-deps chromium`, or chromium-headless-shell) and runs `yarn test:stories`. The workflow is a human-merge path, so this PR needs a human merge. Keep the unit coverage gate unchanged.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows/demo-ui-ci.yml",
+  "depends_on": [
+    "ui-component-storybook-repair-followups"
+  ],
+  "checklist": [
+    {
+      "step": "demo-ui-ci.yml installs Playwright chromium and runs yarn test:stories in services/demo-ui/ui",
+      "done": false
+    },
+    {
+      "step": "The CI run is green and the coverage gate step is unchanged",
+      "done": false
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { AuthContext, fallbackAuthClient, type AuthClient } from '../../auth/context';
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
 import { Sidebar } from './Sidebar';
 
 const authenticated: AuthClient = {
@@ -44,7 +45,10 @@ export const Guest: Story = {
     decorators: [
         (Story) => (
             <AuthContext.Provider value={fallbackAuthClient}>
-                <Story />
+                {/* The guest sidebar renders LoginButton, which needs useNotification(). */}
+                <NotificationProvider>
+                    <Story />
+                </NotificationProvider>
             </AuthContext.Provider>
         ),
     ],
