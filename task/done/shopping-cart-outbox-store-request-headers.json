@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "gofmt/vet/golangci-lint clean on all modules; coverage gate 100%; check-modules-standalone ok; cart cmd/server tests (incl. new relay test) pass twice, no containers left; e2e TestE2ESuite ok. Mutations (drop stored headers, relay all keys) are caught. Migration 000003 follows 000002 on main, nullable JSONB, down drops the column, run by golang-migrate at boot. Keys/allow-list match pocv #467; docs s.4.2 is service-agnostic and already names shopping-cart. No consumer relies on other headers (BFF hub routes on user/X-User-ID only). #462 SKIP LOCKED and created_at ordering intact. CodeQL green, no open alerts, merge state CLEAN. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:59:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, cart cmd/server suite (incl. relay test), board validator: all pass. Mutation (storing Authorization in outboxHeaders) fails 4 TestSave_ tests; restored. Read full diff and migration 000003 up/down (nullable JSONB, IF NOT EXISTS / DROP IF EXISTS); matches design 01 s.4.2 GAP-012 and merged pocv #467. Checks incl. CodeQL pass, no open alerts, merge state CLEAN."
   }
 }
