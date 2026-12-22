@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -110,6 +111,8 @@ func useInfra(t *testing.T) {
 	t.Helper()
 	t.Setenv("POSTGRES_URL", pgURL)
 	t.Setenv("RABBITMQ_URL", amqpURL)
+	// The probe server binds a free port, so tests never fight over the default port.
+	t.Setenv("HTTP_PORT", "0")
 
 	migrations, err := filepath.Abs("../../internal/adapter/repository/migrations")
 	require.NoError(t, err)
@@ -122,6 +125,32 @@ func useInfra(t *testing.T) {
 	})
 	migrationsSource = "file://" + migrations
 	rabbitRetryDelay = time.Millisecond
+}
+
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	return port
+}
+
+// probeStatus is the status of GET path on the probe server, 0 while it does not answer.
+func probeStatus(port, path string) int {
+	resp, err := http.Get("http://127.0.0.1:" + port + path)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func waitProbe(t *testing.T, port, path string, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return probeStatus(port, path) == want }, 60*time.Second, 10*time.Millisecond,
+		"GET %s never answered %d", path, want)
 }
 
 func newLogger() (*slog.Logger, *syncBuffer) {
@@ -213,6 +242,18 @@ func TestRun_StartupFailures(t *testing.T) {
 				migrationsSource = "file://" + badMigrations
 			},
 			wantErr: "failed to run migrations",
+		},
+		{
+			name: "health port taken",
+			setup: func(t *testing.T) {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = ln.Close() })
+				_, port, err := net.SplitHostPort(ln.Addr().String())
+				require.NoError(t, err)
+				t.Setenv("HTTP_PORT", port)
+			},
+			wantErr: "failed to start health server",
 		},
 		{
 			name: "rabbitmq unreachable after retries",
@@ -340,7 +381,10 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	url, err := rmq.AmqpURL(ctx)
 	require.NoError(t, err)
 	t.Setenv("RABBITMQ_URL", url)
-	rabbitRetryDelay = 100 * time.Millisecond
+	// Long enough that the readiness check can observe the reconnect window.
+	rabbitRetryDelay = 750 * time.Millisecond
+	port := freePort(t)
+	t.Setenv("HTTP_PORT", port)
 
 	logger, logs := newLogger()
 	runCtx, cancel := context.WithCancel(ctx)
@@ -399,6 +443,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	}
 
 	roundTrip("before-loss")
+	waitProbe(t, port, "/readyz", http.StatusOK)
 	require.Eventually(t, func() bool {
 		names := brokerConnectionNames(t, rmq)
 		return slices.Contains(names, connectionName) && slices.Contains(names, publisherConnectionName)
@@ -408,7 +453,14 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, 0, code)
 
+	// While the supervisor rebuilds the connection the service is not ready (readiness, /health
+	// alike) but stays alive: a broker outage must not make the orchestrator kill the pod.
+	waitProbe(t, port, "/readyz", http.StatusServiceUnavailable)
+	assert.Equal(t, http.StatusServiceUnavailable, probeStatus(port, "/health"))
+	assert.Equal(t, http.StatusOK, probeStatus(port, "/healthz"))
+
 	roundTrip("after-loss")
+	waitProbe(t, port, "/readyz", http.StatusOK)
 	// The RPC consumer is rebuilt as well: its queue has a consumer again.
 	probe, err := amqp.Dial(url)
 	require.NoError(t, err)

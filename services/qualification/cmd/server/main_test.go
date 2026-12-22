@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -120,8 +121,60 @@ func rabbitURL(t *testing.T) string {
 	return rmqURL
 }
 
+// env reads the variables of m; the probe server binds a free port unless a test names one, so
+// tests never fight over the default port.
 func env(m map[string]string) func(string) string {
-	return func(k string) string { return m[k] }
+	return func(k string) string {
+		if v, ok := m[k]; ok {
+			return v
+		}
+		if k == "HTTP_PORT" {
+			return "0"
+		}
+		return ""
+	}
+}
+
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	return port
+}
+
+// probeStatus is the status of GET path on the probe server, 0 while it does not answer.
+func probeStatus(port, path string) int {
+	resp, err := http.Get("http://127.0.0.1:" + port + path)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+// waitProbe polls path until it answers want.
+func waitProbe(t *testing.T, port, path string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for probeStatus(port, path) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("GET %s never answered %d (last %d)", path, want, probeStatus(port, path))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestPortOf(t *testing.T) {
+	if got := portOf(func(string) string { return "" }); got != defaultHealthPort {
+		t.Fatalf("default: got %q", got)
+	}
+	if got := portOf(func(string) string { return "9090" }); got != "9090" {
+		t.Fatalf("explicit: got %q", got)
+	}
 }
 
 type fakePublisher struct{ closed atomic.Int32 }
@@ -407,6 +460,14 @@ func TestRun_Errors(t *testing.T) {
 		{"command subscribe", func(_ *testing.T, f *fakes, _ map[string]string) { f.cmdSubscribeErr = errBoom }, "failed to subscribe command"},
 		{"rpc consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 2 }, "failed to create RPC Consumer"},
 		{"rpc bind", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcSubscribeErr = errBoom }, "failed to bind RPC handlers"},
+		{"health port taken", func(t *testing.T, _ *fakes, v map[string]string) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ln.Close() })
+			_, v["HTTP_PORT"], _ = net.SplitHostPort(ln.Addr().String())
+		}, "failed to start health server"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -597,12 +658,14 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	}
 
 	oldDelay := rabbitRetryDelay
-	rabbitRetryDelay = 100 * time.Millisecond
+	// Long enough that the readiness check can observe the reconnect window.
+	rabbitRetryDelay = 750 * time.Millisecond
 	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1"})
+	port := freePort(t)
+	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1", "HTTP_PORT": port})
 	done := make(chan error, 1)
 	go func() { done <- run(runCtx, getEnv) }()
 
@@ -683,6 +746,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 
 	waitConsumers()
 	roundTrip()
+	waitProbe(t, port, "/readyz", http.StatusOK)
 	// The management API reports connections with a delay.
 	var names []string
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
@@ -699,6 +763,15 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	if err != nil || code != 0 {
 		t.Fatalf("close_all_connections: code %d err %v", code, err)
 	}
+	// While the supervisor rebuilds the connection the service is not ready (readiness, /health
+	// alike) but stays alive: a broker outage must not make the orchestrator kill the pod.
+	waitProbe(t, port, "/readyz", http.StatusServiceUnavailable)
+	if got := probeStatus(port, "/health"); got != http.StatusServiceUnavailable {
+		t.Fatalf("/health during the outage = %d, want 503", got)
+	}
+	if got := probeStatus(port, "/healthz"); got != http.StatusOK {
+		t.Fatalf("/healthz during the outage = %d, want 200", got)
+	}
 	// The probe was dropped as well.
 	probe, err = amqp.Dial(url)
 	for err != nil {
@@ -709,6 +782,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 
 	waitConsumers()
 	roundTrip()
+	waitProbe(t, port, "/readyz", http.StatusOK)
 
 	cancel()
 	select {

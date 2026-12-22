@@ -45,6 +45,10 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		cfg.RabbitMQURL = v
 	}
 
+	if v := getenv("HTTP_PORT"); v != "" {
+		cfg.HealthPort = v
+	}
+
 	// SAGA_TIMEOUT / SAGA_TIMEOUT_INTERVAL are Go durations ("5m", "30s"); an
 	// invalid or non-positive value is rejected at startup rather than ignored.
 	var err error

@@ -20,6 +20,7 @@ import (
 	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
+	"tmf/services/product-catalog-management/internal/adapter/health"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/adapter/worker"
@@ -41,6 +42,9 @@ var (
 	}
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 )
+
+// defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
+const defaultHealthPort = "8080"
 
 // Connection names the broker UI lists, so the service's connections can be told apart.
 const (
@@ -252,12 +256,22 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// 8. Start
+	// 8. Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
+	// database and the supervisor's current broker connection.
+	// DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	probes, err := health.Listen(":"+getenvDefault("HTTP_PORT", defaultHealthPort), health.New(sqlDB.PingContext, sup.Conn).Handler())
+	if err != nil {
+		return fmt.Errorf("failed to start health server: %w", err)
+	}
+	defer probes.Close()
+
+	// 9. Start
 	go outboxWorker.Start(ctx)
 
 	logger.Info("Product Catalog Management Service Started")
 
-	// 9. Graceful shutdown: cleanup happens via defers once ctx is cancelled.
+	// 10. Graceful shutdown: cleanup happens via defers once ctx is cancelled.
 	<-ctx.Done()
 	logger.Info("Shutting down...")
 	return nil

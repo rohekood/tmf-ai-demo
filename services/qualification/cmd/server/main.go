@@ -16,6 +16,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
+	"tmf/services/qualification/internal/adapter/health"
 	"tmf/services/qualification/internal/adapter/rpc"
 	"tmf/services/qualification/internal/infrastructure/postgres"
 	"tmf/services/qualification/internal/usecase"
@@ -64,6 +65,16 @@ var (
 		return c, nil
 	}
 )
+
+// defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
+const defaultHealthPort = "8080"
+
+func portOf(getEnv func(string) string) string {
+	if p := getEnv("HTTP_PORT"); p != "" {
+		return p
+	}
+	return defaultHealthPort
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -233,6 +244,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	defer func() { _ = sup.Close() }()
+
+	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
+	// database and the supervisor's current broker connection.
+	probes, err := health.Listen(":"+portOf(getEnv), health.New(db.PingContext, sup.Conn).Handler())
+	if err != nil {
+		return fmt.Errorf("failed to start health server: %w", err)
+	}
+	defer probes.Close()
 
 	logger.Info("Qualification Service Ready. Waiting for commands...")
 

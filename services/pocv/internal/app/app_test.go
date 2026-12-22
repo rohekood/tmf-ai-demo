@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -186,6 +187,57 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if cfg.TimeoutInterval <= 0 {
 		t.Errorf("TimeoutInterval = %v, want positive", cfg.TimeoutInterval)
+	}
+	if cfg.HealthPort != "8080" {
+		t.Errorf("HealthPort = %q, want 8080", cfg.HealthPort)
+	}
+}
+
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	return port
+}
+
+// probeStatus is the status of GET path on the probe server, 0 while it does not answer.
+func probeStatus(port, path string) int {
+	resp, err := http.Get("http://127.0.0.1:" + port + path)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+// waitProbe polls path until it answers want.
+func waitProbe(t *testing.T, port, path string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for probeStatus(port, path) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("GET %s never answered %d (last %d)", path, want, probeStatus(port, path))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRun_FailsWhenTheHealthPortIsTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	cfg := app.Config{DatabaseURL: setupPGForApp(t), RabbitMQURL: rabbitURL(t), Exchange: "ex.domain.order", QueueName: "q.pocv.saga.health", HealthPort: port}
+	err = app.Run(context.Background(), cfg)
+	if err == nil || !strings.Contains(err.Error(), "failed to start health server") {
+		t.Fatalf("got %v, want a health server error", err)
 	}
 }
 
@@ -522,12 +574,15 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer app.SetRabbitRetryDelay(100 * time.Millisecond)()
+	// Long enough that the readiness check can observe the reconnect window.
+	defer app.SetRabbitRetryDelay(750 * time.Millisecond)()
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cfg := app.DefaultConfig()
 	cfg.DatabaseURL, cfg.RabbitMQURL = pgConnStr, url
+	cfg.HealthPort = freePort(t)
+	port := cfg.HealthPort
 	done := make(chan error, 1)
 	go func() { done <- app.Run(runCtx, cfg) }()
 
@@ -620,6 +675,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 
 	waitConsumers()
 	roundTrip()
+	waitProbe(t, port, "/readyz", http.StatusOK)
 	deadline := time.Now().Add(30 * time.Second)
 	for { // the management API reports connections with a delay
 		names := brokerConnectionNames(t, rmq)
@@ -641,8 +697,19 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 		t.Fatalf("close_all_connections: code %d err %v", code, err)
 	}
 
+	// While the supervisor rebuilds the connection the service is not ready (readiness, /health
+	// alike) but stays alive: a broker outage must not make the orchestrator kill the pod.
+	waitProbe(t, port, "/readyz", http.StatusServiceUnavailable)
+	if got := probeStatus(port, "/health"); got != http.StatusServiceUnavailable {
+		t.Fatalf("/health during the outage = %d, want 503", got)
+	}
+	if got := probeStatus(port, "/healthz"); got != http.StatusOK {
+		t.Fatalf("/healthz during the outage = %d, want 200", got)
+	}
+
 	waitConsumers()
 	roundTrip()
+	waitProbe(t, port, "/readyz", http.StatusOK)
 
 	cancel()
 	select {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -94,7 +95,56 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
+	defaultHealthPort = "0"
 	return m.Run()
+}
+
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	return port
+}
+
+// probeStatus is the status of GET path on the probe server, 0 while it does not answer.
+func probeStatus(port, path string) int {
+	resp, err := http.Get("http://127.0.0.1:" + port + path)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func waitProbe(t *testing.T, port, path string, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return probeStatus(port, path) == want }, 60*time.Second, 10*time.Millisecond,
+		"GET %s never answered %d", path, want)
+}
+
+func TestPortOf(t *testing.T) {
+	assert.Equal(t, defaultHealthPort, portOf(func(string) string { return "" }))
+	assert.Equal(t, "9090", portOf(func(string) string { return "9090" }))
+}
+
+func TestRun_FailsWhenTheHealthPortIsTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+
+	err = run(context.Background(), func(k string) string {
+		if k == "HTTP_PORT" {
+			return port
+		}
+		return testEnv(k)
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to start health server")
 }
 
 func TestMainExecution(t *testing.T) {
@@ -507,8 +557,10 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	require.NoError(t, err)
 
 	oldDelay := rabbitRetryDelay
-	rabbitRetryDelay = 100 * time.Millisecond
+	// Long enough that the readiness check can observe the reconnect window.
+	rabbitRetryDelay = 750 * time.Millisecond
 	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
+	port := freePort(t)
 
 	dbURL := newDatabase(t, "reconnect_e2e")
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
@@ -527,6 +579,8 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 				return dbURL
 			case "RABBITMQ_URL":
 				return url
+			case "HTTP_PORT":
+				return port
 			}
 			return ""
 		})
@@ -621,6 +675,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 
 	waitConsumers()
 	roundTrip()
+	waitProbe(t, port, "/readyz", http.StatusOK)
 	require.Eventually(t, func() bool {
 		names := brokerConnectionNames(t, rmq)
 		return slices.Contains(names, connectionName) && slices.Contains(names, publisherConnectionName) &&
@@ -631,8 +686,15 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, 0, code)
 
+	// While the supervisor rebuilds the connection the service is not ready (readiness, /health
+	// alike) but stays alive: a broker outage must not make the orchestrator kill the pod.
+	waitProbe(t, port, "/readyz", http.StatusServiceUnavailable)
+	assert.Equal(t, http.StatusServiceUnavailable, probeStatus(port, "/health"))
+	assert.Equal(t, http.StatusOK, probeStatus(port, "/healthz"))
+
 	waitConsumers()
 	roundTrip()
+	waitProbe(t, port, "/readyz", http.StatusOK)
 
 	cancel()
 	select {

@@ -37,11 +37,12 @@ func TestRun_UsesEnvironmentOverrides(t *testing.T) {
 	err := run(context.Background(), env(map[string]string{
 		"DATABASE_URL": "postgres://db/override",
 		"RABBITMQ_URL": "amqp://mq/override",
+		"HTTP_PORT":    "9099",
 	}), logger)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.DatabaseURL != "postgres://db/override" || got.RabbitMQURL != "amqp://mq/override" {
+	if got.DatabaseURL != "postgres://db/override" || got.RabbitMQURL != "amqp://mq/override" || got.HealthPort != "9099" {
 		t.Fatalf("env overrides not applied: %+v", got)
 	}
 	if !strings.Contains(buf.String(), "POCV Service Stopped.") {

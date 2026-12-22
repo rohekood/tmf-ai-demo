@@ -9,6 +9,7 @@ import (
 	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
+	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/repository"
 	"tmf/services/pocv/internal/adapter/rpc"
 	"tmf/services/pocv/internal/adapter/worker"
@@ -45,6 +46,8 @@ type Config struct {
 	RabbitMQURL string
 	Exchange    string
 	QueueName   string
+	// HealthPort is the port of the probe server (/healthz, /readyz, /health).
+	HealthPort string
 	// SagaTimeout is how long a saga may wait for a provider reply before the
 	// TimeoutMonitor times it out; TimeoutInterval is how often it looks.
 	SagaTimeout     time.Duration
@@ -64,6 +67,7 @@ func DefaultConfig() Config {
 		RabbitMQURL: "amqp://guest:guest@localhost:5672/",
 		Exchange:    "ex.domain.order",
 		QueueName:   "q.pocv.saga",
+		HealthPort:  "8080",
 
 		SagaTimeout:     usecase.DefaultSagaTimeout,
 		TimeoutInterval: usecase.DefaultTimeoutInterval,
@@ -193,6 +197,14 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer func() { _ = sup.Close() }()
+
+	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
+	// database and the supervisor's current broker connection.
+	probes, err := health.Listen(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	if err != nil {
+		return fmt.Errorf("failed to start health server: %w", err)
+	}
+	defer probes.Close()
 
 	slog.Info("POCV Service Started")
 	<-ctx.Done()
