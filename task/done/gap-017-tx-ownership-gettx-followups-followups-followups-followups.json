@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test + task JSON only. mergeStateStatus CLEAN. gofmt/vet/golangci-lint (9 modules), check-modules-standalone, coverage-gate (100%), package tests -count=5 -race and 20x on retry tests pass; CI incl. CodeQL green, 0 open code-scanning alerts. Mutations: markPermanent non-permanent for non-INTERNAL fails unauthenticated and not-found in 0.30s each by assertion; JSON classification removal in IsPermanent alone passes (masked by classifyError, as the worker's decision notes) and fails malformed-payload and malformed-event only combined with the first, 0.30s each. No wall-clock races can pass wrongly (1h backoff). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T18:51:07Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 2 behind). Diff is listener_retry_test.go + task JSON only. Re-ran gofmt, go vet and golangci-lint on all 9 modules (clean), party rabbitmq package tests -count=3, coverage-gate.sh go (100%), check-modules-standalone, board validator (no violations). Own mutation: made markPermanent skip classifyError-based permanent marking; not_found no-retry case failed in 0.30s by assertion; restored with git checkout."
   }
 }
