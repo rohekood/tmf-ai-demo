@@ -1,0 +1,94 @@
+{
+  "title": "Checkout: group payment options, show what is being ordered and where",
+  "description": "Checkout offers two radios in no fieldset/legend (CheckoutPage.tsx:56-75), a fixed token `tok_visa_demo` (:32) and no review of the qualified address, service or terms (UX_ANALYSIS H2, L3). Payment entry is probably intentionally stubbed in the demo; the task must not invent a payment form but must make the stub explicit and add the review data that is available. The native alert() calls are replaced by ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-012). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-001-checkout-uses-stored-cart",
+    "ui-component-confirm-dialog"
+  ],
+  "checklist": [
+    {
+      "step": "Payment method radios wrapped in fieldset/legend; test with getByRole('group', {name})",
+      "done": true
+    },
+    {
+      "step": "Decide and record what the review block shows (qualified address and service from the cart/qualification session if available) and whether a `demo payment` notice is shown",
+      "done": true
+    },
+    {
+      "step": "Order summary rows use the shared price formatter once ui-017 lands (otherwise leave the current format) (ui-017 is still open: format left as is)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Review block = the existing Order Summary (cart lines with name, quantity, price, and total), shown in a DetailSection. No delivery address, service or terms are added.",
+      "rationale": "The cart response (GET /api/cart/{id}) carries only items, totalPrice and currency; the qualification session id and address are not persisted by the frontend after the qualify page, and the BFF offers GET /api/qualification/session/{id} but nothing links a cart to a session. Persisting the session id in QualifyPage plus a new fetch would widen scope beyond this task (rejected); address/terms review is a follow-up that needs the cart to expose its qualification session. Terms do not exist in any API."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment stays a stub, made explicit by a visible note (role=note, field-hint style): 'Demo payment: no card or PayPal details are collected and nothing is charged. A fixed test token is sent whichever method you pick.' Radios are in a fieldset with legend 'Payment method'. Payload (method + tok_visa_demo) unchanged.",
+      "rationale": "Task forbids inventing a payment form. FormField was not used: it labels a single control via htmlFor, which does not fit a radio group; Button and DetailSection are used. The native alert() calls were already replaced earlier (toasts)."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "ui-017 (shared price formatter) is not closed (task/ui-017-copy-and-number-formatting.json is open), so price format stays '{price} {currency}'.",
+      "rationale": "Nothing to reuse yet; the only formatter is a private formatMoney in OfferingDetailPage. Rejected adding a new formatter here: it would collide with ui-017."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "SUPERSEDED by the later \"Visible changes vs main (MEASURED)\" entry, which corrects the heading weight, the heading margin and the content offsets recorded here. Visible changes vs main (CSS-derived, confirmed in 1280px and 390px screenshots; smoke asserts page width <= viewport): (1) card headings are now DetailSection titles: 16px (1rem) instead of .section-title 20px (1.25rem), 1rem bottom margin unchanged; payment heading text 'Payment Method' -> 'Payment'; (2) new visible legend 'Payment method' (14px, weight 600, --text-muted) with 12px gap above radios, radios gap 12px (was stack-sm gap); fieldset border/padding reset to 0; (3) new 13px --text-muted demo-payment note under the radios (about 2 lines at 1280, 3 at 390); (4) cards are <section aria-labelledby> instead of div. Summary rows, total, button and grid unchanged. Only colour tokens used.",
+      "rationale": "Recorded for the reviewer. Smoke gained checkout and checkout-narrow scenarios (mocked cart) asserting the group, the note, the summary text and the heading outline."
+    },
+    {
+      "timestamp": "2026-12-22T16:35:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Visible changes vs main (MEASURED, supersedes the earlier 'Visible changes vs main' entry). Headless Chromium, origin/main 2c630667 vs this branch (merged with that main), checkout page with the smoke cart, getBoundingClientRect page coordinates in px, boxes are x,y,w,h and heights are integer-rounded. (1) Card headings (now DetailSection titles): 20px / weight 600 / line-height 24px / h2 margin-bottom 16px on main -> 16px / weight 700 / line-height 19.2px / h2 margin-bottom 0px. The weight change comes from DetailSection's title inheriting the global h2 700; it is NOT changed in this PR (cross-page decision, tracked as a follow-up). The h2's own margin-bottom is 0 now; the 1rem margin lives on the .detail-section__header wrapper, so heading-to-content spacing is still 16px (the earlier 'bottom margin unchanged' wording was imprecise). Payment heading text 'Payment Method' -> 'Payment'. (2) Content starts about 5px higher in both cards (heading block 24px line + 16px margin = 40px on main, 19.2px line + 16px header margin = 35.2px now): first form/row y 267 -> 262 at 1280 (Payment form and Order Summary row0 both), Payment form 305 -> 301 at 390 (4px by rounded boxes). (3) Order Summary card height 262 -> 257 at 1280 and at 390 (card y 202 at 1280 unchanged; at 390 it moves 407 -> 506 because the Payment card above is taller). Summary rows, total and button keep their sizes (row 32, total 39, button 37). (4) Payment card height 143 -> 222 at 1280 (+79) and 143 -> 242 at 390 (+99). Payment form height 53 -> 137 at 1280 and 53 -> 157 at 390. (5) New visible legend 'Payment method': 14px / 600 / --text-muted, 103x21 at 1280 (385,262) and 390 (57,301). Radios move 267/297 -> 295/330 at 1280 and 305/336 -> 334/368 at 390: radio pitch 30 -> 35px (radio rows 23px high, 12px gap, was 8px stack-sm gap), legend-to-first-radio gap 12px. (6) New 13px / 400 / --text-muted demo-payment note under the radios: 481x39 at (385,360) at 1280 (2 lines), 276x59 at (57,399) at 390 (3 lines); it sits one flex gap (8px computed) below the last radio. (7) Cards are <section aria-labelledby> instead of div; fieldset border/padding reset to 0. Page scrollWidth equals the viewport at 1280 and 390 on both main and this branch (no horizontal overflow). Grid, card padding (24px), card x/width and colours are unchanged; only colour tokens used. Rejected: changing DetailSection's title weight/size here to match main (affects every detail page, separate decision); estimating the figures (all taken from the probe run on both trees).",
+      "rationale": "Reviewer (rework round 1) measured that decision 4 misrecorded the visible changes. Re-measured main vs this head at 1280 and 390 with a probe appended to smoke/run.mjs; the figures above are the raw probe output."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details",
+    "pr_number": 483,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/483",
+    "pushed_at": "2026-12-22T16:20:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T16:44:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/483",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 re-review. Re-ran the probe myself on origin/main 2c630667 (scratch worktree, removed) and on head 3fd94e21 at 1280 and 390: output identical to the worker figures. Measured decision matches: h2 20/600/24 -> 16/700/19.2 (margin 0 on h2, 16px on header wrapper), content 5px higher, Payment card 143 -> 222 (1280) / 242 (390), Order Summary 262 -> 257, radio pitch 30 -> 35, legend 14/600 103x21, note 13/400 481x39 (1280) / 276x59 (390), no overflow. Nothing visible unrecorded. Code diff since last review is only the main merge and task JSON. lint, lint:classes, tsc -b, build, vitest 1348, coverage gate ui 100%, smoke passed, PR checks green, 0 open code-scanning alerts. Existing follow-ups kept (heading weight decision, aria-describedby, address review)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T16:48:27Z",
+    "verdict": "merge",
+    "notes": "Head 535ab39a, 0 behind main, mergeStateStatus CLEAN. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, vitest 1348/1348, coverage-gate ui 100%, smoke passed (viewed checkout 1280 and 390 screenshots: fieldset legend, notice, summary correct, no overflow). Mutation (note role -> status) failed the new test, restored. Diff skimmed: DetailSection use confined to CheckoutPage, checkout payload unchanged (method + tok_visa_demo), demo notice matches code. Spot-checked reviewer probe figures (Payment card 222 at 1280, 242 at 390, Order Summary 257) against my screenshots. PR checks incl. CodeQL pass, 0 open code-scanning alerts, board validator clean."
+  }
+}
