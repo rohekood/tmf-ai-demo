@@ -107,25 +107,32 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Outbox Worker
 	outboxWorker := worker.NewOutboxWorker(db, rmqPub, cfg.Exchange)
-	// Run waits for the worker before returning, so no tick is left running against the
-	// pool or the publisher closed by the defers above (deferred last, run first).
+	// Both workers stop only on their context. workCtx is cancelled by the single defer below
+	// before it waits for them, so an early return (a failed broker dial or Supervise) ends
+	// them instead of blocking on a ctx the caller never cancels.
+	workCtx, cancelWork := context.WithCancel(ctx)
 	outboxDone := make(chan struct{})
 	go func() {
 		defer close(outboxDone)
-		runOutbox(ctx, outboxWorker)
+		runOutbox(workCtx, outboxWorker)
 	}()
-	defer func() { <-outboxDone }()
 
-	// Saga timeout monitor: stops with ctx, and Run waits for it before returning
-	// so no tick is left running against a closed publisher or database.
+	// Saga timeout monitor: stops with workCtx.
 	monitor := usecase.NewTimeoutMonitor(repo, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now,
 		usecase.WithCompensationMaxAttempts(cfg.CompensationMaxAttempts))
 	monitorDone := make(chan struct{})
 	go func() {
 		defer close(monitorDone)
-		monitor.Run(ctx)
+		monitor.Run(workCtx)
 	}()
-	defer func() { <-monitorDone }()
+	// Run cancels and waits for both workers before returning (deferred after the pool and
+	// publisher closes, so it runs first), so no tick is left running against a closed
+	// publisher or database.
+	defer func() {
+		cancelWork()
+		<-outboxDone
+		<-monitorDone
+	}()
 
 	// The consumers run on the broker connection and die with it: the shared consumer's delivery
 	// loop ends silently and never resubscribes. The supervisor builds them on the first

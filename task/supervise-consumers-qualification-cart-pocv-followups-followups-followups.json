@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from supervise-consumers-qualification-cart-pocv-followups-followups review",
+  "description": "Non-blocking findings from the review of task supervise-consumers-qualification-cart-pocv-followups-followups (PR #456, https://github.com/rohekood/tmf-ai-demo/pull/456).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "supervise-consumers-qualification-cart-pocv-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/qualification/internal/testsupport ConnectionNames uses http.DefaultClient with no timeout; a hung management API stalls the calling test until the go test timeout. Use a client with a short timeout.",
+      "done": false
+    },
+    {
+      "step": "services/pocv/internal/app/app_test.go still keeps its own brokerConnectionNames copy (different module, cannot import qualification internal); consider a shared test helper in pkg or a test-support module so there is one implementation.",
+      "done": false
+    },
+    {
+      "step": "Run's early-return promptness is only tested for the dial and first-consumer failures; add a case where Supervise's setup fails at a later step (subscribe or RPC bind) if the stub seams allow it.",
+      "done": false
+    }
+  ]
+}

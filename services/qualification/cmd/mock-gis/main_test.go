@@ -6,10 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"sync"
 	"syscall"
 	"testing"
@@ -17,6 +15,7 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/infrastructure/amqpconn"
+	"tmf/services/qualification/internal/testsupport"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
@@ -464,56 +463,18 @@ func TestRun_ExitsWhenTheBrokerConnectionIsLost(t *testing.T) {
 	}
 }
 
-// brokerConnectionNames lists the connection_name of every connection on the broker, through
-// its management API.
-func brokerConnectionNames(t *testing.T) []string {
-	t.Helper()
-	base, err := rmqC.PortEndpoint(context.Background(), "15672/tcp", "http")
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&conns); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
-	}
-	return names
-}
-
 // The default dial (not the test seam) names the connection on the broker.
 func TestDefaultDial_NamesTheBrokerConnection(t *testing.T) {
-	const want = "tmf-mock-gis"
 	conn, err := dial(brokerURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	// The management API reports connections with a delay.
-	var names []string
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		names = brokerConnectionNames(t)
-		if slices.Contains(names, want) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("connection name %q not listed on the broker (got %v)", want, names)
-		}
+	base, err := rmqC.PortEndpoint(context.Background(), "15672/tcp", "http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testsupport.AwaitConnectionName(base, "tmf-mock-gis", 30*time.Second, 200*time.Millisecond); err != nil {
+		t.Fatal(err)
 	}
 }

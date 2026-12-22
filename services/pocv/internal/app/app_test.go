@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -408,21 +407,65 @@ func TestRun_RabbitComponentFailures(t *testing.T) {
 	}
 }
 
-// TestRun_RabbitDialFails covers the consumers' connection failing to dial.
+// runReturnsPromptly runs app.Run on a context that is never cancelled and asserts it returns
+// the error containing want within 2s of the failure point (reached is closed by the stub that
+// fails). The workers Run started stop only on a context, so a Run that does not cancel them
+// itself on an early return hangs here.
+func runReturnsPromptly(t *testing.T, cfg app.Config, reached <-chan struct{}, want string) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- app.Run(context.Background(), cfg) }()
+	select {
+	case <-reached:
+	case err := <-done:
+		t.Fatalf("Run returned before the failure point: %v", err)
+	case <-time.After(60 * time.Second):
+		t.Fatal("Run never reached the failure point")
+	}
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want error containing %q", err, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return within 2s of the failure: it is waiting on workers nobody stops")
+	}
+}
+
+// TestRun_RabbitDialFails covers the consumers' connection failing to dial: Run returns the
+// error promptly although the caller's context is never cancelled.
 func TestRun_RabbitDialFails(t *testing.T) {
 	pgConnStr := setupPGForApp(t)
 	if pgConnStr == "" {
 		return
 	}
 	amqpURL := rabbitURL(t)
-	defer app.SetDialRabbit(func(string) (*amqp.Connection, error) { return nil, errInjected })()
+	reached := make(chan struct{})
+	var once sync.Once
+	defer app.SetDialRabbit(func(string) (*amqp.Connection, error) {
+		once.Do(func() { close(reached) })
+		return nil, errInjected
+	})()
 	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.fail"}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	err := app.Run(ctx, cfg)
-	if err == nil || !strings.Contains(err.Error(), "failed to connect to RabbitMQ") {
-		t.Errorf("got %v, want a RabbitMQ connect error", err)
+	runReturnsPromptly(t, cfg, reached, "failed to connect to RabbitMQ")
+}
+
+// TestRun_SuperviseFailsReturnsPromptly: the consumers failing to build on the first connection
+// is the other early return after the workers started; Run must not wait on them either.
+func TestRun_SuperviseFailsReturnsPromptly(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
 	}
+	amqpURL := rabbitURL(t)
+	reached := make(chan struct{})
+	var once sync.Once
+	defer app.SetConstructors(nil, func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+		once.Do(func() { close(reached) })
+		return nil, errInjected
+	})()
+	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.fail"}
+	runReturnsPromptly(t, cfg, reached, "failed to create consumer")
 }
 
 // brokerConnectionNames lists the connection_name of every connection on the broker.
@@ -664,7 +707,10 @@ func TestRun_ClosesTheDatabasePool(t *testing.T) {
 }
 
 // TestRun_WaitsForTheOutboxWorker: Run does not return before the outbox worker has stopped,
-// so a tick cannot hit the closed pool or publisher.
+// so a tick cannot hit the closed pool or publisher. The order is on channels: the stub, once
+// its context ends, blocks until the test releases it, and the test releases it only after
+// seeing Run still not returned for a settle period (a Run that does not wait returns within a
+// small fraction of it). Run returning must then follow the release.
 func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 	pgConnStr := setupPGForApp(t)
 	if pgConnStr == "" {
@@ -672,12 +718,15 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 	}
 	amqpURL := rabbitURL(t)
 	started := make(chan struct{})
-	var stopped atomic.Bool
+	ctxEnded := make(chan struct{})
+	release := make(chan struct{})
+	stopped := make(chan struct{})
 	defer app.SetRunOutbox(func(ctx context.Context, _ *worker.OutboxWorker) {
 		close(started)
 		<-ctx.Done()
-		time.Sleep(300 * time.Millisecond) // a tick still in flight when the context ends
-		stopped.Store(true)
+		close(ctxEnded)
+		<-release // a tick still in flight when the context ends
+		close(stopped)
 	})()
 
 	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.outbox"}
@@ -691,10 +740,20 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 		t.Fatal("the outbox worker was not started")
 	}
 	cancel()
+	<-ctxEnded
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("Run returned (%v) while the outbox worker was still running", err)
+	case <-time.After(3 * time.Second):
+	}
+	close(release)
 	if err := <-done; err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if !stopped.Load() {
+	select {
+	case <-stopped:
+	default:
 		t.Fatal("Run returned before the outbox worker stopped")
 	}
 }

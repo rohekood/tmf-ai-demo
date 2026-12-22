@@ -1,0 +1,76 @@
+{
+  "title": "Follow-ups from supervise-consumers-qualification-cart-pocv-followups review",
+  "description": "Non-blocking findings from the review of task supervise-consumers-qualification-cart-pocv-followups (PR #450, https://github.com/rohekood/tmf-ai-demo/pull/450).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "supervise-consumers-qualification-cart-pocv-followups"
+  ],
+  "checklist": [
+    {
+      "step": "shopping-cart run() and pocv app.Run start the outbox worker with `go outboxWorker.Start(ctx)` and never wait for it, so on return the deferred pool/publisher close can race a tick still inside processEvents (an in-flight query or publish fails on a closed pool, logged only). Wait for the worker to stop before returning (pocv already does this for the timeout monitor via a done channel), with a test.",
+      "done": true
+    },
+    {
+      "step": "services/qualification amqpconn.DialNamed duplicates pkg/rabbitmq.DialNamed (same DialConfig + connection_name). Consider having pkg/rabbitmq expose a helper the narrowed amqpconn.Connection can wrap, so there is one implementation.",
+      "done": true
+    },
+    {
+      "step": "pocv app.Run starts the outbox worker and timeout monitor before dialling RabbitMQ and waits for both in defers, but they stop only on ctx. On the early returns after they start (dialRabbit or Supervise failure) ctx is not cancelled, so Run blocks on <-monitorDone / <-outboxDone until the caller cancels (the monitor wait is already on main since #445; this PR adds the outbox wait). In production main passes a signal ctx, so a broker-connect failure would hang instead of exiting with the error; TestRun_RabbitDialFails hides it with a 20s ctx timeout. Derive a cancellable ctx in Run and cancel it before the waits, with a test that Run returns promptly with a background ctx.",
+      "done": true
+    },
+    {
+      "step": "TestRun_WaitsForTheOutboxWorker (shopping-cart, pocv) detects a missing await only because the worker holds 300ms after cancel; if the rest of shutdown took longer than that the mutation would pass. Make it order on channels instead, e.g. have the stub block on a release channel that the test closes only after observing Run still has not returned for a settle period, or hook a later defer (publisher/pool close) to assert the worker has stopped.",
+      "done": true
+    },
+    {
+      "step": "brokerConnectionNames and TestDefaultDial_NamesTheBrokerConnection are copied verbatim between mock-gis and mock-inventory main_test.go; share a helper in a test-support package or reuse the one in cmd/server/main_test.go.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T08:23:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 resolved without touching pkg: qualification amqpconn.DialNamed now delegates to the exported pkg/rabbitmq.DialNamed (returns *amqp.Connection) and wraps it in the narrowed Connection.",
+      "rationale": "pkg's exported API already allows it, so there is one DialConfig+connection_name implementation and no pkg change (another agent is editing pkg/rabbitmq). Rejected adding a pkg helper that returns a narrowed interface: unnecessary and would couple pkg to a service-specific interface."
+    },
+    {
+      "timestamp": "2026-12-22T08:23:46Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv Run cancels its workers via one defer (cancel, then wait for outbox and monitor) on a workCtx derived from ctx, instead of two separate wait defers.",
+      "rationale": "Defer order makes a separate defer cancel() fragile (it must be registered after the waits); a single defer function states the order explicitly. Rejected starting the workers after the dial: it would leave a window where the outbox is not running and does not fix later Supervise failures. shopping-cart starts its outbox worker after Supervise with its wait deferred, and qualification server already cancels workerCtx before waiting, so neither has the hang."
+    },
+    {
+      "timestamp": "2026-12-22T08:23:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox wait tests order on channels: the stub blocks on a release channel the test closes only after run/Run has failed to return for a 3s settle period.",
+      "rationale": "A mutation that drops the await makes Run return in well under the settle, failing the test (verified in shopping-cart and pocv). The settle is the one unavoidable time element for proving a negative; rejected hooking a later defer since no seam exists without production code changes."
+    },
+    {
+      "timestamp": "2026-12-22T08:23:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared broker-connection-name helpers live in services/qualification/internal/testsupport as error-returning functions (ConnectionNames, AwaitConnectionName) with their own httptest tests.",
+      "rationale": "A non-test package is counted by the 100% coverage gate, so t.Fatal-based helpers would leave uncovered statements; error-returning functions are fully testable. The brokerConnectionNames copy in pocv app_test.go is left (different module, cannot import qualification internal)."
+    }
+  ],
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv-followups-followups",
+    "pr_number": 456,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/456",
+    "pushed_at": "2026-12-22T08:24:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T08:35:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/456",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (100% coverage in qualification, shopping-cart, pocv; new tests x5 -race), gofmt/vet/lint, modules-standalone, e2e all pass. Shutdown order unchanged vs main; all early returns prompt. Mutations (drop cancelWork, drop <-outboxDone) caught. Non-blocking findings filed in supervise-consumers-qualification-cart-pocv-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:44:30Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Trial-merged 854a00fb into origin/main 84d3cdba in a throwaway worktree: gofmt clean; qualification, shopping-cart, pocv go test -race -count=1 -p 2 -cover all 100%; check-modules-standalone and e2e TestE2ESuite pass; 3 new/changed pocv tests pass alone. Reproduced cancelWork mutation: TestRun_RabbitDialFails and TestRun_SuperviseFailsReturnsPromptly fail 'did not return within 2s'. testsupport http.DefaultClient without timeout is a test-helper-only hang bounded by go test timeout, already filed as follow-up; not blocking. PR #458 textual conflict: none (git merge-tree clean). No go.work.sum, no humanMergePaths touched. Board validator clean."
+  }
+}
