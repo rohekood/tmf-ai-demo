@@ -43,8 +43,15 @@ func NewTransactionManager(db *gorm.DB) *GormTransactionManager {
 // The acting user from ctx (the system user when absent) is set for the audit trigger first.
 // If the function returns an error, the transaction is rolled back.
 // If the function returns nil, the transaction is committed.
-// Run executes the given function within a transaction.
+//
+// When ctx already carries a transaction fn joins it: no second transaction is opened (that
+// would take another pooled connection and could not see the outer uncommitted writes), the
+// outer transaction keeps its audit user and there is no savepoint, so a failing fn aborts the
+// whole unit of work.
 func (tm *GormTransactionManager) Run(ctx context.Context, fn func(ctx context.Context) error) error {
+	if tx, ok := ctx.Value(TxKey).(*gorm.DB); ok && tx != nil {
+		return fn(ctx)
+	}
 	return tm.db.Transaction(func(tx *gorm.DB) error {
 		if err := SetAuditUser(tx, audituser.FromContext(ctx, SystemUser)); err != nil {
 			return err

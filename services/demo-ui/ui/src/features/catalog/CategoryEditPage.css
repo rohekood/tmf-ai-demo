@@ -35,20 +35,6 @@
     align-items: center;
 }
 
-.btn-link {
-    background: none;
-    border: none;
-    padding: 0;
-    color: #6366f1;
-    cursor: pointer;
-    font-weight: 500;
-}
-
-.btn-link:hover {
-    color: #818cf8;
-    text-decoration: underline;
-}
-
 .spin {
     animation: spin 1s linear infinite;
 }

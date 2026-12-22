@@ -1,13 +1,13 @@
 import { useState, useMemo } from 'react';
 import { useConfirm } from '../../components/dialogs/Confirm';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Plus, Eye, Edit, Trash2, ChevronRight, ChevronDown, FolderTree } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCategories, useDeleteCategory } from './api';
 import type { Category } from './types';
 import './CategoryListPage.css';
-import { Button } from '../../components/button/Button';
+import { Button, ButtonLink } from '../../components/button/Button';
 
 interface CategoryNode extends Category {
     children: CategoryNode[];
@@ -87,21 +87,20 @@ export default function CategoryListPage() {
                     </div>
 
                     <div className="category-actions">
-                        <Link to={`/catalog/categories/${node.id}`} className="btn-outline btn-outline-primary" title="View">
+                        <ButtonLink variant="icon-outline" to={`/catalog/categories/${node.id}`} title="View">
                             <Eye size={14} />
-                        </Link>
-                        <Link to={`/catalog/categories/${node.id}/edit`} className="btn-outline btn-outline-primary" title="Edit">
+                        </ButtonLink>
+                        <ButtonLink variant="icon-outline" to={`/catalog/categories/${node.id}/edit`} title="Edit">
                             <Edit size={14} />
-                        </Link>
-                        <button
-                            className="btn-outline btn-outline-danger"
+                        </ButtonLink>
+                        <Button
+                            variant="icon-outline-danger"
                             onClick={() => handleDelete(node.id)}
                             disabled={hasChildren}
                             title={hasChildren ? "Remove sub-categories first" : "Delete category"}
-                            style={hasChildren ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
                         >
                             <Trash2 size={14} />
-                        </button>
+                        </Button>
                     </div>
                 </div>
                 {hasChildren && isExpanded && (

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Plus, Trash2 } from 'lucide-react';
+import { Eye, Plus, Trash2 } from 'lucide-react';
 import { Button, ButtonLink } from './Button';
 
 const meta = {
@@ -36,6 +36,12 @@ export const IconOnly: Story = {
 export const IconDanger: Story = {
     args: { variant: 'icon-danger', 'aria-label': 'Remove row', children: <Trash2 size={18} aria-hidden="true" /> },
 };
+export const IconOutline: Story = {
+    args: { variant: 'icon-outline', 'aria-label': 'View', children: <Eye size={14} aria-hidden="true" /> },
+};
+export const IconOutlineDanger: Story = {
+    args: { variant: 'icon-outline-danger', 'aria-label': 'Delete', children: <Trash2 size={14} aria-hidden="true" /> },
+};
 
 export const AllVariants: Story = {
     render: () => (
@@ -45,6 +51,8 @@ export const AllVariants: Story = {
             ))}
             <Button variant="icon" aria-label="Add"><Plus size={18} aria-hidden="true" /></Button>
             <Button variant="icon-danger" aria-label="Remove"><Trash2 size={18} aria-hidden="true" /></Button>
+            <Button variant="icon-outline" aria-label="View"><Eye size={14} aria-hidden="true" /></Button>
+            <Button variant="icon-outline-danger" aria-label="Delete"><Trash2 size={14} aria-hidden="true" /></Button>
         </div>
     ),
 };

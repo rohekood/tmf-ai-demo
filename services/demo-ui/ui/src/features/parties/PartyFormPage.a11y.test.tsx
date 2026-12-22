@@ -43,9 +43,11 @@ describe('PartyFormPage axe fixes', () => {
         expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
     });
 
-    it('marks the submit button and type descriptions for the local contrast fixes', () => {
+    it('exposes the submit button by role and ties it to the party form', () => {
         renderForm();
-        expect(screen.getByRole('button', { name: 'Create Party' })).toHaveClass('form-submit');
+        const submit = screen.getByRole('button', { name: 'Create Party' });
+        expect(submit).toHaveAttribute('type', 'submit');
+        expect(submit).toHaveAttribute('form', 'party-form');
     });
 
     it('names every text input through a label, not the placeholder alone', () => {

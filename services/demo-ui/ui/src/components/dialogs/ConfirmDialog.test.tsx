@@ -48,4 +48,23 @@ describe('ConfirmDialog', () => {
         expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-busy', 'true');
         expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-busy');
     });
+
+    // WAI-ARIA APG alertdialog: initial focus on the least destructive action. Radix's default (the header
+    // Close button) is what these assertions replace.
+    it('starts on Cancel when the confirmation is destructive', () => {
+        setup({ tone: 'danger', confirmLabel: 'Delete' });
+        expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    });
+
+    it('does not confirm a destructive action on an Enter pressed as soon as the dialog opens', async () => {
+        const { onConfirm, onCancel } = setup({ tone: 'danger', confirmLabel: 'Delete' });
+        await userEvent.keyboard('{Enter}');
+        expect(onConfirm).not.toHaveBeenCalled();
+        expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts on the confirm button when the confirmation is not destructive', () => {
+        setup();
+        expect(screen.getByRole('button', { name: 'Confirm' })).toHaveFocus();
+    });
 });

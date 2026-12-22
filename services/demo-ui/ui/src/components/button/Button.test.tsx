@@ -29,6 +29,12 @@ describe('buttonClassName', () => {
     it('maps the icon variants to .btn-icon without .btn, ignoring size and block', () => {
         expect(buttonClassName({ variant: 'icon', size: 'sm', block: true })).toBe('btn-icon');
         expect(buttonClassName({ variant: 'icon-danger', className: 'x' })).toBe('btn-icon btn-icon--danger x');
+        expect(buttonClassName({ variant: 'icon-outline', size: 'lg', block: true })).toBe('btn-icon btn-icon--outline');
+    });
+
+    it('stacks the danger modifier on the outline icon variant', () => {
+        expect(buttonClassName({ variant: 'icon-outline-danger', className: 'x' }))
+            .toBe('btn-icon btn-icon--outline btn-icon--outline-danger x');
     });
 });
 

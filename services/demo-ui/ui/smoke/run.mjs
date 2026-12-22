@@ -66,6 +66,11 @@ const customers = [
     { id: 'c-1', name: 'Zed Communications', status: 'Active', partyId: 'p-1', partyName: 'Ada Lovelace', accounts: [{ id: 'a-1' }] },
     { id: 'c-2', name: 'Acme Broadband', status: 'Active', partyId: 'p-2', partyName: 'Analytical Engines Ltd', accounts: [] },
 ];
+const categoryTree = [
+    { id: 'cg-1', name: 'Broadband', description: 'Fixed access', lifecycleStatus: 'Active', isRoot: true },
+    { id: 'cg-2', name: 'Fibre', description: 'FTTH plans', lifecycleStatus: 'Active', parentId: 'cg-1' },
+    { id: 'cg-3', name: 'Mobile', lifecycleStatus: 'Active', isRoot: true },
+];
 const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep: 'PAYMENT' };
 
 // path (no query) -> JSON body
@@ -80,6 +85,7 @@ const apiRoutes = {
     '/api/catalogs/cat-1': catalogs[0],
     '/api/customers': customers,
     '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
+    '/api/categories/cg-3': categoryTree[2],
     '/api/orders/saga/saga-1': saga,
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
@@ -242,6 +248,8 @@ const scenarios = [
             await dialog.waitFor({ timeout: 5_000 });
             if (!(await dialog.textContent())?.includes('Zed Communications')) problems.push('dialog does not name the customer');
             if (!(await dialog.evaluate((el) => el.contains(globalThis.document.activeElement)))) problems.push('focus did not move into the dialog');
+            // Destructive confirmation: initial focus on the least destructive action (WAI-ARIA APG alertdialog).
+            if (!(await dialog.getByRole('button', { name: 'Cancel' }).evaluate((el) => el === globalThis.document.activeElement))) problems.push('initial focus is not on Cancel');
             // Tab never leaves the dialog (focus trap).
             for (let i = 0; i < 5; i++) {
                 await page.keyboard.press('Tab');
@@ -377,8 +385,87 @@ const scenarios = [
             await shot('party-delete-detail-leave-toast');
         },
     },
+    {
+        // Category tree (ButtonLink icon-outline View/Edit, icon-outline-danger Delete; a parent's Delete is
+        // disabled): the outline icon buttons are the same 32px square, the disabled one is dimmed.
+        name: 'category-list', path: '/catalog/categories', expect: 'Broadband',
+        routes: { '/api/categories': categoryTree },
+        async check(page, problems, requests, shot) {
+            const row = page.locator('.category-item').filter({ hasText: 'Mobile' });
+            const view = row.getByRole('link', { name: 'View' });
+            const del = row.getByRole('button', { name: 'Delete category' });
+            for (const [what, el] of [['View', view], ['Delete', del]]) {
+                const box = await el.boundingBox();
+                if (!box || Math.round(box.width) !== 32 || Math.round(box.height) !== 32) problems.push(`${what} outline icon button is not 32x32: ${JSON.stringify(box)}`);
+            }
+            const parent = page.locator('.category-item').filter({ hasText: 'Broadband' }).getByRole('button', { name: 'Remove sub-categories first' });
+            if (!(await parent.isDisabled())) problems.push('Delete of a category with children is not disabled');
+            await shot('category-list-tree');
+        },
+    },
+    {
+        // CategoryEditPage back control (Button variant=link) on a loaded category.
+        name: 'category-edit', path: '/catalog/categories/cg-3/edit', expect: 'Mobile',
+        routes: { '/api/categories': categoryTree },
+        async check(page, problems) {
+            const back = page.getByRole('button', { name: 'Back to Categories' });
+            if (!(await back.getAttribute('class'))?.includes('btn-link')) problems.push('back control is not a link-variant button');
+        },
+    },
+    {
+        // Debug console message detail: selecting an event opens the details panel whose Copy and Close
+        // are Button variant="icon" (36px squares); Close returns to the empty details state.
+        name: 'debug-console-detail', path: '/debug', expect: 'tmf.party.smoke_debug_event',
+        async check(page, problems, requests, shot) {
+            await page.getByRole('option', { name: /smoke_debug_event/ }).click();
+            const detail = page.getByRole('region', { name: 'Message details' });
+            const copy = detail.getByRole('button', { name: 'Copy Payload' });
+            const close = detail.getByRole('button', { name: 'Close' });
+            await copy.waitFor({ timeout: 5_000 });
+            for (const [what, el] of [['Copy', copy], ['Close', close]]) {
+                const box = await el.boundingBox();
+                if (!box || Math.round(box.width) !== 36 || Math.round(box.height) !== 36) problems.push(`${what} icon button is not 36x36: ${JSON.stringify(box)}`);
+            }
+            await shot('debug-console-detail-open');
+            await close.click();
+            if (await copy.isVisible()) problems.push('Close did not leave the message detail');
+        },
+    },
+    {
+        // CustomerEditForm: Revert (secondary, shown once the linked party was changed), the credit-profile
+        // toggle (secondary "Add Profile" <-> danger "Remove Profile") and the icon-danger account remove.
+        name: 'customer-edit', path: '/customers/c-1/edit', expect: 'Edit Customer',
+        async check(page, problems, requests, shot) {
+            const cls = async (loc) => (await loc.getAttribute('class')) ?? '';
+            await page.getByRole('button', { name: 'Change Party' }).click();
+            await page.getByRole('button', { name: /Analytical Engines/ }).first().click();
+            const revert = page.getByRole('button', { name: 'Revert' });
+            await revert.waitFor({ timeout: 5_000 });
+            if (!(await cls(revert)).includes('btn-secondary')) problems.push(`Revert is not secondary: ${await cls(revert)}`);
+            const toggle = page.getByRole('button', { name: 'Add Profile' });
+            if (!(await cls(toggle)).includes('btn-secondary')) problems.push(`Add Profile is not secondary: ${await cls(toggle)}`);
+            await toggle.click();
+            const remove = page.getByRole('button', { name: 'Remove Profile' });
+            if (!(await cls(remove)).includes('btn-danger')) problems.push(`Remove Profile is not danger: ${await cls(remove)}`);
+            const account = page.getByRole('button', { name: 'Remove account 1' });
+            const box = await account.boundingBox();
+            if (!(await cls(account)).includes('btn-icon--danger')) problems.push(`account remove is not icon-danger: ${await cls(account)}`);
+            if (!box || Math.round(box.width) !== 36) problems.push(`account remove is not 36px wide: ${JSON.stringify(box)}`);
+            await shot('customer-edit-buttons');
+            await revert.click();
+            if (await revert.count()) problems.push('Revert did not restore the linked party');
+            await remove.click();
+            if (!(await page.getByRole('button', { name: 'Add Profile' }).count())) problems.push('Remove Profile did not toggle back');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
 ];
+
+// The button scenarios also run on a phone-width viewport.
+for (const name of ['category-list', 'debug-console-detail', 'customer-edit']) {
+    const base = scenarios.find((s) => s.name === name);
+    scenarios.push({ ...base, name: `${name}-narrow`, viewport: { width: 390, height: 800 } });
+}
 
 // ---- Helpers ---------------------------------------------------------------
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -466,7 +553,8 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         const queue = deleted && route.request().method() === 'GET' ? scenario.afterDelete?.[pathname] : undefined;
         if (queue) return route.fulfill({ json: queue.length > 1 ? queue.shift() : queue[0] });
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
-        if (route.request().method() === 'GET' && pathname in apiRoutes) return route.fulfill({ json: apiRoutes[pathname] });
+        const routes = { ...apiRoutes, ...scenario.routes };
+        if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
     });

@@ -274,7 +274,6 @@ export default function PartyFormPage() {
                 actions={
                     <Button
                         variant="primary"
-                        className="form-submit"
                         type="submit"
                         form="party-form"
                         disabled={isPending}

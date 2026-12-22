@@ -4,40 +4,6 @@
     gap: 1.5rem;
 }
 
-.btn-danger {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.625rem 1rem;
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
-    border: 1px solid rgba(239, 68, 68, 0.2);
-    border-radius: 8px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.btn-danger:hover {
-    background: rgba(239, 68, 68, 0.2);
-}
-
-.btn-danger:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.btn-link {
-    background: transparent;
-    color: var(--primary-text);
-    padding: 0.25rem 0.5rem;
-}
-
-.btn-link:hover {
-    text-decoration: underline;
-}
-
 /* Detail Grid */
 .detail-grid {
     display: grid;

@@ -9,11 +9,6 @@
   justify-content: flex-end;
 }
 
-.party-picker-empty .btn {
-  width: 100%;
-  padding: 0.85rem;
-}
-
 .party-picker-card {
   border: 1px solid var(--border);
   border-radius: var(--r-md);

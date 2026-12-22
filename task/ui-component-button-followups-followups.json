@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-component-button-followups review",
+  "description": "Non-blocking findings from the review of PR #480 (task ui-component-button-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/index.css, page stylesheets",
+  "depends_on": [
+    "ui-component-button-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CategoryListPage at 390px: row action buttons (View/Edit/Delete) are clipped on the right, the Broadband row's Delete is not visible at all (identical on main, pre-existing; page width assertion still passes). Make the row wrap or shrink so every action is reachable, and assert it in the category-list-narrow smoke scenario",
+      "done": false
+    },
+    {
+      "step": "Smoke only checks that focus lands on Cancel; consider also asserting the default-tone ConfirmDialog (Confirm focused) and that Enter immediately after opening a danger dialog does not delete",
+      "done": false
+    }
+  ]
+}
