@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProductSpecCharacteristic } from '../types';
 import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface CharacteristicEditorProps {
     characteristics: Record<string, ProductSpecCharacteristic>;
@@ -39,10 +40,10 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
         <div className="card form-section">
             <div className="section-header">
                 <h2>Characteristics</h2>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
+                <Button variant="secondary" size="sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Characteristic</span>
-                </button>
+                </Button>
             </div>
 
             {Object.keys(characteristics).length === 0 ? (
@@ -83,14 +84,13 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                     </label>
                                 </div>
                                 <div className="form-grid__action">
-                                    <button
-                                        type="button"
-                                        className="btn-icon btn-icon--danger"
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => handleRemove(name)}
                                         aria-label={`Remove characteristic ${name}`}
                                     >
                                         <Trash2 size={16} aria-hidden="true" />
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                             <FormField label="Description (Optional)" htmlFor={`characteristic-description-${index}`} className="mt-2">

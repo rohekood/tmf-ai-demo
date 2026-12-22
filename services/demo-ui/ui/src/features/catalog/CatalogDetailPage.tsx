@@ -1,4 +1,4 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Edit, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCatalog } from './api';
@@ -7,6 +7,7 @@ import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -33,9 +34,9 @@ export default function CatalogDetailPage() {
         return (
             <div className="specification-detail-page">
                 <ErrorState subject="catalog" error={error}>
-                    <Link to="/catalog/catalogs" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/catalogs">
                         Back to Catalogs
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -47,10 +48,10 @@ export default function CatalogDetailPage() {
                 title={catalog.name}
                 backTo={{ to: '/catalog/catalogs', label: 'Back to Catalogs' }}
                 actions={
-                    <Link to={`/catalog/catalogs/${id}/edit`} className="btn btn-secondary">
+                    <ButtonLink variant="secondary" to={`/catalog/catalogs/${id}/edit`}>
                         <Edit size={18} />
                         <span>Edit Catalog</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 

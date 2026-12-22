@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useConfirm } from '../../components/dialogs/Confirm';
-import { Link } from 'react-router-dom';
+
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
@@ -25,6 +25,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { SearchBar } from '../../components/list/SearchBar';
 import { DataTable } from '../../components/list/DataTable';
 import { useListSearch } from '../../hooks/useListSearch';
+import { ButtonLink } from '../../components/button/Button';
 
 const columnHelper = createColumnHelper<PartyUnion>();
 
@@ -214,10 +215,10 @@ export default function PartyListPage() {
                 title="Parties"
                 subtitle="Manage Individuals and Organizations"
                 actions={
-                    <Link to="/parties/new" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/parties/new">
                         <Plus size={18} />
                         <span>Add Party</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 
@@ -248,9 +249,9 @@ export default function PartyListPage() {
                         title="No parties found."
                         description="Create an individual or organization to get started."
                         action={
-                            <Link to="/parties/new" className="btn btn-primary">
+                            <ButtonLink variant="primary" to="/parties/new">
                                 Create your first party
-                            </Link>
+                            </ButtonLink>
                         }
                     />
                 }

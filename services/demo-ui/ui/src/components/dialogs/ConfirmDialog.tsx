@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
 import { Modal } from './Modal';
+import { Button } from '../button/Button';
 
 export interface ConfirmDialogProps {
     open: boolean;
@@ -24,18 +24,12 @@ export function ConfirmDialog({
     return (
         <Modal open={open} onClose={onCancel} title={title} description={message} size="narrow">
             <div className="modal-actions">
-                <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
+                <Button variant="secondary" onClick={onCancel} disabled={busy}>
                     {cancelLabel}
-                </button>
-                <button
-                    type="button"
-                    className={`btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}`}
-                    onClick={onConfirm}
-                    disabled={busy}
-                >
-                    {busy && <Loader2 className="spin" size={16} aria-hidden="true" />}
+                </Button>
+                <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={busy}>
                     {confirmLabel}
-                </button>
+                </Button>
             </div>
         </Modal>
     );

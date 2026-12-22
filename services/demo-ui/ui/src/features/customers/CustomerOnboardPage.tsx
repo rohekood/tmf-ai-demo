@@ -22,6 +22,7 @@ import RelatedPartiesForm from './components/RelatedPartiesForm';
 import PaymentMethodsForm from './components/PaymentMethodsForm';
 import MarketSegmentsForm from './components/MarketSegmentsForm';
 import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 export default function CustomerOnboardPage() {
     const navigate = useNavigate();
@@ -112,15 +113,15 @@ export default function CustomerOnboardPage() {
                 subtitle="Create a new customer linked to an existing party"
                 backTo={{ to: '/customers', label: 'Back to Customers' }}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="onboard-form"
-                        className="btn btn-primary"
                         disabled={onboardMutation.isPending || !selectedParty || !customerName}
                     >
                         {onboardMutation.isPending ? <Loader2 className="spin" size={18} /> : <UserPlus size={18} />}
                         <span>Onboard Customer</span>
-                    </button>
+                    </Button>
                 }
             />
 
@@ -170,9 +171,9 @@ export default function CustomerOnboardPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Privacy Consents</h3>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addPrivacyConsent}>
+                        <Button variant="secondary" size="sm" onClick={addPrivacyConsent}>
                             Add Consent
-                        </button>
+                        </Button>
                     </div>
                     {privacyConsents.length > 0 ? (
                         <div className="items-list">
@@ -190,14 +191,13 @@ export default function CustomerOnboardPage() {
                                             placeholder="Consent Type"
                                         />
                                     </div>
-                                    <button
-                                        type="button"
-                                        className="btn-icon danger"
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => removePrivacyConsent(index)}
                                         aria-label={`Remove privacy consent ${index + 1}`}
                                     >
                                         <span aria-hidden="true">&times;</span>
-                                    </button>
+                                    </Button>
                                 </div>
                             ))}
                         </div>
@@ -247,9 +247,9 @@ export default function CustomerOnboardPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Customer Accounts</h3>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addAccount}>
+                        <Button variant="secondary" size="sm" onClick={addAccount}>
                             Add Account
-                        </button>
+                        </Button>
                     </div>
                     {accounts.length > 0 ? (
                         <div className="items-list">
@@ -303,14 +303,13 @@ export default function CustomerOnboardPage() {
                                             placeholder="Cycle"
                                         />
                                     </div>
-                                    <button
-                                        type="button"
-                                        className="btn-icon danger"
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => removeAccount(index)}
                                         aria-label={`Remove account ${index + 1}`}
                                     >
                                         <span aria-hidden="true">&times;</span>
-                                    </button>
+                                    </Button>
                                 </div>
                             ))}
                         </div>

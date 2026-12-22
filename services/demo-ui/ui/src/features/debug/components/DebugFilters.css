@@ -98,8 +98,3 @@
     border-color: var(--color-primary);
     color: white;
 }
-
-.btn-full {
-    width: 100%;
-    justify-content: center;
-}

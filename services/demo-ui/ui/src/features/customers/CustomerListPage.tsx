@@ -21,6 +21,7 @@ import { SearchBar } from '../../components/list/SearchBar';
 import { DataTable } from '../../components/list/DataTable';
 import { useListSearch } from '../../hooks/useListSearch';
 import { rowName } from '../rowName';
+import { ButtonLink } from '../../components/button/Button';
 
 const columnHelper = createColumnHelper<Customer>();
 
@@ -127,10 +128,10 @@ export default function CustomerListPage() {
                 title="Customers"
                 subtitle="Manage customer relationships"
                 actions={
-                    <Link to="/customers/new" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/customers/new">
                         <Plus size={18} />
                         <span>Onboard Customer</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 
@@ -152,9 +153,9 @@ export default function CustomerListPage() {
                         title="No customers found."
                         description="Onboard a customer to manage their relationships."
                         action={
-                            <Link to="/customers/new" className="btn btn-primary">
+                            <ButtonLink variant="primary" to="/customers/new">
                                 Onboard your first customer
-                            </Link>
+                            </ButtonLink>
                         }
                     />
                 }

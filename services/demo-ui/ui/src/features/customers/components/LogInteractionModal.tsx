@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { Modal } from '../../../components/dialogs/Modal';
 import { saveErrorMessage } from '../../../lib/saveError';
 import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface LogInteractionModalProps {
     customerId: string;
@@ -86,11 +87,11 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
                 {error && <p className="modal-error" role="alert">{error}</p>}
 
                 <div className="modal-actions">
-                    <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-                    <button type="submit" className="btn btn-primary" disabled={logInteractionMutation.isPending}>
+                    <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                    <Button variant="primary" type="submit" disabled={logInteractionMutation.isPending}>
                         {logInteractionMutation.isPending && <Loader2 className="spin" size={16} />}
                         Log Interaction
-                    </button>
+                    </Button>
                 </div>
             </form>
         </Modal>

@@ -12,6 +12,7 @@ import AttachmentManager from './components/AttachmentManager';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import { FormField } from '../../components/form/FormField';
 import '../parties/PartyFormPage.css';
+import { Button } from '../../components/button/Button';
 
 interface OfferingEditFormProps {
     offering?: ProductOffering;
@@ -84,15 +85,16 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 title={isNew ? 'New Product Offering' : 'Edit Offering'}
                 subtitle={isNew ? 'Create a commercial offering' : `Editing ${offering?.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
+                        className="form-submit"
                         type="submit"
                         form="offering-form"
-                        className="btn btn-primary form-submit"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isNew ? 'Create Offering' : 'Save Changes'}</span>
-                    </button>
+                    </Button>
                 }
             />
 

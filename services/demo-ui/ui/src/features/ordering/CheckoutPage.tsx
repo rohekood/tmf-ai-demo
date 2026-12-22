@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useCheckout } from './api';
@@ -9,6 +9,7 @@ import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { CART_ID_KEY } from './storage';
 import './ordering.css';
+import { Button, ButtonLink } from '../../components/button/Button';
 
 export default function CheckoutPage() {
     const navigate = useNavigate();
@@ -59,9 +60,9 @@ export default function CheckoutPage() {
                     title="Your cart is empty."
                     description="Check service availability for an address to add offerings to your cart."
                     action={
-                        <Link to="/order/qualify" className="btn btn-primary">
+                        <ButtonLink variant="primary" to="/order/qualify">
                             Browse Services
-                        </Link>
+                        </ButtonLink>
                     }
                 />
             </div>
@@ -113,15 +114,16 @@ export default function CheckoutPage() {
                         <span>Total</span>
                         <span>{cart?.totalPrice} {cart?.currency}</span>
                     </div>
-                    <button
+                    <Button
+                        variant="primary"
+                        block
                         type="submit"
                         form="checkout-form"
                         disabled={isPending || !cart?.items.length}
-                        className="btn btn-primary btn--block"
                         style={{ marginTop: '1.25rem' }}
                     >
                         {isPending ? 'Processing…' : 'Place Order'}
-                    </button>
+                    </Button>
                 </div>
             </div>
             {isPending && <PageLoader />}

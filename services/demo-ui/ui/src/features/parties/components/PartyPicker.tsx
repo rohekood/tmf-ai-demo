@@ -4,6 +4,7 @@ import type { PartyUnion } from '../types';
 import PartySelector from '../PartySelector';
 import { getPartyDisplayName } from '../types';
 import './PartyPicker.css';
+import { Button } from '../../../components/button/Button';
 
 interface PartyPickerProps {
     value: PartyUnion | { id: string; name?: string; '@type'?: string } | null;
@@ -45,13 +46,13 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
                     onSelect={handleSelect}
                 />
                 <div className="party-picker-selector__actions">
-                    <button
-                        type="button"
-                        className="btn btn-secondary btn--sm"
+                    <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setIsSelecting(false)}
                     >
                         Cancel
-                    </button>
+                    </Button>
                 </div>
             </div>
         );
@@ -62,14 +63,13 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
 
         return (
             <div className="party-picker-empty">
-                <button
-                    type="button"
-                    className="btn btn-secondary"
+                <Button
+                    variant="secondary"
                     onClick={() => setIsSelecting(true)}
                 >
                     <User size={18} />
                     <span>{placeholder}</span>
-                </button>
+                </Button>
             </div>
         );
     }
@@ -104,16 +104,16 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
                 {!readOnly && (
                     <div className="party-picker-card__actions">
                         {customActions}
-                        <button
-                            type="button"
-                            className="btn btn-secondary btn--sm"
+                        <Button
+                            variant="secondary"
+                            size="sm"
                             title="Change Party"
                             aria-label="Change Party"
                             onClick={() => setIsSelecting(true)}
                         >
                             <Pencil size={14} />
                             <span>Change</span>
-                        </button>
+                        </Button>
                     </div>
                 )}
             </div>

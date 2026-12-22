@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
@@ -21,6 +21,7 @@ import { SearchBar } from '../../components/list/SearchBar';
 import { DataTable } from '../../components/list/DataTable';
 import { useListSearch } from '../../hooks/useListSearch';
 import { rowName } from '../rowName';
+import { ButtonLink } from '../../components/button/Button';
 
 const columnHelper = createColumnHelper<ProductOffering>();
 
@@ -120,10 +121,10 @@ export default function OfferingListPage() {
                 title="Product Offerings"
                 subtitle="Commercial versions of your products available to customers"
                 actions={
-                    <Link to="/catalog/offerings/new" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/offerings/new">
                         <Plus size={18} />
                         <span>New Offering</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 
@@ -140,9 +141,9 @@ export default function OfferingListPage() {
                         title={search.term ? 'No offerings match your search.' : 'No product offerings found.'}
                         action={
                             !search.term ? (
-                                <Link to="/catalog/offerings/new" className="btn btn-primary">
+                                <ButtonLink variant="primary" to="/catalog/offerings/new">
                                     Create your first offering
-                                </Link>
+                                </ButtonLink>
                             ) : undefined
                 }
             />

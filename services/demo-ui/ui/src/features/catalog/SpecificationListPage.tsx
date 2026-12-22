@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import {
     createColumnHelper,
@@ -21,6 +21,7 @@ import { SearchBar } from '../../components/list/SearchBar';
 import { DataTable } from '../../components/list/DataTable';
 import { useListSearch } from '../../hooks/useListSearch';
 import { rowName } from '../rowName';
+import { ButtonLink } from '../../components/button/Button';
 
 const columnHelper = createColumnHelper<ProductSpecification>();
 
@@ -127,10 +128,10 @@ export default function SpecificationListPage() {
                 title="Product Specifications"
                 subtitle="Define the technical blueprints for your products"
                 actions={
-                    <Link to="/catalog/specifications/new" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/specifications/new">
                         <Plus size={18} />
                         <span>New Specification</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 
@@ -147,9 +148,9 @@ export default function SpecificationListPage() {
                         title={search.term ? 'No specifications match your search.' : 'No product specifications found.'}
                         action={
                             !search.term ? (
-                                <Link to="/catalog/specifications/new" className="btn btn-primary">
+                                <ButtonLink variant="primary" to="/catalog/specifications/new">
                                     Create your first specification
-                                </Link>
+                                </ButtonLink>
                             ) : undefined
                 }
             />

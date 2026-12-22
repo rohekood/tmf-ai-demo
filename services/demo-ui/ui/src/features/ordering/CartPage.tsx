@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useRemoveCartItem } from './api';
@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { CART_ID_KEY } from './storage';
 import './ordering.css';
+import { Button, ButtonLink } from '../../components/button/Button';
 
 export default function CartPage() {
     const navigate = useNavigate();
@@ -33,7 +34,7 @@ export default function CartPage() {
         return (
             <div className="page page--narrow">
                 <ErrorState subject="cart" error={error} onRetry={() => void refetch()}>
-                    <Link to="/order/qualify" className="btn-link">Check Availability</Link>
+                    <ButtonLink variant="link" to="/order/qualify">Check Availability</ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -53,9 +54,9 @@ export default function CartPage() {
                     title="Your cart is empty."
                     description="Check service availability for an address to add offerings to your cart."
                     action={
-                        <button onClick={() => navigate('/order/qualify')} className="btn btn-primary">
+                        <Button variant="primary" onClick={() => navigate('/order/qualify')}>
                             Browse Services
-                        </button>
+                        </Button>
                     }
                 />
             ) : (
@@ -73,14 +74,14 @@ export default function CartPage() {
                                     <p className="cart-item__price">
                                         {item.price} {item.currency}
                                     </p>
-                                    <button
+                                    <Button
+                                        variant="link"
                                         onClick={() => handleRemove(cartId, item.id)}
                                         disabled={isRemoving}
-                                        className="btn-link"
                                         style={{ color: 'var(--danger)' }}
                                     >
                                         Remove
-                                    </button>
+                                    </Button>
                                 </div>
                             </li>
                         ))}
@@ -92,9 +93,9 @@ export default function CartPage() {
                                 {cart.totalPrice} {cart.currency}
                             </p>
                         </div>
-                        <button onClick={() => navigate('/order/checkout')} className="btn btn-primary btn--lg">
+                        <Button variant="primary" size="lg" onClick={() => navigate('/order/checkout')}>
                             Proceed to Checkout
-                        </button>
+                        </Button>
                     </div>
                 </div>
             )}
