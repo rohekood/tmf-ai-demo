@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:07:56Z",
@@ -50,5 +50,11 @@
       "decision": "LazyRoute is a children-wrapping component (<LazyRoute><Page/></LazyRoute>) in src/components/LazyRoute, no story.",
       "rationale": "Keeps one lazy() per page so chunk boundaries are unchanged (build asset list identical to main modulo hashes). Rejected a helper taking a lazy component or merging chunks: more API for no gain. No story: the component has no visual of its own (PageLoader is already covered by state stories) and D9 lists stories as n/a."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-lazy-route",
+    "pr_number": 477,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/477",
+    "pushed_at": "2026-12-22T15:08:12Z"
+  }
 }
