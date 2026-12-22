@@ -66,12 +66,9 @@ func TestInjectContextHeaders(t *testing.T) {
 			expected: amqp.Table{},
 		},
 		{
-			name: "Plain string authorization key overrides typed key",
-			ctx: func() context.Context {
-				ctx := context.WithValue(context.Background(), Key(HeaderAuthorization), "Bearer typed")
-				return context.WithValue(ctx, "authorization", "Bearer plain") //nolint:staticcheck // services use the plain string key
-			}(),
-			expected: amqp.Table{HeaderAuthorization: "Bearer plain"},
+			name:     "Plain string authorization key is not forwarded",
+			ctx:      context.WithValue(context.Background(), "authorization", "Bearer plain"), //nolint:staticcheck // proves the plain key is not read
+			expected: amqp.Table{},
 		},
 		{
 			name: "Non-string values are ignored",

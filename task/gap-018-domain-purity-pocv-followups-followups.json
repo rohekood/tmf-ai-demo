@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-pocv-followups review",
+  "description": "Non-blocking findings from the review of PR #498 (https://github.com/rohekood/tmf-ai-demo/pull/498), parent task gap-018-domain-purity-pocv-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-018-domain-purity-pocv-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add the persistence struct-tag scan (go/parser, gorm/db/sql keys, self-tests) to the domain purity tests of services/customer-management/internal/domain, services/party-management/internal/domain and the shopping-cart domain dependency check, mirroring services/pocv/internal/core/domain/purity_test.go",
+      "done": false
+    }
+  ]
+}

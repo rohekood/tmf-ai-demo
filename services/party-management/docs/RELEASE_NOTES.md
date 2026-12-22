@@ -18,6 +18,9 @@ Security fix (GAP-012). Earlier versions copied the caller's `Authorization` hea
   customer-management in reaction to `evt.party.deletion_initiated`) no longer need an
   `Authorization` header, because the event no longer carries one. All other commands still do.
   customer-management's party event consumer likewise no longer requires it.
+- **Security note**: these two commands and the `evt.party.*` consumer are therefore protected by
+  broker access control only: any publisher allowed to write to `tmf.party` (or `tmf.events`) can send
+  them. See ARCHITECTURE.md, "Trust model of the saga commands".
 
 ## Attachment source and url rules (no migration)
 
