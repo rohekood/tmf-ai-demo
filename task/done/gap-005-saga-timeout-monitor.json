@@ -1,7 +1,7 @@
 {
   "title": "Add saga timeout monitor (PENDING > 5 min -> TIMED_OUT + compensate)",
   "description": "Major. docs/design/04 s.6 and services/pocv/docs/ARCHITECTURE.md:84,119 (timeout_monitor.go, TimeoutMonitor) require sagas pending over 5 minutes to become TIMED_OUT and compensate; services/pocv/internal has no monitor and no TIMED_OUT status (grep finds none outside docs). A lost reply (e.g. before GAP-003) leaves sagas in progress forever with no user notification. Source: docs/analysis/GAP_ANALYSIS.md GAP-005. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "skill": "harness:spec-review",
@@ -87,11 +87,17 @@
       "rationale": "Without it the badge is neutral, the tracker spins on the step forever and the page polls forever. Rejected a follow-up task because it is a handful of lines with tests."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-005-saga-timeout-monitor",
     "pr_number": 428,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/428",
     "pushed_at": "2026-12-22T02:34:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:41:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/428",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. pocv tests 100% (one pre-existing flaky handler contract test, see follow-ups), e2e, gofmt/vet/lint/standalone, UI gate+lint+lint:classes, yarn smoke all pass. Index use verified by EXPLAIN. Non-blocking findings (late-success compensation, log detail, flaky test, smoke for TIMED_OUT, UI copy, COMPENSATING timeout) in gap-005-saga-timeout-monitor-followups."
   }
 }
