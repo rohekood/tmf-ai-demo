@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from gap-004-saga-compensation-completes-followups review",
+  "description": "Non-blocking findings from the review of gap-004-saga-compensation-completes-followups (PR #356, https://github.com/rohekood/tmf-ai-demo/pull/356).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, services/pocv/cmd/mock-inventory",
+  "depends_on": [
+    "gap-004-saga-compensation-completes-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Harden TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand: with the lock removed the payment-authorized case failed in 4 of 4 runs but the inventory-reserved case failed in only 3 of 4 (it can pass by scheduling luck); add more workers, a per-worker barrier or a repeat loop so the no-lock failure is deterministic, and add a concurrent case for HandlePaymentDeclined/HandleInventoryReleased",
+      "done": true
+    },
+    {
+      "step": "Revisit the no-saga-failed-event decision (docs/design/04_order_capture_saga.md) once the BFF /ws/events event routing (PR #352) lands: if the UI is pushed saga outcomes instead of polling, emit an evt.saga.failed from the FAILED transitions",
+      "done": true
+    },
+    {
+      "step": "Cosmetic: the extracted saga handlers in services/pocv/internal/usecase/saga_lifecycle.go (handleInventoryReserved etc.) start with a blank line after the signature; drop it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Hardened the concurrency test with 32 workers, a ready-then-release barrier, 5 fresh sagas per case, and a new inventory-released case; assertions count outbox rows by payload sagaId instead of topic plus time. Mutation (lock removed at postgres_repo.go GetForUpdate): 10/10 runs failed, every subtest (inventory reserved, payment authorized, inventory released) failed in 10/10.",
+      "rationale": "Rejected adding a HandlePaymentDeclined case: handlePaymentDeclined has no idempotency guard (no status check), so a redelivery re-emits the release command even with the lock, and a late declined reply after FAILED would move it back to COMPENSATING. That is a handler bug outside this task's scope, reported for a follow-up."
+    },
+    {
+      "timestamp": "2026-12-22T04:05:59Z",
+      "recorded_by": "task-worker",
+      "decision": "No dedicated evt.saga.failed event; rewrote the design/04 Failure visibility text to say every status change (FAILED, TIMED_OUT, COMPLETED) emits evt.order.saga.status.changed, forwarded to /ws/events, with polling as fallback.",
+      "rationale": "Evidence: statusEvent is queued on every Update in saga_lifecycle.go and timeout_monitor.go, tests in saga_lifecycle_test.go (FAILED cases) and the two-replica integration test assert exactly one FAILED status event, and OrderStatusPage.tsx refetches on an event for its sagaId. A second event would duplicate the information."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-004-saga-compensation-completes-followups-followups",
+    "pr_number": 437,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/437",
+    "pushed_at": "2026-12-22T04:06:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T04:11:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/437",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking, pre-existing on main: handlePaymentDeclined has no idempotency guard (verified with a throwaway test: redelivery re-queues the release command; a late declined on a FAILED saga sets it back to COMPENSATING). Tracked in gap-007-saga-handler-idempotency and gap-004-saga-compensation-completes-followups-followups-followups."
+      }
+    ],
+    "notes": "pocv go test -race -count=1 -p 2 100% in all packages; hardened test passed -race -count=10; gofmt, vet, golangci-lint (9 modules) clean; check-modules-standalone passes; design/04 Failure visibility matches statusEvent on every transition (saga_lifecycle.go, timeout_monitor.go). No visible surface (test and doc only), smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:15:18Z",
+    "verdict": "merge",
+    "notes": "Trial-merged 9643ac1 with origin/main fdc3204 in a throwaway worktree: pocv go test -race -count=1 -p 2 -cover ./... 100% everywhere; gofmt clean; check-modules-standalone passes. Re-ran mutation (clause.Locking removed in GetForUpdate), -count=3: all 3 subtests failed in all 3 runs; reverted. Skimmed full diff (test, design/04 text, blank-line removals); no go.work.sum or humanMergePaths. gap-007 has checklist items for late-declined-after-FAILED, redelivery and concurrent cases. Board validator clean."
+  }
+}

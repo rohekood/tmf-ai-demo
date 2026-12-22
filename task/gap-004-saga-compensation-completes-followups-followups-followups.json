@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-004-saga-compensation-completes-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-004-saga-compensation-completes-followups-followups (PR #437, https://github.com/rohekood/tmf-ai-demo/pull/437).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, services/pocv/cmd/mock-inventory",
+  "depends_on": [
+    "gap-004-saga-compensation-completes-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Pre-existing handler bug, tracked by gap-007-saga-handler-idempotency (extended with the stale-reply and concurrent-redelivery cases): handlePaymentDeclined (services/pocv/internal/usecase/saga_lifecycle.go) has no idempotency guard, so a redelivered payment-declined re-queues cmd.inventory.resource.release even under the row lock, and a late declined reply after FAILED moves the saga back to COMPENSATING. Close gap-007 only with a failing-first test for it",
+      "done": false
+    }
+  ]
+}

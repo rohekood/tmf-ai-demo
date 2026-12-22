@@ -15,9 +15,13 @@ import (
 )
 
 // TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand redelivers the same reply
-// to several consumers at once. Without a row lock every goroutine reads the saga
-// still in the old step and each one emits the next command; with SELECT FOR UPDATE
-// the handlers serialise and only the first one transitions the saga.
+// to many consumers at once. Without a row lock every goroutine reads the saga
+// still in the old state and each one emits its outbox event; with SELECT FOR
+// UPDATE the handlers serialise and only the first one transitions the saga.
+//
+// A missing lock must fail reliably, not by scheduling luck: many workers are
+// parked on a barrier that is released only once all of them are ready, and the
+// race is repeated on fresh sagas, so a single lucky run cannot hide it.
 func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
@@ -27,54 +31,64 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 	uc := usecase.NewSagaUseCase(repo, nil)
 	ctx := context.Background()
 
+	const (
+		workers    = 32
+		iterations = 5
+	)
 	cases := []struct {
-		name   string
-		step   string
-		handle func(string) error
-		topic  string
-		after  string
+		name       string
+		step       string
+		status     string
+		handle     func(string) error
+		topic      string
+		wantStep   string
+		wantStatus string
 	}{
-		{"inventory reserved", "INVENTORY", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "PAYMENT"},
-		{"payment authorized", "PAYMENT", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "ORDER_CREATION"},
+		{"inventory reserved", "INVENTORY", "IN_PROGRESS", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "PAYMENT", "IN_PROGRESS"},
+		{"payment authorized", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "ORDER_CREATION", "IN_PROGRESS"},
+		{"inventory released", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandleInventoryReleased(ctx, id) }, "evt.order.saga.status.changed", "PAYMENT", "FAILED"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			id := uuid.New().String()
-			now := time.Now()
-			if err := db.Create(&SagaTable{ID: id, CartID: uuid.New().String(), CurrentStep: tc.step, Status: "IN_PROGRESS", Payload: []byte(`{}`), CreatedAt: now, UpdatedAt: now}).Error; err != nil {
-				t.Fatal(err)
-			}
-
-			const workers = 12
-			start := make(chan struct{})
-			errs := make(chan error, workers)
-			var wg sync.WaitGroup
-			for i := 0; i < workers; i++ {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					<-start
-					errs <- tc.handle(id)
-				}()
-			}
-			close(start)
-			wg.Wait()
-			close(errs)
-			for err := range errs {
-				if err != nil {
-					t.Errorf("handler error: %v", err)
+			for iter := 0; iter < iterations; iter++ {
+				id := uuid.New().String()
+				now := time.Now()
+				if err := db.Create(&SagaTable{ID: id, CartID: uuid.New().String(), CurrentStep: tc.step, Status: tc.status, Payload: []byte(`{}`), CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+					t.Fatal(err)
 				}
-			}
 
-			var saga SagaTable
-			if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.CurrentStep != tc.after {
-				t.Fatalf("saga = %+v, %v; want step %s", saga, err, tc.after)
-			}
-			var n int64
-			// The payload is empty, so the outbox rows of this test are told apart by topic and time.
-			db.Model(&OutboxTable{}).Where("topic = ? AND created_at >= ?", tc.topic, now.Add(-time.Second)).Count(&n)
-			if n != 1 {
-				t.Errorf("%s commands = %d, want exactly 1", tc.topic, n)
+				start := make(chan struct{})
+				errs := make(chan error, workers)
+				var ready, wg sync.WaitGroup
+				for i := 0; i < workers; i++ {
+					ready.Add(1)
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						ready.Done()
+						<-start
+						errs <- tc.handle(id)
+					}()
+				}
+				ready.Wait() // every worker is parked on the barrier
+				close(start)
+				wg.Wait()
+				close(errs)
+				for err := range errs {
+					if err != nil {
+						t.Errorf("iteration %d: handler error: %v", iter, err)
+					}
+				}
+
+				var saga SagaTable
+				if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.CurrentStep != tc.wantStep || saga.Status != tc.wantStatus {
+					t.Fatalf("iteration %d: saga = %+v, %v; want step %s, status %s", iter, saga, err, tc.wantStep, tc.wantStatus)
+				}
+				var n int64
+				db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ?", tc.topic, id).Count(&n)
+				if n != 1 {
+					t.Errorf("iteration %d: %s events = %d, want exactly 1", iter, tc.topic, n)
+				}
 			}
 		})
 	}

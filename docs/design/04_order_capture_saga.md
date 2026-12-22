@@ -98,7 +98,7 @@ The saga stays `COMPENSATING` until Inventory confirms with **`evt.inventory.res
 
 **Provider requirement (release idempotency)**: the release must be idempotent. A repeated `cmd.inventory.resource.release` for the same `sagaId` (a monitor re-send, see section 6, or a redelivery) must be a no-op that still re-confirms with `evt.inventory.resource.released`; a release for a `sagaId` with no reservation is also confirmed. A provider that rejects or silently drops a repeat leaves the saga to end `FAILED` via `CompensationTimedOut` with the inventory possibly still held. Also stated in `docs/interfaces/inventory.json`.
 
-**Failure visibility**: a saga that ends `FAILED` (inventory failed, or compensation confirmed) emits no further event, just as `COMPLETED` does not. The BFF and UI learn the outcome by polling the saga status (`GET` saga by id), which reads the persisted `status`.
+**Failure visibility**: every saga status change, including a saga that ends `FAILED` (inventory failed, or compensation confirmed, or the compensation limit reached), `TIMED_OUT` and `COMPLETED`, queues `evt.order.saga.status.changed` in the same transaction as the state change (payload `sagaId`, `cartId`, `status`, `currentStep`, and `orderId` once known). No dedicated saga-failed event exists: the status event carries the `FAILED` status, the BFF forwards it to the user's `/ws/events` stream and the UI refetches the saga on an event for its `sagaId`. Polling the saga status (`GET` saga by id, which reads the persisted `status`) stays as the fallback and the only mechanism for anonymous users.
 
 ## 5. Idempotency
 Because RabbitMQ guarantees "At Least Once" delivery, the Orchestrator might receive `evt.inventory.resource.reserved` twice.
