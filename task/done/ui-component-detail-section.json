@@ -1,7 +1,7 @@
 {
   "title": "Extract a DetailSection with count badge and empty text",
   "description": "Detail pages repeat a section header with title, count-badge and an `empty-text` fallback (empty-text in 33 lines / 22 files incl. `.css` (31 / 20 in `.tsx`), defined twice: CatalogDetail.css:224 and PartyDetailPage.css:335; count-badge e.g. CustomerDetailPage.tsx:153,179, TaxExemptionsSection.tsx:15, ExternalReferencesSection.tsx:14; REUSABLE_COMPONENTS.md D8). Recommendation: `<DetailSection title count? actions? emptyText?>`. Whether the customer/party list+form pairs can be generalised was not verified: investigate and record in decisions, do not force it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D8. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -101,27 +101,10 @@
     "pushed_at": "2026-12-22T14:13:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T14:44:28Z",
+    "reviewed_at": "2026-12-22T14:58:14Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Unrecorded visible change on catalog/category/specification/offering detail pages: the count badge ('2 Prices', '2 Items', '1 Items') moved from the right edge of the card header to directly beside the title (main: justify-between, badge right-aligned; PR: badge next to h2). Decision text says 'catalog keeps its neutral look' and 'catalog cards otherwise unchanged'. Fix: either restore right alignment (e.g. margin-left:auto on the badge in DetailSection.css, which would also change party/customer, so record that) or record this change.",
-        "file": "services/demo-ui/ui/src/components/DetailSection/DetailSection.css",
-        "line": 1
-      },
-      {
-        "summary": "Unrecorded visible change: the empty-state text on catalog pages (spec 'Characteristics', offering 'Pricing' etc.) was left-aligned, non-italic, no padding on main; it is now centred, italic with 1rem padding (global .empty-text moved to index.css), making those empty cards 44px taller (103px -> 147px at 1280, 127 -> 171px at 390 for the specification characteristics card). Decision item (5) 'Empty-text and catalog cards are otherwise unchanged' is false. Fix: record it, or scope the party style so catalog keeps its look.",
-        "file": "services/demo-ui/ui/src/index.css",
-        "line": 233
-      },
-      {
-        "summary": "Decision item (3) 'party and customer cards about 13-30px shorter' is inaccurate: measured main vs PR at 1280 and 390 the party/customer cards are 8px or 13px shorter (e.g. 251->238, 222->209, 171->163, 154->141), never 30. Correct the figure when appending the corrected decision.",
-        "file": "task/ui-component-detail-section.json",
-        "line": 0
-      }
-    ],
-    "notes": "Rework round 1 re-review. Log Interaction fix verified: it is in the PageHeader actions first (before Edit/Delete), once, smoke customer-detail.png and -narrow.png show it at the top; the new actions test fails when the button is moved into the Interactions section (mutated, then restored). Title colour #f8fafc -> --text (#f1f5f9) is visually equivalent and recorded. Gates all pass: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1312, coverage-gate ui 100%, yarn smoke, 0 open code-scanning alerts. Only the decision record remains inaccurate (3 findings above, from main-vs-PR screenshots of party, customer, catalog, category, specification, offering, with and without data, at 1280 and 390). CI: demo-ui-ci.yml triggers only on push to main/feature/feat/fix, not pull_request, so no UI CI runs on task/* PRs; #472 had the same CodeQL-only checks. Pre-existing pipeline gap, not caused by this PR."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 2 re-review. Re-ran main (e3c31ef6) vs head f2eae757 for party, customer, catalog, category, specification, offering, with/without data, at 1280 and 390px: every figure in the 14:48:27Z decision matches (party 251->238, 168->160, 155->147; customer 222->209, 171->163, 154->141; empty catalog cards 103->147 at 1280, 127->171 at 390; catalog/offering with-data heights identical). Divider, badge, empty-text and h2/colour changes are all recorded. Code diff since 4c84f551 is only the main merge (Go) plus task JSON. Gates pass: lint, lint:classes, tsc -b, build, vitest 1312, coverage-gate ui 100%, yarn smoke, gh pr checks green, 0 open code-scanning alerts. Known gap, tracked in followups: demo-ui-ci.yml has no pull_request trigger."
+  }
 }
