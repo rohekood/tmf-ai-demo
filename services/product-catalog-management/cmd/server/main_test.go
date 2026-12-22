@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -138,16 +141,13 @@ func TestRun_StartsServesAndShutsDownOnContextCancel(t *testing.T) {
 	logger, logs := newLogger()
 
 	// The first dial fails, so the retry loop must back off and dial again.
-	var conn *amqp.Connection
 	dials := 0
 	dialRabbit = func(url string) (*amqp.Connection, error) {
 		dials++
 		if dials == 1 {
 			return nil, errors.New("broker not ready")
 		}
-		c, err := amqp.Dial(url)
-		conn = c
-		return c, err
+		return amqp.Dial(url)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -171,8 +171,6 @@ func TestRun_StartsServesAndShutsDownOnContextCancel(t *testing.T) {
 	_, err = ch.QueueDeclarePassive("catalog_rpc_queue", true, false, false, false, nil)
 	assert.NoError(t, err)
 
-	// Closing the connection early makes the deferred close report an error, which is logged.
-	require.NoError(t, conn.Close())
 	cancel()
 	select {
 	case err := <-done:
@@ -181,7 +179,6 @@ func TestRun_StartsServesAndShutsDownOnContextCancel(t *testing.T) {
 		t.Fatal("run did not return after context cancel")
 	}
 	assert.Contains(t, logs.String(), "Shutting down...")
-	assert.Contains(t, logs.String(), "Error closing RabbitMQ connection")
 }
 
 func TestRun_StartupFailures(t *testing.T) {
@@ -227,7 +224,7 @@ func TestRun_StartupFailures(t *testing.T) {
 		{
 			name: "shared publisher cannot be created",
 			setup: func(*testing.T) {
-				newSharedPublisher = func(*amqp.Connection) (rabbitmq.Publisher, error) {
+				newSharedPublisher = func(string) (rabbitmq.Publisher, error) {
 					return nil, errors.New("no channel")
 				}
 			},
@@ -301,6 +298,140 @@ func failSubscribeAt(n int) func(*testing.T) {
 			}
 			return c, err
 		}
+	}
+}
+
+// brokerConnectionNames lists the connection_name of every connection on the broker.
+func brokerConnectionNames(t *testing.T, rmq *tcrabbitmq.RabbitMQContainer) []string {
+	t.Helper()
+	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	require.NoError(t, err)
+	req.SetBasicAuth("guest", "guest")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var conns []struct {
+		Props map[string]any `json:"client_properties"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
+	var names []string
+	for _, c := range conns {
+		if n, ok := c.Props["connection_name"].(string); ok {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// The production failure: the broker drops the service's connections while it runs. The
+// service must keep working afterwards: the three consumers are rebuilt on the reconnected
+// connection (commands and queries are answered again) and the publisher redials (the replies
+// go through it). Runs against a broker this test owns: close_all_connections drops every
+// client connection on it.
+func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T) {
+	useInfra(t)
+	ctx := context.Background()
+	rmq, err := tcrabbitmq.Run(ctx, "rabbitmq:3.12-management",
+		tcrabbitmq.WithAdminPassword("guest"), tcrabbitmq.WithAdminUsername("guest"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
+	url, err := rmq.AmqpURL(ctx)
+	require.NoError(t, err)
+	t.Setenv("RABBITMQ_URL", url)
+	rabbitRetryDelay = 100 * time.Millisecond
+
+	logger, logs := newLogger()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(runCtx, logger) }()
+	require.Eventually(t, func() bool {
+		return strings.Contains(logs.String(), "Product Catalog Management Service Started")
+	}, 60*time.Second, 100*time.Millisecond, "service did not start; logs:\n%s", logs.String())
+
+	// roundTrip creates a catalog through the command queue and lists catalogs through the query
+	// queue; each is answered through the service's publisher, so a reply proves consume and
+	// publish. The bindings are made by the consumers when they start, and a request published
+	// before that is unroutable, so the requests are repeated until both are answered.
+	roundTrip := func(name string) {
+		t.Helper()
+		var conn *amqp.Connection
+		require.Eventually(t, func() bool {
+			var err error
+			conn, err = amqp.Dial(url)
+			return err == nil
+		}, 30*time.Second, 100*time.Millisecond)
+		defer func() { _ = conn.Close() }()
+		ch, err := conn.Channel()
+		require.NoError(t, err)
+		q, err := ch.QueueDeclare("", false, true, true, false, nil)
+		require.NoError(t, err)
+		replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+		require.NoError(t, err)
+
+		send := func() {
+			for corr, req := range map[string]struct{ key, body string }{
+				"create": {"cmd.catalog.catalog.create", `{"name":"` + name + `"}`},
+				"list":   {"query.catalog.catalog.list", `{}`},
+			} {
+				require.NoError(t, ch.PublishWithContext(ctx, "catalog_events", req.key, false, false, amqp.Publishing{
+					ContentType: "application/json", ReplyTo: q.Name, CorrelationId: corr, Body: []byte(req.body),
+				}))
+			}
+		}
+		got := map[string]bool{}
+		deadline := time.After(60 * time.Second)
+		retry := time.NewTicker(2 * time.Second)
+		defer retry.Stop()
+		send()
+		for len(got) < 2 {
+			select {
+			case r := <-replies:
+				got[r.CorrelationId] = true
+			case <-retry.C:
+				send()
+			case <-deadline:
+				t.Fatalf("missing replies (got %v): the service did not consume or publish", got)
+			}
+		}
+	}
+
+	roundTrip("before-loss")
+	require.Eventually(t, func() bool {
+		names := brokerConnectionNames(t, rmq)
+		return slices.Contains(names, connectionName) && slices.Contains(names, publisherConnectionName)
+	}, 20*time.Second, 200*time.Millisecond, "connection names in the broker UI")
+
+	code, _, err := rmq.Exec(ctx, []string{"rabbitmqctl", "close_all_connections", "test"})
+	require.NoError(t, err)
+	require.Equal(t, 0, code)
+
+	roundTrip("after-loss")
+	// The RPC consumer is rebuilt as well: its queue has a consumer again.
+	probe, err := amqp.Dial(url)
+	require.NoError(t, err)
+	defer func() { _ = probe.Close() }()
+	pch, err := probe.Channel()
+	require.NoError(t, err)
+	for _, queue := range []string{"catalog_commands", "catalog_queries", "catalog_rpc_queue"} {
+		require.Eventually(t, func() bool {
+			info, err := pch.QueueDeclarePassive(queue, true, false, false, false, nil)
+			if err != nil { // a failed passive declare closes the channel
+				pch, _ = probe.Channel()
+				return false
+			}
+			return info.Consumers == 1
+		}, 30*time.Second, 200*time.Millisecond, "%s has a consumer again", queue)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
 	}
 }
 

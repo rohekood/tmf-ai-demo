@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #426 (task coverage-100-party-management-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Supervisor.Close can block for the full dial timeout: Close waits on the watcher goroutine, which may sit inside s.redial() (amqp.Dial has a 30s default dial timeout, and a black-holed broker address hangs longer in practice). Make the redial context-aware (amqp.DialConfig with a Dial func bound to the supervisor ctx, or run redial in a goroutine and select on ctx.Done) so SIGTERM during a broker outage shuts down promptly; add a test with a redial that blocks until released",
+      "done": false
+    },
+    {
+      "step": "Supervisor retry is a fixed 2s pause (defaultSuperviseRetryDelay): not a hot loop, but a broker down for minutes logs a warning every 2s per service and reconnects in lockstep across services. Add capped exponential backoff with jitter (e.g. 1s to 30s), reset on success",
+      "done": false
+    },
+    {
+      "step": "customer-management setup func creates the command listener before the RPC consumer/bind: when a later step fails the listener is dropped without being closed (Listener has no Close); it is only cleaned because the Supervisor closes the fresh connection. Either create the listener last or give the listener a close hook so a failed partial setup is explicit and covered by a test (product-catalog already stops earlier consumers)",
+      "done": false
+    },
+    {
+      "step": "RPC replies published during the reconnect window return an error to the handler and are not retried (outbox events are: the outbox workers keep the row and retry, verified for customer-management and product-catalog-management), so the RPC caller times out instead of getting an answer. Decide whether reply publishing should wait briefly for the publisher to redial or whether a caller timeout is the accepted contract, and document it",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq TestDefinitionsMatchConsumerTopology scans service sources for literal queue names, which forced product-catalog's setup func to repeat literals at each newConsumerFunc call and to carry a comment about the test. Replace the scan with a declared registry (each service exports its consumed queues as constants/slice that both the setup func and the test read), or a runtime check against a recording consumer constructor",
+      "done": false
+    },
+    {
+      "step": "TestRPCClient_ConcurrentP99 (pkg/rabbitmq/rpc_integration_test.go) failed once during the PR run and is pre-existing (file untouched by PR #426): it compares the p99 of 100 sequential samples (effectively the max) with the p99 of 1000 concurrent samples at a 5x factor, so one scheduler or GC stall on the shared host in the sequential phase or an outlier in the concurrent one flips it. Make it robust: repeat and take the median ratio, compare p95, add an absolute floor (for example pass when concurrent p99 is under 50ms), or retry once",
+      "done": false
+    }
+  ]
+}

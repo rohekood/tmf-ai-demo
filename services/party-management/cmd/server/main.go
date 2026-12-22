@@ -79,8 +79,18 @@ func dialDB(dsn string) (*gorm.DB, error) {
 	return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
 }
 
+// Connection names the broker UI lists, so the service's three connections (the manager's, the
+// publisher's own and the RPC client's) can be told apart.
+const (
+	managerConnectionName   = "tmf-party-management"
+	publisherConnectionName = "tmf-party-management-publisher"
+	rpcConnectionName       = "tmf-party-management-rpc"
+)
+
 func newRabbitConn(url string) rmqConnManager {
-	return infraRabbit.NewConnectionManager(url)
+	return infraRabbit.NewConnectionManager(url, func(u string) (*amqp.Connection, error) {
+		return rabbitmq.DialNamed(u, managerConnectionName)
+	})
 }
 
 func runMigrations(dsn string) error {
@@ -99,7 +109,7 @@ func runMigrations(dsn string) error {
 // broker connection loss, which a publisher built on connMgr.GetConnection() (a connection
 // whose lifecycle the caller owns) cannot do. The caller closes it.
 func newPublisher(url string) (rabbitmq.Publisher, error) {
-	return rabbitmq.NewPublisher(url)
+	return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 }
 
 func newListener(connMgr rmqConnManager, autoDeclare bool) (*rabbitTransport.Listener, error) {
@@ -113,6 +123,14 @@ type rmqConnManager interface {
 	// ReconnectNotify receives a value after the manager replaced a lost connection.
 	ReconnectNotify() <-chan struct{}
 }
+
+// listenerStarter is what superviseListener runs: a *rabbitTransport.Listener in production.
+type listenerStarter interface {
+	Start(ctx context.Context, handlers *rabbitTransport.Handlers) error
+}
+
+// errListenerStopped is returned by superviseListener when Start returns nil while ctx is live.
+var errListenerStopped = errors.New("listener stopped unexpectedly without an error")
 
 // listenerRetryInterval is how often a stopped listener re-checks for a usable connection
 // when no reconnect notification arrives (the notification is non-blocking and may be missed).
@@ -133,7 +151,7 @@ func connectionLost(connMgr rmqConnManager) bool {
 func superviseListener(
 	ctx context.Context,
 	connMgr rmqConnManager,
-	listener *rabbitTransport.Listener,
+	listener listenerStarter,
 	autoDeclare bool,
 	handlers *rabbitTransport.Handlers,
 	newListenerFn func(rmqConnManager, bool) (*rabbitTransport.Listener, error),
@@ -144,7 +162,12 @@ func superviseListener(
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err == nil || !connectionLost(connMgr) {
+		if err == nil {
+			// Start only returns nil when ctx ends; with ctx live the service would keep
+			// running with no consumer, so it is a failure like any other.
+			return errListenerStopped
+		}
+		if !connectionLost(connMgr) {
 			return err
 		}
 		logger.Error("listener stopped after the broker connection was lost, waiting for reconnect", "error", err)
@@ -211,7 +234,7 @@ func run(
 	handlers := rabbitTransport.NewHandlers(repo, outboxPublisher, publisher, tm)
 
 	// Wire customer checker for pre-deletion validation.
-	customerRPCClient, err := newRPCClient(cfg.RabbitMQURL)
+	customerRPCClient, err := newRPCClient(cfg.RabbitMQURL, rabbitmq.WithConnectionName(rpcConnectionName))
 	if err != nil {
 		logger.Warn("failed to create customer RPC client, deletion pre-check disabled", "error", err)
 	} else {

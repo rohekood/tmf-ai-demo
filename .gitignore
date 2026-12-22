@@ -11,6 +11,12 @@ node_modules/
 
 **/party_server
 **/customer_server
+# go build output of a service's cmd/<name> package (named after the directory)
+**/cmd/server/server
+**/cmd/mock-*/mock-*
+# ... and what `go build ./cmd/server` writes into the module root
+services/*/server
+services/demo-ui/bff/server
 **/postgres.test
 **/.yarn/cache/
 **/main

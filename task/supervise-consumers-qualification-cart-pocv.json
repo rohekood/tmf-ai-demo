@@ -1,0 +1,28 @@
+{
+  "title": "Supervise broker connections for the NewConsumer-based services (qualification, shopping-cart, pocv)",
+  "description": "Split from coverage-100-party-management-followups-followups-followups-followups: that task fixed the never-redial / never-resubscribe bug in party-management, customer-management and product-catalog-management using pkg/rabbitmq's Supervisor (supervise.go). qualification (q.qual.command, q.qual.rpc), shopping-cart (q.cart.commands, q.cart.catalog.sync, q.cart.rpc.v2) and pocv (q.pocv.saga, q.pocv.rpc) create their consumers with rabbitmq.NewConsumer, which dials a private connection whose delivery loop ends silently when the broker drops it; the process stays up with no consumer. Their publishers (rabbitmq.NewPublisher) and RPC clients already redial. qualification's mock-gis and mock-inventory (amqpconn.Dial once) and pocv's mock-billing have the same pattern.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "qualification server: build q.qual.command and q.qual.rpc inside a rabbitmq.Supervise setup (NewConsumerWithConnection on the supervised connection, literal queue names so TestDefinitionsMatchConsumerTopology still scans them), name the connection and the publisher (DialNamed, NewNamedPublisher); close_all_connections integration test against a test-owned broker; 100% coverage",
+      "done": false
+    },
+    {
+      "step": "shopping-cart server: same for q.cart.commands, q.cart.catalog.sync and q.cart.rpc.v2",
+      "done": false
+    },
+    {
+      "step": "pocv server: same for q.pocv.saga and q.pocv.rpc",
+      "done": false
+    },
+    {
+      "step": "qualification mock-gis / mock-inventory and pocv mock-billing: decide whether the mocks need supervision or only fail-fast exit on connection loss, and implement it with a test",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+package rabbitmq
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+// DialNamed is amqp.Dial with the connection_name client property set, the label the RabbitMQ
+// management UI lists, so a service's connections can be told apart.
+func DialNamed(url, name string) (*amqp.Connection, error) {
+	props := amqp.NewConnectionProperties()
+	props.SetClientConnectionName(name)
+	return amqp.DialConfig(url, amqp.Config{Properties: props})
+}
+
+// NewNamedPublisher is NewPublisher with the connection_name client property set on the
+// publisher's own connection, including the connections it redials after a loss.
+func NewNamedPublisher(url, name string) (Publisher, error) {
+	return newPublisher(func(u string) (*amqp.Connection, error) { return DialNamed(u, name) }, url)
+}
+
+// defaultSuperviseRetryDelay is the pause between attempts to re-establish a lost connection.
+const defaultSuperviseRetryDelay = 2 * time.Second
+
+// SetupFunc builds everything a service runs on one AMQP connection: consumers, a listener.
+//
+// ctx ends when the connection is lost or the Supervisor is closed; a blocking listener should
+// run on it. stop releases what setup created (it may be nil) and is called before the next
+// SetupFunc call and on Close. fail reports a failure of the running setup: it is ignored when
+// the connection is already gone (the Supervisor is rebuilding it) and otherwise delivered on
+// Supervisor.Err, because a listener that stops on a healthy connection (missing topology, for
+// example) is a real failure the process must exit on.
+type SetupFunc func(ctx context.Context, conn *amqp.Connection, fail func(error)) (stop func(), err error)
+
+// SuperviseOption configures Supervise.
+type SuperviseOption func(*Supervisor)
+
+// WithSuperviseRetryDelay sets the pause between attempts to re-establish the connection.
+func WithSuperviseRetryDelay(d time.Duration) SuperviseOption {
+	return func(s *Supervisor) { s.retryDelay = d }
+}
+
+// Supervisor keeps a service's consumers alive across broker connection losses. The shared
+// Consumer (and a hand-written listener) ends silently when its connection drops and never
+// resubscribes; the Supervisor notices the loss, redials and runs the SetupFunc again on the
+// fresh connection until it is closed.
+type Supervisor struct {
+	redial     func() (*amqp.Connection, error)
+	setup      SetupFunc
+	retryDelay time.Duration
+
+	conn atomic.Pointer[amqp.Connection]
+	stop func() // stops the current setup; only the constructor and the watcher goroutine touch it
+
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	errCh     chan error
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// Supervise runs setup on conn and keeps doing so on fresh connections from redial whenever the
+// current one is lost, until Close. conn is the already-dialled initial connection; the
+// Supervisor owns it once Supervise succeeds (Close closes it), the caller keeps ownership when
+// Supervise returns an error.
+func Supervise(conn *amqp.Connection, redial func() (*amqp.Connection, error), setup SetupFunc, opts ...SuperviseOption) (*Supervisor, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Supervisor{
+		redial:     redial,
+		setup:      setup,
+		retryDelay: defaultSuperviseRetryDelay,
+		ctx:        ctx,
+		cancel:     cancel,
+		errCh:      make(chan error, 1),
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	if err := s.install(conn); err != nil {
+		cancel()
+		return nil, err
+	}
+	s.wg.Add(1)
+	go s.watch(conn)
+	return s, nil
+}
+
+// Conn returns the current connection (a closed one while the Supervisor is reconnecting).
+func (s *Supervisor) Conn() *amqp.Connection { return s.conn.Load() }
+
+// Err delivers a failure of the running setup on a healthy connection; the process should exit
+// with it. Connection losses are handled internally and never appear here.
+func (s *Supervisor) Err() <-chan error { return s.errCh }
+
+// Close stops the supervision, stops the running setup and closes the current connection. An
+// already-closed connection is not an error. It is safe to call more than once.
+func (s *Supervisor) Close() error {
+	s.closeOnce.Do(func() {
+		s.cancel()
+		s.wg.Wait()
+		if s.stop != nil {
+			s.stop()
+		}
+		// A deadline, like Publisher.Close: a graceful close on a stalled broker connection
+		// would otherwise wait for a close-ok that never arrives.
+		if err := s.conn.Load().CloseDeadline(time.Now().Add(closeTimeout)); !errors.Is(err, amqp.ErrClosed) {
+			s.closeErr = err
+		}
+	})
+	return s.closeErr
+}
+
+// install runs setup on conn and, when it succeeds, makes conn the current connection.
+func (s *Supervisor) install(conn *amqp.Connection) error {
+	ctx, cancel := context.WithCancel(s.ctx)
+	stop, err := s.setup(ctx, conn, func(err error) { s.fail(conn, err) })
+	if err != nil {
+		cancel()
+		if stop != nil {
+			stop()
+		}
+		return err
+	}
+	s.stop = func() {
+		cancel()
+		if stop != nil {
+			stop()
+		}
+	}
+	s.conn.Store(conn)
+	return nil
+}
+
+func (s *Supervisor) fail(conn *amqp.Connection, err error) {
+	if conn.IsClosed() || s.ctx.Err() != nil {
+		return
+	}
+	select {
+	case s.errCh <- err:
+	default:
+	}
+}
+
+// watch waits for conn to be lost, tears the setup down and rebuilds it on a fresh connection,
+// over and over until the Supervisor is closed.
+func (s *Supervisor) watch(conn *amqp.Connection) {
+	defer s.wg.Done()
+	for {
+		var closeErr *amqp.Error
+		select {
+		case <-s.ctx.Done():
+			return
+		case closeErr = <-conn.NotifyClose(make(chan *amqp.Error, 1)):
+		}
+		slog.Error("rabbitmq connection lost, rebuilding consumers on a new connection", "error", closeErr)
+		s.stop()
+		s.stop = nil
+		if conn = s.reconnect(); conn == nil {
+			return
+		}
+		slog.Info("rabbitmq reconnected, consumers restarted")
+	}
+}
+
+// reconnect dials and sets up until one attempt succeeds; nil when the Supervisor was closed
+// first.
+func (s *Supervisor) reconnect() *amqp.Connection {
+	for {
+		timer := time.NewTimer(s.retryDelay)
+		select {
+		case <-s.ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		fresh, err := s.redial()
+		if err != nil {
+			slog.Warn("rabbitmq redial failed, retrying", "error", err)
+			continue
+		}
+		if err := s.install(fresh); err != nil {
+			slog.Warn("rebuilding consumers on the new connection failed, retrying", "error", err)
+			_ = fresh.Close()
+			continue
+		}
+		return fresh
+	}
+}

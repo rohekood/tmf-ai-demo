@@ -1,0 +1,90 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #416 (task coverage-100-party-management-followups-followups-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/party-management",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Other services have the never-resubscribe / never-redial bug party-management just fixed: customer-management/cmd/server/main.go dials one amqp.Connection once (amqp.Dial), passes it once to NewListener(conn) and NewPublisherWithConnection and never redials or uses ReconnectNotify; product-catalog-management/cmd/server/main.go uses dialRabbit (amqp.Dial) + NewPublisherWithConnection once. Also audit qualification (internal/infrastructure/amqpconn, postgres/outbox_worker.go) and shopping-cart. For each: own redialling publisher (rabbitmq.NewPublisher(url)) and a superviseListener-style rebuild, with a close_all_connections integration test. Consider moving superviseListener into pkg/rabbitmq so it is not copied per service",
+      "done": true
+    },
+    {
+      "step": "Neither the publisher's own connection (rabbitmq.NewPublisher uses plain amqp.Dial) nor the ConnectionManager's connection sets connection_name, so the two party-management connections are indistinguishable in the RabbitMQ management UI (only the RPC client has WithConnectionName). Add a name option to NewPublisher and name the manager's dial",
+      "done": true
+    },
+    {
+      "step": "superviseListener returns nil without reporting when listener.Start returns nil while ctx is still live: run's goroutine then ends without sending to listenerErr and the service keeps running with no consumer. Treat an unexpected nil return as an error (or restart)",
+      "done": true
+    },
+    {
+      "step": ".gitignore ignores **/party_server, **/customer_server and **/main but not a go build output named server, which was briefly committed as services/party-management/cmd/server/server. Add **/cmd/server/server (or equivalent) for every service",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit result per service (never-redial / never-resubscribe bug). party-management: fixed in PR #416 (own redialling publisher, superviseListener). customer-management: AFFECTED (one amqp.Dial, shared with listener, publisher, RPC consumer and health) and FIXED here. product-catalog-management: AFFECTED (dialRabbit once, three consumers and publisher on that connection) and FIXED here. qualification: AFFECTED for its consumers (q.qual.command, q.qual.rpc use rabbitmq.NewConsumer, whose delivery loop ends silently on a connection loss) and for mock-gis / mock-inventory (amqpconn.Dial once, serve loops end); its publisher (rabbitmq.NewPublisher) and outbox worker are fine because that publisher redials; NOT fixed here. shopping-cart: AFFECTED for its three NewConsumer consumers; publisher and RPC client redial; NOT fixed here. pocv: AFFECTED for its two NewConsumer consumers and mock-billing's consumer; publisher and RPC client fine; NOT fixed here. BFF: not affected: the RPC client redials and the events consumer owns a connection watched with NotifyClose, so run exits and the orchestrator restarts the pod.",
+      "rationale": "The task asked for an audit of all services but allowed splitting when more than about 3 services would make the PR too big. Three Go modules already changed here (party-management, customer-management, product-catalog-management) plus pkg, so qualification, shopping-cart and pocv (all the same NewConsumer pattern) go to the follow-up task supervise-consumers-qualification-cart-pocv."
+    },
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Added a generic pkg/rabbitmq Supervisor (supervise.go: Supervise, SetupFunc, DialNamed, NewNamedPublisher) for services that own their broker connection, instead of copying superviseListener into each service. party-management keeps its own superviseListener because it is built on the service's ConnectionManager (ReconnectNotify, health) rather than a bare connection.",
+      "rationale": "The shared Consumer cannot signal a lost connection and the new file is a helper only (no edits to consumer.go/publisher.go/definitions test, which PR #417 touches). A Supervisor takes the already-dialled first connection so a broker that is down at startup still fails the process as before, then rebuilds everything built on the connection on each loss, retrying failed dials and failed setups. Rejected: moving superviseListener into pkg (it is typed to party-management's Listener and ConnectionManager, so it would need an interface layer for one user), and copying it per service (three more copies of subtle reconnect logic)."
+    },
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Publishers in customer-management and product-catalog-management now dial and redial their own named connection (rabbitmq.NewNamedPublisher) instead of NewPublisherWithConnection on the shared connection; customer-management's health handler reads the supervisor's current connection (NewSupervisedHealthHandler) and the previously unclosed party RPC client is now closed on exit.",
+      "rationale": "A publisher on a caller-owned connection can only reopen its channel; it cannot recover from a connection loss, so outbox publishes and RPC replies would stay dead. Health must follow the replacement connection or /health would stay DOWN after a successful reconnect."
+    },
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Connection names: tmf-<service> (manager / supervised connection), tmf-<service>-publisher, and WithConnectionName for the RPC clients (tmf-party-management-rpc, tmf-customer-management-party-rpc) for party-management, customer-management and product-catalog-management. NewNamedPublisher sets the name on redialled connections too. Tests read /api/connections from the management API of the test-owned broker.",
+      "rationale": "Added as a new helper rather than an option on NewPublisher: NewPublisher is an existing exported symbol used as a func(string) seam in several services and editing publisher.go is out of the allowed pkg scope."
+    },
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": "superviseListener now returns errListenerStopped when Start returns nil while ctx is live (also when the connection is lost); customer-management's listener goroutine reports the same through the Supervisor's fail. To test the nil return, superviseListener takes a listenerStarter interface (and customer-management's seam returns a commandListener interface) instead of the concrete Listener.",
+      "rationale": "Start only returns nil on ctx.Done, so nil with a live ctx means the consumer is gone while the process keeps running. Rejected: restarting the listener on nil, which would hide a logic bug in a tight loop."
+    },
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": ".gitignore: added **/cmd/server/server, **/cmd/mock-*/mock-* and services/*/server (+ services/demo-ui/bff/server), the go build output names for every service's main packages and for `go build ./cmd/...` run in a module root.",
+      "rationale": "Equivalent for every service, verified with git check-ignore; kept the existing entries."
+    },
+    {
+      "timestamp": "2026-12-22T02:11:14Z",
+      "recorded_by": "task-worker",
+      "decision": "The product-catalog-management setup func calls newConsumerFunc with literal queue names at each call site instead of through a local helper.",
+      "rationale": "pkg/rabbitmq's TestDefinitionsMatchConsumerTopology scans the sources for literal queue arguments; a helper hid three queues and failed the scanner (it needs at least 10). The test was left untouched (PR #417 edits that area)."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups",
+    "pr_number": 426,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/426",
+    "pushed_at": "2026-12-22T02:15:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:50:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/426",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg -race -count=10 supervise tests, -count=3 reconnect tests, 100% coverage in pkg/party/customer/catalog, other services + BFF + e2e pass, fmt/vet/lint/standalone clean, no binaries. Six non-blocking findings filed in coverage-100-party-management-followups-followups-followups-followups-followups. No smoke: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:05:42Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main c4b6c09 (clean, PR 11 commits behind). Re-ran with -race -count=1 -cover: pkg, party-management, customer-management, product-catalog-management all 100.0%; plain go test for bff, qualification, shopping-cart, pocv pass (one pocv handler test failed once under load, passed on isolated rerun); e2e TestE2ESuite ok; gofmt clean; check-modules-standalone ok; board validator clean. Diff has no go.work.sum, binaries or humanMergePaths. Read supervise.go and customer-management main.go: follow-up 3 is non-blocking, NewListener only stores the conn and Start (the only goroutine and channel) runs after every later setup step succeeded; a failed setup leaves no goroutine or consumer and reconnect closes the fresh connection."
+  }
+}
