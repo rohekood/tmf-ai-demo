@@ -1,7 +1,7 @@
 import { render, screen, act } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { Layout } from './Layout'
 import { useInertAppChrome } from './appChromeInert'
 
@@ -73,5 +73,28 @@ describe('useInertAppChrome', () => {
         function Lone() { useInertAppChrome(true); return <p>lone</p> }
         render(<Lone />)
         expect(screen.getByText('lone')).toBeInTheDocument()
+    })
+
+    it('leaves exactly one request under StrictMode (effect mount, cleanup, mount)', () => {
+        function Starts() {
+            const [on, setOn] = useState(true)
+            useInertAppChrome(on)
+            return <button onClick={() => setOn(false)}>release</button>
+        }
+        const { container } = render(
+            <StrictMode>
+                <MemoryRouter>
+                    <Routes>
+                        <Route element={<Layout />}>
+                            <Route index element={<Starts />} />
+                        </Route>
+                    </Routes>
+                </MemoryRouter>
+            </StrictMode>,
+        )
+        expect(chrome(container).header).toHaveAttribute('inert')
+        // One release must be enough: a leaked second request from the double mount would stay inert.
+        act(() => screen.getByText('release').click())
+        expect(container.querySelectorAll('[inert]')).toHaveLength(0)
     })
 })

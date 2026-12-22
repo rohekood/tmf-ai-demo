@@ -53,10 +53,11 @@ describe('MessageFeed focus when the focused option disappears', () => {
         expect(screen.getByText('out')).toHaveFocus()
     })
 
-    it('does not refocus after the user blurred the feed and focus is on the page body', () => {
+    it('does not refocus after the user blurred the feed and focus is on the page body', async () => {
         const { rerender } = render(<MessageFeed messages={list(1, 2, 3)} selectedId={null} onSelect={noop} />)
         opt(3).focus()
         opt(3).blur()
+        await Promise.resolve()
         rerender(<MessageFeed messages={list(1, 2)} selectedId={null} onSelect={noop} />)
         expect(document.body).toHaveFocus()
     })
@@ -84,5 +85,32 @@ describe('MessageFeed focus when the focused option disappears', () => {
         delete (last as { isConnected?: boolean }).isConnected
         rerender(<MessageFeed messages={list(1, 2)} selectedId={null} onSelect={noop} />)
         expect(opt(2)).toHaveFocus()
+    })
+
+    it('still refocuses when the blur fires while the option is connected, in the same task as the eviction', async () => {
+        const { rerender } = render(<MessageFeed messages={list(1, 2, 3)} selectedId={null} onSelect={noop} />)
+        opt(3).focus()
+        opt(3).blur() // connected at blur time (non-Chromium order) ...
+        rerender(<MessageFeed messages={list(1, 2)} selectedId={null} onSelect={noop} />) // ... evicted before the microtask
+        expect(opt(2)).toHaveFocus()
+        await Promise.resolve()
+        expect(opt(2)).toHaveFocus()
+    })
+
+    it('a blur caused by moving focus to another option does not clear the new focus tracking', async () => {
+        const { rerender } = render(<MessageFeed messages={list(1, 2, 3)} selectedId={null} onSelect={noop} />)
+        opt(3).focus()
+        opt(2).focus()
+        await Promise.resolve()
+        rerender(<MessageFeed messages={list(1, 3)} selectedId={null} onSelect={noop} />)
+        expect(opt(1)).toHaveFocus()
+    })
+
+    it('ignores a late blur microtask after the feed unmounted', async () => {
+        const { unmount } = render(<MessageFeed messages={list(1)} selectedId={null} onSelect={noop} />)
+        opt(1).focus()
+        opt(1).blur()
+        unmount()
+        await Promise.resolve()
     })
 })
