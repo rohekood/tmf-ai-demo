@@ -1,7 +1,7 @@
 {
   "title": "Fix WCAG AA colour contrast: hard-coded #64748b and the primary/success buttons",
   "description": "axe flags colour-contrast (serious) on almost every page (UX_ANALYSIS M7): muted labels #64748b on #161f33 = 3.45:1 (needs 4.5:1; 12 nodes on customer detail, 10 on party detail), white on --primary #6366f1 = 4.46:1 for 15px text (.btn-primary, index.css:255-259) and the green `Add to Cart` label (.btn-success, index.css:286-289). Source of #64748b (traced here): it is hard-coded, not a token: --text-muted is #94a3b8 (index.css:28), --text-faint #74829a (:29). There are 38 occurrences in 17 per-feature/component CSS files, for example features/parties/PartyDetailPage.css:94-95 (`.detail-item dt`).\n\nSource: docs/analysis/UI_ISSUES.md (UI-006). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/index.css, plus the 17 CSS files that contain #64748b (features/{parties,customers,catalog,debug}/*.css, components/{layout,list,state}/*.css, design-system/components/common/IconButton.css)",
   "skill": "ui-architecture-review",
@@ -96,16 +96,10 @@
     "pushed_at": "2026-12-22T08:25:10Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T08:32:23Z",
+    "reviewed_at": "2026-12-22T10:20:55Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/457",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Round 2. Diff since round-1 accept is only PartyFormPage.css .type-desc (color: var(--text-muted), comment now \"secondary text on the dark option backgrounds\", which is accurate: 5.7:1 on --surface-2) plus task JSON (follow-up item 1 dropped). Every comment the PR adds/changes recomputed from hex: primary-text 5.51 on --surface / 4.42 on --surface-3 / --primary 3.68; hover 8.24; danger-solid white 4.70 / --danger 3.67; primary-solid 4.96 (--primary 4.47); --text-faint 4.84 on --bg-app (pre-existing comment says ~4.9), 4.23 on --surface (4.2 stated); --border 1.36 (1.4), --border-strong 1.84 (1.8); ordering.css 4.2:1 outline correct. Gates pass: tsc -b, lint, lint:classes, coverage-gate ui 100%, build, yarn smoke. go.work.sum clean, no root yarn.lock. 3 non-blocking follow-ups tracked."
-  },
-  "pr_decision": {
-    "confirmed_at": "2026-12-22T08:34:27Z",
-    "verdict": "merge",
-    "notes": "Round 2. Trial-merged with origin/main (already up to date) in a throwaway worktree: yarn install --immutable, tsc -b, lint, lint:classes, coverage-gate ui 100%, build, yarn smoke all pass. Mutation --text-muted #64748b makes index.contrast.test.ts fail (7 tests). axe run: 0 violation nodes on party-detail and other pages. Diff has no go.work.sum, no humanMergePaths, no root yarn.lock. Board validator clean. Skimmed full diff."
-  },
-  "stage": "in_review"
+    "notes": "Round 3 after CodeQL fix (e376dc93). Escape /[.*+?^${}()|[\\]\\\\-]/g covers all regex metacharacters incl. backslash; verified on a selector containing backslash/parens/hyphen. Mutations fail the guard: --text-muted back to #64748b (7 tests), literal #64748b appended to a stylesheet (1 test). gh pr checks all pass incl. CodeQL; 0 open code-scanning alerts for refs/pull/457/merge. tsc, lint, vitest, coverage-gate ui 100%, board validator clean; no root yarn.lock. Diff since last accept is only the one-line escape plus task JSON. No visible surface change since the last smoke. Existing 3 follow-ups remain open."
+  }
 }
