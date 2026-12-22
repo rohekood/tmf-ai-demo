@@ -15,6 +15,10 @@
     {
       "step": "topologyTestCallsAssertConsumes counts an AssertConsumes call anywhere in the file, including a never-invoked func literal or a helper that no Test func calls. Require the call to sit inside a func Test* (or a closure inside one), and add test cases",
       "done": false
+    },
+    {
+      "step": "topologyTestCallsAssertConsumes with a dot import matches any bare AssertConsumes( call, including a local closure/variable of that name (a package-level func of that name cannot coexist with the dot import, it fails to compile). Negligible; optionally require the Ident to resolve to the dot-import (no f.Scope entry) or note the limit in the doc comment",
+      "done": false
     }
   ]
 }

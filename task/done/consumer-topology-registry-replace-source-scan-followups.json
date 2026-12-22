@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-topology-registry-replace-source-scan review",
   "description": "Non-blocking findings from the review of PR #458 (https://github.com/rohekood/tmf-ai-demo/pull/458) for task consumer-topology-registry-replace-source-scan.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T23:31:00Z",
@@ -35,26 +34,10 @@
     "pushed_at": "2026-12-22T23:46:12Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T23:52:00Z",
+    "reviewed_at": "2026-12-22T23:58:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/515",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Inaccurate CI claim in the doc comment: no GitHub workflow runs `go test` for pkg (the *-ci.yml workflows only build and push Docker images; the only other checks are CodeQL). A gitignored or never-added topology_test.go is therefore not caught by CI; only a local/harness run (coverage-gate.sh) where the file is absent would. Reword to what is true (e.g. the guard fails wherever the test suite runs on a checkout lacking the file, such as a fresh clone or worktree).",
-        "file": "pkg/rabbitmq/topologytest/seams_test.go",
-        "line": 92
-      },
-      {
-        "summary": "Error message says the file is 'gitignored and so absent from CI'; same inaccurate CI claim, no CI job runs this test.",
-        "file": "pkg/rabbitmq/topologytest/seams_test.go",
-        "line": 98
-      },
-      {
-        "summary": "Decision rationale in the task JSON claims 'A CI checkout contains only tracked files ... fails the same assertion ... which CI catches'. No CI runs the test. Re-record the decision with an accurate rationale (presence + AST still beats git ls-files for standalone/archive runs).",
-        "file": "task/consumer-topology-registry-replace-source-scan-followups.json",
-        "line": 1
-      }
-    ],
-    "notes": "All gates green at be9844dd (gofmt, vet, golangci-lint, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL, 0 open alerts, mergeStateStatus CLEAN). Mutations: alias import, comment-only, referenced-not-called, missing file all fail as expected; call inside a non-Test closure passes (see follow-ups)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 27999a22. Doc comment, error message and decisions are now accurate (ci-quality-gates is open and plans Go tests per module; coverage-gate.sh runs go test ./... in pkg). Alias, dot, missing-file mutations behave correctly. All gates green (gofmt, vet, golangci-lint, coverage-gate go 100%, check-modules-standalone, e2e, CodeQL, 0 alerts, CLEAN). Non-blocking findings in consumer-topology-registry-replace-source-scan-followups-followups."
   }
 }
