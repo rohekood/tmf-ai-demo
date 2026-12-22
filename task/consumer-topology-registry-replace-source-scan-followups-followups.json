@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from consumer-topology-registry-replace-source-scan-followups review",
+  "description": "Non-blocking findings from the review of PR #515 (https://github.com/rohekood/tmf-ai-demo/pull/515) for task consumer-topology-registry-replace-source-scan-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "consumer-topology-registry-replace-source-scan-followups"
+  ],
+  "checklist": [
+    {
+      "step": "No CI workflow runs go test for pkg or the services (the *-ci.yml workflows only build and push images), so none of the topology/definitions guards run in CI. Add a test job (workflows are humanMergePaths, needs a human merge) or record the gap in docs; until then the guards only run locally/in the harness",
+      "done": false
+    },
+    {
+      "step": "topologyTestCallsAssertConsumes matches only the literal identifier `topologytest`: an aliased import (tt \"tmf/pkg/rabbitmq/topologytest\") or dot import is a false failure. Resolve the import name from the file's imports (and handle dot import), and add test cases",
+      "done": false
+    },
+    {
+      "step": "topologyTestCallsAssertConsumes counts an AssertConsumes call anywhere in the file, including a never-invoked func literal or a helper that no Test func calls. Require the call to sit inside a func Test* (or a closure inside one), and add test cases",
+      "done": false
+    }
+  ]
+}
