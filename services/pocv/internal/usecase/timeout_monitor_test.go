@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -114,6 +115,83 @@ func TestTimeoutMonitor_TimesOutStaleSagaAndQueuesCompensation(t *testing.T) {
 	}
 	if releases != 2 || changes != 2 {
 		t.Errorf("release commands = %d, status events = %d; want 2 and 2", releases, changes)
+	}
+}
+
+// The release and the status event are queued for every step; cmd.payment.void only where an
+// authorisation may exist (PAYMENT, ORDER_CREATION), in the same transaction, with the saga's
+// user and the late-authorisation payload.
+func TestTimeoutMonitor_VoidsPaymentOnlyWhereAuthorisationMayExist(t *testing.T) {
+	cases := []struct {
+		step     domain.SagaStep
+		wantVoid bool
+	}{
+		{domain.StepInit, false},
+		{domain.StepInventory, false},
+		{domain.StepPayment, true},
+		{domain.StepOrderCreation, true},
+	}
+	for _, c := range cases {
+		t.Run(string(c.step), func(t *testing.T) {
+			clock := &fakeClock{now: t0}
+			repo := newStateRepo(saga("s", domain.SagaStatusInProgress, c.step, t0.Add(-time.Hour)))
+			m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now)
+			if n, err := m.Tick(context.Background()); err != nil || n != 1 {
+				t.Fatalf("Tick = %d, %v; want 1, nil", n, err)
+			}
+			if repo.sagas["s"].Status != domain.SagaStatusTimedOut {
+				t.Errorf("status = %s, want TIMED_OUT (a void never changes the saga)", repo.sagas["s"].Status)
+			}
+			var topics []string
+			for _, e := range repo.events {
+				topics = append(topics, e.Topic)
+				if e.Topic != rabbitmq.CmdPaymentVoid {
+					continue
+				}
+				if userHeader(t, e) != "u1" {
+					t.Errorf("void lacks the saga's user")
+				}
+				var body map[string]any
+				_ = json.Unmarshal(e.Payload, &body)
+				if len(body) != 2 || body["sagaId"] != "s" || body["reason"] != "SagaTimedOut" {
+					t.Errorf("void payload = %v", body)
+				}
+			}
+			want := []string{rabbitmq.CmdInventoryResourceRelease, rabbitmq.EvtOrderSagaStatusChanged}
+			if c.wantVoid {
+				want = []string{rabbitmq.CmdInventoryResourceRelease, rabbitmq.CmdPaymentVoid, rabbitmq.EvtOrderSagaStatusChanged}
+			}
+			if !reflect.DeepEqual(topics, want) {
+				t.Errorf("events = %v, want %v", topics, want)
+			}
+		})
+	}
+}
+
+// The release, the void and the status change are handed to ONE Update (the repository stores
+// them with the saga row in one transaction): when it fails nothing is recorded.
+func TestTimeoutMonitor_VoidIsAtomicWithTheRelease(t *testing.T) {
+	clock := &fakeClock{now: t0}
+	repo := newStateRepo(saga("s", domain.SagaStatusInProgress, domain.StepOrderCreation, t0.Add(-time.Hour)))
+	var updates [][]string
+	repo.update = func(_ context.Context, _ *domain.SagaInstance, ev []domain.OutboxEvent) error {
+		var topics []string
+		for _, e := range ev {
+			topics = append(topics, e.Topic)
+		}
+		updates = append(updates, topics)
+		return errors.New("db down")
+	}
+	m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now)
+	if _, err := m.Tick(context.Background()); err == nil {
+		t.Fatal("want the update error")
+	}
+	want := [][]string{{rabbitmq.CmdInventoryResourceRelease, rabbitmq.CmdPaymentVoid, rabbitmq.EvtOrderSagaStatusChanged}}
+	if !reflect.DeepEqual(updates, want) {
+		t.Errorf("updates = %v, want one update with release, void and status", updates)
+	}
+	if len(repo.events) != 0 || repo.sagas["s"].Status != domain.SagaStatusInProgress {
+		t.Errorf("events = %d, status = %s; want nothing recorded", len(repo.events), repo.sagas["s"].Status)
 	}
 }
 
