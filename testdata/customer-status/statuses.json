@@ -1,0 +1,9 @@
+{
+  "description": "Customer statuses and whether a customer in that status blocks the deletion of its party. Single source of the 'active customer' rule shared by party-management (CustomerCheckerRPC.HasCustomers, the pre-check) and customer-management (handlePartyDeletionInitiated, the saga).",
+  "statuses": [
+    { "status": "Active", "blocksPartyDeletion": true },
+    { "status": "Suspended", "blocksPartyDeletion": false },
+    { "status": "Closed", "blocksPartyDeletion": false }
+  ],
+  "unlistedStatusBlocksPartyDeletion": true
+}

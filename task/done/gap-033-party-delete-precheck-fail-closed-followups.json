@@ -1,0 +1,54 @@
+{
+  "title": "Follow-ups from gap-033-party-delete-precheck-fail-closed review",
+  "description": "Non-blocking findings from the review of PR #501 (https://github.com/rohekood/tmf-ai-demo/pull/501) for task gap-033-party-delete-precheck-fail-closed.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/party-management, pkg/rabbitmq, tests/e2e",
+  "depends_on": [
+    "gap-033-party-delete-precheck-fail-closed"
+  ],
+  "checklist": [
+    {
+      "step": "Pin the 'active customer' rule (status not Closed/Suspended) that now lives in two places: party-management CustomerCheckerRPC.HasCustomers (string constants statusClosed/statusSuspended) and customer-management handlePartyDeletionInitiated (domain.CustomerStatus*). Add a shared definition or a contract check (e.g. an e2e or cross-module test that fails when the status sets diverge, or a documented single source in docs) so a new customer status cannot make the pre-check and the saga disagree.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T21:14:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin the rule with a shared JSON contract fixture testdata/customer-status/statuses.json, read by a test in each service; customer-management's test also parses domain/customer.go and fails if a CustomerStatus constant is missing from (or extra in) the fixture.",
+      "rationale": "Follows the existing testdata/attachment-url precedent: outside pkg/ and every module, so modules stay standalone and no new cross-module dependency. Fails deterministically at unit-test time in CI with no containers. Rejected: a shared Go definition in pkg/ (a shared area; couples both services to a domain rule that is customer-management's, and would not catch the pre-check running on wire strings); an e2e covering every status (needs the full stack, slow, and cannot enumerate domain constants). Mutation-checked: dropping Suspended from either implementation, or adding a new domain status, fails a test."
+    },
+    {
+      "timestamp": "2026-12-22T21:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: moved the consumed evt.party.deletion_initiated row out of the published-events table into a new ARCHITECTURE.md section 3.3 'Events (Inputs)' listing all three consumed party events (updated, deleted, deletion_initiated); Queries renumbered 3.4. Also extracted the const scanner in the contract test into customerStatusConstValues, which returns descriptive errors for implicit or non-literal specs, with a unit test, and removed the resulting follow-ups file.",
+      "rationale": "Reviewer blocking comment: consumed events do not belong in the Outputs table. Rejected a paragraph under 3.2 because a table of inputs matches the 3.1 style. Rejected require.* inline guards since a helper is directly testable."
+    },
+    {
+      "timestamp": "2026-12-22T21:49:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 2: section 3.3 now names exchange tmf.events and queue customer.events (the saga answers go to the party command exchange tmf.party). Re-verified every exchange/queue/routing-key/command name in both ARCHITECTURE docs, the fixture README and code comments against constants.go, listener.go, handlers.go and customer_checker.go. A multi-name/multi-value const spec is rejected with the 'exactly one explicit' error (not scanned), pinned by a test case; the follow-ups file is removed.",
+      "rationale": "Reviewer blocking comment. Rejected accepting multi-value specs: the helper's contract is one literal per spec, and rejecting stays simple and fails loudly instead of silently mapping names to values."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-033-party-delete-precheck-fail-closed-followups",
+    "pr_number": 504,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
+    "pushed_at": "2026-12-22T21:43:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:00:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3, head 833d9213. Section 3.3 verified against constants.go/listener.go/handlers.go: party events arrive on tmf.events via queue customer.events (bindings evt.party.updated/deleted/deletion_initiated), saga answers cmd.party.cancel_deletion/finalize_deletion go to tmf.party. Independently verified every exchange/queue/routing-key/command name added in both ARCHITECTURE docs, the fixture README, code comments and tests (tmf.events, tmf.party, tmf.customer, customer.events, party.commands, query.customer.search, evt.party.stateChange, etc.): all match. Mutation '!= 1' -> '< 1' at the multi-value const guard fails TestCustomerStatusConstValues_RejectsUnscannableSpecs (restored). Deleted followups-followups file leaves board valid. gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite pass; CI/CodeQL green, 0 open code-scanning alerts on refs/pull/504/merge, mergeStateStatus CLEAN. No visible surface (docs and tests only), no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:04:11Z",
+    "verdict": "merge",
+    "notes": "Head a067ba55 current with main. Re-ran gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, board validator: all pass. Mutations: Suspended flipped to blocking in statuses.json fails both services' contract tests; dropping Suspended from customer-management's rule fails its contract test; all restored. Read full diff; every exchange/queue/routing-key/command name in section 3.3 verified against constants.go, listener.go, handlers.go. Checks incl. CodeQL pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
