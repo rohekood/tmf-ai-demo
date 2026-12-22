@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/393).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T06:12:06Z",
@@ -53,5 +52,12 @@
     "pr_number": 448,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/448",
     "pushed_at": "2026-12-22T06:12:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T06:35:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/448",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: pkg 100% coverage under -race, new stress tests -count=20 -race pass, 7 service modules, lint/vet/fmt, standalone modules, e2e pass. Mutations: serialising the confirm wait was NOT caught by any test (follow-up); breaking return attribution was caught by two tests. amqp091 v1.17.0 reader dispatches basic.return before the following basic.ack serially, so the post-confirm drain cannot miss it (listener sends block up to 5s then drop, buffer 128 >= 64 in flight). Non-blocking findings filed in catalog-repos-honour-transactions-followups-followups-followups-followups-followups."
   }
 }
