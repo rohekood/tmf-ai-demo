@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #386 (https://github.com/rohekood/tmf-ai-demo/pull/386), parent task coverage-100-customer-management-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:39:22Z",
@@ -37,5 +36,12 @@
     "pr_number": 410,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/410",
     "pushed_at": "2026-12-22T00:39:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:47:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/410",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full module 100% coverage with -race -p 2; -race -count=5 on rabbitmq and cmd/server green; fmt/vet/lint/standalone clean. shutdownSettle default 1s, set only in TestMain before any run. Stall test fails loudly if wait too short. Connections closed via t.Cleanup. TRUNCATE only hits sharedDB, no t.Parallel in package."
   }
 }
