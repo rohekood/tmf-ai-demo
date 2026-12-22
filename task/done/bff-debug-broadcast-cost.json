@@ -1,7 +1,7 @@
 {
   "title": "Stop paying for the debug stream when nobody is watching it",
-  "description": "Source: GitHub issue #148 (aldas, 'mõni tähelepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the biggest avoidable allocation on the BFF hot path is debug broadcasting, which runs on every RPC whether or not a /ws/debug client is connected (main.go:78 always sets the broadcaster). Per call, broadcastRequest does json.Marshal(payload), Unmarshal into map[string]any, then Hub.Broadcast marshals again; broadcastReply unmarshals the whole reply into a map and Broadcast re-marshals it (client.go:84-123, websocket.go:118-125). Hub.broadcast is an unbuffered channel (websocket.go:53), so every request also blocks on the hub goroutine. DebugConsumer binds '#' and decodes every message in the system the same way (debug_consumer.go:73-136). Fix: skip all debug work when no debug client is connected (cheap atomic check), carry payloads as json.RawMessage instead of decode/re-encode, make the broadcast send non-blocking (drop with a counter when full), and consume the '#' feed only while a debug client is connected (or behind a config flag). Behaviour for a connected debug client stays the same. Access control for /ws/debug is gap-010, not this task.",
-  "status": "inprogress",
+  "description": "Source: GitHub issue #148 (aldas, 'm\u00f5ni t\u00e4helepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the biggest avoidable allocation on the BFF hot path is debug broadcasting, which runs on every RPC whether or not a /ws/debug client is connected (main.go:78 always sets the broadcaster). Per call, broadcastRequest does json.Marshal(payload), Unmarshal into map[string]any, then Hub.Broadcast marshals again; broadcastReply unmarshals the whole reply into a map and Broadcast re-marshals it (client.go:84-123, websocket.go:118-125). Hub.broadcast is an unbuffered channel (websocket.go:53), so every request also blocks on the hub goroutine. DebugConsumer binds '#' and decodes every message in the system the same way (debug_consumer.go:73-136). Fix: skip all debug work when no debug client is connected (cheap atomic check), carry payloads as json.RawMessage instead of decode/re-encode, make the broadcast send non-blocking (drop with a counter when full), and consume the '#' feed only while a debug client is connected (or behind a config flag). Behaviour for a connected debug client stays the same. Access control for /ws/debug is gap-010, not this task.",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
   "depends_on": [
@@ -41,7 +41,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:07:00Z",
@@ -85,5 +84,12 @@
     "pr_number": 423,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/423",
     "pushed_at": "2026-12-22T02:07:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:15:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/423",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race -count=1 -p 2 100% all BFF packages; -race -count=20 on http and rabbitmq packages pass; gofmt, vet, golangci-lint, check-modules-standalone clean; yarn smoke passed (stubbed UI; PR's compose smoke relied on for the live debug queue). Payload shape stays an object so MessageFeed (payload: Record<string,unknown>) is unaffected; UI does not depend on replay; /ws/debug auth/origin code untouched. Four non-blocking follow-ups filed in bff-debug-broadcast-cost-followups."
   }
 }
