@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-033-party-delete-precheck-fail-closed-followups review",
+  "description": "Non-blocking findings from the review of task gap-033-party-delete-precheck-fail-closed-followups (PR #504, https://github.com/rohekood/tmf-ai-demo/pull/504).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management, pkg/rabbitmq, tests/e2e",
+  "depends_on": [
+    "gap-033-party-delete-precheck-fail-closed-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer_status_contract_test.go in customer-management (TestCustomerStatusContract_ListsEveryDomainStatus) type-asserts vs.Type, vs.Values[0] and vs.Values[0].(*ast.BasicLit) unguarded: a CustomerStatus const spec with an implicit value or a non-literal value panics instead of failing with a clear message. Guard those assertions with require.True/require.Len.",
+      "done": false
+    }
+  ]
+}

@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:14:25Z",
@@ -27,5 +27,18 @@
     "pr_number": 504,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
     "pushed_at": "2026-12-22T21:30:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T21:39:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The consumed event evt.party.deletion_initiated is added as a row to the 3.2 'Events (Outputs)' published-events table, which is inaccurate (customer-management consumes it; it publishes cmd.party.cancel_deletion / cmd.party.finalize_deletion in answer). The doc has no consumed-events section. Move the rule description out of the published-events table (e.g. a short 'Consumed events' subsection or a paragraph under 3.2) and keep the table to events the service publishes.",
+        "file": "services/customer-management/docs/ARCHITECTURE.md",
+        "line": 73
+      }
+    ],
+    "notes": "Everything else verified: gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, CI/CodeQL green, 0 code-scanning alerts, mergeStateStatus CLEAN (1 commit behind main). Tests locate fixture via package-relative path and FAIL (require.NoError) if missing. Both tests derive expectations from the JSON; unlisted status counts as blocking in both services. Mutations caught: dropping Suspended in party checker, flipping a blocksPartyDeletion flag, adding a domain status, flipping the unlisted flag. README accurate."
   }
 }
