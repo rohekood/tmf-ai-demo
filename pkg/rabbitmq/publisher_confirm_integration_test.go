@@ -324,3 +324,21 @@ func TestPublisher_ConfirmTimeoutFails(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 3*time.Second)
 }
+
+// A write that fails while the channel still looks open (here a header amqp091 cannot encode)
+// is reported, and discards the channel so the next publish gets a fresh one. This is the
+// deterministic counterpart of the write failure the stress tests only hit when a connection
+// loss lands between the channel check and the write.
+func TestPublisher_WriteFailureIsReportedAndChannelDiscarded(t *testing.T) {
+	pub, err := rabbitmq.NewPublisher(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	before := rabbitmq.PublisherChannel(pub)
+	err = rabbitmq.PublishWithHeaders(context.Background(), pub, "", "k", amqp.Table{"bad": make(chan int)})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to publish")
+
+	require.NoError(t, pub.Publish(context.Background(), "", "k", "x"), "the next publish reopens the channel")
+	assert.NotSame(t, before, rabbitmq.PublisherChannel(pub), "the failed write discarded the channel")
+}

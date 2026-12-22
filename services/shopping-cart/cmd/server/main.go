@@ -105,7 +105,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	repo := repository.NewCartRepository(db)
 
 	// 5.1 Create RPC client for qualification service
-	rpcClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(rpcConnectionName), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	rpcClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(rpcConnectionName), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue), rabbitmq.WithLogger(logger))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}

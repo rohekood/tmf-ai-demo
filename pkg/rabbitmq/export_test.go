@@ -112,3 +112,10 @@ func (s *Supervisor) Install(conn *amqp.Connection) error { return s.install(con
 
 // Cancel cancels the Supervisor's context without waiting for anything.
 func (s *Supervisor) Cancel() { s.cancel() }
+
+// PublishWithHeaders publishes through the Publisher's confirmed path with caller-chosen
+// headers, which the public API cannot set. A header value amqp091 cannot encode makes the
+// write fail deterministically while the channel still looks open.
+func PublishWithHeaders(ctx context.Context, p Publisher, exchange, key string, headers amqp.Table) error {
+	return p.(*rabbitPublisher).publishConfirmed(ctx, exchange, key, false, amqp.Publishing{Headers: headers, Body: []byte("x")})
+}

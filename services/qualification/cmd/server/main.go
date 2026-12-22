@@ -141,7 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		logger.Info("Connected to Redis", "addr", redisAddr)
 	}
 
-	gisRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(gisRPCConnectionName), rabbitmq.WithExchange("ex.domain.market"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	gisRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(gisRPCConnectionName), rabbitmq.WithExchange("ex.domain.market"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue), rabbitmq.WithLogger(logger))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -154,7 +154,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	invClient := rpc.NewInventoryClient(gisRPCClient)
 
-	catalogPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(catalogRPCConnectionName), rabbitmq.WithExchange("catalog_events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	catalogPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(catalogRPCConnectionName), rabbitmq.WithExchange("catalog_events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue), rabbitmq.WithLogger(logger))
 	if err != nil {
 		return fmt.Errorf("failed to create catalog pricing RPC client: %w", err)
 	}
@@ -163,7 +163,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Qualification passes category names (default "Fiber"); offerings reference category ids.
 	catClient := rpc.NewCategoryResolvingCatalogClient(rpc.NewCatalogRPCClient(catalogPricingRPCClient), catalogPricingRPCClient, categoryCacheTTL, time.Now)
 
-	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(customerRPCConnectionName), rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(customerRPCConnectionName), rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue), rabbitmq.WithLogger(logger))
 	if err != nil {
 		return fmt.Errorf("failed to create customer pricing RPC client: %w", err)
 	}

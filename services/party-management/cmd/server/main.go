@@ -234,7 +234,7 @@ func run(
 	handlers := rabbitTransport.NewHandlers(repo, outboxPublisher, publisher, tm)
 
 	// Wire customer checker for pre-deletion validation.
-	customerRPCClient, err := newRPCClient(cfg.RabbitMQURL, rabbitmq.WithConnectionName(rpcConnectionName))
+	customerRPCClient, err := newRPCClient(cfg.RabbitMQURL, rabbitmq.WithConnectionName(rpcConnectionName), rabbitmq.WithLogger(logger))
 	if err != nil {
 		logger.Warn("failed to create customer RPC client, deletion pre-check disabled", "error", err)
 	} else {

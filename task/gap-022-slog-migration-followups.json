@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "Fix the flaky coverage of pkg/rabbitmq/publisher.go (publishConfirmed 95.5% / send 92.9% in some runs, 100% in others; reproduced on origin/main, pre-existing, timing-dependent) so scripts/coverage-gate.sh go is deterministic",
-      "done": false
+      "done": true,
+      "note": "resolved by PR #463"
     },
     {
       "step": "BFF cmd/server/main.go never sets a default slog handler, so BFF logs are slog's text format (via the std log package), not the JSON that docs/architecture/GENERAL_STANDARDS.md s.4 requires (pocv/catalog set JSON). Install a JSON handler in the BFF main (and cmd/devissuer) and test it",
