@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/411).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -51,11 +51,17 @@
       "rationale": "Rejected a backfill: the owner is not reliably derivable from the cart."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups-followups",
     "pr_number": 417,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/417",
     "pushed_at": "2026-12-22T01:30:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:37:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/417",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Hub forwards the raw payload (no envelope), so e.sagaId matches what statusEvent writes. Bindings narrowing breaks no consumer (debug page uses its own queues; cart events go to ex.domain.commerce). Broker test uses deadline-based reads, cleans up the container, passes -race -count=3. pkg/BFF 100%, e2e, fmt/vet/lint, standalone modules, UI gate 100%, lint, lint:classes, build all pass. ARCHITECTURE 5.1 matches migration 000007 and hub routing. Smoke: no new visible surface beyond the existing status page logic; covered by UI tests."
   }
 }
