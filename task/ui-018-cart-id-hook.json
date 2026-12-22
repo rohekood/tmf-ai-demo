@@ -57,5 +57,11 @@
       "rationale": "Plain function (not a hook), so moving it after early returns is safe; adding a defensive `if (!cartId) return` was rejected as an unreachable branch that would break 100% coverage. OrderStatusPage also used localStorage directly (get/remove); moved to getCartId/clearCartId so its clear notifies the badge."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-018-cart-id-hook",
+    "pr_number": 492,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/492",
+    "pushed_at": "2026-12-22T18:43:12Z"
+  }
 }
