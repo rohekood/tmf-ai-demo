@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T17:45:18Z",
@@ -41,5 +41,11 @@
       "decision": "Docs: extended the existing env table and rules in POSTGRES_STANDARDS s.4 (the standards doc already had the table), added a commented DB_* block at the top of docker-compose.yml (no service behaviour change), and a note in releases/README.md.",
       "rationale": "Minimal change to the shared compose file; values and defaults match pkg/dbpool and the Helm dbPool values."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-019-db-pool-settings-followups",
+    "pr_number": 488,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/488",
+    "pushed_at": "2026-12-22T18:01:21Z"
+  }
 }
