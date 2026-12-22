@@ -80,5 +80,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: all five handlers share awaitingStep + logIgnoredReply; TIMED_OUT filter in inLockedTx still runs first and logs Error; released/compensation-retry untouched; design/04 s5 matches code. pocv go test -race -p 2 100% all packages; concurrent test -count=10 -race ok; gofmt/vet/golangci-lint clean; check-modules-standalone ok; e2e TestE2ESuite ok; git status clean. Non-blocking: Error for redelivered authorized on COMPLETED saga may be noisy (tracked in followups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:49:34Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 4133963 in a throwaway worktree: pocv go test -race -count=1 -p 2 -cover ./... 100% all packages; gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok. Mutation: PaymentDeclined guard removed and PaymentAuthorized reduced to step-only fail the unit tests (RedeliveryIsIdempotent, StaleRepliesAreIgnored, IgnoredReplyLogLevel) and 6 concurrent integration subtests; reverted. Happy path traced: saga is created IN_PROGRESS at StepInventory and status stays IN_PROGRESS between steps; awaitingStep accepts PENDING and IN_PROGRESS, so no first reply is blocked. Diff has no go.work.sum and no humanMergePaths; board validator clean; follow-up task filed for non-blocking note."
   }
 }
