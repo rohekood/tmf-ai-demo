@@ -50,13 +50,12 @@ func TestSave_StoresUserFromTheUserContextKey(t *testing.T) {
 	assert.JSONEq(t, `{"user":"bob","X-User-ID":"bob"}`, saveOneEvent(t, ctx))
 }
 
-// A row never holds the caller's bearer token, under any of the keys the publisher reads, nor
+// A row never holds the caller's bearer token, under the rabbitmq key it is carried by, nor
 // any claims: the row sits at rest in the database.
 func TestSave_NeverStoresAuthorization(t *testing.T) {
 	const token = "Bearer eyJ.secret.token"
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
 	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), token)
-	ctx = context.WithValue(ctx, "authorization", token) //nolint:staticcheck // the string key the publisher also reads
 
 	headers := saveOneEvent(t, ctx)
 

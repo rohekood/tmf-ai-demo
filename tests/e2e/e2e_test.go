@@ -1122,6 +1122,10 @@ func (s *E2ESuite) Test9_PartyDeletionSaga_Finalized() {
 	s.Equal("Deleted", status)
 }
 
+// Test10: the saga is cancelled when the party has an active customer. NOTE: it reaches the cancel
+// path only because party-management's delete pre-check (HasCustomers) fails open today, so the
+// saga starts and customer-management then refuses; the pre-check itself is NOT exercised here
+// (gap-033-party-delete-precheck-fail-closed).
 func (s *E2ESuite) Test10_PartyDeletionSaga_CancelledByActiveCustomer() {
 	_, command, status := s.runPartyDeletionSaga(true)
 	s.Equal("cmd.party.cancel_deletion", command)

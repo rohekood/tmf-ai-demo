@@ -103,7 +103,6 @@ func TestOutbox_RelayedMessagesCarryUserAndNeverAuthorization(t *testing.T) {
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|alice")
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-e2e")
 	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), token)
-	ctx = context.WithValue(ctx, "authorization", token) //nolint:staticcheck // the string key the publisher also reads
 	uc := usecase.NewSagaUseCase(repository.NewSagaRepository(db), repository.NewTransactionManager(db), stubCart{})
 	if err := uc.StartSaga(ctx, "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000e2"); err != nil {
 		t.Fatal(err)

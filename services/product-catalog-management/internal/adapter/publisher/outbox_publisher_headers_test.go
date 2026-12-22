@@ -56,8 +56,8 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 	})
 
 	t.Run("plain string context keys", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), "user", "bob") //nolint:staticcheck // legacy callers use plain string keys
-		ctx = context.WithValue(ctx, "Authorization", "Bearer plain") //nolint:staticcheck // legacy callers use plain string keys
+		ctx := context.WithValue(context.Background(), "user", "bob") //nolint:staticcheck // the publisher reads the plain "user" key
+		ctx = context.WithValue(ctx, "Authorization", "Bearer plain") //nolint:staticcheck // a plain "Authorization" key is not a credential carrier and is never stored
 
 		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
 
