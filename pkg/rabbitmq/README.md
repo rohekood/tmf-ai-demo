@@ -62,6 +62,19 @@ redials after a connection loss (one created with `NewPublisherWithConnection` o
 channel on the caller's connection). `Close` keeps its 2s deadline and returns nil when already
 closed; publishing after `Close` fails with `amqp.ErrClosed`.
 
+### Keeping definitions.json in step with the consumers
+
+`pkg` cannot import the services, so each service proves its own consumers (`pkg/rabbitmq/topologytest`):
+its test swaps the constructor seam it already has (`newConsumerFunc` and the like) for
+`topologytest.Recorder`, runs the service's real setup, and calls `topologytest.AssertConsumes(t, &rec, "<queue>", ...)`.
+The queues are recorded from the real constructor calls, so call sites may use helpers, constants or config.
+`AssertConsumes` fails when the recorded queues differ from the listed ones (a consumer added or dropped without
+updating the test) and when a queue is missing from `scripts/rabbitmq/definitions.json`, is not durable, lacks the
+`x-dead-letter-exchange=<queue>.dlx` argument (or has other arguments), or lacks its `.dlx` fanout exchange, `.dlq` queue or binding.
+`TestEveryServiceConsumerGoesThroughARecordedSeam` fails when a service source file other than the known seams
+references `rabbitmq.NewConsumer(WithConnection)`, so a consumer cannot be built around the recorded seam. A new
+consuming service therefore needs a constructor seam, a topology test and an entry in that test's `recordedSeams`.
+
 ### RPC replies during a reconnect
 
 A handler's reply is published through the service's `Publisher`. While the publisher is redialling

@@ -40,6 +40,8 @@ var (
 	// rabbitRetryDelay is the pause between attempts to re-establish a lost broker connection;
 	// a variable so tests can shorten it.
 	rabbitRetryDelay = 2 * time.Second
+	// newConsumerFunc builds the consumers; a variable so tests can record the queues consumed.
+	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 )
 
 // Connection names the broker UI lists, so the service's connections can be told apart.
@@ -75,13 +77,16 @@ func main() {
 			return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 		},
 		func(conn *amqp.Connection) (commandListener, error) { return transportRabbit.NewListener(conn) },
-		func(conn *amqp.Connection) (rabbitmq.Consumer, error) {
-			return rabbitmq.NewConsumerWithConnection(conn, "customer.events", "customer_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
-		},
+		newRPCConsumer,
 		logger); err != nil {
 		slog.Error("service exited with error", "error", err)
 		osExit(1)
 	}
+}
+
+// newRPCConsumer builds the consumer of the customer RPC queue on the supervised connection.
+func newRPCConsumer(conn *amqp.Connection) (rabbitmq.Consumer, error) {
+	return newConsumerFunc(conn, "customer.events", "customer_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
 }
 
 func run(ctx context.Context,
