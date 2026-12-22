@@ -2,7 +2,13 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_HEALTH_FAILURE_THRESHOLD, API_HEALTH_POLL_INTERVAL_MS, API_HEALTH_QUERY_KEY, useApiHealth } from './useApiHealth'
+import {
+    API_HEALTH_FAILURE_THRESHOLD,
+    API_HEALTH_POLL_INTERVAL_MS,
+    API_HEALTH_QUERY_KEY,
+    API_HEALTH_TIMEOUT_MS,
+    useApiHealth,
+} from './useApiHealth'
 
 const reply = (body: string, status = 200) => new Response(body, { status })
 
@@ -41,6 +47,7 @@ describe('useApiHealth', () => {
         const [url, init] = fetchMock.mock.calls[0]
         expect(url).toBe('/readyz')
         expect(init.credentials).toBe('omit')
+        expect(init.cache).toBe('no-store')
         expect(init.headers).toBeUndefined()
     })
 
@@ -84,7 +91,9 @@ describe('useApiHealth', () => {
         const { queryClient } = setup()
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
         const options = queryClient.getQueryCache().find({ queryKey: API_HEALTH_QUERY_KEY })!.observers[0].options
-        expect(options.refetchInterval).toBe(API_HEALTH_POLL_INTERVAL_MS)
+        expect(API_HEALTH_POLL_INTERVAL_MS).toBe(10_000)
+        expect(options.refetchInterval).toBe(10_000)
+        expect(options.retry).toBe(false)
         expect(options.refetchIntervalInBackground).toBe(false)
     })
 
@@ -94,5 +103,42 @@ describe('useApiHealth', () => {
         const { unmount } = setup()
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
         unmount()
+    })
+
+    it('a success resets the failure count, so only consecutive failures flip it offline', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        fetchMock
+            .mockResolvedValueOnce(reply('ok'))
+            .mockResolvedValueOnce(reply('', 503))
+            .mockResolvedValueOnce(reply('ok'))
+            .mockResolvedValueOnce(reply('', 503))
+        const { result } = setup()
+        await waitFor(() => expect(result.current).toBe('online'))
+        for (let calls = 2; calls <= 4; calls++) {
+            await act(() => vi.advanceTimersByTimeAsync(API_HEALTH_POLL_INTERVAL_MS))
+            await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(calls))
+            expect(result.current).toBe('online')
+        }
+    })
+
+    it('counts a probe that outlives the timeout as a failure', async () => {
+        expect(API_HEALTH_TIMEOUT_MS).toBe(5_000)
+        const timeout = new AbortController()
+        const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal)
+        fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+                if (init.signal!.aborted) reject(new DOMException('timed out', 'TimeoutError'))
+                init.signal!.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')))
+            }))
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        const { result } = setup()
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+        expect(timeoutSpy).toHaveBeenCalledWith(API_HEALTH_TIMEOUT_MS)
+        expect(result.current).toBe('checking')
+        await act(async () => timeout.abort())
+        await act(() => vi.advanceTimersByTimeAsync(API_HEALTH_POLL_INTERVAL_MS))
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(result.current).toBe('offline'))
+        timeoutSpy.mockRestore()
     })
 })
