@@ -241,7 +241,16 @@ const scenarios = [
             if (!(await second.isVisible())) problems.push('the second confirm dialog was closed by the poll');
             // Radix makes the page inert while a dialog is open, so the toast cannot be clicked, but it must
             // stay readable: fully inside the viewport and not hidden behind the dialog.
-            const [tb, db] = [await toast.boundingBox(), await second.boundingBox()];
+            // The toast slides in, so wait until its box stops moving before measuring it.
+            let tb = await toast.boundingBox();
+            for (let i = 0; i < 40; i++) {
+                await page.waitForTimeout(100);
+                const next = await toast.boundingBox();
+                const still = tb && next && ['x', 'y', 'width', 'height'].every((k) => Math.abs(tb[k] - next[k]) < 0.5);
+                tb = next;
+                if (still) break;
+            }
+            const db = await second.boundingBox();
             const vp = page.viewportSize();
             if (!tb || !db) problems.push('toast or dialog has no box');
             else {

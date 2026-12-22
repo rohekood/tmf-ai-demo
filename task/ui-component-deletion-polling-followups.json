@@ -11,14 +11,6 @@
     {
       "step": "Investigate the intermittent smoke confirm-dialog failure 'focus did not return to the Delete button after Escape' (seen once by the worker on #466; not reproduced in 4 PR runs and 6 main runs by the reviewer, so likely load-related and pre-existing: change touches no dialog/focus code). Make the scenario wait for focus restoration or fix the focus return.",
       "done": false
-    },
-    {
-      "step": "Smoke flake: party-delete-list failed once in 5 runs with 'the toast is outside the viewport' (bounding box taken while the toast is probably still animating in). Wait for the animation to settle (or poll the box) before the viewport assertion in smoke/run.mjs.",
-      "done": false
-    },
-    {
-      "step": "useDeletionPolling.start ignores a duplicate start for a party whose poll is already running, without setting deletingId: if the user leaves the detail page mid-poll, returns and clicks Delete again, the Delete button is not disabled and a second DELETE is sent. Let the hook report in-flight state for a party id (e.g. derive deletingId from activePolls) so a remounted page shows the pending state.",
-      "done": false
     }
   ]
 }

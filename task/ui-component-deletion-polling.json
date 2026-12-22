@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:25:19Z",
@@ -49,13 +49,19 @@
       "recorded_by": "task-worker",
       "decision": "Page tests wrap in a QueryClientProvider and advance timers through a shared test helper (src/test/advancePolling.ts); smoke gained party-delete-list, party-delete-detail and party-delete-detail-leave scenarios with mocked DELETE and status sequences.",
       "rationale": "React flushes per act(), so fake-timer tests advance with several zero ticks. Assertions were not weakened; new ones cover unmount mid-poll still toasting/invalidating, no navigate after unmount, no duplicate polls, no leaked timers, cancel, and post-action differences."
+    },
+    {
+      "timestamp": "2026-12-22T12:48:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The hook exposes isPolling(partyId), backed by the module-level activePolls set plus a useSyncExternalStore subscription; the detail page disables Delete with it. Smoke party-delete-list waits for the toast's box to stop moving before the viewport check.",
+      "rationale": "A duplicate start was ignored without marking the page busy, so a page reopened mid-poll allowed a second DELETE (main had the same gap: its isDeleting was local state lost on remount, so this is an improvement). Reading the shared set, not local state, survives remounts; the subscription re-renders the page when the poll ends. Rejected: lifting deletingId into a context (more plumbing for the same effect). The smoke flake came from measuring the toast mid slide-in; the in-viewport check is unchanged, only delayed until the box is stable."
     }
   ],
   "git": {
     "branch": "task/ui-component-deletion-polling",
     "pr_number": 466,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/466",
-    "pushed_at": "2026-12-22T12:25:44Z"
+    "pushed_at": "2026-12-22T12:54:14Z"
   },
   "review": {
     "reviewed_at": "2026-12-22T12:46:56Z",

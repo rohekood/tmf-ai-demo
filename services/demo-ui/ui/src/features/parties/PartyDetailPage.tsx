@@ -23,7 +23,7 @@ export default function PartyDetailPage() {
     const deleteMutation = useDeleteParty();
     const { showToast } = useNotification();
     const confirmAction = useConfirm();
-    const { start: startDeletionPolling, deletingId } = useDeletionPolling({
+    const { start: startDeletionPolling, isPolling } = useDeletionPolling({
         maxAttempts: 16,
         // Let the saga start processing before the first check.
         initialDelayMs: 500,
@@ -96,7 +96,7 @@ export default function PartyDetailPage() {
                         <button
                             className="btn btn-danger"
                             onClick={handleDelete}
-                            disabled={deleteMutation.isPending || deletingId !== null}
+                            disabled={deleteMutation.isPending || (id !== undefined && isPolling(id))}
                         >
                             <Trash2 size={18} />
                             <span>Delete</span>

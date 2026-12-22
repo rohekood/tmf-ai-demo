@@ -74,6 +74,7 @@ function renderLeavablePage() {
             <MemoryRouter initialEntries={['/parties/p1']}>
                 <NotificationProvider>
                     <button onClick={() => setShown(false)}>leave</button>
+                    <button onClick={() => setShown(true)}>return</button>
                     {shown && (
                         <Routes>
                             <Route path="/parties/:id" element={<ConfirmProvider><PartyDetailPage /></ConfirmProvider>} />
@@ -84,7 +85,9 @@ function renderLeavablePage() {
         );
     }
     render(<Host />, { wrapper: createQueryWrapper().wrapper });
-    return () => fireEvent.click(screen.getByText('leave'));
+    const leave = () => fireEvent.click(screen.getByText('leave'));
+    leave.back = () => fireEvent.click(screen.getByText('return'));
+    return leave;
 }
 
 beforeEach(() => {
@@ -222,6 +225,25 @@ describe('PartyDetailPage deletion polling', () => {
         expect(getMock).toHaveBeenCalledTimes(2);
         expect(screen.getByText('Party deleted successfully')).toBeInTheDocument();
         expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('shows the delete as pending when the page is reopened mid-poll, so no second DELETE is sent', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } });
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } });
+        const mutate = vi.fn(mutateImpl('success'));
+        setup(individual, mutate);
+        const leave = renderLeavablePage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        await advancePolling(600);
+        leave();
+        act(() => leave.back());
+        expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        expect(mutate).toHaveBeenCalledTimes(1);
+        getMock.mockResolvedValue({ data: { status: 'Active' } });
+        await advancePolling(2000);
+        expect(screen.getByRole('button', { name: /delete/i })).not.toBeDisabled();
     });
 
     it('leaving during the initial delay still checks once and toasts, without navigating', async () => {

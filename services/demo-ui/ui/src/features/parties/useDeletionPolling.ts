@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { apiClient } from '../../api/client';
 import { useNotification } from '../../design-system/components/common/Toast';
 
@@ -60,6 +60,22 @@ function settledFrom(status: string, attempt: number, maxAttempts: number): Sett
 
 /** Party ids with a poll in flight, so starting the same party twice does not poll it twice. */
 const activePolls = new Set<string>();
+let pollsVersion = 0;
+const pollListeners = new Set<() => void>();
+
+/** Records that a party's poll started or ended and tells every mounted hook to re-render. */
+function setPolling(partyId: string, polling: boolean) {
+    if (polling) activePolls.add(partyId);
+    else activePolls.delete(partyId);
+    pollsVersion++;
+    pollListeners.forEach((listener) => listener());
+}
+
+function subscribePolls(listener: () => void) {
+    pollListeners.add(listener);
+    return () => { pollListeners.delete(listener); };
+}
+const pollsSnapshot = () => pollsVersion;
 
 /** Whether a status check says the party is gone: the API answers 404 once it is deleted. */
 async function checkStatus(partyId: string): Promise<string> {
@@ -94,11 +110,14 @@ async function pollDeletion(partyId: string, maxAttempts: number, initialDelayMs
  * outcome toast and calls `onOutcome` and `onSettled`. The poll belongs to the app, not the page:
  * if the user navigates away it keeps going, so the toast and `onOutcome` (e.g. refreshing the list)
  * still happen; `onSettled` (e.g. navigating) is skipped once the page is gone. Starting the same
- * party again while its poll runs is ignored.
+ * party again while its poll runs is ignored; `isPolling(id)` tells a page (also one mounted later)
+ * that the party's deletion is still in flight.
  */
 export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome, onSettled }: DeletionPollingOptions) {
     const { showToast } = useNotification();
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    // Re-renders when any party's poll starts or ends, so `isPolling` is current even after a remount.
+    useSyncExternalStore(subscribePolls, pollsSnapshot);
     const mounted = useRef(true);
     useEffect(() => {
         mounted.current = true;
@@ -110,12 +129,12 @@ export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome,
 
     const start = useCallback((partyId: string) => {
         if (activePolls.has(partyId)) return;
-        activePolls.add(partyId);
+        setPolling(partyId, true);
         setDeletingId(partyId);
         // The toast function comes from the app-level provider, so it stays valid after unmount.
         const { showToast: toast, onOutcome: outcomeHandler } = latest.current;
         void pollDeletion(partyId, maxAttempts, initialDelayMs).then((s) => {
-            activePolls.delete(partyId);
+            setPolling(partyId, false);
             if (s.error) console.error('Error checking status', s.error);
             toast(...s.toast);
             outcomeHandler?.(s.outcome);
@@ -126,5 +145,8 @@ export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome,
         });
     }, [maxAttempts, initialDelayMs]);
 
-    return { start, deletingId };
+    /** Whether a poll for this party is running anywhere in the app, including one started before this page mounted. */
+    const isPolling = (partyId: string) => activePolls.has(partyId);
+
+    return { start, deletingId, isPolling };
 }
