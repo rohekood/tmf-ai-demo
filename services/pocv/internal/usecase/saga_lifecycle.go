@@ -252,7 +252,7 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 }
 
 func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyPaymentAuthorized, nil, u.handlePaymentAuthorized, voidLatePayment)
+	return u.inLockedTx(ctx, sagaID, replyPaymentAuthorized, nil, u.handlePaymentAuthorized, voidTimedOutPayment)
 }
 
 func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.SagaInstance) error {
@@ -353,24 +353,28 @@ func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaI
 	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 }
 
-// compensationReasonLateReply is the reason carried by the compensation commands
-// queued for a success reply that arrived after the saga timed out.
-const compensationReasonLateReply = "SagaTimedOut"
+// compensationReasonSagaTimedOut is the reason carried by the compensation commands
+// of a timed-out saga: those queued for a success reply that arrived after the
+// timeout and the payment void the TimeoutMonitor queues with the release. The value
+// is part of the command payload contract (docs/interfaces/billing.json and
+// order-management.json) and is the same one the release carries.
+const compensationReasonSagaTimedOut = "SagaTimedOut"
 
 // cancelLateOrder builds cmd.order.management.cancel for an order Order
 // Management created after its saga timed out. The orderId comes from the late
 // reply: it is not recorded on the saga (TIMED_OUT never completes).
 func cancelLateOrder(ctx context.Context, saga *domain.SagaInstance, orderID string) domain.OutboxEvent {
-	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "orderId": orderID, "reason": compensationReasonLateReply})
+	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "orderId": orderID, "reason": compensationReasonSagaTimedOut})
 	return newOutboxEvent(ctx, rabbitmq.CmdOrderManagementCancel, body, saga.UserID)
 }
 
-// voidLatePayment builds cmd.payment.void for a payment of a timed-out saga: one
-// authorised after the timeout (late reply) or possibly held at the timeout
-// (the TimeoutMonitor queues it with the release in PAYMENT / ORDER_CREATION). Billing keys the authorisation by sagaId, which the reply
-// echoes, so no other reference is needed.
-func voidLatePayment(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
-	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": compensationReasonLateReply})
+// voidTimedOutPayment builds cmd.payment.void for a payment of a timed-out saga:
+// one authorised after the timeout (late reply) or possibly held at the timeout
+// (the TimeoutMonitor queues it with the release in PAYMENT / ORDER_CREATION).
+// Billing keys the authorisation by sagaId, which the reply echoes, so no other
+// reference is needed.
+func voidTimedOutPayment(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
+	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": compensationReasonSagaTimedOut})
 	return newOutboxEvent(ctx, rabbitmq.CmdPaymentVoid, body, saga.UserID)
 }
 

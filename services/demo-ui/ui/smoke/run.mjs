@@ -138,6 +138,67 @@ async function checkFormFields(page, problems) {
     for (const u of unnamed) problems.push(`form control without a label: ${u}`);
 }
 
+// Keyboard focus is visible on every control of a form (UI-010, WCAG 2.4.7 / 1.4.11): Tab through the page and
+// check each input / select / textarea in <main> shows a solid >= 2px outline in the focus-ring token colour.
+// Prints the measurements so a before/after comparison against main is possible, then screenshots the first
+// text-like control while it has focus.
+async function checkInputFocus(page, problems, shot, name) {
+    const ring = await page.evaluate(() => {
+        const probe = globalThis.document.createElement('i');
+        probe.style.color = 'var(--primary-text)';
+        globalThis.document.body.append(probe);
+        const c = globalThis.getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+    });
+    const seen = new Map();
+    let shotTaken = false;
+    for (let i = 0; i < 80; i++) {
+        await page.keyboard.press('Tab');
+        if (await page.evaluate(() => globalThis.document.activeElement?.matches('main input, main select, main textarea'))) await page.waitForTimeout(250); // border-color / box-shadow transition (0.15s)
+        const m = await page.evaluate(() => {
+            const el = globalThis.document.activeElement;
+            if (!el || !el.matches('main input, main select, main textarea') || el.disabled) return null;
+            const cs = globalThis.getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return {
+                key: el.id || el.name || `${el.tagName}#${[...el.form?.elements ?? []].indexOf(el)}`,
+                type: el.type, focusVisible: el.matches(':focus-visible'),
+                outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} +${cs.outlineOffset}`,
+                outlineStyle: cs.outlineStyle, outlineWidth: Number.parseFloat(cs.outlineWidth), outlineColor: cs.outlineColor,
+                border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`, shadow: cs.boxShadow,
+                height: Math.round(r.height * 100) / 100, width: Math.round(r.width * 100) / 100,
+            };
+        });
+        if (m && !seen.has(m.key)) {
+            seen.set(m.key, m);
+            if (!shotTaken && !['radio', 'checkbox'].includes(m.type)) { shotTaken = true; await shot(`${name}-focused`); }
+        }
+    }
+    if (!seen.size) problems.push('no form control received keyboard focus');
+    for (const m of seen.values()) {
+        console.log(`       focus ${name} ${m.type} ${m.key}: outline ${m.outline}; border ${m.border}; shadow ${m.shadow}; ${m.width}x${m.height}`);
+        if (!m.focusVisible) problems.push(`${m.key} (${m.type}) is focused by keyboard but not :focus-visible`);
+        if (m.outlineStyle !== 'solid' || m.outlineWidth < 2 || m.outlineColor !== ring) problems.push(`${m.key} (${m.type}) has no 2px ${ring} focus ring: ${m.outline}`);
+    }
+    return seen;
+}
+
+async function checkCompleteProfile(page, problems, shot, name) {
+    await checkFormFields(page, problems);
+    const seen = await checkInputFocus(page, problems, shot, name);
+    if (!seen.has('profile-phone')) problems.push('Phone (type=tel) did not receive keyboard focus');
+    const same = await page.evaluate(() => {
+        const get = (id) => { const cs = globalThis.getComputedStyle(globalThis.document.getElementById(id)); return [cs.backgroundColor, cs.borderTopWidth, cs.borderTopColor, cs.borderRadius, cs.paddingTop, cs.color].join('|'); };
+        return [get('profile-phone'), get('profile-street')];
+    });
+    // The Street field is a type=text input: the phone field must be styled identically (no unstyled white box).
+    // Focus leaves a ring on whichever was focused last, so compare the resting colours only.
+    const [phone, street] = same.map((v) => v.split('|').slice(0, 6).join('|'));
+    if (phone.split('|')[0] === 'rgb(255, 255, 255)') problems.push('Phone field has a white background');
+    else if (phone.split('|').slice(1).join('|') !== street.split('|').slice(1).join('|')) problems.push(`Phone field is styled differently from Street: ${phone} vs ${street}`);
+}
+
 // Detail pages (DetailSection): the outline is the h1 followed by h2 section titles only, and the
 // count badges say what they count ("1 items" for a screen reader), not just a bare number.
 async function checkDetailOutline(page, problems, sections) {
@@ -255,9 +316,34 @@ const scenarios = [
     { name: 'catalog-detail-narrow', path: '/catalog/catalogs/cat-1', expect: 'Fixed broadband offerings', viewport: { width: 390, height: 800 },
         check: (page, problems) => checkDetailOutline(page, problems, ['Overview']) },
     { name: 'party-form-new', path: '/parties/new', expect: 'Personal Information',
-        check: (page, problems) => checkFormFields(page, problems) },
+        async check(page, problems, requests, shot) {
+            await checkFormFields(page, problems);
+            await checkInputFocus(page, problems, shot, 'party-form-new');
+        } },
     { name: 'party-form-new-narrow', path: '/parties/new', expect: 'Personal Information', viewport: { width: 390, height: 800 },
-        check: (page, problems) => checkFormFields(page, problems) },
+        async check(page, problems, requests, shot) {
+            await checkFormFields(page, problems);
+            await checkInputFocus(page, problems, shot, 'party-form-new-narrow');
+        } },
+    {
+        // Edit form with stored values: date, checkbox, select and text controls all show a keyboard focus ring.
+        name: 'party-form-edit', path: '/parties/p-1/edit', expect: 'Save Changes',
+        async check(page, problems, requests, shot) {
+            const seen = await checkInputFocus(page, problems, shot, 'party-form-edit');
+            const types = new Set([...seen.values()].map((m) => m.type));
+            for (const t of ['text', 'date']) if (!types.has(t)) problems.push(`party edit form: no ${t} control reached by Tab`);
+        },
+    },
+    {
+        // First form a new customer sees. The Phone field (type=tel) is styled like the other fields and every
+        // control shows the focus ring.
+        name: 'complete-profile', path: '/complete-profile', expect: 'Complete your profile',
+        async check(page, problems, requests, shot) { await checkCompleteProfile(page, problems, shot, 'complete-profile'); },
+    },
+    {
+        name: 'complete-profile-narrow', path: '/complete-profile', expect: 'Complete your profile', viewport: { width: 390, height: 800 },
+        async check(page, problems, requests, shot) { await checkCompleteProfile(page, problems, shot, 'complete-profile-narrow'); },
+    },
     {
         // A stored attachment's url is read-only and its hint is linked to it; a new attachment without a
         // url shows an alert linked to the field.
@@ -730,7 +816,7 @@ async function main() {
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
-                if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
+                if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
                 if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));
