@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
 	"tmf/services/pocv/internal/adapter/repository"
@@ -31,6 +32,7 @@ const (
 var (
 	newRPCClient = rabbitmq.NewRPCClient
 	newConsumer  = rabbitmq.NewConsumerWithConnection
+	applyPool    = dbpool.Apply
 	runOutbox    = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
@@ -50,6 +52,9 @@ type Config struct {
 	// CompensationMaxAttempts is how many times the monitor re-sends the inventory
 	// release of a COMPENSATING saga before it marks the saga FAILED.
 	CompensationMaxAttempts int
+	// DBPool bounds the database connection pool (pkg/dbpool). The zero value means the
+	// dbpool defaults, never an unbounded pool.
+	DBPool dbpool.Config
 }
 
 // DefaultConfig returns a Config with default local values.
@@ -64,6 +69,8 @@ func DefaultConfig() Config {
 		TimeoutInterval: usecase.DefaultTimeoutInterval,
 
 		CompensationMaxAttempts: usecase.DefaultCompensationMaxAttempts,
+
+		DBPool: dbpool.DefaultConfig(),
 	}
 }
 
@@ -77,6 +84,11 @@ func Run(ctx context.Context, cfg Config) error {
 	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
 	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
 	sqlDB, _ := db.DB()
+	pool := cfg.DBPool
+	if pool == (dbpool.Config{}) {
+		pool = dbpool.DefaultConfig()
+	}
+	applyPool(sqlDB, pool)
 	defer func() { _ = sqlDB.Close() }()
 
 	// Database schema: SQL migrations (golang-migrate), never gorm AutoMigrate.

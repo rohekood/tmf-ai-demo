@@ -21,6 +21,17 @@ env:
     secretKey: CART_DB_URL
   extra: []
 
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# outbox relay holds one connection for its whole claim-publish-mark transaction: maxOpenConns
+# must stay at 2 or more (lower values are ignored) and well above 1 so requests are never
+# starved by the relay.
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
 resources: {}
 
 nodeSelector: {}

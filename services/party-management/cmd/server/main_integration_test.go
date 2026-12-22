@@ -142,10 +142,12 @@ func TestRunMigrations(t *testing.T) {
 func TestDialDB(t *testing.T) {
 	pg, _ := stack(t)
 
+	t.Setenv("DB_MAX_OPEN_CONNS", "7")
 	db, err := dialDB(pg)
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
+	assert.Equal(t, 7, sqlDB.Stats().MaxOpenConnections)
 	assert.NoError(t, sqlDB.Ping())
 	_ = sqlDB.Close()
 

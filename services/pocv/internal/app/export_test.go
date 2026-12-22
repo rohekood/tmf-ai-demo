@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/worker"
 )
@@ -44,6 +46,13 @@ func SetRabbitRetryDelay(d time.Duration) (restore func()) {
 // ConnectionNames are the names the service gives its broker connections.
 func ConnectionNames() []string {
 	return []string{connectionName, publisherConnectionName, rpcConnectionName}
+}
+
+// SetApplyPool swaps the function that applies the pool limits and returns a restore func.
+func SetApplyPool(apply func(*sql.DB, dbpool.Config)) (restore func()) {
+	old := applyPool
+	applyPool = apply
+	return func() { applyPool = old }
 }
 
 // SetRunOutbox swaps the function that runs the outbox worker and returns a restore func.

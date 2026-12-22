@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
@@ -70,7 +71,7 @@ func main() {
 	defer stop()
 
 	if err := run(ctx, getEnv,
-		func(dsn string) (*gorm.DB, error) { return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{}) },
+		dialDB,
 		func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) },
 		runMigrations,
 		func(url string) (rabbitmq.Publisher, error) {
@@ -82,6 +83,17 @@ func main() {
 		slog.Error("service exited with error", "error", err)
 		osExit(1)
 	}
+}
+
+// dialDB opens the database and bounds its connection pool from the DB_* environment
+// (pkg/dbpool).
+func dialDB(dsn string) (*gorm.DB, error) {
+	db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+	dbpool.ConfigureGorm(db, os.Getenv)
+	return db, nil
 }
 
 // newRPCConsumer builds the consumer of the customer RPC queue on the supervised connection.

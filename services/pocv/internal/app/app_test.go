@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/worker"
 	"tmf/services/pocv/internal/app"
@@ -755,5 +756,11 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 	case <-stopped:
 	default:
 		t.Fatal("Run returned before the outbox worker stopped")
+	}
+}
+
+func TestDefaultConfig_PoolDefaults(t *testing.T) {
+	if got := app.DefaultConfig().DBPool; got != dbpool.DefaultConfig() {
+		t.Fatalf("DBPool = %+v, want dbpool defaults", got)
 	}
 }

@@ -1,0 +1,74 @@
+{
+  "title": "Configure database connection pools in every DB service",
+  "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.4 (SetMaxIdleConns, SetMaxOpenConns) and docs/ARCHITECTURE.md s.1.3. grep finds no SetMaxOpenConns/SetMaxIdleConns in non-test code in services/ or pkg/; gorm.Open/sql.Open use defaults (pocv/internal/app/app.go:42, qualification/cmd/server/main.go:64). Unbounded connections can exhaust Postgres max_connections when replicas scale. Source: docs/analysis/GAP_ANALYSIS.md GAP-019. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/*/cmd, services/pocv/internal/app",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-024-catalog-entrypoint",
+    "gap-015-pocv-golang-migrate"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: configured pool limits (env vars with documented defaults) are applied to the *sql.DB of each service",
+      "done": true
+    },
+    {
+      "step": "Applied in customer, party, catalog, qualification, cart and pocv; env vars added to charts values if they are configurable there",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: touches the same main.go/app.go files as GAP-024 (catalog entrypoint rename) and GAP-015 (pocv app.go).",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T12:59:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared helper pkg/dbpool (Config, ConfigFromEnv, Apply, Configure, ConfigureGorm) used by all six services instead of per-service code.",
+      "rationale": "Env var names (DB_MAX_OPEN_CONNS, DB_MAX_IDLE_CONNS, DB_CONN_MAX_LIFETIME, DB_CONN_MAX_IDLE_TIME) and defaults must be identical across services and are then tested once at 100%; every service already depends on tmf/pkg. The helper takes a *sql.DB (or anything with DB()), so pkg gains no gorm dependency. Rejected: per-service copies (six places to drift, six sets of parsing tests)."
+    },
+    {
+      "timestamp": "2026-12-22T12:59:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Defaults MaxOpen=10, MaxIdle=5, ConnMaxLifetime=30m, ConnMaxIdleTime=5m; MaxOpen minimum 2; invalid values are logged and fall back to the default rather than failing startup.",
+      "rationale": "Outbox workers (#462) hold one connection for the whole claim-publish-mark transaction and each service runs a single relay worker, so 10 leaves at least 9 connections for requests and the pocv timeout monitor; a minimum of 2 guarantees the relay can never take the only connection and deadlock against request traffic (an operator setting 1 is ignored with a warning). 10 per pod x 6 services stays under Postgres' default max_connections=100 at 1-2 replicas; the old Go default of 25 would not. Lifetime/idle-time bound stale connections after failovers and let idle pods release slots. Rejected: failing startup on bad values (a typo would crash-loop a service over a tuning knob) and 0 = unlimited for MaxOpen (defeats the purpose)."
+    },
+    {
+      "timestamp": "2026-12-22T12:59:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm: each of the six charts gets a dbPool values block rendered into the four DB_* env vars; pocv carries the pool in app.Config.DBPool (zero value means defaults, never unbounded).",
+      "rationale": "Charts already expose env.extra but an explicit documented value is discoverable and linted. pocv's Run takes a Config rather than reading env, so the main builds it via dbpool.ConfigFromEnv; Run normalises a zero Config to defaults so existing callers cannot get an unbounded pool. Cart change kept to an openDB helper appended at file end plus one call site to minimise conflicts with the concurrent outbox-header work."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-019-db-pool-settings",
+    "pr_number": 469,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/469",
+    "pushed_at": "2026-12-22T12:59:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T13:18:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/469",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed against a scratch merge of origin/main (#468 merged cleanly; PR is CLEAN). gofmt/vet/golangci-lint (9 modules), coverage-gate go (100% all modules), check-modules-standalone, e2e TestE2ESuite, helm lint + template of all six charts (env rendered, overrides work, defaults equal code defaults), CodeQL green, 0 open code-scanning alerts. Mutations killed: SetMaxOpenConns removed (pkg test), Configure call removed in cart and qualification (per-service tests), env parsing broken (pkg test), pocv applyPool removed (pocv tests). Deadlock analysis: one relay worker per service holding one tx connection; all RunInTransaction/Transaction bodies use the tx from ctx (GetTx/WithTx/getDB) so no request needs two connections at once; migrations use their own connection via migrate.New(url); min 2 / default 10 cannot starve. Invalid-env fallback to default with a warn log is acceptable for a tuning knob (documented in code, docs, task decision). Smoke: no visible surface. Non-blocking findings in gap-019-db-pool-settings-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T13:20:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head aecd8972: gofmt, vet and golangci-lint (all modules) clean; coverage-gate go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite ok; helm lint and template of the six charts ok (dbPool override renders DB_MAX_OPEN_CONNS); board validator clean. Mutation: dropping the n < minimum clamp in pkg/dbpool failed the dbpool tests (restored). Diff skimmed; docs/comments describe the min-2 clamp as the env path. The programmatic pocv Config.DBPool gap is real but already tracked in gap-019-db-pool-settings-followups; ARCHITECTURE wording is env-scoped, acceptable. mergeStateStatus CLEAN, merge-tree clean with current main, all checks incl. CodeQL pass, 0 open code-scanning alerts."
+  }
+}

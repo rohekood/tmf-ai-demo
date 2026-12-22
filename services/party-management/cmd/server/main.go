@@ -13,6 +13,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/config"
 	infraPostgres "tmf/services/party-management/internal/infrastructure/postgres"
@@ -75,8 +76,15 @@ func main() {
 	}
 }
 
+// dialDB opens the database and bounds its connection pool from the DB_* environment
+// (pkg/dbpool).
 func dialDB(dsn string) (*gorm.DB, error) {
-	return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+	dbpool.ConfigureGorm(db, os.Getenv)
+	return db, nil
 }
 
 // Connection names the broker UI lists, so the service's three connections (the manager's, the

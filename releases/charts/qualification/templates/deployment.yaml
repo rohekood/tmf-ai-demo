@@ -49,6 +49,14 @@ spec:
                   name: {{ default .Values.env.secretName .Values.env.redis.secretName }}
                   key: {{ .Values.env.redis.passwordSecretKey }}
             {{- end }}
+            - name: DB_MAX_OPEN_CONNS
+              value: {{ .Values.dbPool.maxOpenConns | quote }}
+            - name: DB_MAX_IDLE_CONNS
+              value: {{ .Values.dbPool.maxIdleConns | quote }}
+            - name: DB_CONN_MAX_LIFETIME
+              value: {{ .Values.dbPool.connMaxLifetime | quote }}
+            - name: DB_CONN_MAX_IDLE_TIME
+              value: {{ .Values.dbPool.connMaxIdleTime | quote }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

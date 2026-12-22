@@ -12,6 +12,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
@@ -104,6 +105,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
+	dbpool.Configure(db, getEnv)
 
 	if err := db.Ping(); err != nil {
 		return fmt.Errorf("failed to ping database: %w", err)
