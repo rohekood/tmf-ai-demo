@@ -1,10 +1,12 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 	"tmf/pkg/rabbitmq"
@@ -1058,5 +1060,86 @@ func TestSagaHandlers_IgnoreRepliesForTimedOutSaga(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// captureLogs routes slog to a buffer for the test and returns the decoded records.
+func captureLogs(t *testing.T) func() []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return func() []map[string]any {
+		var out []map[string]any
+		for _, line := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+			if len(line) == 0 {
+				continue
+			}
+			var rec map[string]any
+			if err := json.Unmarshal(line, &rec); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, rec)
+		}
+		return out
+	}
+}
+
+func timedOutRepo() *mockSagaRepository {
+	return &mockSagaRepository{
+		get: func(context.Context, string) (*domain.SagaInstance, error) {
+			return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusTimedOut, CurrentStep: domain.StepOrderCreation}, nil
+		},
+	}
+}
+
+// Late replies whose side effect the timeout compensation does not undo are
+// logged at Error with enough to clean up by hand.
+func TestSagaHandlers_LateSideEffectingReplyLogsError(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name string
+		call func(*sagaUseCase) error
+		kind string
+		want map[string]any
+	}{
+		{"order created", func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "order-9") }, "order-created", map[string]any{"orderId": "order-9"}},
+		{"payment authorized", func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			records := captureLogs(t)
+			if err := tc.call(NewSagaUseCase(timedOutRepo(), nil).(*sagaUseCase)); err != nil {
+				t.Fatal(err)
+			}
+			recs := records()
+			if len(recs) != 1 {
+				t.Fatalf("got %d log records, want 1: %v", len(recs), recs)
+			}
+			r := recs[0]
+			if r["level"] != "ERROR" || r["msg"] != "Late reply for timed-out saga; downstream side effect not compensated" {
+				t.Errorf("record = %v", r)
+			}
+			if r["sagaId"] != "s" || r["replyKind"] != tc.kind || r["currentStep"] != string(domain.StepOrderCreation) {
+				t.Errorf("record fields = %v", r)
+			}
+			for k, v := range tc.want {
+				if r[k] != v {
+					t.Errorf("%s = %v, want %v", k, r[k], v)
+				}
+			}
+		})
+	}
+}
+
+func TestSagaHandlers_LateHarmlessReplyLogsWarn(t *testing.T) {
+	records := captureLogs(t)
+	if err := NewSagaUseCase(timedOutRepo(), nil).(*sagaUseCase).HandleInventoryReleased(context.Background(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	recs := records()
+	if len(recs) != 1 || recs[0]["level"] != "WARN" || recs[0]["replyKind"] != "inventory-released" || recs[0]["sagaId"] != "s" {
+		t.Fatalf("records = %v", recs)
 	}
 }

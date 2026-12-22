@@ -14,11 +14,11 @@
     },
     {
       "step": "Make the late-reply log actionable: inLockedTx logs 'Ignoring reply for timed-out saga' at Warn with only sagaId and currentStep. Log the reply kind and, for order-created, the orderId (at Error for late order-created / payment-authorized) so an operator can find the orphan",
-      "done": false
+      "done": true
     },
     {
       "step": "TestSagaStatusContract_CompletedSagaReturnsOrderID (services/pocv/internal/adapter/handler/saga_id_contract_test.go) is flaky on main too: it ranges over a map of the three steps, so inventory/payment/order run in random order (failed 2 of 17 runs here: currentStep PAYMENT instead of ORDER_CREATION). Use an ordered slice",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a test that EXPLAINs the ListStalePendingIDs query and asserts idx_saga_instances_pending_updated is used (reviewer verified by hand on postgres:15 with 50k rows: Index Scan, so it works, but nothing guards a predicate/query drift)",

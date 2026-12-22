@@ -134,6 +134,7 @@ If a downstream service accepts a command but crashes before sending a reply, th
 *   **Idempotent and replica-safe**: a second tick, or a second pocv replica, blocks on the row lock, then sees `TIMED_OUT` and does nothing, so compensation is queued once.
 *   **Late replies**: any reply for a `TIMED_OUT` saga is logged and ignored (`inLockedTx`); it cannot revive the saga. `TIMED_OUT` is terminal, so it frees the cart's active slot (migration 000008).
 *   **Not covered**: `COMPENSATING` sagas are not timed out (a lost `evt.inventory.resource.released` is a separate problem), and there is no payment void command yet, so an authorised payment is not voided.
+*   **Not covered**: an orphan order. A late `evt.order.management.created` leaves an order in Order Management while the saga is `TIMED_OUT`, the `orderId` is not recorded on the saga and the inventory is already released. It is logged at Error ("Late reply for timed-out saga; downstream side effect not compensated") with the `orderId` and needs a manual cancel until reconciliation lands (follow-up `gap-005-saga-timeout-monitor-followups`).
 
 ## 7. Technology Stack
 *   **Language**: Go 1.24+

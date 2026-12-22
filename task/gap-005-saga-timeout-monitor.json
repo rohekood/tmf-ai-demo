@@ -85,6 +85,12 @@
       "recorded_by": "task-worker",
       "decision": "UI: minimal changes so TIMED_OUT is not shown as an unknown state: StatusBadge tone danger, tracker marks the step failed, polling stops on TIMED_OUT, OrderStatusPage shows an 'Order timed out' alert with a Modify Cart link; SagaStatus type extended. BFF untouched (passes the status through).",
       "rationale": "Without it the badge is neutral, the tracker spins on the step forever and the page polls forever. Rejected a follow-up task because it is a handful of lines with tests."
+    },
+    {
+      "timestamp": "2026-12-22T02:43:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Late-reply log distinguishes kinds via a replyKind argument on inLockedTx: order-created and payment-authorized log at Error, the rest at Warn. The payment reference is not logged.",
+      "rationale": "HandlePaymentAuthorized receives only the sagaId, so no payment reference is available; threading one through the consumer would change the reply contract, rejected for this round. Fixed the flaky contract test with an ordered slice since it was cheap."
     }
   ],
   "git": {
@@ -111,5 +117,5 @@
     ],
     "notes": "Accepted. pocv tests 100% (one pre-existing flaky handler contract test, see follow-ups), e2e, gofmt/vet/lint/standalone, UI gate+lint+lint:classes, yarn smoke all pass. Index use verified by EXPLAIN. Non-blocking findings (late-success compensation, log detail, flaky test, smoke for TIMED_OUT, UI copy, COMPENSATING timeout) in gap-005-saga-timeout-monitor-followups. OVERRIDDEN by pr-decision: follow-up 1 (late successes) is not fully deferrable, because the log and docs are too weak to find the orphans operationally. The two cheap fixes in review.comments are required now; the design-level compensation stays in the follow-up task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
