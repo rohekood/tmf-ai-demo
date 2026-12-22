@@ -1,3 +1,11 @@
+# Connection pool of the Postgres-backed services (customer-management, party-management,
+# product-catalog-management, qualification, shopping-cart, pocv): add any of these to a
+# service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
+#   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
+#   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
+#   - DB_CONN_MAX_LIFETIME=30m    # max age of a connection (default 30m, 0 = unlimited)
+#   - DB_CONN_MAX_IDLE_TIME=5m    # max idle time of a connection (default 5m, 0 = unlimited)
+# See docs/architecture/POSTGRES_STANDARDS.md s.4.
 services:
   rabbitmq:
     # Custom image: bakes in scripts/rabbitmq/definitions.json (exchanges, queues,

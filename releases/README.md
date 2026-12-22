@@ -134,7 +134,7 @@ qualification, shopping-cart, pocv) sets the `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_C
 (defaults `10`, `5`, `30m`, `5m`). The limits are per pod: Postgres sees `replicaCount x
 maxOpenConns` connections from each service, so keep the total below `max_connections`. Keep
 `maxOpenConns` at 2 or more: the outbox relay holds one connection for its publish transaction
-(a lower value is ignored in favour of the default).
+(a lower value is ignored in favour of the default). `maxIdleConns` above `maxOpenConns` is lowered to `maxOpenConns`.
 
 ## Customising Values
 
