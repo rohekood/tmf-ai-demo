@@ -3,6 +3,7 @@
 //   yarn smoke                 starts `vite` on a free port, runs the scenarios, stops it
 //   SMOKE_BASE_URL=http://localhost:5173 yarn smoke     use an already running server
 //   SMOKE_CHROMIUM_PATH=/path/to/headless_shell yarn smoke
+//   SMOKE_ONLY='category-picker|drawer' yarn smoke     run only the scenarios whose name matches (a quick loop)
 //
 // How it works (UI-only; it does NOT produce a token the real BFF accepts):
 //   - /config.js is answered with a stub runtime config, so Auth0 counts as configured;
@@ -140,56 +141,89 @@ async function checkFormFields(page, problems) {
 
 // Keyboard focus is visible on every control of a form (UI-010, WCAG 2.4.7 / 1.4.11): Tab through the page and
 // check each input / select / textarea in <main> shows a solid >= 2px outline in the focus-ring token colour, and
-// that the ring is not clipped: no ancestor with overflow other than visible may cut the outline box. Prints the
-// measurements so a before/after comparison against main is possible, then screenshots the first text-like
-// control while it has focus.
+// that the ring is not clipped: no ancestor with overflow other than visible may cut the outline box (a fixed
+// element is checked against the viewport instead). Prints the measurements so a before/after comparison against
+// main is possible, then screenshots the first text-like control while it has focus.
 // Options: `selector` (default: the form controls of <main>), `anyColour` (buttons and links keep their own ring
-// colour; only its presence is asserted), `before` (runs after each focus move, e.g. to open a picker).
+// colour; only its presence is asserted).
+// Runtime: the walk stops as soon as Tab wraps back to an element it has already visited (instead of a fixed 80
+// presses), and the 0.15s border-color / box-shadow transition is awaited as a condition (every running
+// animation finished, in the same round trip as the measurement), not as a fixed 250 ms sleep.
 const FORM_CONTROLS = 'main input, main select, main textarea';
+
+// Runs in the page: waits for running transitions, then measures `document.activeElement` if it matches `sel`.
+// Returns null when it does not (or is disabled), `{ repeat: true }` when it was already visited in this walk.
+async function measureActiveInPage({ sel, track }) {
+    const doc = globalThis.document;
+    const el = doc.activeElement;
+    if (track) {
+        globalThis.__smokeVisited ??= new WeakSet();
+        // A date input holds several Tab stops (month, day, year): the same element again right away is not a wrap.
+        if (el && el !== doc.body && el !== globalThis.__smokeLast) {
+            if (globalThis.__smokeVisited.has(el)) return { repeat: true };
+            globalThis.__smokeVisited.add(el);
+        }
+        globalThis.__smokeLast = el;
+    }
+    if (!el || !el.matches(sel) || el.disabled) return null;
+    // Infinite animations (spinners, pulsing status dots) never finish: only the finite ones are awaited.
+    await Promise.all(doc.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {})));
+    const cs = globalThis.getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    // The outline box: the border box grown by offset + width on every side.
+    const grow = Number.parseFloat(cs.outlineOffset) + Number.parseFloat(cs.outlineWidth);
+    const ring = { left: r.left - grow, top: r.top - grow, right: r.right + grow, bottom: r.bottom + grow };
+    const clippedBy = [];
+    const outside = (box, edges) => box.left < edges.left - 0.5 || box.top < edges.top - 0.5 || box.right > edges.right + 0.5 || box.bottom > edges.bottom + 0.5;
+    // A fixed element escapes its ancestors' overflow but is cut by the viewport; everything else is clipped by its
+    // ancestors (the page itself scrolls, so the viewport edge does not clip it).
+    if (cs.position === 'fixed' && outside(ring, { left: 0, top: 0, right: globalThis.innerWidth, bottom: globalThis.innerHeight })) clippedBy.push('the viewport');
+    for (let a = cs.position === 'fixed' ? null : el.parentElement; a && a !== doc.body && a !== doc.documentElement; a = a.parentElement) {
+        const ac = globalThis.getComputedStyle(a);
+        if (ac.overflowX === 'visible' && ac.overflowY === 'visible') continue;
+        const ar = a.getBoundingClientRect();
+        const inner = { left: ar.left + a.clientLeft, top: ar.top + a.clientTop };
+        inner.right = inner.left + a.clientWidth;
+        inner.bottom = inner.top + a.clientHeight;
+        // The scrollable axis can be scrolled to; only a hidden / clip axis or a box edge cuts it for good.
+        if (outside(ring, inner)) clippedBy.push(`${a.tagName.toLowerCase()}.${a.className}`.slice(0, 60));
+    }
+    return {
+        key: el.id || el.name || el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 30) || `${el.tagName}#${[...el.form?.elements ?? []].indexOf(el)}`,
+        type: el.type ?? el.tagName.toLowerCase(), focusVisible: el.matches(':focus-visible'),
+        outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} +${cs.outlineOffset}`,
+        outlineStyle: cs.outlineStyle, outlineWidth: Number.parseFloat(cs.outlineWidth), outlineColor: cs.outlineColor,
+        border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`, shadow: cs.boxShadow,
+        height: Math.round(r.height * 100) / 100, width: Math.round(r.width * 100) / 100, clippedBy,
+    };
+}
+
+// The computed colour of the focus-ring token.
+const ringColour = (page) => page.evaluate(() => {
+    const probe = globalThis.document.createElement('i');
+    probe.style.color = 'var(--primary-text)';
+    globalThis.document.body.append(probe);
+    const c = globalThis.getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+});
+
+// Asserts one measurement: :focus-visible, a solid >= 2px ring in the token colour, not clipped.
+function assertFocusRing(m, ring, anyColour, problems) {
+    if (!m.focusVisible) problems.push(`${m.key} (${m.type}) is focused by keyboard but not :focus-visible`);
+    if (m.outlineStyle !== 'solid' || m.outlineWidth < 2 || (!anyColour && m.outlineColor !== ring)) problems.push(`${m.key} (${m.type}) has no 2px ${anyColour ? '' : `${ring} `}focus ring: ${m.outline}`);
+    if (m.clippedBy.length) problems.push(`${m.key} (${m.type}) focus ring is clipped by ${m.clippedBy.join(', ')}`);
+}
+
 async function checkInputFocus(page, problems, shot, name, { selector = FORM_CONTROLS, anyColour = false } = {}) {
-    const ring = await page.evaluate(() => {
-        const probe = globalThis.document.createElement('i');
-        probe.style.color = 'var(--primary-text)';
-        globalThis.document.body.append(probe);
-        const c = globalThis.getComputedStyle(probe).color;
-        probe.remove();
-        return c;
-    });
+    const ring = await ringColour(page);
+    await page.evaluate(() => { globalThis.__smokeVisited = new WeakSet(); globalThis.__smokeLast = null; });
     const seen = new Map();
     let shotTaken = false;
     for (let i = 0; i < 80; i++) {
         await page.keyboard.press('Tab');
-        if (await page.evaluate((sel) => globalThis.document.activeElement?.matches(sel), selector)) await page.waitForTimeout(250); // border-color / box-shadow transition (0.15s)
-        const m = await page.evaluate((sel) => {
-            const el = globalThis.document.activeElement;
-            if (!el || !el.matches(sel) || el.disabled) return null;
-            const cs = globalThis.getComputedStyle(el);
-            const r = el.getBoundingClientRect();
-            // The outline box: the border box grown by offset + width on every side.
-            const grow = Number.parseFloat(cs.outlineOffset) + Number.parseFloat(cs.outlineWidth);
-            const ring = { left: r.left - grow, top: r.top - grow, right: r.right + grow, bottom: r.bottom + grow };
-            const clippedBy = [];
-            for (let a = el.parentElement; a && a !== globalThis.document.body && a !== globalThis.document.documentElement; a = a.parentElement) {
-                const ac = globalThis.getComputedStyle(a);
-                if (ac.overflowX === 'visible' && ac.overflowY === 'visible') continue;
-                const ar = a.getBoundingClientRect();
-                const inner = { left: ar.left + a.clientLeft, top: ar.top + a.clientTop };
-                inner.right = inner.left + a.clientWidth;
-                inner.bottom = inner.top + a.clientHeight;
-                // The scrollable axis can be scrolled to; only a hidden / clip axis or a box edge cuts it for good.
-                if (ring.left < inner.left - 0.5 || ring.right > inner.right + 0.5 || ring.top < inner.top - 0.5 || ring.bottom > inner.bottom + 0.5) {
-                    clippedBy.push(`${a.tagName.toLowerCase()}.${a.className}`.slice(0, 60));
-                }
-            }
-            return {
-                key: el.id || el.name || el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 30) || `${el.tagName}#${[...el.form?.elements ?? []].indexOf(el)}`,
-                type: el.type ?? el.tagName.toLowerCase(), focusVisible: el.matches(':focus-visible'),
-                outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} +${cs.outlineOffset}`,
-                outlineStyle: cs.outlineStyle, outlineWidth: Number.parseFloat(cs.outlineWidth), outlineColor: cs.outlineColor,
-                border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`, shadow: cs.boxShadow,
-                height: Math.round(r.height * 100) / 100, width: Math.round(r.width * 100) / 100, clippedBy,
-            };
-        }, selector);
+        const m = await page.evaluate(measureActiveInPage, { sel: selector, track: true });
+        if (m?.repeat) break; // Tab wrapped back to a control already visited: the whole tab order has been walked
         if (m && !seen.has(m.key)) {
             seen.set(m.key, m);
             if (!shotTaken && !['radio', 'checkbox'].includes(m.type)) { shotTaken = true; await shot(`${name}-focused`); }
@@ -198,9 +232,7 @@ async function checkInputFocus(page, problems, shot, name, { selector = FORM_CON
     if (!seen.size) problems.push('no form control received keyboard focus');
     for (const m of seen.values()) {
         console.log(`       focus ${name} ${m.type} ${m.key}: outline ${m.outline}; border ${m.border}; shadow ${m.shadow}; ${m.width}x${m.height}`);
-        if (!m.focusVisible) problems.push(`${m.key} (${m.type}) is focused by keyboard but not :focus-visible`);
-        if (m.outlineStyle !== 'solid' || m.outlineWidth < 2 || (!anyColour && m.outlineColor !== ring)) problems.push(`${m.key} (${m.type}) has no 2px ${anyColour ? '' : `${ring} `}focus ring: ${m.outline}`);
-        if (m.clippedBy.length) problems.push(`${m.key} (${m.type}) focus ring is clipped by ${m.clippedBy.join(', ')}`);
+        assertFocusRing(m, ring, anyColour, problems);
     }
     return seen;
 }
@@ -418,8 +450,12 @@ const scenarios = [
             await page.getByRole('button', { name: /Link Category/ }).click();
             const search = page.getByPlaceholder('Search categories...');
             await search.waitFor();
+            const vp = page.viewportSize();
+            // The search box must fit the viewport (at 390px it once sat at x=83 and 464px wide, off the right edge).
+            const box = await search.boundingBox();
+            if (!box || box.x < 0 || box.x + box.width > vp.width + 0.5) problems.push(`category picker search (${JSON.stringify(box)}) does not fit the ${vp.width}px viewport`);
             await page.keyboard.press('Shift+Tab'); // from the autofocused search box back to the start of the tab order
-            const seen = await checkInputFocus(page, problems, shot, 'category-picker');
+            const seen = await checkInputFocus(page, problems, shot, vp.width <= 640 ? 'category-picker-narrow' : 'category-picker');
             if (![...seen.values()].some((m) => m.key === 'Search categories...' || m.type === 'text')) problems.push('category picker search did not receive keyboard focus');
         },
     },
@@ -731,12 +767,33 @@ const scenarios = [
             if (!(await page.getByRole('button', { name: 'Add Profile' }).count())) problems.push('Remove Profile did not toggle back');
         },
     },
+    {
+        // Debug drawer (DebugConsolePage.css, <= 1024px): opening a message with the keyboard moves focus into the
+        // drawer, which draws its own :focus-visible ring inside its edge (an outer ring would be cut off at the
+        // viewport). Asserted at 1000 and 390px, with a screenshot of each.
+        name: 'debug-console-drawer-focus', path: '/debug', expect: 'tmf.party.smoke_debug_event', viewport: { width: 1000, height: 800 },
+        async check(page, problems, requests, shot) {
+            const width = page.viewportSize().width;
+            await page.getByRole('option', { name: /smoke_debug_event/ }).focus();
+            await page.keyboard.press('Enter');
+            const drawer = page.getByRole('region', { name: 'Message details' });
+            await drawer.getByRole('button', { name: 'Copy Payload' }).waitFor({ timeout: 5_000 });
+            const m = await page.evaluate(measureActiveInPage, { sel: '.console-details', track: false });
+            if (!m) { problems.push('focus did not move into the drawer when a message was opened with Enter'); return; }
+            console.log(`       focus debug-drawer-${width} ${m.key}: outline ${m.outline}; ${m.width}x${m.height}`);
+            assertFocusRing(m, await ringColour(page), false, problems);
+            if (!m.outline.endsWith('+-2px')) problems.push(`drawer ring is not drawn inside its edge: ${m.outline}`);
+            await shot(`debug-console-drawer-focused-${width}`);
+            await page.keyboard.press('Escape');
+            if (await drawer.getByRole('button', { name: 'Copy Payload' }).isVisible()) problems.push('Escape did not close the drawer');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'debug-console-filters', { selector: 'input, select' }) },
 ];
 
 // The button scenarios also run on a phone-width viewport.
-for (const name of ['category-list', 'debug-console-detail', 'customer-edit']) {
+for (const name of ['category-list', 'debug-console-detail', 'customer-edit', 'category-picker', 'debug-console-drawer-focus']) {
     const base = scenarios.find((s) => s.name === name);
     scenarios.push({ ...base, name: `${name}-narrow`, viewport: { width: 390, height: 800 } });
 }
@@ -868,7 +925,9 @@ async function main() {
     const failures = [];
     try {
         browser = await chromium.launch({ executablePath });
+        const only = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
         for (const s of scenarios) {
+            if (only && !only.test(s.name)) continue;
             const problems = [];
             const requests = []; // /api paths requested, in order
             const context = await newContext(browser, baseURL, problems, requests, s);
@@ -879,7 +938,7 @@ async function main() {
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
-                if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
+                if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile|category-picker)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
                 if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));
