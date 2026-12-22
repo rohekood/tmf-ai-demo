@@ -34,6 +34,12 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
       failed+=("$name (tests)")
       continue
     fi
+    # A module with no non-test statements (tests/e2e) writes a profile with only the mode line;
+    # there is nothing to cover, so it passes (go tool cover would report a misleading 0.0%).
+    if [ "$(grep -vc '^mode:' "$profile")" -eq 0 ]; then
+      echo "[ok]   $name: no statements"
+      continue
+    fi
     total="$(cd "$dir" && go tool cover -func="$profile" | awk '/^total:/ {sub("%","",$NF); print $NF}')"
     total="${total:-0}"
     if awk -v t="$total" -v min="$THRESHOLD" 'BEGIN { exit !(t + 0 >= min) }'; then

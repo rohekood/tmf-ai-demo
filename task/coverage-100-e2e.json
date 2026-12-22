@@ -1,7 +1,7 @@
 {
   "title": "Raise tests/e2e test coverage to 100%",
   "description": "New requirement (user, 2026-12-20): 100% coverage of all code. tests/e2e measured 0.0% (needs RabbitMQ container) on 2026-12-20 without a container runtime, so integration tests did not run; re-measure with DOCKER_HOST set (`scripts/coverage-gate.sh go`). Reach 100% statement coverage with meaningful tests (behaviour, error paths), not assertion-free calls. Unreachable or generated code is removed or restructured, not excluded, unless the decision is recorded and justified. If no container runtime is available, raise a question rather than skipping integration tests.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "skill": "go-test-coverage-validation",
@@ -11,19 +11,34 @@
   "checklist": [
     {
       "step": "Re-measure with a container runtime available",
-      "done": false
+      "done": true
     },
     {
       "step": "Add tests until go tool cover reports 100.0% total",
-      "done": false
+      "done": true
     },
     {
       "step": "No coverage exclusions without a recorded decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint/vet still clean",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:56:34Z",
+      "recorded_by": "task-worker",
+      "decision": "tests/e2e needs no new tests: it has no non-test statements. Instead scripts/coverage-gate.sh treats a module whose profile has only the 'mode:' line as '[ok] no statements'.",
+      "rationale": "Measured with the container runtime (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal): TestE2ESuite passes (7 subtests, 40s), go test reports 'coverage: [no statements]', but go tool cover -func prints 'total: 0.0%', which the gate would fail. Rejected: adding production helper code only to cover it (contrived dead code, against gap-031); a per-module exclusion list (hides real gaps). The empty-profile check is narrow: any module with statements is still held to 100%. Full 'scripts/coverage-gate.sh go' now passes: all 8 modules 100.0%, tests/e2e no statements."
+    },
+    {
+      "timestamp": "2026-12-22T02:56:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the committed tests/e2e/test_output.log and dropped the '!test_*.log' un-ignore from .gitignore, so *.log ignores it.",
+      "rationale": "Stale 2026-02-07 run log (docker desktop host, failing tests that now pass), documented as stale in CURRENT_STATE.md and gap-031. No tracked file matches test_*.log, so the exception had no other use. Rejected: keeping the exception (invites recommitting run output)."
     }
   ]
 }
