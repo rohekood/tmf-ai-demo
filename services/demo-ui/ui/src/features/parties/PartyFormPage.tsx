@@ -24,13 +24,25 @@ interface FormState {
     isLegalEntity: boolean;
     organizationType: string;
     // Sub-resources
-    contactMediums: Partial<ContactMedium>[];
-    identifications: Partial<Identification>[];
-    taxExemptions: Partial<TaxExemption>[];
-    externalReferences: Partial<ExternalReference>[];
-    attachments: Partial<Attachment>[];
-    relatedParties: Partial<RelatedParty>[];
+    // Each row is what the API accepts for it: a new row has every required field (an add*
+    // helper that leaves one out does not compile), a stored row (it has an id) is resent as
+    // received. Attachments are NewAttachment (a url to add) or Attachment (already stored).
+    contactMediums: Omit<ContactMedium, 'id'>[];
+    identifications: Omit<Identification, 'id'>[];
+    taxExemptions: Omit<TaxExemption, 'id' | 'partyId'>[];
+    externalReferences: Omit<ExternalReference, 'id' | 'partyId'>[];
+    attachments: FormAttachment[];
+    relatedParties: Omit<RelatedParty, 'id'>[];
 }
+
+type FormAttachment = NewAttachment | Attachment;
+
+// A stored attachment has the id the server gave it; its reference can no longer change.
+function isStoredAttachment(att: FormAttachment): att is Attachment {
+    return 'id' in att;
+}
+
+const ATTACHMENT_URL_REQUIRED = 'Enter a URL for this attachment.';
 
 const initialState: FormState = {
     type: 'Individual',
@@ -73,18 +85,18 @@ function formFromParty(party: PartyUnion): FormState {
 }
 
 // Sub-resources are only sent when the user added some.
-function nonEmpty<T>(items: unknown[]): T[] | undefined {
-    return items.length > 0 ? (items as T[]) : undefined;
+function nonEmpty<T>(items: T[]): T[] | undefined {
+    return items.length > 0 ? items : undefined;
 }
 
 function payloadFromForm(form: FormState) {
     const subResources = {
-        contactMediums: nonEmpty<Omit<ContactMedium, 'id'>>(form.contactMediums),
-        identifications: nonEmpty<Omit<Identification, 'id'>>(form.identifications),
-        taxExemptions: nonEmpty<Omit<TaxExemption, 'id'>>(form.taxExemptions),
-        externalReferences: nonEmpty<Omit<ExternalReference, 'id' | 'partyId'>>(form.externalReferences),
-        attachments: nonEmpty<NewAttachment>(form.attachments),
-        relatedParties: nonEmpty<Omit<RelatedParty, 'id'>>(form.relatedParties),
+        contactMediums: nonEmpty(form.contactMediums),
+        identifications: nonEmpty(form.identifications),
+        taxExemptions: nonEmpty(form.taxExemptions),
+        externalReferences: nonEmpty(form.externalReferences),
+        attachments: nonEmpty(form.attachments),
+        relatedParties: nonEmpty(form.relatedParties),
     };
     if (form.type === 'Individual') {
         return {
@@ -110,6 +122,8 @@ export default function PartyFormPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const [formError, setFormError] = useState<string | null>(null);
+    // Indexes of new attachments submitted without a url.
+    const [missingUrls, setMissingUrls] = useState<number[]>([]);
     const isEdit = Boolean(id);
 
     const { data: existingParty, isLoading: loadingParty } = useParty(id);
@@ -128,6 +142,13 @@ export default function PartyFormPage() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setFormError(null);
+
+        const missing = form.attachments.flatMap((att, i) => (!isStoredAttachment(att) && !att.url.trim() ? [i] : []));
+        setMissingUrls(missing);
+        if (missing.length > 0) {
+            document.getElementById(`attachment-url-${missing[0]}`)?.focus();
+            return;
+        }
 
         try {
             const payload = payloadFromForm(form);
@@ -214,6 +235,7 @@ export default function PartyFormPage() {
             ...prev,
             attachments: prev.attachments.filter((_, i) => i !== index),
         }));
+        setMissingUrls([]);
     };
 
     const addRelatedParty = () => {
@@ -672,7 +694,10 @@ export default function PartyFormPage() {
                         <p className="empty-text">No attachments added</p>
                     ) : (
                         <div className="repeatable-list">
-                            {form.attachments.map((att, index) => (
+                            {form.attachments.map((att, index) => {
+                                const stored = isStoredAttachment(att);
+                                const urlMissing = missingUrls.includes(index);
+                                return (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
                                         <div className="form-group">
@@ -690,18 +715,30 @@ export default function PartyFormPage() {
                                             />
                                         </div>
                                         <div className="form-group">
-                                            <label htmlFor={`attachment-url-${index}`}>URL</label>
+                                            <label htmlFor={`attachment-url-${index}`}>{stored ? 'URL' : 'URL *'}</label>
                                             <input
                                                 id={`attachment-url-${index}`}
                                                 type="text"
-                                                value={att.url || ''}
+                                                // A stored attachment's reference is fixed: the server rejects a url
+                                                // for it, so it shows the stored reference and cannot be edited.
+                                                value={stored ? att.refId : att.url}
+                                                readOnly={stored}
+                                                aria-required={!stored}
+                                                aria-invalid={urlMissing}
+                                                aria-describedby={urlMissing ? `attachment-url-error-${index}` : undefined}
                                                 onChange={(e) => {
                                                     const newAtts = [...form.attachments];
-                                                    newAtts[index] = { ...newAtts[index], url: e.target.value };
+                                                    newAtts[index] = { ...att, url: e.target.value };
                                                     setForm((prev) => ({ ...prev, attachments: newAtts }));
+                                                    setMissingUrls((prev) => prev.filter((i) => i !== index));
                                                 }}
                                                 placeholder="https://..."
                                             />
+                                            {urlMissing && (
+                                                <span id={`attachment-url-error-${index}`} className="field-error" role="alert">
+                                                    {ATTACHMENT_URL_REQUIRED}
+                                                </span>
+                                            )}
                                         </div>
                                         <div className="form-group">
                                             <label htmlFor={`attachment-type-${index}`}>Attachment Type</label>
@@ -743,7 +780,8 @@ export default function PartyFormPage() {
                                         </div>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </div>

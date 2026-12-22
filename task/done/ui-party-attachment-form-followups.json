@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups: demo-ui party attachment form",
+  "description": "Non-blocking findings reported by the round-1 review of PR #449 (https://github.com/rohekood/tmf-ai-demo/pull/449, task ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups's parent chain) that were lost from the board; re-verified on main by the PR #451 reviewer.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "(a) PartyFormPage.tsx: a new attachment added with an empty url (addAttachment seeds url: '', the URL input has no required/validation) is submitted and the server stores it as refType Internal with an empty refId (handlers.go ~1244-1249). Validate in the form (or reject server-side) that a new attachment has a url; add a test.",
+      "done": true
+    },
+    {
+      "step": "(b) PartyFormPage.tsx: form state is Partial<Attachment>[] and nonEmpty<T>(items: unknown[]) casts items as T[], so the compiler does not enforce the Attachment/NewAttachment split. Type the state/helper so a missing required field is a compile error (no cast through unknown[]).",
+      "done": true
+    },
+    {
+      "step": "(c) party-management handlers.go (~1243-1250) and party_repository.go (~505-515): a url typed onto an already-stored attachment is validated (validateAttachments) but ignored, because refType is already set. Either apply it (change refType/refId) or reject it with a clear error; add a test and update the docs.",
+      "done": true
+    },
+    {
+      "step": "Reword ErrAttachmentSourceRequired in services/party-management/internal/domain/errors.go to 'a new attachment requires a url, content or refId'; update the quote in docs/interfaces/ATTACHMENTS.md:31; remove the matching step from task/ui-party-attachment-form-followups-followups.json; re-run party-management and BFF tests at 100%.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T07:15:33Z",
+      "recorded_by": "task-worker",
+      "decision": "(a) Validate in the form AND reject server-side: a new attachment (id empty or not stored) with no url, no content and no refId is rejected with new domain.ErrAttachmentSourceRequired, classified INVALID_INPUT (BFF maps to 422).",
+      "rationale": "The form check gives an accessible inline error (aria-required, aria-invalid, aria-describedby, role=alert, focus) but other clients could still create an Internal attachment with an empty refId that points at nothing. A refId counts as a source so explicit S3/Internal references (and echoed legacy ones) keep working; the stored-attachment echo rule is untouched because echoes are skipped before the check. Rejected: form-only (leaves the server hole); requiring url or content strictly (would break refType/refId clients)."
+    },
+    {
+      "timestamp": "2026-12-22T07:15:33Z",
+      "recorded_by": "task-worker",
+      "decision": "(c) Reject a url on an attachment whose id is already stored (domain.ErrAttachmentURLOnStored, INVALID_INPUT) instead of applying it; the UI makes the URL input read-only for stored attachments and shows the stored refId.",
+      "rationale": "Consistent with the echo rule in ATTACHMENTS.md (a stored attachment is resent without url and its reference is fixed), and applying would let an edit silently rewrite refType/refId and orphan stored content. Checked after url/ref validity so an invalid url is still reported as such. Rejected: applying the url (changes the stored reference implicitly, ownership/content semantics unclear)."
+    },
+    {
+      "timestamp": "2026-12-22T07:15:33Z",
+      "recorded_by": "task-worker",
+      "decision": "(b) Form sub-resource state is typed as the API row types (Omit<X,'id'> per section, FormAttachment = NewAttachment | Attachment); nonEmpty<T>(items: T[]) has no cast; NewAttachment.url is now a required string (it inherited optional from Attachment).",
+      "rationale": "Pick<Attachment,'url'> kept url optional so the compiler could not flag a missing url; verified a missing url in addAttachment is now a compile error and added a @ts-expect-error type test. Rejected: only retyping attachments (nonEmpty would still need the unknown cast)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-party-attachment-form-followups",
+    "pr_number": 452,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/452",
+    "pushed_at": "2026-12-22T07:15:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T07:41:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/452",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at 362270fb. Diff since 81f7f248 is only errors.go:25, ATTACHMENTS.md:31 and task JSON. No remaining copy of the old 'url or content' wording (ATTACHMENTS.md:49 concerns stored attachments, a different context). New message 'a new attachment requires a url, content or refId' matches validateAttachments (url == '' && no content && refId == ''). Gates: party-management and BFF go test -race 100%, gofmt, check-modules-standalone, ui coverage-gate 100%, build, yarn smoke, TestE2ESuite all pass; go.work.sum clean, no root yarn.lock. Earlier rounds' evidence stands. 2 non-blocking follow-ups remain in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T07:49:28Z",
+    "verdict": "merge",
+    "notes": "Read diff 81f7f248..c33af715 (errors.go message, ATTACHMENTS.md quote, task JSON only). Trial merge with origin/main in throwaway worktree: party-management and BFF go test -race -p 2 -cover 100%, gofmt clean, check-modules-standalone ok, TestE2ESuite ok, ui yarn install --immutable, tsc -b, coverage-gate 100%, build, yarn smoke pass; no root yarn.lock; no go.work.sum or humanMergePaths in diff vs merge-base; board validator clean."
+  }
+}

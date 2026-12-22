@@ -171,3 +171,11 @@ func TestClassifyError_InvalidAttachmentRef(t *testing.T) {
 	assert.Equal(t, CodeInvalidInput, code)
 	assert.Equal(t, domain.ErrInvalidAttachmentRef.Error(), msg)
 }
+
+func TestClassifyError_AttachmentSourceRules(t *testing.T) {
+	for _, sentinel := range []error{domain.ErrAttachmentSourceRequired, domain.ErrAttachmentURLOnStored} {
+		code, msg := classifyError(fmt.Errorf("x: %w", sentinel))
+		assert.Equal(t, CodeInvalidInput, code)
+		assert.Equal(t, sentinel.Error(), msg)
+	}
+}

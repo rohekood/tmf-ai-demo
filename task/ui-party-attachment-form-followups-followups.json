@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-party-attachment-form-followups review",
+  "description": "Non-blocking findings from the review of PR #452 (https://github.com/rohekood/tmf-ai-demo/pull/452), parent task ui-party-attachment-form-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
+  "depends_on": [
+    "ui-party-attachment-form-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PartyFormPage.tsx: a stored attachment's read-only URL input looks identical to an editable one (no read-only styling, no hint). Add a read-only style (e.g. input[readonly]) and/or a short hint so users see why it cannot be edited; add a test.",
+      "done": false
+    },
+    {
+      "step": "party-management transport/rabbitmq: add an integration test (real Postgres, like integration_references_attachments_test.go) that creates a party with a url attachment, resends the stored row unchanged and renamed (must succeed, no url), then sends a url on the stored id (ErrAttachmentURLOnStored) and a new source-less attachment (ErrAttachmentSourceRequired). Today only mock-repo tests cover this round trip.",
+      "done": false
+    }
+  ]
+}

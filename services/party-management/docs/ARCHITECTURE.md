@@ -170,5 +170,8 @@ Attachments on `cmd.party.create` and `cmd.party.update` only are validated by
 be empty or an absolute http(s) URL; `refType` must be empty, `Internal` or `S3`; `refId` is at
 most 2048 characters (column `party_attachments.ref_id`, migration 000014), without whitespace or
 control characters, and a schemed value must be a safe http(s) URL or an `s3://` reference. On
-update, attachments identical to the stored ones are not re-validated. Details and rejected inputs:
+update, attachments identical to the stored ones are not re-validated. `validateAttachments`
+(`internal/transport/rabbitmq/handlers.go`) also rejects, as `INVALID_INPUT`, a new attachment with
+no url, no content and no refId (`ErrAttachmentSourceRequired`) and a url on an attachment whose
+`id` is already stored (`ErrAttachmentURLOnStored`). Details and rejected inputs:
 [RELEASE_NOTES.md](RELEASE_NOTES.md) and [docs/interfaces/ATTACHMENTS.md](../../../docs/interfaces/ATTACHMENTS.md).
