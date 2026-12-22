@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
@@ -58,6 +58,35 @@ describe('CheckoutPage', () => {
         const paypalRadio = screen.getByRole('radio', { name: /PayPal/i });
         await user.click(paypalRadio);
         expect(paypalRadio).toBeChecked();
+    });
+
+    it('groups the payment radios in a labelled fieldset and states the payment is a demo', async () => {
+        const user = userEvent.setup();
+        vi.mocked(api.useCheckout).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { items: [] },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+
+        render(
+            <MemoryRouter>
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
+            </MemoryRouter>
+        );
+
+        const group = screen.getByRole('group', { name: 'Payment method' });
+        const radios = within(group).getAllByRole('radio');
+        expect(radios.map((r) => r.getAttribute('value'))).toEqual(['credit_card', 'paypal']);
+        expect(within(group).getByRole('radio', { name: 'Credit Card' })).toBeChecked();
+        await user.click(within(group).getByRole('radio', { name: 'PayPal' }));
+        expect(within(group).getByRole('radio', { name: 'PayPal' })).toBeChecked();
+
+        expect(screen.getByRole('note')).toHaveTextContent(/Demo payment: no card or PayPal details are collected and nothing is charged/);
+        expect(screen.getByRole('heading', { level: 2, name: 'Payment' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Order Summary' })).toBeInTheDocument();
     });
 
     it('submits order and navigates to status page', async () => {

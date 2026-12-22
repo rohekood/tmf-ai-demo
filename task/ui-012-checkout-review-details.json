@@ -1,7 +1,7 @@
 {
   "title": "Checkout: group payment options, show what is being ordered and where",
   "description": "Checkout offers two radios in no fieldset/legend (CheckoutPage.tsx:56-75), a fixed token `tok_visa_demo` (:32) and no review of the qualified address, service or terms (UX_ANALYSIS H2, L3). Payment entry is probably intentionally stubbed in the demo; the task must not invent a payment form but must make the stub explicit and add the review data that is available. The native alert() calls are replaced by ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-012). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "skill": "ui-architecture-review",
@@ -12,27 +12,27 @@
   "checklist": [
     {
       "step": "Payment method radios wrapped in fieldset/legend; test with getByRole('group', {name})",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and record what the review block shows (qualified address and service from the cart/qualification session if available) and whether a `demo payment` notice is shown",
-      "done": false
+      "done": true
     },
     {
-      "step": "Order summary rows use the shared price formatter once ui-017 lands (otherwise leave the current format)",
-      "done": false
+      "step": "Order summary rows use the shared price formatter once ui-017 lands (otherwise leave the current format) (ui-017 is still open: format left as is)",
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -41,6 +41,31 @@
       "recorded_by": "task-worker",
       "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
       "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Review block = the existing Order Summary (cart lines with name, quantity, price, and total), shown in a DetailSection. No delivery address, service or terms are added.",
+      "rationale": "The cart response (GET /api/cart/{id}) carries only items, totalPrice and currency; the qualification session id and address are not persisted by the frontend after the qualify page, and the BFF offers GET /api/qualification/session/{id} but nothing links a cart to a session. Persisting the session id in QualifyPage plus a new fetch would widen scope beyond this task (rejected); address/terms review is a follow-up that needs the cart to expose its qualification session. Terms do not exist in any API."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment stays a stub, made explicit by a visible note (role=note, field-hint style): 'Demo payment: no card or PayPal details are collected and nothing is charged. A fixed test token is sent whichever method you pick.' Radios are in a fieldset with legend 'Payment method'. Payload (method + tok_visa_demo) unchanged.",
+      "rationale": "Task forbids inventing a payment form. FormField was not used: it labels a single control via htmlFor, which does not fit a radio group; Button and DetailSection are used. The native alert() calls were already replaced earlier (toasts)."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "ui-017 (shared price formatter) is not closed (task/ui-017-copy-and-number-formatting.json is open), so price format stays '{price} {currency}'.",
+      "rationale": "Nothing to reuse yet; the only formatter is a private formatMoney in OfferingDetailPage. Rejected adding a new formatter here: it would collide with ui-017."
+    },
+    {
+      "timestamp": "2026-12-22T16:20:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Visible changes vs main (CSS-derived, confirmed in 1280px and 390px screenshots; smoke asserts page width <= viewport): (1) card headings are now DetailSection titles: 16px (1rem) instead of .section-title 20px (1.25rem), 1rem bottom margin unchanged; payment heading text 'Payment Method' -> 'Payment'; (2) new visible legend 'Payment method' (14px, weight 600, --text-muted) with 12px gap above radios, radios gap 12px (was stack-sm gap); fieldset border/padding reset to 0; (3) new 13px --text-muted demo-payment note under the radios (about 2 lines at 1280, 3 at 390); (4) cards are <section aria-labelledby> instead of div. Summary rows, total, button and grid unchanged. Only colour tokens used.",
+      "rationale": "Recorded for the reviewer. Smoke gained checkout and checkout-narrow scenarios (mocked cart) asserting the group, the note, the summary text and the heading outline."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
