@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus review",
   "description": "Non-blocking findings from the review of PR #495 (https://github.com/rohekood/tmf-ai-demo/pull/495) for task ui-010-form-control-styles-tel-focus.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:21:40Z",
@@ -35,5 +34,12 @@
     "pr_number": 499,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/499",
     "pushed_at": "2026-12-22T20:21:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T20:36:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/499",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 4f3cf3a2, merge state CLEAN (2 commits behind main, no conflict). lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1400), coverage-gate ui 100%, smoke (50 ok) all pass; CodeQL green, 0 open code-scanning alerts for refs/pull/499/merge. Picker inset ring seen in category-picker-focused.png: visible, not hidden by the input background. Composite contrast recomputed: #818cf8 over #243049 dimmed 0.3 black (#192133) = 5.39:1. Mutation: re-adding `.search-input:focus{outline:none}` fails the scan test. .layout-content:focus exemption justified: <main tabIndex=-1> is focused programmatically on route change (Layout.tsx:86). Non-blocking findings tracked in ui-010-form-control-styles-tel-focus-followups-followups."
   }
 }
