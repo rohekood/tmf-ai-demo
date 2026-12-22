@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T07:56:31Z",
@@ -31,5 +31,11 @@
       "decision": "Integration test reuses setupTestSuite (shared testcontainers Postgres) with a uuid-suffixed party id instead of creating a new database.",
       "rationale": "A per-test database would need a second container or migrations run per test for no extra isolation; the uuid id makes -count>1 safe (verified with -count=3). Rejected fixed ids, which collide across runs."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-party-attachment-form-followups-followups",
+    "pr_number": 454,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/454",
+    "pushed_at": "2026-12-22T07:56:42Z"
+  }
 }
