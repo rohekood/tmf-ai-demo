@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #405 (https://github.com/rohekood/tmf-ai-demo/pull/405), task gap-018-domain-purity-party-management-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -10,11 +10,32 @@
   "checklist": [
     {
       "step": "Other child tables written by updateSubResources (party_contact_mediums, identifications, related parties, characteristics, external references, tax exemptions) have client-chosen primary-key ids and insert them in caller order through replaceRows, so two parties sending the same ids in opposite order can still deadlock (40P01 -> 500) exactly as attachments did. Sort rows by id in replaceRows (reuse sortedBy) and add an opposite-order concurrency test",
-      "done": false
+      "done": true
     },
     {
       "step": "The detection query in RELEASE_NOTES.md compares c.id::text = ref_id, so an upper-case UUID in ref_id would be reported as missing; consider lower(ref_id) in the query (and the tested constant) or note it",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:06:48Z",
+      "recorded_by": "task-worker",
+      "decision": "replaceRows sorts the mapped rows by id on a copy (sortedBy) before the insert; updateSubResources now writes attachments first and the six child tables afterwards (replaceChildRows), and the global lock order (attachment_contents, party_attachments, contact mediums, identifications, related parties, characteristics, external references, tax exemptions; ascending id inside each) is documented on replaceChildRows.",
+      "rationale": "Matches the order the task asked for and #405. Rejected: sorting the domain slices in place (changes the order callers and responses see), and ON CONFLICT DO NOTHING (would silently drop rows)."
+    },
+    {
+      "timestamp": "2026-12-22T00:06:48Z",
+      "recorded_by": "task-worker",
+      "decision": "A client-chosen child id that belongs to another party is NOT fixed here. It makes the insert fail with a PK violation (SQLSTATE 23505), which the transport already maps to an AlreadyExists/conflict reply, not a 500, but it is an existence oracle for ids of other parties, unlike attachments (silently regenerated). Follow-up: regenerate foreign ids in the six child tables like foreignAttachmentIDs does, or reject uniformly.",
+      "rationale": "Fixing it needs a per-table foreign-id lookup and id rewrite for six types; not trivial, and out of scope for the deadlock fix. The concurrency test accepts 23505 for the losing writer but still fails on 40P01."
+    },
+    {
+      "timestamp": "2026-12-22T00:06:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Detection query uses c.id::text = lower(ref_id); doc, tested constant and a seeded upper-case ref_id row in TestMigration000013_BackfillAndDown kept in sync.",
+      "rationale": "uuid::text is always lower-case, so lower() on ref_id is the minimal fix. Rejected: casting ref_id to uuid (errors on non-UUID ref_id values) and only noting the limitation."
     }
   ]
 }

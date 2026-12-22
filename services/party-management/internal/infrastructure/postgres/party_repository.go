@@ -468,57 +468,6 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 // Helpers
 
 func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *domain.Party) error {
-	// Each collection is replaced: delete the party's rows, then insert the current ones. The
-	// link (PartyID) and any generated id are written back to the domain value, as the
-	// attachments' are, so the caller sees the ids that were stored.
-	for i := range p.ContactMediums {
-		p.ContactMediums[i].PartyID = partyID
-		p.ContactMediums[i].ID = newIDIfEmpty(p.ContactMediums[i].ID)
-	}
-	if err := replaceRows(tx, &contactMediumModel{}, "party_id", partyID, mapSlice(p.ContactMediums, contactMediumToModel)); err != nil {
-		return err
-	}
-
-	for i := range p.Identifications {
-		p.Identifications[i].PartyID = partyID
-		p.Identifications[i].ID = newIDIfEmpty(p.Identifications[i].ID)
-	}
-	if err := replaceRows(tx, &identificationModel{}, "party_id", partyID, mapSlice(p.Identifications, identificationToModel)); err != nil {
-		return err
-	}
-
-	for i := range p.RelatedParties {
-		p.RelatedParties[i].PartyID = partyID
-		p.RelatedParties[i].ID = newIDIfEmpty(p.RelatedParties[i].ID)
-	}
-	if err := replaceRows(tx, &relatedPartyModel{}, "party_id", partyID, mapSlice(p.RelatedParties, relatedPartyToModel)); err != nil {
-		return err
-	}
-
-	for i := range p.Characteristics {
-		p.Characteristics[i].PartyID = partyID
-		p.Characteristics[i].ID = newIDIfEmpty(p.Characteristics[i].ID)
-	}
-	if err := replaceRows(tx, &partyCharacteristicModel{}, "party_id", partyID, mapSlice(p.Characteristics, characteristicToModel)); err != nil {
-		return err
-	}
-
-	for i := range p.ExternalReferences {
-		p.ExternalReferences[i].PartyID = partyID
-		p.ExternalReferences[i].ID = newIDIfEmpty(p.ExternalReferences[i].ID)
-	}
-	if err := replaceRows(tx, &externalReferenceModel{}, "party_id", partyID, mapSlice(p.ExternalReferences, externalReferenceToModel)); err != nil {
-		return err
-	}
-
-	for i := range p.TaxExemptions {
-		p.TaxExemptions[i].PartyID = partyID
-		p.TaxExemptions[i].ID = newIDIfEmpty(p.TaxExemptions[i].ID)
-	}
-	if err := replaceRows(tx, &taxExemptionModel{}, "party_id", partyID, mapSlice(p.TaxExemptions, taxExemptionToModel)); err != nil {
-		return err
-	}
-
 	// Attachments (Split Storage Strategy)
 	if err := tx.Delete(&attachmentModel{}, "owner_id = ?", partyID).Error; err != nil {
 		return err
@@ -611,6 +560,69 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 		}
 	}
 
+	return r.replaceChildRows(tx, partyID, p)
+}
+
+// replaceChildRows replaces the party's contact mediums, identifications, related parties,
+// characteristics, external references and tax exemptions, in that table order.
+//
+// Lock order. Every transaction that writes these tables takes its row locks in the same global
+// order: attachment_contents, then party_attachments (both above), then the tables below in the
+// order they appear here, and inside each table in ascending id order (replaceRows). Ids are
+// chosen by clients, so two parties may send the same ids; a fixed order means they wait for
+// each other in one direction only and can never deadlock (SQLSTATE 40P01).
+func (r *PartyRepository) replaceChildRows(tx *gorm.DB, partyID string, p *domain.Party) error {
+	// Each collection is replaced: delete the party's rows, then insert the current ones. The
+	// link (PartyID) and any generated id are written back to the domain value, as the
+	// attachments' are, so the caller sees the ids that were stored.
+	for i := range p.ContactMediums {
+		p.ContactMediums[i].PartyID = partyID
+		p.ContactMediums[i].ID = newIDIfEmpty(p.ContactMediums[i].ID)
+	}
+	if err := replaceRows(tx, &contactMediumModel{}, "party_id", partyID, mapSlice(p.ContactMediums, contactMediumToModel), func(m contactMediumModel) string { return m.ID }); err != nil {
+		return err
+	}
+
+	for i := range p.Identifications {
+		p.Identifications[i].PartyID = partyID
+		p.Identifications[i].ID = newIDIfEmpty(p.Identifications[i].ID)
+	}
+	if err := replaceRows(tx, &identificationModel{}, "party_id", partyID, mapSlice(p.Identifications, identificationToModel), func(m identificationModel) string { return m.ID }); err != nil {
+		return err
+	}
+
+	for i := range p.RelatedParties {
+		p.RelatedParties[i].PartyID = partyID
+		p.RelatedParties[i].ID = newIDIfEmpty(p.RelatedParties[i].ID)
+	}
+	if err := replaceRows(tx, &relatedPartyModel{}, "party_id", partyID, mapSlice(p.RelatedParties, relatedPartyToModel), func(m relatedPartyModel) string { return m.ID }); err != nil {
+		return err
+	}
+
+	for i := range p.Characteristics {
+		p.Characteristics[i].PartyID = partyID
+		p.Characteristics[i].ID = newIDIfEmpty(p.Characteristics[i].ID)
+	}
+	if err := replaceRows(tx, &partyCharacteristicModel{}, "party_id", partyID, mapSlice(p.Characteristics, characteristicToModel), func(m partyCharacteristicModel) string { return m.ID }); err != nil {
+		return err
+	}
+
+	for i := range p.ExternalReferences {
+		p.ExternalReferences[i].PartyID = partyID
+		p.ExternalReferences[i].ID = newIDIfEmpty(p.ExternalReferences[i].ID)
+	}
+	if err := replaceRows(tx, &externalReferenceModel{}, "party_id", partyID, mapSlice(p.ExternalReferences, externalReferenceToModel), func(m externalReferenceModel) string { return m.ID }); err != nil {
+		return err
+	}
+
+	for i := range p.TaxExemptions {
+		p.TaxExemptions[i].PartyID = partyID
+		p.TaxExemptions[i].ID = newIDIfEmpty(p.TaxExemptions[i].ID)
+	}
+	if err := replaceRows(tx, &taxExemptionModel{}, "party_id", partyID, mapSlice(p.TaxExemptions, taxExemptionToModel), func(m taxExemptionModel) string { return m.ID }); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -646,15 +658,17 @@ func foreignAttachmentIDs(tx *gorm.DB, partyID string, atts []domain.Attachment)
 	return taken, nil
 }
 
-// replaceRows deletes the rows of model owned by owner and inserts rows (when there are any).
-func replaceRows[T any](tx *gorm.DB, model *T, ownerColumn, owner string, rows []T) error {
+// replaceRows deletes the rows of model owned by owner and inserts rows (when there are any),
+// in ascending id order (see replaceChildRows). rows is not modified: the order is applied to a copy.
+func replaceRows[T any](tx *gorm.DB, model *T, ownerColumn, owner string, rows []T, id func(T) string) error {
 	if err := tx.Delete(model, ownerColumn+" = ?", owner).Error; err != nil {
 		return err
 	}
 	if len(rows) == 0 {
 		return nil
 	}
-	return tx.Create(&rows).Error
+	ordered := sortedBy(rows, id)
+	return tx.Create(&ordered).Error
 }
 
 func (r *PartyRepository) withUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
