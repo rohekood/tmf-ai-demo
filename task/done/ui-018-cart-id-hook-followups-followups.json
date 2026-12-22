@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook-followups review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/505).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/storage.unavailable.test.tsx, services/demo-ui/ui/src/auth/LocalAuthProvider.tsx, services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:13:44Z",
@@ -63,26 +62,10 @@
     "pushed_at": "2026-12-22T22:17:30Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T22:26:04Z",
+    "reviewed_at": "2026-12-22T22:41:20Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/507",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "QualifyPage.storageUnavailable.test.tsx is order-dependent: the module-level qualifyResume item keeps its in-memory copy between tests, so the anonymous add-to-cart test leaves a saved address that the authenticated 'renders an empty form' test then resumes (checkQualify called once). Fails under `vitest run --sequence.shuffle` (2 of 3 runs). Reset the module per test (vi.resetModules + dynamic import) or otherwise clear the memory copy.",
-        "file": "services/demo-ui/ui/src/features/ordering/QualifyPage.storageUnavailable.test.tsx",
-        "line": 35
-      },
-      {
-        "summary": "safeStorage tests miss two behaviours (mutations survive): (a) key isolation - making memory/memoryOnly shared across items keeps all 192 tests green; add a test with two keys, one broken-write and the other not; (b) a write that fails while reads still work - forcing memoryOnly=false in set's catch keeps tests green; add a test where only setItem throws and get must return the memory value rather than the stale stored one.",
-        "file": "services/demo-ui/ui/src/lib/safeStorage.test.ts",
-        "line": 1
-      },
-      {
-        "summary": "Comment and test name overclaim: 'the redirect cannot loop' / 'so it cannot loop'. With unusable sessionStorage every page load starts with fresh memory, so after the login round-trip the throttle is empty again and a persistently rejected token redirects login->401->login across loads. Before the PR the storage throw escaped redirectToLogin (no redirect at all, the storage error rejected the request). Reword to say the throttle only holds within one page load, state the cross-reload residual and why it is accepted (record it in decisions), and fix the test title.",
-        "file": "services/demo-ui/ui/src/api/client.ts",
-        "line": 121
-      }
-    ],
-    "notes": "Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1424, twice), coverage-gate ui 100%, smoke on head c45cce62, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Working-storage behaviour unchanged at every site (same keys/values/timing). LocalAuthProvider is dev-only (gated by VITE_DEV_LOCAL_AUTH and MODE!=='production' in auth/client.tsx); no token persisted anywhere new; logout clears memory. Mutation testing: 7 of 9 killed; survivors are the two safeStorage gaps above. Non-blocking findings in ui-018-cart-id-hook-followups-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of rework round 1 on head 51146313. (1) QualifyPage.storageUnavailable test order-independent: 6 shuffled passes over the 5 new test files and 3 full-suite shuffled runs; only router.test.tsx fails (12-14 tests, pre-existing, tracked in ...-followups-followups). (2) safeStorage mutation sweep, 9 mutants (shared memory+memoryOnly, set/remove catch resets memoryOnly, set/remove success not resetting, get ignoring memoryOnly, set/remove without memory, get catch returning null): all killed. (3) client.ts: with unusable storage redirectToLogin returns before bridge.login, logs, original 401 rejects to the caller (same path as the existing cooldown-suppressed 401), so no loop possible; with working storage same key, same read, set only when cooldown elapsed, same redirect/timing. Comment, test titles, UI_ISSUES.md lines and decisions are accurate. Gates passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1428, coverage-gate ui 100%, yarn smoke, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking: router.test.tsx order dependence tracked in ui-018-cart-id-hook-followups-followups-followups."
   }
 }
