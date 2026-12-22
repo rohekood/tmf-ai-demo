@@ -19,6 +19,10 @@
     {
       "step": "Add an e2e or handler-level test of the full party edit round trip (GET then PUT of the returned body with a legacy refId) so the echo contract against the real response shape is pinned, not only DTO-built fixtures.",
       "done": false
+    },
+    {
+      "step": "docs/interfaces/ATTACHMENTS.md describes the party contract as 'cmd.party.*' and 'Violations are rejected before anything is persisted'; narrow it to cmd.party.create and cmd.party.update (patch carries no attachments) to match the party ARCHITECTURE.md.",
+      "done": false
     }
   ]
 }
