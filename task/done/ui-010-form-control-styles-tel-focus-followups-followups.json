@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups review",
   "description": "Non-blocking findings from the review of PR #499 (https://github.com/rohekood/tmf-ai-demo/pull/499) for task ui-010-form-control-styles-tel-focus-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:03:57Z",
@@ -61,5 +60,12 @@
     "pr_number": 502,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/502",
     "pushed_at": "2026-12-22T21:04:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T21:22:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/502",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review at ba55baf6: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1404), coverage-gate ui 100%, smoke passed twice (first run 108s) and main smoke passed. All 80 focus lines measured on main are identical on head (incl. border/shadow after transitions); 8 new lines (picker-narrow x6, drawer 1000/390). Picker unchanged at 1280, usable at 390; drawer ring visible at 1000 and 390. Mutation: reverting min-width fails smoke category-picker-narrow and the unit test. Main was 1 commit ahead (#501, Go) at review time. Non-blocking findings tracked in ui-010-form-control-styles-tel-focus-followups-followups-followups."
   }
 }
