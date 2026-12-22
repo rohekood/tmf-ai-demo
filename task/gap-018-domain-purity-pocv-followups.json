@@ -11,10 +11,6 @@
     {
       "step": "Extend services/pocv/internal/core/domain/purity_test.go to also reject gorm struct tags (a `gorm:\"...\"` tag needs no import, so the go list -deps guard cannot catch a regression; e.g. scan the package with go/parser or reflect over the exported structs), with a self-test that flags a tagged struct",
       "done": false
-    },
-    {
-      "step": "Shorten the saga.go line in services/pocv/docs/ARCHITECTURE.md (directory tree comment) and name outbox_model.go (OutboxEventModel, used by the relay worker) next to dao.go as persistence models",
-      "done": false
     }
   ]
 }
