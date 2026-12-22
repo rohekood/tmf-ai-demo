@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:50:36Z",
@@ -27,5 +27,23 @@
     "pr_number": 510,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/510",
     "pushed_at": "2026-12-22T22:54:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:09:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/510",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Inaccurate comment/doc: logIgnoredReply's new doc comment says the Error applies to an order-created or payment-authorized reply 'for a saga that is not pending and not COMPLETED', and design/04 s5 says created is Error 'for a FAILED or COMPENSATING saga'. In code, order-created is Error for EVERY non-COMPLETED status, including a still-pending saga not at ORDER_CREATION (e.g. IN_PROGRESS at PAYMENT); only authorized has the IsPending exemption. Fix the comment and s5 (and decision wording) to say order-created is Error for any saga that is not COMPLETED, and add a table case 'order created for a pending saga not at ORDER_CREATION' -> ERROR so that behaviour is pinned.",
+        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
+        "line": 182
+      },
+      {
+        "summary": "design/04 s5 Guards sentence (ignored created/authorized Warn/Error) omits the pending-saga order-created Error case; align with the code as above.",
+        "file": "docs/design/04_order_capture_saga.md",
+        "line": 131
+      }
+    ],
+    "notes": "Verified: COMPLETED is reached only in handleOrderCreated at StepOrderCreation, which is set only in handlePaymentAuthorized (no zero-amount, manual or timeout-monitor path; monitor sets only TIMED_OUT/FAILED), so the decision claim holds. Gates all green: gofmt, vet, golangci-lint (all modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CI+CodeQL, 0 code-scanning alerts. Mutations on each branch (COMPLETED guard, order-created Error, authorized IsPending, authorized Error) all killed by the table test. mergeStateStatus CLEAN; branch is 1 commit behind main (note)."
   }
 }
