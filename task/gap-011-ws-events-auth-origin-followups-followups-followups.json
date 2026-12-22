@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:47:59Z",
@@ -41,5 +41,11 @@
       "decision": "Overflow drop sends a 1013 (try again later) close frame via WriteControl in a goroutine bounded by a 1s deadline, then closes.",
       "rationale": "1013 fits a slow consumer that may reconnect (1008 is for policy violations). Done off the consumer goroutine because WriteControl waits for an in-progress write on a stalled client; the goroutine always ends (frame or timeout, then Close). Leak test counts hub goroutines against a baseline."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-011-ws-events-auth-origin-followups-followups-followups",
+    "pr_number": 411,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/411",
+    "pushed_at": "2026-12-22T00:48:16Z"
+  }
 }
