@@ -75,6 +75,12 @@ func TestForbiddenDepsDetectsInfrastructure(t *testing.T) {
 // forbiddenTagKeys are persistence struct-tag keys. A tag needs no import, so the dependency guard
 // above cannot see it; persistence models (and their tags) live in internal/adapter/repository.
 // json tags stay allowed: the domain structs are also event payloads.
+//
+// This helper is deliberately duplicated per service (modules stay standalone; the rationale is in
+// the siblings). Sibling copies (apply any fix to all): services/shopping-cart/internal/core/domain,
+// services/customer-management/internal/domain, services/party-management/internal/domain,
+// services/product-catalog-management/internal/core/domain and
+// services/qualification/internal/core/domain (each persistence_tags_test.go).
 var forbiddenTagKeys = []string{"gorm", "db", "sql"}
 
 // persistenceTagViolations parses src (named filename) and returns one "file:line:col: ..." message per

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-pocv-followups-followups review",
   "description": "Non-blocking findings from the review of PR #500 (https://github.com/rohekood/tmf-ai-demo/pull/500), parent task gap-018-domain-purity-pocv-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Add the persistence struct-tag scan (copy of persistence_tags_test.go) to services/product-catalog-management/internal/core/domain and services/qualification/internal/core/domain, which still have no tag guard (product-catalog has a gorm models.go in internal/adapter/repository, so the guard is meaningful)",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a short note to each duplicated persistence_tags_test.go listing the sibling copies (pocv purity_test.go, shopping-cart, customer-management, party-management) so a fix to one is applied to all",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T21:09:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualification's tag guard keeps the standard message ('keep it in internal/infrastructure/postgres') but its comment states persistence there is pgx with hand-written SQL, no GORM; product-catalog uses internal/adapter/repository. Neither domain had existing gorm/db/sql tags, so nothing was moved. New files use package domain_test (product-catalog's other tests are internal-package, qualification's external; mixing is legal and avoids identifier clashes).",
+      "rationale": "Rejected rewording the message for qualification: the directory is still where persistence code belongs, and the self-test strings stay uniform across copies. Rejected loosening any check: none was needed."
     }
   ]
 }
