@@ -169,10 +169,6 @@ func run(ctx context.Context,
 	// A listener that stops on a healthy connection (missing topology) is reported through
 	// sup.Err, which ends run with the error so the orchestrator restarts the process.
 	setup := func(ctx context.Context, conn *amqp.Connection, fail func(error)) (func(), error) {
-		listener, err := newListenerFn(conn)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create listener: %w", err)
-		}
 		rpcConsumer, err := newRpcConsumerFn(conn)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create RPC consumer: %w", err)
@@ -180,6 +176,13 @@ func run(ctx context.Context,
 		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
 			_ = rpcConsumer.Close()
 			return nil, fmt.Errorf("failed to bind RPC handlers: %w", err)
+		}
+		// The listener is created last, after every step that can fail, so a failed setup never
+		// drops one (it has no Close). Only the RPC consumer needs releasing then.
+		listener, err := newListenerFn(conn)
+		if err != nil {
+			_ = rpcConsumer.Close()
+			return nil, fmt.Errorf("failed to create listener: %w", err)
 		}
 		if listener != nil {
 			go func() {
