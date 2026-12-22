@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:25:19Z",
@@ -56,5 +56,18 @@
     "pr_number": 466,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/466",
     "pushed_at": "2026-12-22T12:25:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T12:34:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/466",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Regression vs main: leaving the page mid-poll silently loses the outcome. On main the recursive setTimeout kept running after unmount, so the user still got the success/failure/timeout toast (toast provider is app-level) and the list was invalidated when Deleted/Active/ended. Now useQuery unmounts with the page, so no toast and no invalidation; the delete mutation's own invalidation ran while the party was still DeletionPending and QueryClient staleTime is 60s (main.tsx:17), so a returning user can see the stale DeletionPending/ghost row for up to a minute. The decision's claim 'the unmount behaviour is requested' is not in the task description, and 'the list refetches on next mount' is false within 60s. Fix: keep the poll alive across navigation (e.g. run it from a provider/module-level or queryClient.fetchQuery/observer owned above the pages, or on unmount of the page hand off to a still-mounted poller), or at minimum on unmount do a final invalidate of parties; and add a test that unmounting mid-poll still delivers the toast and list invalidation. If intentionally dropped, it must be an explicit documented decision with the user-facing trade-off, not a claim of being requested.",
+        "file": "services/demo-ui/ui/src/features/parties/useDeletionPolling.ts",
+        "line": 71
+      }
+    ],
+    "notes": "Verified: lint, lint:classes, tsc -b, build, test:stories (73), vitest (1252) pass; coverage-gate ui 100%; CodeQL green. maxAttempts 11/16 reproduce main exactly (11 and 16 checks, 1s gaps, 500ms initial delay on detail); timeout toast now immediately after last check (accepted, fine). Post-actions match main (list: no invalidate on timeout/error; detail: no navigate on active/error). Hook placement in features/parties matches task area and D6 note. Smoke passed 4/4 on PR and 6/6 on main; confirm-dialog focus flake not reproduced on either, so pre-existing-vs-introduced undetermined (change does not touch dialog/focus code); tracked as follow-up. Party-delete screenshots look right."
   }
 }
