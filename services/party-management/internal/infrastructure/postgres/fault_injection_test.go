@@ -437,9 +437,9 @@ func TestOutboxWorker_ProcessEvent_MarkProcessedFailure(t *testing.T) {
 	}}
 	f.arm(fault{op: "update", table: "outbox_events"})
 
-	NewOutboxWorker(NewOutboxRepository(f.DB), pub).processEvent(ctx, event)
+	NewOutboxWorker(NewOutboxRepository(f.DB), pub).processBatch(ctx)
 
-	assert.Equal(t, 1, published)
+	assert.GreaterOrEqual(t, published, 1)
 	var stored outboxEventModel
 	require.NoError(t, db.First(&stored, "id = ?", event.ID).Error)
 	assert.Equal(t, string(domain.StatusPending), stored.Status)

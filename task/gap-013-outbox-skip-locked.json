@@ -1,7 +1,7 @@
 {
   "title": "Use SELECT ... FOR UPDATE SKIP LOCKED in all outbox workers",
   "description": "Minor. docs/design/04 s.5 and docs/ANALYSIS.md s.7.2 (at-least-once, idempotent) imply safe multi-replica operation. Party has a TODO (services/party-management/internal/infrastructure/postgres/outbox_repo.go:25), catalog a comment without implementation (services/product-catalog-management/internal/adapter/worker/outbox_worker.go:52, plain Find); customer, cart, pocv carried from CS s.8. Every chart is replicaCount: 1 so no duplicate today, but scaling out would publish twice. Source: docs/analysis/GAP_ANALYSIS.md GAP-013 (CS-F8). Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management, services/product-catalog-management, services/customer-management, services/shopping-cart, services/pocv",
   "skill": "service-architecture-review",
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "Failing tests first (testcontainers Postgres): two concurrent workers never publish the same row twice",
-      "done": false
+      "done": true
     },
     {
       "step": "SKIP LOCKED applied in all five workers; limit/ordering preserved",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -32,6 +32,43 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: gap-022 changes the catalog and pocv worker log lines in the same files.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T11:05:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Claim and mark are structured as claim-in-transaction: one transaction per batch runs SELECT ... FOR UPDATE SKIP LOCKED (oldest first, same limit as before), publishes each claimed row and marks it PUBLISHED inside that same transaction, so the row locks are held until the status is committed. Party and customer get OutboxRepository.Relay(ctx, limit, publish); cart and pocv do it inline in the worker.",
+      "rationale": "Same design catalog already has (and qualification's claim query), so all workers behave alike. Rejected a claimed_at/lease column: it needs a migration in four services, a lease timeout to tune, and a crashed replica's rows stay hidden until it expires, whereas a transaction lock is released by Postgres the moment the connection dies. Cost accepted: one pooled connection and the row locks are held for the batch's publishes (milliseconds with a healthy broker, bounded by the 2 minute batchTimeout), same trade-off catalog documents in outbox_worker.go. Publishing outside the claiming transaction was rejected because it releases the locks that keep replicas apart."
+    },
+    {
+      "timestamp": "2026-12-22T11:05:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog needed no code change: its worker already claims batches with FOR UPDATE SKIP LOCKED in a transaction (and has TestOutboxWorker_ProcessBatch_ConcurrentReplicasDoNotDoublePublish), so the task description's 'comment without implementation' is stale. Only the four others were changed; qualification was already done and is out of scope.",
+      "rationale": "Reworking a worker that already satisfies the requirement and is tested would only add risk."
+    },
+    {
+      "timestamp": "2026-12-22T11:05:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The transaction context is detached from the worker context (context.WithoutCancel + 2 minute timeout) and a cancelled ctx stops a batch before the next event while still committing rows already published; Relay refuses to start a batch on an already cancelled ctx.",
+      "rationale": "Mirrors catalog. Using the worker ctx for the transaction would roll back a successfully published event on shutdown and republish it on restart; the previous party worker avoided that with a detached 5s update context. Rejected publishing the remainder after cancellation: the publish would fail anyway (and pocv would mark such rows FAILED forever)."
+    },
+    {
+      "timestamp": "2026-12-22T11:05:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Behaviour changes beyond the lock: cart now orders by created_at (it had no ORDER BY with LIMIT); a failed status save in cart/pocv/party/customer now aborts and rolls back the batch instead of being ignored or only logged (in Postgres a failed statement aborts the transaction anyway, so the remaining rows could not be saved); pocv logs a claim error instead of returning silently. pocv keeps its semantics that a failed publish saves FAILED and is not polled again.",
+      "rationale": "Ordering is needed for 'oldest first' to be meaningful with LIMIT; rolling back is the only correct reaction to an aborted transaction and keeps delivery at-least-once."
+    },
+    {
+      "timestamp": "2026-12-22T11:05:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Party and customer lost OutboxRepository.FetchPending/MarkAsProcessed from production code (replaced by Relay); the existing tests use them to inspect the table, so they live in outbox_inspect_test.go as test-only methods on the same type.",
+      "rationale": "A lock-free FetchPending next to Relay would invite reintroducing the race, and dead production code does not fit the 100% coverage gate. Rejected rewriting ~12 existing tests to raw queries as needless churn."
+    },
+    {
+      "timestamp": "2026-12-22T11:05:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrency tests are deterministic, not timing based: worker A is held inside its publish (channel) while worker B polls; B must return within 5s having published nothing, and the row must still be PENDING until A commits. Mutation-checked: replacing SKIP LOCKED with plain FOR UPDATE fails all four tests (B blocks on the locked row), and removing the row lock (the behaviour of main; party/customer's old FetchPending-then-mark had no lock either) fails all four with 'second worker published a row the first one had claimed'. pocv's concurrency test runs on a Postgres container because its existing worker tests use SQLite, which has no row locks.",
+      "rationale": "The task asks that the tests fail without the fix; on main the party/customer API differs, so the no-lock mutation of the new code is the equivalent of main."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
