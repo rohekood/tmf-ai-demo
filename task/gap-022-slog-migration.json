@@ -64,5 +64,11 @@
       "rationale": "Setting a BFF-wide handler would change the format of all BFF logs including already-slog lines; flagged here rather than done silently."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-022-slog-migration",
+    "pr_number": 460,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/460",
+    "pushed_at": "2026-12-22T10:32:41Z"
+  }
 }
