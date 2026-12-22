@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 at 362270fb. Diff since 81f7f248 is only errors.go:25, ATTACHMENTS.md:31 and task JSON. No remaining copy of the old 'url or content' wording (ATTACHMENTS.md:49 concerns stored attachments, a different context). New message 'a new attachment requires a url, content or refId' matches validateAttachments (url == '' && no content && refId == ''). Gates: party-management and BFF go test -race 100%, gofmt, check-modules-standalone, ui coverage-gate 100%, build, yarn smoke, TestE2ESuite all pass; go.work.sum clean, no root yarn.lock. Earlier rounds' evidence stands. 2 non-blocking follow-ups remain in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T07:49:28Z",
+    "verdict": "merge",
+    "notes": "Read diff 81f7f248..c33af715 (errors.go message, ATTACHMENTS.md quote, task JSON only). Trial merge with origin/main in throwaway worktree: party-management and BFF go test -race -p 2 -cover 100%, gofmt clean, check-modules-standalone ok, TestE2ESuite ok, ui yarn install --immutable, tsc -b, coverage-gate 100%, build, yarn smoke pass; no root yarn.lock; no go.work.sum or humanMergePaths in diff vs merge-base; board validator clean."
   }
 }
