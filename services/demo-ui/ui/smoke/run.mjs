@@ -52,6 +52,10 @@ const catalogs = [
     { id: 'cat-1', name: 'Broadband Catalog', description: 'Fixed broadband offerings', lifecycleStatus: 'Active', lastUpdate: '2026-01-15T10:00:00Z', validFor: { startDateTime: '2026-01-01T00:00:00Z' } },
     { id: 'cat-2', name: 'Mobile Catalog', description: 'Mobile plans', lifecycleStatus: 'In design', lastUpdate: '2026-02-01T10:00:00Z', validFor: { startDateTime: '2026-02-01T00:00:00Z' } },
 ];
+const customers = [
+    { id: 'c-1', name: 'Zed Communications', status: 'Active', partyId: 'p-1', partyName: 'Ada Lovelace', accounts: [{ id: 'a-1' }] },
+    { id: 'c-2', name: 'Acme Broadband', status: 'Active', partyId: 'p-2', partyName: 'Analytical Engines Ltd', accounts: [] },
+];
 const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep: 'PAYMENT' };
 
 // path (no query) -> JSON body
@@ -61,9 +65,31 @@ const apiRoutes = {
     '/api/parties/p-1': party,
     '/api/parties/p-2': org,
     '/api/catalogs': catalogs,
+    '/api/customers': customers,
     '/api/orders/saga/saga-1': saga,
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
+
+
+// DataTable on the customers list: sortable headers are buttons (keyboard-operable) with aria-sort,
+// the action column has a hidden header name, and the table sits in a focusable scroll region.
+async function checkCustomersTable(page, problems, { narrow }) {
+    const region = page.getByRole('region', { name: 'customers table' });
+    if (await region.getAttribute('tabindex') !== '0') problems.push('scroll region is not focusable');
+    const dims = await region.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    if (narrow && dims.sw <= dims.cw) problems.push(`narrow table does not overflow its region (${dims.sw} <= ${dims.cw})`);
+    if (!narrow && dims.sw > dims.cw) problems.push(`wide table scrolls unexpectedly (${dims.sw} > ${dims.cw})`);
+    const th = page.getByRole('columnheader', { name: 'Name' });
+    if (await th.getAttribute('aria-sort') !== 'none') problems.push('Name header should start aria-sort=none');
+    await th.getByRole('button').focus();
+    await page.keyboard.press('Enter');
+    if (await th.getAttribute('aria-sort') !== 'ascending') problems.push('Enter did not sort ascending');
+    const first = await page.locator('.data-table tbody tr').first().locator('td').first().textContent();
+    if (first !== 'Acme Broadband') problems.push(`first row after sort: ${first}`);
+    await page.keyboard.press('Space');
+    if (await th.getAttribute('aria-sort') !== 'descending') problems.push('Space did not sort descending');
+    if (!(await page.getByRole('columnheader', { name: 'Actions' }).count())) problems.push('action header has no accessible name');
+}
 
 // ---- Scenarios -------------------------------------------------------------
 // `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
@@ -119,6 +145,10 @@ const scenarios = [
             if (await page.locator('.state-error').getByRole('link', { name: 'Back to Cart' }).getAttribute('href') !== '/order/cart') problems.push('Back to Cart link missing');
         },
     },
+    { name: 'customers-list', path: '/customers', expect: 'Zed Communications',
+        check: (page, problems) => checkCustomersTable(page, problems, { narrow: false }) },
+    { name: 'customers-list-narrow', path: '/customers', expect: 'Zed Communications', viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkCustomersTable(page, problems, { narrow: true }) },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
 ];
 
@@ -177,7 +207,7 @@ async function startVite() {
 }
 
 async function newContext(browser, baseURL, problems, requests, scenario = {}) {
-    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({ baseURL, viewport: scenario.viewport ?? { width: 1280, height: 800 } });
     const host = new URL(baseURL).hostname;
     await context.addCookies([{ name: `auth0.${CLIENT_ID}.is.authenticated`, value: 'true', domain: host, path: '/' }]);
     await context.addInitScript((entries) => {

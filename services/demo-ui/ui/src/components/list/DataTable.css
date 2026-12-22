@@ -3,6 +3,15 @@
     overflow: hidden;
 }
 
+.table-scroll {
+    overflow-x: auto;
+}
+
+.table-scroll:focus-visible {
+    outline: 2px solid var(--primary-text);
+    outline-offset: -2px;
+}
+
 .data-table {
     width: 100%;
     border-collapse: collapse;
@@ -18,7 +27,7 @@
     background: rgba(0, 0, 0, 0.2);
     font-weight: 500;
     font-size: 0.8125rem;
-    color: #94a3b8;
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
     border-bottom: 1px solid var(--color-border);
@@ -30,7 +39,35 @@
 }
 
 .data-table th.sortable:hover {
-    color: #f8fafc;
+    color: var(--text);
+}
+
+/* The sort button fills the cell so the whole header is the click target. */
+.data-table th:has(> .th-sort) {
+    padding: 0;
+}
+
+.th-sort {
+    width: 100%;
+    padding: 0.875rem 1rem;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+}
+
+.th-sort:hover {
+    color: var(--text);
+}
+
+.th-sort:focus-visible {
+    outline: 2px solid var(--primary-text);
+    outline-offset: -2px;
 }
 
 .th-content {

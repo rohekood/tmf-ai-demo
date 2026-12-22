@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
@@ -41,6 +42,52 @@ describe('DataTable', () => {
     it('does not mark non-sortable headers', () => {
         render(<Harness data={rows} />);
         expect(screen.getAllByRole('columnheader')[1]).not.toHaveClass('sortable');
+    });
+
+    it('renders a focusable sort button inside each sortable header and none for others', () => {
+        render(<Harness data={rows} />);
+        const [name, actions] = screen.getAllByRole('columnheader');
+        expect(name).toHaveAttribute('scope', 'col');
+        expect(actions).toHaveAttribute('scope', 'col');
+        expect(within(name).getByRole('button', { name: 'Name' })).toBeInTheDocument();
+        expect(within(actions).queryByRole('button')).toBeNull();
+    });
+
+    it('sorts from the keyboard with Enter and Space and reports aria-sort', async () => {
+        const user = userEvent.setup();
+        render(<Harness data={rows} />);
+        const th = screen.getByRole('columnheader', { name: 'Name' });
+        expect(th).toHaveAttribute('aria-sort', 'none');
+        await user.tab();
+        expect(screen.getByRole('region', { name: 'things table' })).toHaveFocus();
+        await user.tab();
+        expect(screen.getByRole('button', { name: 'Name' })).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(names()).toEqual(['Alpha', 'Bravo']);
+        expect(th).toHaveAttribute('aria-sort', 'ascending');
+        await user.keyboard(' ');
+        expect(names()).toEqual(['Bravo', 'Alpha']);
+        expect(th).toHaveAttribute('aria-sort', 'descending');
+    });
+
+    it('does not set aria-sort on non-sortable headers', () => {
+        render(<Harness data={rows} />);
+        expect(screen.getAllByRole('columnheader')[1]).not.toHaveAttribute('aria-sort');
+    });
+
+    it('gives an empty header a visually hidden name', () => {
+        render(<Harness data={rows} />);
+        const actions = screen.getAllByRole('columnheader')[1];
+        expect(actions).toHaveTextContent('Actions');
+        expect(actions.querySelector('.sr-only')).not.toBeNull();
+    });
+
+    it('wraps the table in a focusable, labelled horizontal scroll region', () => {
+        render(<Harness data={rows} />);
+        const region = screen.getByRole('region', { name: 'things table' });
+        expect(region).toHaveAttribute('tabindex', '0');
+        expect(region).toHaveClass('table-scroll');
+        expect(within(region).getByRole('table')).toBeInTheDocument();
     });
 
     it('shows the loading state before anything else but the error', () => {
