@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T19:46:00Z",
@@ -45,5 +45,11 @@
       "decision": "Item 1 wording follows current code: finalize/cancel skip JWTMiddleware (bearerRequired) and customer-management's evt.party.* consumer has only AuthMiddleware; the JWT check on other commands is presence-only.",
       "rationale": "Documented in party ARCHITECTURE (trust model), RELEASE_NOTES and design/01 so the claim is not stronger than the code."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-012-outbox-token-storage-followups",
+    "pr_number": 497,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/497",
+    "pushed_at": "2026-12-22T20:00:59Z"
+  }
 }
