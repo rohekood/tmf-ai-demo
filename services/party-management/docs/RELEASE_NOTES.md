@@ -23,8 +23,9 @@ The migration backfills `party_id` from the attachment that owns the content, ma
 The migration cannot be amended (it has already run), and a new migration cannot restore deleted
 rows. What to do:
 
-- To find affected attachments: `SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id::text = ref_id);`
-  (it also lists Internal attachments that never had bytes: check them against the backup before
+- To find affected attachments: `SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id::text = lower(ref_id));`
+  (`lower(ref_id)` because `id::text` is lower-case and a client may have stored an upper-case UUID;
+  it also lists Internal attachments that never had bytes: check them against the backup before
   restoring)
 - Restore the bytes from a database backup taken before the upgrade, or ask the owners to
   re-upload the attachments.

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"tmf/services/party-management/internal/domain"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -228,6 +230,88 @@ func TestConcurrency_OppositeOrderSameIDs(t *testing.T) {
 			require.Len(t, atts, c.count)
 			for _, a := range atts {
 				assert.Equal(t, c.tag+a.ID, string(a.ContentData), "bytes belong to the writer")
+			}
+		}
+	}
+}
+
+// childRowSets fills every child table written through replaceRows with n rows whose ids are
+// ids[order[i]]; the rows of two parties differ only in that order.
+func childRowSets(p *domain.Party, ids []string, reverse bool) {
+	p.ContactMediums, p.Identifications, p.RelatedParties = nil, nil, nil
+	p.Characteristics, p.ExternalReferences, p.TaxExemptions = nil, nil, nil
+	now := time.Now()
+	for i := range ids {
+		id := ids[i]
+		if reverse {
+			id = ids[len(ids)-1-i]
+		}
+		p.ContactMediums = append(p.ContactMediums, domain.ContactMedium{ID: id, MediumType: "email", Value: p.ID + "-" + id + "@example.com", ValidForStart: now})
+		p.Identifications = append(p.Identifications, domain.Identification{ID: id, IdentificationType: "passport", IdentificationID: "P-" + p.ID, IssuingDate: now, ValidForStart: now})
+		p.RelatedParties = append(p.RelatedParties, domain.RelatedParty{ID: id, RelatedPartyID: "other", RelatedPartyName: "Other", Role: "parent", ValidForStart: now})
+		p.Characteristics = append(p.Characteristics, domain.PartyCharacteristic{ID: id, Name: "region", Value: "EU"})
+		p.ExternalReferences = append(p.ExternalReferences, domain.ExternalReference{ID: id, ExternalSystemID: "crm", ExternalReferenceID: "X-" + p.ID})
+		p.TaxExemptions = append(p.TaxExemptions, domain.TaxExemption{ID: id, CertificateNumber: "C-" + p.ID, IssuingJurisdiction: "DE", ValidForStart: now})
+	}
+}
+
+// expectedChildWrite is expected plus a primary-key violation: the loser of a race on a
+// client-chosen child id is rejected (the transport maps it to a conflict reply). A deadlock
+// (SQLSTATE 40P01) is still a failure.
+func expectedChildWrite(err error) bool {
+	var pgErr *pgconn.PgError
+	return expected(err) || (errors.As(err, &pgErr) && pgErr.Code == "23505")
+}
+
+// Two parties send the same new client-chosen ids in opposite order for every child table
+// (contact mediums, identifications, related parties, characteristics, external references,
+// tax exemptions). Rows are inserted in id order, so they wait on each other one way only: no
+// deadlock, and the caller's own slices keep their order.
+func TestConcurrency_OppositeOrderSameChildIDs(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db)
+	ctx := context.Background()
+
+	const ids = 8
+	for round := range 15 {
+		first, second := newInd(fmt.Sprintf("cc-child-a-%d", round)), newOrg(fmt.Sprintf("cc-child-b-%d", round))
+		require.NoError(t, repo.CreateIndividual(ctx, first))
+		require.NoError(t, repo.CreateOrganization(ctx, second))
+
+		shared := make([]string, ids)
+		for i := range shared {
+			shared[i] = uuid.NewString()
+		}
+		childRowSets(&first.Party, shared, false)
+		childRowSets(&second.Party, shared, true)
+
+		errs := runParallel(
+			func() error { return repo.UpdateIndividual(ctx, first) },
+			func() error { return repo.UpdateOrganization(ctx, second) },
+		)
+		for _, err := range errs {
+			require.True(t, expectedChildWrite(err), "round %d: unexpected error: %v", round, err)
+		}
+		require.True(t, errs[0] == nil || errs[1] == nil, "round %d: at least one writer wins", round)
+
+		// The callers' slices are untouched by the sorting.
+		for i := range ids {
+			require.Equal(t, shared[i], first.ContactMediums[i].ID)
+			require.Equal(t, shared[ids-1-i], second.TaxExemptions[i].ID)
+		}
+		// Whoever committed has all of its rows.
+		for i, c := range []struct {
+			err   error
+			party string
+		}{{errs[0], first.ID}, {errs[1], second.ID}} {
+			if c.err != nil {
+				continue
+			}
+			for _, table := range []string{"party_contact_mediums", "identifications", "related_parties",
+				"party_characteristics", "external_references", "party_tax_exemptions"} {
+				var n int64
+				require.NoError(t, db.Table(table).Where("party_id = ?", c.party).Count(&n).Error)
+				assert.EqualValues(t, ids, n, "writer %d, %s", i, table)
 			}
 		}
 	}

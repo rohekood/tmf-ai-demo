@@ -19,7 +19,7 @@ import (
 
 // danglingContentQuery is the detection query published in docs/RELEASE_NOTES.md; the test below
 // runs it and checks the notes still contain exactly this text.
-const danglingContentQuery = "SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id::text = ref_id);"
+const danglingContentQuery = "SELECT id, owner_id, name FROM party_attachments WHERE ref_type = 'Internal' AND NOT EXISTS (SELECT 1 FROM attachment_contents c WHERE c.id::text = lower(ref_id));"
 
 var migrationDBSeq atomic.Int64
 
@@ -69,11 +69,11 @@ func TestMigration000013_BackfillAndDown(t *testing.T) {
 	db, m := newMigrationDB(t)
 	require.NoError(t, m.Migrate(12))
 
-	owned, exploited, refOnly, s3Typed, unowned := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	owned, exploited, refOnly, s3Typed, unowned, upperRef := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, p := range []string{"mig-p1", "mig-p2", "mig-p3"} {
 		require.NoError(t, db.Exec("INSERT INTO parties (id, type, status) VALUES (?, 'Individual', 'Active')", p).Error)
 	}
-	for _, id := range []string{owned, exploited, refOnly, s3Typed, unowned} {
+	for _, id := range []string{owned, exploited, refOnly, s3Typed, unowned, upperRef} {
 		require.NoError(t, db.Exec("INSERT INTO attachment_contents (id, data) VALUES (?, ?)", id, []byte("bytes-"+id)).Error)
 	}
 	att := func(id, owner, refType, refID string) {
@@ -84,8 +84,9 @@ func TestMigration000013_BackfillAndDown(t *testing.T) {
 	att(exploited, "mig-p1", "Internal", exploited)        // owner of the content ...
 	att(uuid.NewString(), "mig-p2", "Internal", exploited) // ... and a foreign attachment pointing at it
 	lostID := uuid.NewString()
-	att(lostID, "mig-p3", "Internal", refOnly) // refId only, id differs: the known loss
-	att(s3Typed, "mig-p3", "S3", "s3://b/k")   // id matches but not Internal
+	att(lostID, "mig-p3", "Internal", refOnly)                     // refId only, id differs: the known loss
+	att(s3Typed, "mig-p3", "S3", "s3://b/k")                       // id matches but not Internal
+	att(upperRef, "mig-p1", "Internal", strings.ToUpper(upperRef)) // upper-case refId of surviving content: not lost
 	// unowned has no attachment at all
 
 	require.NoError(t, m.Migrate(13))
@@ -101,7 +102,7 @@ func TestMigration000013_BackfillAndDown(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(notes), danglingContentQuery, "the documented query is the tested one")
 
-	assert.Equal(t, map[string]string{owned: "mig-p1", exploited: "mig-p1"}, contentOwners(t, db),
+	assert.Equal(t, map[string]string{owned: "mig-p1", exploited: "mig-p1", upperRef: "mig-p1"}, contentOwners(t, db),
 		"only content owned through attachment.id survives, and never goes to the party that merely references it")
 
 	var nullable string
