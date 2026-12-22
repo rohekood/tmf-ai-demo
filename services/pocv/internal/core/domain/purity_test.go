@@ -1,7 +1,14 @@
 package domain
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -62,5 +69,99 @@ func TestForbiddenDepsDetectsInfrastructure(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the guard did not flag gorm in the repository adapter's dependencies: %v", bad)
+	}
+}
+
+// forbiddenTagKeys are persistence struct-tag keys. A tag needs no import, so the dependency guard
+// above cannot see it; persistence models (and their tags) live in internal/adapter/repository.
+// json tags stay allowed: the domain structs are also event payloads.
+var forbiddenTagKeys = []string{"gorm", "db", "sql"}
+
+// persistenceTagViolations parses src (named filename) and returns one "file:line: ..." message per
+// struct field carrying a forbidden persistence tag key.
+func persistenceTagViolations(filename string, src any) ([]string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		st, ok := n.(*ast.StructType)
+		if !ok {
+			return true
+		}
+		for _, field := range st.Fields.List {
+			if field.Tag == nil {
+				continue
+			}
+			raw, err := strconv.Unquote(field.Tag.Value)
+			if err != nil {
+				raw = field.Tag.Value
+			}
+			for _, key := range forbiddenTagKeys {
+				if _, found := reflect.StructTag(raw).Lookup(key); found {
+					out = append(out, fmt.Sprintf("%s: struct tag %q is a persistence tag; keep it in internal/adapter/repository",
+						fset.Position(field.Tag.Pos()), key))
+				}
+			}
+		}
+		return true
+	})
+	return out, nil
+}
+
+// TestDomainHasNoPersistenceStructTags scans every non-test Go file of the package.
+func TestDomainHasNoPersistenceStructTags(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanned := 0
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		scanned++
+		bad, err := persistenceTagViolations(file, nil)
+		if err != nil {
+			t.Fatalf("parse %s: %v", file, err)
+		}
+		for _, msg := range bad {
+			t.Error(msg)
+		}
+	}
+	if scanned == 0 {
+		t.Fatal("no domain source files scanned")
+	}
+}
+
+// The tag checker must fire: gorm, db and sql tags are flagged with file:line, json is not.
+func TestPersistenceTagCheckerFlagsTags(t *testing.T) {
+	src := "package domain\n\n" +
+		"type A struct {\n" +
+		"\tID string `gorm:\"primaryKey\" json:\"id\"`\n" +
+		"\tB  string `db:\"b\"`\n" +
+		"\tC  string `sql:\"c\"`\n" +
+		"\tD  string `json:\"d\"`\n" +
+		"\tE  string\n" +
+		"}\n"
+	bad, err := persistenceTagViolations("fixture.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad) != 3 {
+		t.Fatalf("want 3 violations, got %d: %v", len(bad), bad)
+	}
+	for i, line := range []string{"fixture.go:4:", "fixture.go:5:", "fixture.go:6:"} {
+		if !strings.HasPrefix(bad[i], line) {
+			t.Errorf("violation %d = %q, want prefix %q", i, bad[i], line)
+		}
+	}
+}
+
+func TestPersistenceTagCheckerSyntaxError(t *testing.T) {
+	if _, err := persistenceTagViolations("bad.go", "not go"); err == nil {
+		t.Error("want a parse error")
 	}
 }
