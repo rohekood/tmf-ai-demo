@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,15 +188,21 @@ func TestMain_FatalErrorExitsWithOne(t *testing.T) {
 	assert.Equal(t, 1, code, "main must exit non-zero when run fails")
 }
 
-// newDatabase creates an empty database on the test Postgres and returns its URL.
-func newDatabase(t *testing.T, name string) string {
+var dbCounter atomic.Int64
+
+// newDatabase creates an empty, uniquely named database on the test Postgres and returns its
+// URL. The name is prefix plus a per-process counter and a random suffix, so repeated runs
+// (-count>1) and parallel tests never collide; the database is dropped on cleanup.
+func newDatabase(t *testing.T, prefix string) string {
 	t.Helper()
+	name := fmt.Sprintf("%s_%d_%d", prefix, dbCounter.Add(1), time.Now().UnixNano())
 	admin, err := gorm.Open(gormPostgres.Open(testDBURL), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := admin.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
 	return strings.Replace(testDBURL, "/cart_db?", "/"+name+"?", 1)
 }
 

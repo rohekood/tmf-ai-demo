@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"tmf/pkg/rabbitmq"
@@ -19,9 +20,15 @@ import (
 // process exits non-zero and is restarted by the container runtime.
 var errConsumerLost = errors.New("broker connection lost: consumer deliveries ended")
 
-// Seams for tests: the process exit and the broker dialer.
+// failPause is how long the process waits before exiting non-zero, so a broker outage does
+// not turn the container restart policy into a tight crash loop. It matches the services'
+// minimum reconnect backoff.
+const failPause = 2 * time.Second
+
+// Seams for tests: the process exit, the pause before it, and the broker dialer.
 var (
 	osExit = os.Exit
+	sleep  = time.Sleep
 	dial   = amqpconn.Dial
 )
 
@@ -31,6 +38,7 @@ func main() {
 
 	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("Fatal error", "error", err)
+		sleep(failPause)
 		osExit(1)
 	}
 }

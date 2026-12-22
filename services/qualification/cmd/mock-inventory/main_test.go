@@ -467,14 +467,24 @@ func (e *errAck) Reject(uint64, bool) error     { return nil }
 func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	swapDial(t, nil, errBoom)
 	var codes []int
-	old := osExit
-	osExit = func(c int) { codes = append(codes, c) }
-	t.Cleanup(func() { osExit = old })
+	var events []string
+	old, oldSleep := osExit, sleep
+	osExit = func(c int) { codes = append(codes, c); events = append(events, "exit") }
+	sleep = func(d time.Duration) {
+		if d != 2*time.Second {
+			t.Errorf("pause = %v, want 2s", d)
+		}
+		events = append(events, "sleep")
+	}
+	t.Cleanup(func() { osExit, sleep = old, oldSleep })
 
 	main()
 
 	if len(codes) != 1 || codes[0] != 1 {
 		t.Fatalf("expected exit(1), got %v", codes)
+	}
+	if len(events) != 2 || events[0] != "sleep" {
+		t.Fatalf("expected the pause before the exit, got %v", events)
 	}
 }
 
