@@ -74,5 +74,12 @@ func (o *ProductOffering) Validate() error {
 		}
 	}
 
+	// Attachment URLs are rendered as links: only absolute http(s) URLs are accepted.
+	for _, a := range o.Attachments {
+		if err := ValidateAttachmentURL(a.URL); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }

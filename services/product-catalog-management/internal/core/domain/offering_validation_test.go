@@ -78,3 +78,22 @@ func TestProductOffering_Validate_Price(t *testing.T) {
 		})
 	}
 }
+
+func TestProductOffering_Validate_AttachmentURL(t *testing.T) {
+	for _, ok := range []string{"", "https://example.com/a.pdf", "http://example.com/a.pdf"} {
+		o := ProductOffering{Name: "O1", LifecycleStatus: "Draft", Attachments: []Attachment{{URL: ok}}}
+		assert.NoError(t, o.Validate(), ok)
+	}
+	for _, bad := range []string{
+		"javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>alert(1)</script>",
+		"vbscript:msgbox(1)", "mailto:a@b.c", "ftp://example.com/a", "/relative/a.pdf", "//example.com/a",
+		"not a url", "https://", " https://example.com", "https://exa mple.com", "java\nscript:alert(1)",
+		"https://example.com/\x00", "http://[::1", "%zz",
+	} {
+		o := ProductOffering{Name: "O1", LifecycleStatus: "Draft", Attachments: []Attachment{{URL: "https://ok.example/a"}, {URL: bad}}}
+		err := o.Validate()
+		assert.ErrorIs(t, err, ErrInvalidInput, bad)
+		var ve *ValidationError
+		assert.ErrorAs(t, err, &ve, bad)
+	}
+}

@@ -319,6 +319,9 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		ind.Characteristics = h.mapCharacteristics(payload.Characteristics, ind.ID)
 		ind.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, ind.ID)
 		ind.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, ind.ID)
+		if err := validateAttachmentURLs(payload.Attachments); err != nil {
+			return err
+		}
 		ind.Attachments = h.mapAttachments(payload.Attachments, ind.ID)
 
 		if err := h.tm.Run(ctx, func(txCtx context.Context) error {
@@ -367,6 +370,9 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		org.Characteristics = h.mapCharacteristics(payload.Characteristics, org.ID)
 		org.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, org.ID)
 		org.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, org.ID)
+		if err := validateAttachmentURLs(payload.Attachments); err != nil {
+			return err
+		}
 		org.Attachments = h.mapAttachments(payload.Attachments, org.ID)
 
 		if err := h.tm.Run(ctx, func(txCtx context.Context) error {
@@ -454,6 +460,9 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		ind.Characteristics = h.mapCharacteristics(payload.Characteristics, ind.ID)
 		ind.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, ind.ID)
 		ind.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, ind.ID)
+		if err := validateAttachmentURLs(payload.Attachments); err != nil {
+			return err
+		}
 		ind.Attachments = h.mapAttachments(payload.Attachments, ind.ID)
 
 		if err := h.tm.Run(ctx, func(txCtx context.Context) error {
@@ -529,6 +538,9 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		org.Characteristics = h.mapCharacteristics(payload.Characteristics, org.ID)
 		org.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, org.ID)
 		org.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, org.ID)
+		if err := validateAttachmentURLs(payload.Attachments); err != nil {
+			return err
+		}
 		org.Attachments = h.mapAttachments(payload.Attachments, org.ID)
 
 		if err := h.tm.Run(ctx, func(txCtx context.Context) error {
@@ -1185,6 +1197,16 @@ func (h *Handlers) mapTaxExemptions(dtos []TaxExemptionDTO, partyID string) []do
 		})
 	}
 	return results
+}
+
+// validateAttachmentURLs rejects any attachment whose url is not an absolute http(s) URL.
+func validateAttachmentURLs(dtos []AttachmentDTO) error {
+	for _, dto := range dtos {
+		if err := domain.ValidateAttachmentURL(dto.URL); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (h *Handlers) mapAttachments(dtos []AttachmentDTO, partyID string) []domain.Attachment {

@@ -15,4 +15,7 @@ var (
 
 	// ErrIDRequired indicates the party ID is required but was not provided
 	ErrIDRequired = errors.New("party id is required")
+
+	// ErrInvalidAttachmentURL indicates an attachment url that is not an absolute http(s) URL
+	ErrInvalidAttachmentURL = errors.New("attachment url must be an absolute http or https URL")
 )

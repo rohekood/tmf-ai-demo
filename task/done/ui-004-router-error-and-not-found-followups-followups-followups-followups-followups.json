@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups (PR #409, https://github.com/rohekood/tmf-ai-demo/pull/409).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Defence in depth for user-controlled attachment URLs rendered as <a href={att.url}> in features/catalog/components/AttachmentManager.tsx, features/catalog/OfferingDetailPage.tsx (line ~176) and features/parties/components/AttachmentsSection.tsx (line ~26). Not exploitable today (React 19.2.7 blocks javascript: hrefs at render, and no backend URL validation was found), but it relies on the framework alone. Add a claims-style safe-href helper next to claimImageUrl (https, http on loopback, maybe mailto:/relative) and use it on the three anchors, with tests; consider server-side scheme validation of attachment url in party-management and product-catalog.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:48:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Allow-list for attachment URLs is absolute http: and https: with a host, in the UI safeHref (src/lib/claims.ts) and in both services. mailto: and relative URLs are not allowed; empty url stays allowed.",
+      "rationale": "Attachments are documents/pictures; a single minimal list is easy to keep identical in UI and servers. Rejected mailto:/relative (no use case, widens surface) and loopback-only http (the claimImageUrl rule): attachments may legitimately live on plain-http intranet hosts. Whitespace/control characters are rejected server-side because browsers strip them (java\\nscript:)."
+    },
+    {
+      "timestamp": "2026-12-22T00:48:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Unsafe attachment URLs render as plain text (AttachmentManager shows the url, OfferingDetailPage the name, parties AttachmentsSection the url as subtext). rel=noopener noreferrer and target=_blank were already present and are kept.",
+      "rationale": "Hiding the value entirely would make a bad stored row invisible to editors; plain text lets them see and fix it."
+    },
+    {
+      "timestamp": "2026-12-22T00:48:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Server validation lives in party-management domain.ValidateAttachmentURL (called from HandleCreateParty/HandleUpdateParty for individuals and organizations, new ErrInvalidAttachmentURL classified INVALID_INPUT) and in catalog ProductOffering.Validate (covers create and update, ValidationError -> INVALID_INPUT). The BFF maps INVALID_INPUT with its existing rule (422), not a new 400 path.",
+      "rationale": "Duplicated the ~10-line helper per service instead of adding it to pkg/ (shared area, another worker active there, and services must stay standalone modules). Kept the BFF's existing INVALID_INPUT status mapping rather than special-casing one error. Party validation covers the url field only: refType/refId are not validated because refId may legitimately be an object key or s3 reference and the UI reads url."
+    },
+    {
+      "timestamp": "2026-12-22T00:48:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Existing stored rows are left untouched (no migration).",
+      "rationale": "The UI now neutralises unsafe URLs at render, so legacy rows are harmless; rewriting user data was rejected as riskier than leaving it. Rows can be corrected through normal edits, which now validate."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups",
+    "pr_number": 412,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/412",
+    "pushed_at": "2026-12-22T00:48:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:54:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/412",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests: party-management and product-catalog-management go test -race 100%, e2e TestE2ESuite ok, gofmt/vet/golangci-lint clean, check-modules-standalone ok, UI coverage gate 100%, lint, lint:classes and build ok. Smoke screenshot shows javascript: attachment as plain text and https as link. refId is not rendered anywhere in the UI. 5 non-blocking follow-ups filed in ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:59:25Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main d8866e6: party-management and product-catalog-management go test -race -cover 100%, gofmt clean, check-modules-standalone ok, UI coverage gate 100%, yarn build ok, board validator clean. Diff touches only services/ and task/ (no go.work.sum, no humanMergePaths). Read full diff: safeHref and Go validators match the allow-list. Legacy-unsafe-attachment 422 on unrelated offering edits judged an acceptable filed follow-up (no seed rows with attachments, strict rejection is the safe default)."
+  }
+}

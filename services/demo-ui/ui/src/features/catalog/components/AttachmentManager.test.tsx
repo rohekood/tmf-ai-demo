@@ -32,6 +32,20 @@ describe('AttachmentManager', () => {
         expect(screen.getByText('http://example.com/brochure.pdf')).toBeInTheDocument();
     });
 
+    it('links a safe url with rel and target', () => {
+        render(<AttachmentManager attachments={mockAttachments} onChange={mockOnChange} />);
+        const link = screen.getByRole('link', { name: 'http://example.com/brochure.pdf' });
+        expect(link).toHaveAttribute('href', 'http://example.com/brochure.pdf');
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    });
+
+    it('renders an unsafe url as plain text, not a link', () => {
+        render(<AttachmentManager attachments={[{ ...mockAttachments[0], url: 'javascript:alert(1)' }]} onChange={mockOnChange} />);
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
+        expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
+    });
+
     it('adds a new attachment via prompt', () => {
         const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('http://test.com/new.pdf');
 

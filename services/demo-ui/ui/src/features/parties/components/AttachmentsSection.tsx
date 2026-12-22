@@ -1,6 +1,7 @@
 import React from 'react';
 import { Paperclip, Download } from 'lucide-react';
 import type { Attachment } from '../types';
+import { safeHref } from '../../../lib/claims';
 
 interface AttachmentsSectionProps {
     attachments?: Attachment[];
@@ -22,11 +23,13 @@ export const AttachmentsSection: React.FC<AttachmentsSectionProps> = ({ attachme
                                 <span className="detail-label">{att.name}</span>
                                 <span className="detail-subtext">{att.type} • {att.mimeType}</span>
                             </div>
-                            {att.url && (
-                                <a href={att.url} target="_blank" rel="noopener noreferrer" className="btn btn-icon" aria-label={`Download ${att.name}`}>
+                            {att.url && (safeHref(att.url) ? (
+                                <a href={safeHref(att.url)} target="_blank" rel="noopener noreferrer" className="btn btn-icon" aria-label={`Download ${att.name}`}>
                                     <Download size={16} aria-hidden="true" />
                                 </a>
-                            )}
+                            ) : (
+                                <span className="detail-subtext">{att.url}</span>
+                            ))}
                         </li>
                     ))}
                 </ul>

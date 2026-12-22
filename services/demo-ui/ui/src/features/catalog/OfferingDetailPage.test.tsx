@@ -183,9 +183,28 @@ describe('OfferingDetailPage', () => {
 
         expect(screen.getByText('No prices defined for this offering.')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Datasheet' })).toHaveAttribute('href', 'https://example.com/d.pdf');
+        expect(screen.getByRole('link', { name: 'Datasheet' })).toHaveAttribute('rel', 'noopener noreferrer');
         expect(screen.getByRole('link', { name: /view specification/i })).toHaveAttribute(
             'href',
             '/catalog/specifications/spec-1'
         );
+    });
+
+    it('renders an attachment with an unsafe url as plain text, not a link', () => {
+        vi.mocked(api.useOffering).mockReturnValue({
+            data: {
+                ...sampleOffering,
+                attachments: [
+                    { id: 'a1', name: 'Evil doc', url: 'javascript:alert(1)', type: 'Document' },
+                ],
+            },
+            isLoading: false,
+            error: null,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        renderComponent();
+
+        expect(screen.getByText('Evil doc')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'Evil doc' })).not.toBeInTheDocument();
     });
 });
