@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T23:31:00Z",
@@ -21,5 +21,11 @@
       "decision": "The guard checks that services/<seam dir>/topology_test.go exists on disk and (by AST) contains a call topologytest.AssertConsumes, for every recordedSeams entry; the failure names the package. It does not call git ls-files.",
       "rationale": "A CI checkout contains only tracked files, so a gitignored or never-added topology test is absent there and fails the same assertion; presence + AST works in module-standalone runs and source archives with no git or .git dir. Rejected git ls-files: it needs git on PATH and a repo, and would fail or skip in standalone runs. Locally a gitignored file would still pass, which CI catches."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/consumer-topology-registry-replace-source-scan-followups",
+    "pr_number": 515,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/515",
+    "pushed_at": "2026-12-22T23:46:12Z"
+  }
 }
