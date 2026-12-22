@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests: party-management and product-catalog-management go test -race 100%, e2e TestE2ESuite ok, gofmt/vet/golangci-lint clean, check-modules-standalone ok, UI coverage gate 100%, lint, lint:classes and build ok. Smoke screenshot shows javascript: attachment as plain text and https as link. refId is not rendered anywhere in the UI. 5 non-blocking follow-ups filed in ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:59:25Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main d8866e6: party-management and product-catalog-management go test -race -cover 100%, gofmt clean, check-modules-standalone ok, UI coverage gate 100%, yarn build ok, board validator clean. Diff touches only services/ and task/ (no go.work.sum, no humanMergePaths). Read full diff: safeHref and Go validators match the allow-list. Legacy-unsafe-attachment 422 on unrelated offering edits judged an acceptable filed follow-up (no seed rows with attachments, strict rejection is the safe default)."
   }
 }
