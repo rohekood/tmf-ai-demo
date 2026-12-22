@@ -15,6 +15,10 @@
     {
       "step": "Smoke run only exercises the customers-list delete confirm and LogInteractionModal; add smoke coverage (or a decision) for the other confirm pages and the checkout/onboard toasts, which are covered by unit tests only",
       "done": false
+    },
+    {
+      "step": "Add a code comment at ToastProvider.tsx toast-container explaining why aria-live=\"off\" is set (aria-hidden/Radix hideOthers exempts [aria-live] elements, keeping toasts exposed while a Modal is open; role=alert on toasts does the announcing); the test documents it but the source does not",
+      "done": false
     }
   ]
 }
