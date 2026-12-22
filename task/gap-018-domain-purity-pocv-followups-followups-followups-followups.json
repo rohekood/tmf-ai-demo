@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-pocv-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #503 (https://github.com/rohekood/tmf-ai-demo/pull/503), parent task gap-018-domain-purity-pocv-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-018-domain-purity-pocv-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Rewrap the over-long comment line in services/qualification/internal/core/domain/persistence_tags_test.go (persistence lives in ... database/sql + lib/pq) to the 100-column style used by the sibling copies",
+      "done": false
+    }
+  ]
+}

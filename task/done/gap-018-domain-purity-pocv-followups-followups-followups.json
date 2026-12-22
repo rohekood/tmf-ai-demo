@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-pocv-followups-followups review",
   "description": "Non-blocking findings from the review of PR #500 (https://github.com/rohekood/tmf-ai-demo/pull/500), parent task gap-018-domain-purity-pocv-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:09:43Z",
@@ -39,16 +38,10 @@
     "pushed_at": "2026-12-22T21:33:30Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T21:29:30Z",
+    "reviewed_at": "2026-12-22T21:36:40Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/503",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Inaccurate comment: says qualification persistence is 'pgx with hand-written SQL'. The service uses database/sql with the lib/pq driver (go.mod, cmd/server/main.go, internal/infrastructure/postgres/*.go use *sql.DB); there is no pgx. Fix the wording (e.g. 'database/sql + lib/pq with hand-written SQL'). The task decision text repeats the same error.",
-        "file": "services/qualification/internal/core/domain/persistence_tags_test.go",
-        "line": 20
-      }
-    ],
-    "notes": "Everything else verified: copies identical except package/path/notes; product-catalog models live in internal/adapter/repository; nested-struct gorm mutations caught in both new services and restored; golangci-lint and tests green on both modules; CI and CodeQL green; PR CLEAN. Full coverage gate/e2e not run because verdict is already blocking; run on re-review."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: qualification comment now database/sql + lib/pq (matches go.mod and infrastructure/postgres); decision text corrected; all six copies list the five siblings with correct paths; net diff vs origin/main is only the six test files plus this task JSON. Gates on head 3fa266ad all green: gofmt, vet, golangci-lint (9 modules), coverage-gate.sh go 100% everywhere, check-modules-standalone, e2e TestE2ESuite, board validator. Gorm nested-struct mutation caught in both new services and restored. CI and CodeQL green, 0 open code-scanning alerts on refs/pull/503/merge, merge state CLEAN. No visible surface (test-only), smoke not applicable. One non-blocking nit tracked in follow-ups: qualification comment line exceeds the 100-column wrap."
   }
 }
