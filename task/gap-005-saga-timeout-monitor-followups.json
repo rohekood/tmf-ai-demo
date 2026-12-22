@@ -37,7 +37,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:04:36Z",
@@ -63,5 +63,11 @@
       "decision": "The TIMED_OUT alert copy says the order could not be confirmed in time and to check orders before trying again; the duplicated alert markup was extracted into a local TerminalAlert component in OrderStatusPage.tsx.",
       "rationale": "A late order may still be created, so 'cancelled' is untrue. Local component rather than a shared design-system one since only this page uses it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-saga-timeout-monitor-followups",
+    "pr_number": 431,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/431",
+    "pushed_at": "2026-12-22T03:09:14Z"
+  }
 }
