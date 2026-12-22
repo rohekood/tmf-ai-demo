@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups: demo-ui party attachment form",
   "description": "Non-blocking findings reported by the round-1 review of PR #449 (https://github.com/rohekood/tmf-ai-demo/pull/449, task ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups's parent chain) that were lost from the board; re-verified on main by the PR #451 reviewer.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T07:15:33Z",
@@ -47,5 +46,12 @@
     "pr_number": 452,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/452",
     "pushed_at": "2026-12-22T07:15:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T07:25:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/452",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Stored attachments never carry a url on edit: proven in a real browser (Playwright, API mocked, PUT body captured: unchanged and edited saves send the stored row without url; the read-only input shows refId but never sends it) and against real Postgres (temporary integration test, not committed: create by url, resend stored row unchanged and renamed OK, url on stored row -> ErrAttachmentURLOnStored, new attachment without source -> ErrAttachmentSourceRequired). Mutation checks: removing either server check or the classifyError mapping makes tests fail. e2e and BFF code have no attachment payloads. BFF rabbitmq test passes with the Testcontainers env (earlier failure was environmental). Gates: tsc, lint, build, ui coverage 100%, yarn smoke, party-management and BFF go test -race 100%, gofmt, vet, golangci-lint, check-modules-standalone, TestE2ESuite all pass. Compose stack run not done (browser+Postgres round trip used instead)."
   }
 }
