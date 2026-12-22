@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:03:57Z",
@@ -55,5 +55,11 @@
       "decision": "The drawer focus check is its own smoke scenario (keyboard Enter on a feed option, viewport 1000 and 390) that asserts focus-visible, solid 2px token ring, negative offset (inside the edge) and the viewport clip check for fixed elements.",
       "rationale": "The drawer only applies at <=1024px so the existing 1280 debug scenarios cannot reach it. Mutation: flipping the offset to +2px fails both viewports. Added SMOKE_ONLY=<regex> to run a subset of scenarios."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups-followups",
+    "pr_number": 502,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/502",
+    "pushed_at": "2026-12-22T21:04:08Z"
+  }
 }
