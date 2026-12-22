@@ -29,7 +29,7 @@
       "note": "TestPublisher_AbandonedMandatoryPublishIsForgotten; mutation-checked: removing the abandon call makes it fail (pending stays 1)"
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T14:44:41Z",
@@ -49,5 +49,11 @@
       "decision": "The abandon test targets the pending-return bookkeeping (pubChannel.finish) with a caller-cancelled mandatory publish, not the channel discard.",
       "rationale": "abandon does two things: finish(id) forgets the MessageId so a late basic.return is not stored forever, and discards the channel on a non-caller timeout. The discard half is already caught by TestPublisher_BuiltInConfirmTimeoutDiscardsChannel (verified by mutation); the finish half was untested. A caller cancellation keeps the channel so the bookkeeping stays observable. Rejected: a stall-proxy timeout test (discards the channel, hiding the state)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-022-slog-migration-followups",
+    "pr_number": 476,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/476",
+    "pushed_at": "2026-12-22T14:59:46Z"
+  }
 }
