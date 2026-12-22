@@ -27,7 +27,17 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 
 ## 4. Connection Management
 *   **Config**: Use `pgx` driver via GORM: `gorm.Open(postgres.Open(dsn), ...)`.
-*   **Resilience**: Configure connection pooling (`SetMaxIdleConns`, `SetMaxOpenConns`).
+*   **Resilience**: Configure connection pooling (`SetMaxIdleConns`, `SetMaxOpenConns`, `SetConnMaxLifetime`, `SetConnMaxIdleTime`). Every service does this through `pkg/dbpool` right after opening the `*sql.DB` (`db.DB()` for GORM), so unbounded connections cannot exhaust Postgres `max_connections` when replicas scale.
+    *   Environment variables (identical in every service; invalid values are logged and fall back to the default):
+
+        | Variable | Default | Meaning |
+        |----------|---------|---------|
+        | `DB_MAX_OPEN_CONNS` | `10` (minimum `2`) | Max open connections per process |
+        | `DB_MAX_IDLE_CONNS` | `5` | Idle connections kept (`0` keeps none) |
+        | `DB_CONN_MAX_LIFETIME` | `30m` | Max age of a connection (`0` = unlimited) |
+        | `DB_CONN_MAX_IDLE_TIME` | `5m` | Max idle time of a connection (`0` = unlimited) |
+
+    *   Sizing rule: Postgres sees `replicas x DB_MAX_OPEN_CONNS` from each service; keep the sum over all services below `max_connections`. The transactional-outbox relay holds one connection for its whole claim-publish-mark transaction (`FOR UPDATE SKIP LOCKED`), so the pool must always leave connections for request traffic: that is why the minimum is 2 and the default (10) is well above the single relay worker each service runs. Helm charts expose the values as `dbPool.*`.
 
 ## 5. Security & Auditing
 *   **Credentials**: Never hardcode. Load from Environment Variables (Secrets).

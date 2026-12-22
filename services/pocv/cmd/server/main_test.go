@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/dbpool"
 	"tmf/services/pocv/internal/app"
 )
 
@@ -45,6 +46,26 @@ func TestRun_UsesEnvironmentOverrides(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "POCV Service Stopped.") {
 		t.Fatalf("missing stop log: %s", buf.String())
+	}
+}
+
+func TestRun_AppliesPoolSettingsFromEnvironment(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+
+	err := run(context.Background(), env(map[string]string{
+		"DB_MAX_OPEN_CONNS":     "20",
+		"DB_MAX_IDLE_CONNS":     "4",
+		"DB_CONN_MAX_LIFETIME":  "10m",
+		"DB_CONN_MAX_IDLE_TIME": "1m",
+	}), logger)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := dbpool.Config{MaxOpenConns: 20, MaxIdleConns: 4, ConnMaxLifetime: 10 * time.Minute, ConnMaxIdleTime: time.Minute}
+	if got.DBPool != want {
+		t.Fatalf("DBPool = %+v, want %+v", got.DBPool, want)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/handler"
 	"tmf/services/shopping-cart/internal/adapter/repository"
@@ -71,7 +72,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 
 	// 2. Database Connection
-	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	db, err := openDB(dbURL, getEnv)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -208,4 +209,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// openDB opens the database and bounds its connection pool from the DB_* environment
+// (pkg/dbpool).
+func openDB(dsn string, getEnv func(string) string) (*gorm.DB, error) {
+	db, err := gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+	dbpool.ConfigureGorm(db, getEnv)
+	return db, nil
 }

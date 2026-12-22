@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/dbpool"
 	"tmf/services/pocv/internal/app"
 )
 
@@ -60,6 +61,8 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		logger.Error("POCV Service failed", "error", err)
 		return err
 	}
+
+	cfg.DBPool = dbpool.ConfigFromEnv(getenv)
 
 	if err := runApp(ctx, cfg); err != nil {
 		logger.Error("POCV Service failed", "error", err)

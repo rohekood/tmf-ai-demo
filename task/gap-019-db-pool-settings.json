@@ -1,7 +1,7 @@
 {
   "title": "Configure database connection pools in every DB service",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.4 (SetMaxIdleConns, SetMaxOpenConns) and docs/ARCHITECTURE.md s.1.3. grep finds no SetMaxOpenConns/SetMaxIdleConns in non-test code in services/ or pkg/; gorm.Open/sql.Open use defaults (pocv/internal/app/app.go:42, qualification/cmd/server/main.go:64). Unbounded connections can exhaust Postgres max_connections when replicas scale. Source: docs/analysis/GAP_ANALYSIS.md GAP-019. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/*/cmd, services/pocv/internal/app",
   "skill": "service-architecture-review",
@@ -12,19 +12,19 @@
   "checklist": [
     {
       "step": "Failing tests first: configured pool limits (env vars with documented defaults) are applied to the *sql.DB of each service",
-      "done": false
+      "done": true
     },
     {
       "step": "Applied in customer, party, catalog, qualification, cart and pocv; env vars added to charts values if they are configurable there",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -33,6 +33,25 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: touches the same main.go/app.go files as GAP-024 (catalog entrypoint rename) and GAP-015 (pocv app.go).",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T12:59:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared helper pkg/dbpool (Config, ConfigFromEnv, Apply, Configure, ConfigureGorm) used by all six services instead of per-service code.",
+      "rationale": "Env var names (DB_MAX_OPEN_CONNS, DB_MAX_IDLE_CONNS, DB_CONN_MAX_LIFETIME, DB_CONN_MAX_IDLE_TIME) and defaults must be identical across services and are then tested once at 100%; every service already depends on tmf/pkg. The helper takes a *sql.DB (or anything with DB()), so pkg gains no gorm dependency. Rejected: per-service copies (six places to drift, six sets of parsing tests)."
+    },
+    {
+      "timestamp": "2026-12-22T12:59:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Defaults MaxOpen=10, MaxIdle=5, ConnMaxLifetime=30m, ConnMaxIdleTime=5m; MaxOpen minimum 2; invalid values are logged and fall back to the default rather than failing startup.",
+      "rationale": "Outbox workers (#462) hold one connection for the whole claim-publish-mark transaction and each service runs a single relay worker, so 10 leaves at least 9 connections for requests and the pocv timeout monitor; a minimum of 2 guarantees the relay can never take the only connection and deadlock against request traffic (an operator setting 1 is ignored with a warning). 10 per pod x 6 services stays under Postgres' default max_connections=100 at 1-2 replicas; the old Go default of 25 would not. Lifetime/idle-time bound stale connections after failovers and let idle pods release slots. Rejected: failing startup on bad values (a typo would crash-loop a service over a tuning knob) and 0 = unlimited for MaxOpen (defeats the purpose)."
+    },
+    {
+      "timestamp": "2026-12-22T12:59:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm: each of the six charts gets a dbPool values block rendered into the four DB_* env vars; pocv carries the pool in app.Config.DBPool (zero value means defaults, never unbounded).",
+      "rationale": "Charts already expose env.extra but an explicit documented value is discoverable and linted. pocv's Run takes a Config rather than reading env, so the main builds it via dbpool.ConfigFromEnv; Run normalises a zero Config to defaults so existing callers cannot get an unbounded pool. Cart change kept to an openDB helper appended at file end plus one call site to minimise conflicts with the concurrent outbox-header work."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

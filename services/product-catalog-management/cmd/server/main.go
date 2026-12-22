@@ -17,6 +17,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
@@ -68,6 +69,17 @@ func main() {
 	}
 }
 
+// openDB opens the database and bounds its connection pool from the DB_* environment
+// (pkg/dbpool).
+func openDB(dsn string) (*gorm.DB, error) {
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
+	if err != nil {
+		return nil, err
+	}
+	dbpool.ConfigureGorm(db, os.Getenv)
+	return db, nil
+}
+
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable.
 func run(ctx context.Context, logger *slog.Logger) error {
@@ -76,7 +88,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	rabbitURL := getenvDefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
 
 	// 2. Database
-	db, err := gorm.Open(postgres.Open(dbDSN), &gorm.Config{TranslateError: true})
+	db, err := openDB(dbDSN)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
