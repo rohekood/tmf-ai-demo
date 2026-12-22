@@ -23,6 +23,10 @@
     {
       "step": "docs/interfaces/ATTACHMENTS.md describes the party contract as 'cmd.party.*' and 'Violations are rejected before anything is persisted'; narrow it to cmd.party.create and cmd.party.update (patch carries no attachments) to match the party ARCHITECTURE.md.",
       "done": true
+    },
+    {
+      "step": "services/party-management/docs/ARCHITECTURE.md (pre-existing on main) starts with stray text: '00001|', '00002| ## Overview', '...' and '[No changes to existing file, just verifying I can read it to ensure no overwrite errors]'. Restore the real Overview content (from git history) or remove the stray lines.",
+      "done": false
     }
   ]
 }

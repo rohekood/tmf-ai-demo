@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups (PR #444, https://github.com/rohekood/tmf-ai-demo/pull/444).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -46,17 +46,10 @@
     "pushed_at": "2026-12-22T05:39:48Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T05:55:45Z",
+    "reviewed_at": "2026-12-22T06:08:53Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/interfaces/ATTACHMENTS.md:9 (new in this PR) says 'Party (cmd.party.*, TMF632)', naming patch and delete as carrying attachments. Change to 'cmd.party.create' and 'cmd.party.update' (patch carries no attachments). Fix in this PR, do not defer.",
-        "file": "docs/interfaces/ATTACHMENTS.md",
-        "line": 9
-      }
-    ],
-    "notes": "Round 2: party docs now say create/update only and patch does not touch attachments (matches PatchPartyPayload, which has no attachments); no other patch attachment claim in docs; merge of main brought only expected files; party-management and product-catalog-management 100% under -race; UI gate 100%; yarn smoke passed; gofmt and module check clean. PR-decision override: the reviewer's non-blocking follow-up about ATTACHMENTS.md cmd.party.* is a PR-introduced inaccuracy, so blocking."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: every line of the PR's markdown diff checked against code: command names (cmd.party.create/update/patch/delete, cmd.catalog.offering.create/update; patch has no attachments), payload fields (AttachmentDTO, catalog Attachment), stored party response fields (no url/content; ownerId, createdAt, updatedAt), 2048 cap (rune count) in both services, migration 000014 up/down, refType/refId rules, ErrInvalidAttachmentURL/Ref -> INVALID_INPUT -> 422 in demo-ui BFF rpc_errors.go, echo rule (party: id,name,mimeType,attachmentType,refType,refId, no url/content; catalog: struct equality; catalog validates only when attachments present), catalog create validates all. No inaccuracy found. Code diff since round-2 accept is docs and task JSON only. party-management and product-catalog-management 100% under -race; UI gate 100%; gofmt and module check clean; go.work.sum and yarn.lock clean. Follow-up filed for pre-existing stray text at top of party ARCHITECTURE.md."
+  }
 }
