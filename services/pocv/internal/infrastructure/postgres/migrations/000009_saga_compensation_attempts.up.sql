@@ -4,6 +4,9 @@
 -- FAILED once the counter reaches SAGA_COMPENSATION_MAX_ATTEMPTS.
 -- The stale-saga partial index now also covers COMPENSATING so the monitor's
 -- query stays an index scan. Idempotent, like the other migrations.
+-- Note: DROP/CREATE INDEX (not CONCURRENTLY, which cannot run in golang-migrate's
+-- multi-statement transaction) holds a write lock on saga_instances during the
+-- build; acceptable at the current table size (see services/pocv/docs/ARCHITECTURE.md 7).
 ALTER TABLE saga_instances ADD COLUMN IF NOT EXISTS compensation_attempts INTEGER NOT NULL DEFAULT 0;
 DROP INDEX IF EXISTS idx_saga_instances_pending_updated;
 CREATE INDEX IF NOT EXISTS idx_saga_instances_pending_updated

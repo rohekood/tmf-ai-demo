@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-compensating-timeout review",
   "description": "Non-blocking findings from the review of gap-005-compensating-timeout (PR https://github.com/rohekood/tmf-ai-demo/pull/433).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -18,19 +18,45 @@
     },
     {
       "step": "Document release idempotency as a provider requirement (a real inventory must treat repeated cmd.inventory.resource.release for the same sagaId as a no-op that re-confirms): docs/design/04_order_capture_saga.md 4.3 only says releasing twice is harmless, and the mock-inventory comment says it holds no state; put it in the inventory interface doc under docs/interfaces/",
-      "done": false
+      "done": true
     },
     {
       "step": "Update docs/design/04_order_capture_saga.md section 6 (Timeouts): it covers only PENDING/IN_PROGRESS -> TIMED_OUT; add the COMPENSATING behaviour (re-send release up to SAGA_COMPENSATION_MAX_ATTEMPTS, then FAILED, status event, cart slot freed)",
-      "done": false
+      "done": true
     },
     {
       "step": "Migration 000009 recreates idx_saga_instances_pending_updated with DROP/CREATE INDEX in one golang-migrate run: CREATE INDEX CONCURRENTLY cannot run inside the multi-statement implicit transaction, so the build holds a write lock on saga_instances. Acceptable at this table size; add a note in the migration or ops docs for large tables (split into separate files/statements if CONCURRENTLY is ever needed)",
-      "done": false
+      "done": true
     },
     {
       "step": "Tidy: the Tick doc comment in timeout_monitor.go has an over-long line after the edit; reflow it",
       "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T03:53:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency requirement added to docs/design/04 4.3; docs/interfaces/inventory.json already states it, so left unchanged. Migration note placed in services/pocv/docs/ARCHITECTURE.md section 7 plus a SQL comment.",
+      "rationale": "Avoids duplicating existing interface text; a new migrations README was rejected as too heavy."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-compensating-timeout-followups",
+    "pr_number": 435,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/435",
+    "pushed_at": "2026-12-22T03:53:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:56:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/435",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: round-1 finding fixed. docs/design/04 4.3 'A provider that needs its own reservation id...' sentence is back at the end of the Reservation key paragraph; idempotency paragraph ends at the inventory.json reference. Round-2 diff touches only that paragraph plus deletion of the redundant -followups-followups task (acceptable). Section 6 unchanged since round 1, where it was verified against timeout_monitor.go. Docs-only, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:57:27Z",
+    "verdict": "merge",
+    "notes": "Round 2. Verified reservation-id sentence is back at end of the Reservation key paragraph in design/04 4.3, idempotency in its own paragraph; read full diff (docs, ARCHITECTURE 000009 note, SQL comment only); merge-tree with origin/main clean; no go.work.sum, no humanMergePaths touched; pocv postgres tests pass with -count=1; board validator clean."
+  }
 }

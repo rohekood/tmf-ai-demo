@@ -94,7 +94,9 @@ If Payment fails, we must undo the Inventory reservation.
 ```
 The saga stays `COMPENSATING` until Inventory confirms with **`evt.inventory.resource.released`** (`{"sagaId": "SAGA_1"}`); POCV then sets it `FAILED`. A confirmation for a saga that is not `COMPENSATING` (redelivery, unknown id) is ignored.
 
-**Reservation key**: the release command names no resource. The Inventory provider keys every reservation by `sagaId` (the reserve command carries the same `sagaId`), so `sagaId` alone identifies what to release, and releasing twice is harmless. A provider that needs its own reservation id must add it to `evt.inventory.resource.reserved` and `cmd.inventory.resource.release` (a contract change) before it is integrated.
+**Reservation key**: the release command names no resource. The Inventory provider keys every reservation by `sagaId` (the reserve command carries the same `sagaId`), so `sagaId` alone identifies what to release. A provider that needs its own reservation id must add it to `evt.inventory.resource.reserved` and `cmd.inventory.resource.release` (a contract change) before it is integrated.
+
+**Provider requirement (release idempotency)**: the release must be idempotent. A repeated `cmd.inventory.resource.release` for the same `sagaId` (a monitor re-send, see section 6, or a redelivery) must be a no-op that still re-confirms with `evt.inventory.resource.released`; a release for a `sagaId` with no reservation is also confirmed. A provider that rejects or silently drops a repeat leaves the saga to end `FAILED` via `CompensationTimedOut` with the inventory possibly still held. Also stated in `docs/interfaces/inventory.json`.
 
 **Failure visibility**: a saga that ends `FAILED` (inventory failed, or compensation confirmed) emits no further event, just as `COMPLETED` does not. The BFF and UI learn the outcome by polling the saga status (`GET` saga by id), which reads the persisted `status`.
 
@@ -110,4 +112,8 @@ If a Saga stays pending (`PENDING` or `IN_PROGRESS`, i.e. waiting for a reply) f
 2.  Queue the compensating command (Release Inventory; the reservation outcome is unknown while the reply is missing, so it is sent whatever the step) and emit `evt.order.saga.status.changed`.
 3.  Notify the user via the WebSocket (the status-changed event); email is not implemented.
 
-A reply that arrives after `TIMED_OUT` is ignored.
+A `COMPENSATING` saga (payment declined, release sent) whose `evt.inventory.resource.released` does not arrive within `SAGA_TIMEOUT` is handled by the same monitor under the same row lock:
+1.  While `compensation_attempts` < `SAGA_COMPENSATION_MAX_ATTEMPTS` (default `3`), re-send `cmd.inventory.resource.release` (reason `CompensationRetry`), increment `compensation_attempts` and bump `updated_at` in one transaction, so the next attempt waits a full timeout. The first send is not counted.
+2.  At the limit, set the saga `FAILED` and queue `evt.order.saga.status.changed` (frees the cart slot, updates the UI). This is logged at Error with reason `CompensationTimedOut` and the saga, cart and user ids: the inventory release is unconfirmed, so **inventory may still be held**, and the saga status alone does not distinguish it from a clean `FAILED`. An operator releases by `sagaId`.
+
+**Late replies**: `TIMED_OUT` is terminal, so any reply for a `TIMED_OUT` saga is ignored under the lock and cannot revive it. A late `evt.order.management.created` or payment authorisation is logged at Error (an order or authorised payment that the timeout compensation does not undo; see task `gap-005-late-success-compensation`), other late replies at Warn. A late `released` reply is ignored after `FAILED` or `TIMED_OUT`, and completes a still-`COMPENSATING` saga as `FAILED`.
