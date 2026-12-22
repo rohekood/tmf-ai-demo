@@ -81,6 +81,9 @@ func withIdentity(ctx context.Context, vc *validator.ValidatedClaims) context.Co
 	}
 	if sub := vc.RegisteredClaims.Subject; sub != "" {
 		ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, sub)
+		// Published as X-User-ID so downstream events carry the originating user
+		// (the events hub routes on it).
+		ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, sub)
 	}
 	if cc, ok := vc.CustomClaims.(*CustomClaims); ok {
 		if email := cc.email(); email != "" {

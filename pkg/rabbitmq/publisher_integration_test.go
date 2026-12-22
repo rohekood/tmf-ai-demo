@@ -52,6 +52,24 @@ func TestPublisher_PublishDeliversBodyAndContextHeaders(t *testing.T) {
 	assert.Equal(t, "Bearer tok", d.Headers[rabbitmq.HeaderAuthorization])
 }
 
+// The consumer stores a received X-User-ID under ContextKeyUserID; a handler that
+// publishes with that context must carry the user on (the events hub routes on it).
+func TestPublisher_PublishPropagatesTypedContextUserID(t *testing.T) {
+	pub, err := rabbitmq.NewPublisher(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	ex, q := uniq("ex.pubuid"), uniq("q.pubuid")
+	_, ch := rawChannel(t)
+	declareBoundQueue(t, ch, ex, q, "evt.pubuid.#")
+
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "sub-typed")
+	require.NoError(t, pub.Publish(ctx, ex, "evt.pubuid.created", map[string]string{"id": "1"}))
+
+	d := receive(t, ch, q)
+	assert.Equal(t, "sub-typed", d.Headers[rabbitmq.HeaderUserID])
+}
+
 func TestPublisher_PublishToQueueUsesDefaultExchange(t *testing.T) {
 	pub, err := rabbitmq.NewPublisher(amqpURL)
 	require.NoError(t, err)

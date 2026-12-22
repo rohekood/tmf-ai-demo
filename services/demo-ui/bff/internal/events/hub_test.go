@@ -194,7 +194,7 @@ func echoServer(t *testing.T) func() *websocket.Conn {
 	}
 }
 
-func TestHub_DeliversToAllTabsAndKeepsCorrelationRouting(t *testing.T) {
+func TestHub_DeliversToAllTabsOfTheUser(t *testing.T) {
 	// Server side of each connection forwards what the hub wrote to a channel.
 	got := make(chan string, 16)
 	up := websocket.Upgrader{}
@@ -268,35 +268,25 @@ func TestHub_DeliversToAllTabsAndKeepsCorrelationRouting(t *testing.T) {
 			t.Errorf("user event via %v: %v", key, m)
 		}
 	}
-	ctx := context.Background()
-
-	// Correlation id equal to a sub still routes (existing behaviour kept).
-	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "sub-2")
-	if err := h.HandleEvent(ctx, []byte("c")); err != nil {
+	// A correlation id never routes, even when it equals a sub (see the
+	// injection test); only the user id does.
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "sub-2")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "sub-1")
+	if err := h.HandleEvent(ctx, []byte("e")); err != nil {
 		t.Fatal(err)
 	}
-	if m := collect(1); !m["c:c"] {
-		t.Errorf("correlation event: %v", m)
+	if m := collect(2); !m["a:e"] || !m["b:e"] {
+		t.Errorf("user target only: %v", m)
 	}
 
-	// Correlation id and user id naming the same sub: delivered once, not twice.
-	ctx = context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "sub-2")
-	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "sub-2")
+	// The same user named through two keys is delivered once, not twice.
+	ctx = context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "sub-2")
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderUserID), "sub-2")
 	if err := h.HandleEvent(ctx, []byte("d")); err != nil {
 		t.Fatal(err)
 	}
 	if m := collect(1); !m["c:d"] {
 		t.Errorf("dedup event: %v", m)
-	}
-
-	// Different correlation and user ids: both targets receive it.
-	ctx = context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "sub-2")
-	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "sub-1")
-	if err := h.HandleEvent(ctx, []byte("e")); err != nil {
-		t.Fatal(err)
-	}
-	if m := collect(3); !m["a:e"] || !m["b:e"] || !m["c:e"] {
-		t.Errorf("both targets: %v", m)
 	}
 
 	// Unregister removes only that connection.
@@ -335,12 +325,180 @@ func TestHub_DeadConnectionIsDroppedWithoutFailingTheMessage(t *testing.T) {
 	if err := h.HandleEvent(ctx, []byte("x")); err != nil {
 		t.Fatalf("a dead tab must not nack the event for the others: %v", err)
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	if _, ok := h.clients["sub-1"][dead]; ok {
-		t.Error("the dead connection must be dropped")
-	}
-	if _, ok := h.clients["sub-1"][live]; !ok {
+	waitUntil(t, func() bool { return !h.registered("sub-1", dead) })
+	if !h.registered("sub-1", live) {
 		t.Error("the live connection must stay")
 	}
+}
+
+// A client controls X-Correlation-ID on its own requests. An event whose
+// correlation id equals another user's sub, but which originated from a
+// different user, must not reach that victim.
+func TestHub_CorrelationIDDoesNotInjectIntoAnotherUsersStream(t *testing.T) {
+	hubSide, victim := wsPair(t)
+	h := NewHub()
+	h.Register("victim-sub", hubSide)
+	got := make(chan string, 4)
+	go func() {
+		for {
+			_, m, err := victim.ReadMessage()
+			if err != nil {
+				return
+			}
+			got <- string(m)
+		}
+	}()
+
+	for _, userKey := range []any{rabbitmq.ContextKeyUserID, rabbitmq.Key(rabbitmq.HeaderUserID)} {
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "victim-sub")
+		ctx = context.WithValue(ctx, userKey, "attacker-sub")
+		if err := h.HandleEvent(ctx, []byte("forged")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Correlation id alone (no originating user) is not trusted either.
+	for _, k := range []any{rabbitmq.ContextKeyCorrelationID, rabbitmq.Key(rabbitmq.HeaderCorrelationID)} {
+		if err := h.HandleEvent(context.WithValue(context.Background(), k, "victim-sub"), []byte("forged")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case m := <-got:
+		t.Fatalf("victim received an injected event %q", m)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// wsPair returns both ends of a websocket connection: the end the hub writes
+// to and the end a client reads from.
+func wsPair(t *testing.T) (hubSide, clientSide *websocket.Conn) {
+	t.Helper()
+	srvConn := make(chan *websocket.Conn, 1)
+	up := websocket.Upgrader{}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		c, err := up.Upgrade(w, req, nil)
+		if err != nil {
+			return
+		}
+		srvConn <- c
+	}))
+	t.Cleanup(s.Close)
+	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(s.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	srv := <-srvConn
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv, c
+}
+
+func (h *Hub) registered(id string, c *websocket.Conn) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	_, ok := h.clients[id][c]
+	return ok
+}
+
+func waitUntil(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A client that stops reading must neither delay the user's other connections
+// nor block HandleEvent, and once its bounded queue overflows it is closed.
+func TestHub_StalledConnectionDoesNotDelayOthersAndOverflowClosesIt(t *testing.T) {
+	h := NewHub()
+	h.queueSize = 4
+	stalledSrv, stalledCli := wsPair(t) // stalledCli never reads
+	liveSrv, liveCli := wsPair(t)
+	h.Register("sub-1", stalledSrv)
+	h.Register("sub-1", liveSrv)
+
+	received := make(chan int, 1024)
+	go func() {
+		for {
+			_, m, err := liveCli.ReadMessage()
+			if err != nil {
+				return
+			}
+			received <- len(m)
+		}
+	}()
+	_ = stalledCli
+
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "sub-1")
+	await := func(want int) {
+		t.Helper()
+		select {
+		case n := <-received:
+			if n != want {
+				t.Fatalf("event of %d bytes, want %d", n, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the healthy connection was delayed by the stalled one")
+		}
+	}
+
+	// A first event large enough that the stalled peer's socket buffers cannot
+	// absorb it: its writer blocks mid-write. The healthy peer drains it.
+	big := make([]byte, 16<<20)
+	if err := h.HandleEvent(ctx, big); err != nil {
+		t.Fatal(err)
+	}
+	await(len(big))
+
+	// Further events queue behind the blocked write until the queue overflows.
+	// Each must reach the healthy connection promptly and never block.
+	dropped := false
+	for i := 0; i < 20 && !dropped; i++ {
+		start := time.Now()
+		if err := h.HandleEvent(ctx, []byte("e")); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("HandleEvent blocked on the stalled client for %v", d)
+		}
+		await(1)
+		dropped = !h.registered("sub-1", stalledSrv)
+	}
+	if !dropped {
+		t.Fatal("the overflowing connection must be dropped")
+	}
+	if _, _, err := stalledSrv.ReadMessage(); err == nil {
+		t.Error("the overflowing connection must be closed")
+	}
+	if !h.registered("sub-1", liveSrv) {
+		t.Fatal("the healthy connection must stay registered")
+	}
+}
+
+func TestHub_RegisterSameConnectionTwiceIsANoOp(t *testing.T) {
+	h := NewHub()
+	srv, cli := wsPair(t)
+	h.Register("sub-1", srv)
+	h.Register("sub-1", srv)
+	h.mu.RLock()
+	n := len(h.clients["sub-1"])
+	h.mu.RUnlock()
+	if n != 1 {
+		t.Fatalf("want one registration, got %d", n)
+	}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "sub-1")
+	if err := h.HandleEvent(ctx, []byte("once")); err != nil {
+		t.Fatal(err)
+	}
+	_, m, err := cli.ReadMessage()
+	if err != nil || string(m) != "once" {
+		t.Fatalf("got %q, %v", m, err)
+	}
+	// Unregister stops the writer: later events are not delivered.
+	h.Unregister("sub-1", srv)
+	_ = h.HandleEvent(ctx, []byte("late"))
 }
