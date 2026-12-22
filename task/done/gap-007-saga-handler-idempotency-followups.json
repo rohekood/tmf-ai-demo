@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from gap-007-saga-handler-idempotency review",
+  "description": "Non-blocking findings from the review of PR #439 (https://github.com/rohekood/tmf-ai-demo/pull/439), parent task gap-007-saga-handler-idempotency.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-007-saga-handler-idempotency"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether a redelivered payment-authorized reply to a COMPLETED saga should log Warn instead of Error (logIgnoredReply in services/pocv/internal/usecase/saga_lifecycle.go): order-created exempts COMPLETED, authorized does not, so every at-least-once duplicate after completion pages at Error. Record a decision; adjust code, tests and design/04 s5 Guards if changed",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:50:36Z",
+      "recorded_by": "task-worker",
+      "decision": "A payment-authorized reply for a COMPLETED saga logs Warn (was Error), matching order-created. order-created logs Error for every non-COMPLETED saga (FAILED, COMPENSATING, or pending but not at ORDER_CREATION); authorized logs Error for FAILED or COMPENSATING; a pending-saga authorized redelivery stays Warn. Rule: a reply is a benign Warn when the saga state proves it was already consumed (COMPLETED passed through both payment and order steps), and an Error only when its provider side effect is unaccounted for (FAILED/COMPENSATING).",
+      "rationale": "A COMPLETED saga can only have got there by consuming the authorized reply, so a duplicate is plain at-least-once redelivery and paging at Error is noise. Rejected: Warn for all non-pending statuses (hides money taken for a dead FAILED/COMPENSATING order, the real anomaly); keeping Error (every duplicate after completion pages operators). Test TestSagaHandlers_IgnoredReplyLogLevel (table-driven) case 'payment authorized after COMPLETED' fails on main and passes now; design/04 s5 Guards updated."
+    },
+    {
+      "timestamp": "2026-12-22T23:10:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Exact rule: order-created ignored reply = Warn if COMPLETED, Error otherwise (FAILED, COMPENSATING, or pending at INVENTORY/PAYMENT). payment-authorized = Error if FAILED/COMPENSATING, Warn if COMPLETED or pending. All other replies Warn. Comment, design/04 s5 and the table (new case: order created for a pending saga not at ORDER_CREATION -> ERROR) state this.",
+      "rationale": "An order-created reply arriving while the saga is still at PAYMENT (or INVENTORY) means an order was created before payment was authorized, a real anomaly, so Error is right (rejected: Warn for pending, as authorized has, because an authorized redelivery to a pending saga is a plausible duplicate of a consumed reply, whereas created can never legitimately precede ORDER_CREATION)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-007-saga-handler-idempotency-followups",
+    "pr_number": 510,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/510",
+    "pushed_at": "2026-12-22T22:54:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:21:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/510",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Committed diff vs main contains only the intended logIgnoredReply logic/comment, design/04 s5, and table-test changes (no leftovers). Comment, s5 and decision match code for every (reply,state) pair; 'every other reply: Warn' holds (kinds reaching logIgnoredReply: reserved, failed, authorized, declined, created; released not routed there). Mutations on each branch (created Error, authorized IsPending, COMPLETED guard, authorized pending Error, other-reply Warn) all killed by TestSagaHandlers_IgnoredReplyLogLevel; tree restored. Gates green: gofmt, vet, golangci-lint (9 modules), coverage-gate go 100% full run, check-modules-standalone, e2e TestE2ESuite, CI+CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN, origin/main already merged. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T23:23:30Z",
+    "verdict": "merge",
+    "notes": "Pulled (5ca71dfe present), merged origin/main (was 1 behind), pushed. Re-ran gofmt, go vet + golangci-lint on all 9 modules (clean), scripts/coverage-gate.sh go full run (100% all modules), check-modules-standalone, e2e TestE2ESuite (ok), board validator (no violations). Mutation: replaced the authorized !IsPending guard with false; TestSagaHandlers_IgnoredReplyLogLevel failed on authorized after FAILED/COMPENSATING; restored. Read full diff: comment, design/04 s5 Guards and both decisions match logIgnoredReply exactly for every reply/state; COMPLETED is set only in handleOrderCreated, which requires step ORDER_CREATION, which only the payment-authorized handler sets, so the claim holds."
+  }
+}
