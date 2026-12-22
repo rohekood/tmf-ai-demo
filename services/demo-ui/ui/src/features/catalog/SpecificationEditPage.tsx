@@ -5,6 +5,7 @@ import SpecificationEditForm from './SpecificationEditForm.tsx';
 import '../parties/PartyFormPage.css';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 export default function SpecificationEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -23,9 +24,9 @@ export default function SpecificationEditPage() {
         return (
             <div className="specification-edit-page">
                 <ErrorState subject="specification">
-                    <Link to="/catalog/specifications" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/specifications">
                         Back to Specifications
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );

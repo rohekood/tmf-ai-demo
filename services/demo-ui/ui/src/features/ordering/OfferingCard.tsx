@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import './ordering.css';
 import type { QualifiedOffer } from './types';
+import { Button } from '../../components/button/Button';
 
 interface OfferingCardProps {
     offering: QualifiedOffer;
@@ -43,14 +44,15 @@ export function OfferingCard({ offering, onAddToCart, isAddingToCart, isAuthenti
                     )}
                 </div>
             )}
-            <button
+            <Button
+                variant="success"
+                block
                 onClick={() => onAddToCart(offering.offeringId)}
                 disabled={isAddingToCart || !eligible}
                 aria-describedby={eligible ? undefined : reasonId}
-                className="btn btn-success btn--block"
             >
                 {eligible && !isAuthenticated ? 'Sign in to add to cart' : 'Add to Cart'}
-            </button>
+            </Button>
         </div>
     );
 }

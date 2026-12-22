@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Link } from 'react-router-dom';
+
 import { Eye, Package } from 'lucide-react';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel, type SortingState } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
 import { EmptyState } from '../state/EmptyState';
 import { StatusBadge } from '../StatusBadge/StatusBadge';
 import { DataTable } from './DataTable';
+import { ButtonLink } from '../button/Button';
 
 interface Spec { id: string; name: string; status: string }
 const helper = createColumnHelper<Spec>();
@@ -37,7 +38,7 @@ function Demo({ data, isLoading = false, error = null, searched = false, sorting
                 <EmptyState
                     icon={<Package size={48} />}
                     title={searched ? 'No specifications match your search.' : 'No product specifications found.'}
-                    action={searched ? undefined : <Link to="/catalog/specifications/new" className="btn btn-primary">Create your first specification</Link>}
+                    action={searched ? undefined : <ButtonLink variant="primary" to="/catalog/specifications/new">Create your first specification</ButtonLink>}
                 />
             }
         />

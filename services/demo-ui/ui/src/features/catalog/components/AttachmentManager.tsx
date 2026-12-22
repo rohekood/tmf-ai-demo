@@ -1,6 +1,7 @@
 import { Plus, Trash2, Paperclip, Link as LinkIcon } from 'lucide-react';
 import type { Attachment } from '../types';
 import { safeHref } from '../../../lib/claims';
+import { Button } from '../../../components/button/Button';
 
 interface AttachmentManagerProps {
     attachments: Attachment[];
@@ -32,10 +33,10 @@ export default function AttachmentManager({ attachments, onChange }: AttachmentM
         <div className="card form-section">
             <div className="section-header">
                 <h2>Attachments</h2>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
+                <Button variant="secondary" size="sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Attachment</span>
-                </button>
+                </Button>
             </div>
 
             {attachments.length === 0 ? (
@@ -62,14 +63,13 @@ export default function AttachmentManager({ attachments, onChange }: AttachmentM
                                         )}
                                     </div>
                                 </div>
-                                <button
-                                    type="button"
-                                    className="btn-icon btn-icon--danger"
+                                <Button
+                                    variant="icon-danger"
                                     onClick={() => handleRemove(index)}
                                     aria-label={`Remove attachment ${a.name}`}
                                 >
                                     <Trash2 size={16} aria-hidden="true" />
-                                </button>
+                                </Button>
                             </div>
                         </div>
                     ))}

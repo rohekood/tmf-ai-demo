@@ -1,4 +1,4 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Edit, Clock, CheckCircle, XCircle, AlertCircle, FolderTree } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCategory, useCategories } from './api';
@@ -7,6 +7,7 @@ import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -34,9 +35,9 @@ export default function CategoryDetailPage() {
         return (
             <div className="specification-detail-page">
                 <ErrorState subject="category" error={error}>
-                    <Link to="/catalog/categories" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/categories">
                         Back to Categories
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -53,10 +54,10 @@ export default function CategoryDetailPage() {
                 badges={category.isRoot && <StatusBadge status="Root" tone="info" />}
                 backTo={{ to: '/catalog/categories', label: 'Back to Categories' }}
                 actions={
-                    <Link to={`/catalog/categories/${id}/edit`} className="btn btn-secondary">
+                    <ButtonLink variant="secondary" to={`/catalog/categories/${id}/edit`}>
                         <Edit size={18} />
                         <span>Edit Category</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 
@@ -120,12 +121,13 @@ export default function CategoryDetailPage() {
                                     </span>
                                 </div>
                             </div>
-                            <Link
+                            <ButtonLink
+                                variant="secondary"
+                                className="mt-3"
                                 to={`/catalog/categories/${parent.id}`}
-                                className="btn btn-secondary mt-3"
                             >
                                 View Parent
-                            </Link>
+                            </ButtonLink>
                         </div>
                     )}
                 </div>

@@ -1,7 +1,8 @@
-import { Link } from 'react-router-dom';
+
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { EmptyState } from '../../components/state/EmptyState';
 import './NotFoundPage.css';
+import { ButtonLink } from '../../components/button/Button';
 
 /** Catch-all route: an unknown URL, for anonymous and authenticated visitors alike. */
 export default function NotFoundPage() {
@@ -13,12 +14,12 @@ export default function NotFoundPage() {
                 description="Check the URL, or continue from one of these pages."
                 action={
                     <div className="not-found-actions">
-                        <Link to="/" className="btn btn-secondary">
+                        <ButtonLink variant="secondary" to="/">
                             Go to the start page
-                        </Link>
-                        <Link to="/order/qualify" className="btn btn-primary">
+                        </ButtonLink>
+                        <ButtonLink variant="primary" to="/order/qualify">
                             Check Availability
-                        </Link>
+                        </ButtonLink>
                     </div>
                 }
             />

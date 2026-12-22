@@ -5,6 +5,7 @@ import CustomerEditForm from './CustomerEditForm';
 import '../parties/PartyFormPage.css';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 export default function CustomerEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -22,9 +23,9 @@ export default function CustomerEditPage() {
         return (
             <div className="customer-edit-page">
                 <ErrorState subject="customer">
-                    <Link to="/customers" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/customers">
                         Back to Customers
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );

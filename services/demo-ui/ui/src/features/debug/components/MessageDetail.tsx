@@ -2,6 +2,7 @@ import type { DebugMessage } from '../types';
 import { Copy, X, Terminal, ArrowRightLeft } from 'lucide-react';
 import './MessageDetail.css';
 import { StatusBadge } from '../../../components/StatusBadge/StatusBadge';
+import { Button } from '../../../components/button/Button';
 
 interface MessageDetailProps {
     message: DebugMessage | null;
@@ -30,12 +31,12 @@ export function MessageDetail({ message, onClose }: MessageDetailProps) {
                     <span className="detail-topic">{message.topic}</span>
                 </div>
                 <div className="detail-actions">
-                    <button className="btn-icon" onClick={handleCopy} title="Copy Payload">
+                    <Button variant="icon" onClick={handleCopy} title="Copy Payload">
                         <Copy size={16} />
-                    </button>
-                    <button className="btn-icon" onClick={onClose} title="Close" aria-label="Close">
+                    </Button>
+                    <Button variant="icon" onClick={onClose} title="Close" aria-label="Close">
                         <X size={16} />
-                    </button>
+                    </Button>
                 </div>
             </div>
 

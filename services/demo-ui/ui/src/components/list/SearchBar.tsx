@@ -1,6 +1,7 @@
 import type { FormEvent, ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import './SearchBar.css';
+import { Button } from '../button/Button';
 
 export interface SearchBarProps {
     value: string;
@@ -35,9 +36,9 @@ export function SearchBar({ value, onChange, placeholder, onSubmit, submitLabel 
             {onSubmit ? (
                 <form className="search-bar-form" onSubmit={onSubmit}>
                     {input}
-                    <button type="submit" className="btn btn-secondary">
+                    <Button variant="secondary" type="submit">
                         {submitLabel}
-                    </button>
+                    </Button>
                 </form>
             ) : (
                 input

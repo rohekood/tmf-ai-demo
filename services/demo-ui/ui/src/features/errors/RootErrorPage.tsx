@@ -2,6 +2,7 @@ import { useRouteError } from 'react-router-dom';
 import { ErrorState } from '../../components/state/ErrorState';
 import { describeRouteError } from './describeRouteError';
 import './RootErrorPage.css';
+import { Button } from '../../components/button/Button';
 
 /**
  * `errorElement` for the top-level Layout route. It only renders when Layout itself failed,
@@ -14,9 +15,9 @@ export function RootErrorPage() {
         <main className="route-error-page root-error-page">
             <h1>Something went wrong</h1>
             <ErrorState message="An unexpected error occurred while loading the application.">
-                <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+                <Button variant="primary" onClick={() => window.location.reload()}>
                     Reload page
-                </button>
+                </Button>
             </ErrorState>
             {import.meta.env.DEV && <pre className="route-error-details">{describeRouteError(error)}</pre>}
         </main>

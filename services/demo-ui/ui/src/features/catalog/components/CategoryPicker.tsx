@@ -5,6 +5,7 @@ import type { Category } from '../types';
 import { IconButton } from '../../../design-system/components/common/IconButton';
 import './CategoryPicker.css';
 import { StatusBadge } from '../../../components/StatusBadge/StatusBadge';
+import { Button } from '../../../components/button/Button';
 
 interface CategoryPickerProps {
     selectedIds: string[];
@@ -53,20 +54,20 @@ export default function CategoryPicker({
                 <div className="section-header">
                     <h3 className="m-0">Categories</h3>
                     {!isSelecting ? (
-                        <button
-                            type="button"
-                            className="btn btn-secondary btn--sm"
+                        <Button
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setIsSelecting(true)}
                             disabled={isLoading}
                         >
                             <LinkIcon size={16} />
                             <span>Link Category</span>
-                        </button>
+                        </Button>
                     ) : (
-                        <button type="button" className="btn btn-secondary btn--sm" onClick={() => setIsSelecting(false)}>
+                        <Button variant="secondary" size="sm" onClick={() => setIsSelecting(false)}>
                             <X size={16} />
                             <span>Cancel</span>
-                        </button>
+                        </Button>
                     )}
                 </div>
 
@@ -151,10 +152,10 @@ export default function CategoryPicker({
                     </span>
                 ))}
                 {!isSelecting && !isLoading && (
-                    <button type="button" className="btn-secondary" onClick={() => setIsSelecting(true)}>
+                    <Button variant="secondary" onClick={() => setIsSelecting(true)}>
                         <Plus size={14} />
                         <span>Add to Category</span>
-                    </button>
+                    </Button>
                 )}
             </div>
 
@@ -162,9 +163,9 @@ export default function CategoryPicker({
                 <div className="picker-dropdown">
                     <div className="picker-header">
                         <h3>Select Category</h3>
-                        <button type="button" className="btn-icon btn-sm" onClick={() => setIsSelecting(false)} aria-label="Close category picker">
+                        <Button variant="icon" size="sm" onClick={() => setIsSelecting(false)} aria-label="Close category picker">
                             <X size={16} aria-hidden="true" />
-                        </button>
+                        </Button>
                     </div>
                     <div className="picker-search p-2 border-bottom">
                         <input

@@ -1,4 +1,4 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle, Coins, Paperclip, Layers } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useOffering } from './api';
@@ -10,6 +10,7 @@ import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 const PRICE_TYPE_LABELS: Record<ProductOfferingPrice['priceType'], string> = {
     recurring: 'Recurring',
@@ -42,9 +43,9 @@ export default function OfferingDetailPage() {
         return (
             <div className="specification-detail-page">
                 <ErrorState subject="offering" error={error}>
-                    <Link to="/catalog/offerings" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/offerings">
                         Back to Offerings
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -76,10 +77,10 @@ export default function OfferingDetailPage() {
                 }
                 backTo={{ to: '/catalog/offerings', label: 'Back to Offerings' }}
                 actions={
-                    <Link to={`/catalog/offerings/${id}/edit`} className="btn btn-secondary">
+                    <ButtonLink variant="secondary" to={`/catalog/offerings/${id}/edit`}>
                         <Edit size={18} />
                         <span>Edit Offering</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 
@@ -225,12 +226,13 @@ export default function OfferingDetailPage() {
                                     </span>
                                 </div>
                             </div>
-                            <Link
+                            <ButtonLink
+                                variant="secondary"
+                                className="mt-3"
                                 to={`/catalog/specifications/${offering.productSpecification.id}`}
-                                className="btn btn-secondary mt-3"
                             >
                                 View Specification
-                            </Link>
+                            </ButtonLink>
                         </div>
                     )}
                 </div>

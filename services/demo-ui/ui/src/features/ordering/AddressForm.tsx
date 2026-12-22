@@ -1,5 +1,6 @@
 import React from 'react';
 import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 export interface AddressFormData {
     street: string;
@@ -56,9 +57,9 @@ export function AddressForm({ address, onChange, onSubmit, isPending }: AddressF
                     />
                 </FormField>
             </div>
-            <button type="submit" disabled={isPending} className="btn btn-primary">
+            <Button variant="primary" type="submit" disabled={isPending}>
                 {isPending ? 'Checking...' : 'Check Availability'}
-            </button>
+            </Button>
         </form>
     );
 }

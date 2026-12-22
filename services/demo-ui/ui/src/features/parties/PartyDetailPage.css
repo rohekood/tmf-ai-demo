@@ -222,18 +222,3 @@
     font-size: 0.75rem;
     color: #94a3b8;
 }
-
-.btn-icon {
-    display: inline-flex;
-    background: transparent;
-    color: #94a3b8;
-    padding: 0.25rem;
-    border-radius: 4px;
-    transition: all 0.2s;
-    cursor: pointer;
-}
-
-.btn-icon:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--primary-text);
-}

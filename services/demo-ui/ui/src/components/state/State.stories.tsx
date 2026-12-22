@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Link } from 'react-router-dom';
+
 import { LoadingState } from './LoadingState';
 import { ErrorState } from './ErrorState';
 import { EmptyState } from './EmptyState';
 import { Package } from 'lucide-react';
+import { ButtonLink } from '../button/Button';
 
 const meta = {
     title: 'Components/State',
@@ -22,21 +23,21 @@ export const LoadingBare: Story = { render: () => <LoadingState variant="bare" /
 export const ErrorPage: Story = {
     render: () => (
         <ErrorState subject="catalog" error={new Error('Request failed with status code 500')}>
-            <Link to="/catalog/catalogs" className="btn btn-primary">Back to Catalogs</Link>
+            <ButtonLink variant="primary" to="/catalog/catalogs">Back to Catalogs</ButtonLink>
         </ErrorState>
     ),
 };
 export const ErrorWithRetry: Story = {
     render: () => (
         <ErrorState subject="cart" error={new Error('Request failed with status code 500')} onRetry={() => undefined}>
-            <Link to="/order/qualify" className="btn-link">Check Availability</Link>
+            <ButtonLink variant="link" to="/order/qualify">Check Availability</ButtonLink>
         </ErrorState>
     ),
 };
 export const NotFoundPage: Story = {
     render: () => (
         <ErrorState subject="catalog">
-            <Link to="/catalog/catalogs" className="btn btn-primary">Back to Catalogs</Link>
+            <ButtonLink variant="primary" to="/catalog/catalogs">Back to Catalogs</ButtonLink>
         </ErrorState>
     ),
 };
@@ -53,7 +54,7 @@ export const EmptyCard: Story = {
             icon={<Package size={48} />}
             title="No product specifications found."
             description="Create a specification to get started."
-            action={<Link to="/catalog/specifications/new" className="btn btn-primary">Create your first specification</Link>}
+            action={<ButtonLink variant="primary" to="/catalog/specifications/new">Create your first specification</ButtonLink>}
         />
     ),
 };
@@ -69,7 +70,7 @@ export const EmptyBare: Story = {
 export const Api404Page: Story = {
     render: () => (
         <ErrorState subject="catalog" error={{ message: 'Request failed with status code 404', response: { status: 404 } }}>
-            <Link to="/catalog/catalogs" className="btn btn-primary">Back to Catalogs</Link>
+            <ButtonLink variant="primary" to="/catalog/catalogs">Back to Catalogs</ButtonLink>
         </ErrorState>
     ),
 };

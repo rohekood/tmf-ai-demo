@@ -1,0 +1,21 @@
+{
+  "title": "Follow-ups for ui-component-button",
+  "description": "Non-blocking items left by ui-component-button: page stylesheets still override the global button classes (PartyDetailPage.css .btn-danger and .btn-link, CategoryEditPage.css .btn-link with hard-coded colours, CategoryPicker.css .btn-secondary, PartyFormPage.css .btn-primary.form-submit, ordering.css .offering-card .btn:disabled, PartyPicker.css .party-picker-empty .btn), so the same variant looks different depending on which route chunk loaded. CategoryListPage btn-outline*/btn-icon-toggle and the sidebar logout button are not Button variants.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/index.css, page stylesheets",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-button"
+  ],
+  "checklist": [
+    {
+      "step": "Fold each page-level override of .btn-danger/.btn-link/.btn-secondary/.btn-primary into index.css variants or Button props, with screenshots of every affected page",
+      "done": false
+    },
+    {
+      "step": "Decide and implement outline and toggle variants (or keep them page-local) for CategoryListPage and the sidebar logout button",
+      "done": false
+    }
+  ]
+}

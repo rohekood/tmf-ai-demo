@@ -10,6 +10,7 @@ import CharacteristicEditor from './components/CharacteristicEditor';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import { FormField } from '../../components/form/FormField';
 import '../parties/PartyFormPage.css';
+import { Button } from '../../components/button/Button';
 
 interface SpecificationEditFormProps {
     specification?: ProductSpecification;
@@ -73,15 +74,15 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                 title={isNew ? 'New Product Specification' : 'Edit Specification'}
                 subtitle={isNew ? 'Create a new technical blueprint' : `Editing ${specification?.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="spec-form"
-                        className="btn btn-primary"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isNew ? 'Create Specification' : 'Save Changes'}</span>
-                    </button>
+                    </Button>
                 }
             />
 

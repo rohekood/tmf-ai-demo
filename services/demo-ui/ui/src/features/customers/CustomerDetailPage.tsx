@@ -16,6 +16,7 @@ import './CustomerDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { Button, ButtonLink } from '../../components/button/Button';
 
 export default function CustomerDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -37,9 +38,9 @@ export default function CustomerDetailPage() {
         return (
             <div className="customer-detail-page">
                 <ErrorState subject="customer" error={error}>
-                    <Link to="/customers" className="btn btn-secondary">
+                    <ButtonLink variant="secondary" to="/customers">
                         Back to Customers
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -73,25 +74,25 @@ export default function CustomerDetailPage() {
                 backTo={{ to: '/customers', label: 'Back to Customers' }}
                 actions={
                     <>
-                        <button
-                            className="btn btn-secondary"
+                        <Button
+                            variant="secondary"
                             onClick={() => setShowLogInteraction(true)}
                         >
                             <MessageSquarePlus size={18} />
                             <span>Log Interaction</span>
-                        </button>
-                        <Link to={`/customers/${id}/edit`} className="btn btn-secondary" >
+                        </Button>
+                        <ButtonLink variant="secondary" to={`/customers/${id}/edit`} >
                             <Edit size={18} />
                             <span>Edit</span>
-                        </Link >
-                        <button
-                            className="btn btn-danger"
+                        </ButtonLink>
+                        <Button
+                            variant="danger"
                             onClick={handleDelete}
                             disabled={deleteMutation.isPending}
                         >
                             <Trash2 size={18} />
                             <span>Delete</span>
-                        </button>
+                        </Button>
                     </>
                 }
             />

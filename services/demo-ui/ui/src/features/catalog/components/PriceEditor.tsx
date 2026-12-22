@@ -2,6 +2,7 @@ import { Plus, Trash2, DollarSign } from 'lucide-react';
 import type { ProductOfferingPrice } from '../types';
 import { IconButton } from '../../../design-system/components/common/IconButton';
 import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface PriceEditorProps {
     prices: ProductOfferingPrice[];
@@ -33,10 +34,10 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
         <div className="card form-section">
             <div className="section-header">
                 <h2>Pricing</h2>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
+                <Button variant="secondary" size="sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Price</span>
-                </button>
+                </Button>
             </div>
 
             {prices.length === 0 ? (

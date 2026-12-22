@@ -106,3 +106,20 @@ describe('no hard-coded muted grey that fails contrast', () => {
         expect(offenders).toEqual([]);
     });
 });
+
+describe('shared button styles live in index.css', () => {
+    it('no page stylesheet redefines .btn-icon or .btn-sm', () => {
+        const offenders = Object.entries(sheets)
+            .filter(([file, css]) => file !== 'index.css' && /\.btn-(icon|sm)\b(?!-)/.test(css))
+            .map(([file]) => file);
+        expect(offenders).toEqual([]);
+    });
+
+    it('the .btn-icon rules use colour tokens, not hard-coded colours', () => {
+        const rules = [...indexCss.matchAll(/(?:^|\n)(\.btn-icon[^{]*)\{([^}]*)\}/g)];
+        expect(rules.length).toBeGreaterThanOrEqual(4);
+        for (const [, selector, body] of rules) {
+            expect(body, selector).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+        }
+    });
+});
