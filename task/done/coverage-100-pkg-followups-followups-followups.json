@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 on head 0040bd03. Verified in code: merge conflict resolved (mergeStateStatus CLEAN, log/slog kept, no stale imports); WithLogger(logger) passed in customer-management, party-management, qualification (3 clients), shopping-cart where a logger is in scope; BFF client has no WithLogger and the BFF never calls slog.SetDefault; pocv cmd/server/main.go:24 calls slog.SetDefault. The decision entry matches the diff. gofmt, vet, golangci-lint (9 modules), coverage gate go, check-modules-standalone, TestE2ESuite pass; pkg coverage 100.0% on 5 further consecutive runs (plus the gate run). Mutations hold: abandon removed at the send-failure site fails TestPublisher_WriteFailure*; a global mutex in RequestWithHeaders fails all 3 attempts of TestRPCClient_ConcurrentP95. CodeQL and analyze checks green, 0 open code-scanning alerts on refs/pull/463/merge, go.work.sum unchanged. No visible surface (smoke not applicable). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:29:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head ee9f922f: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate go 100% all modules; pkg coverage 100.0% on 3 further -race runs; check-modules-standalone ok; board validator clean. Isolated mutation: removing the abandon call at the send-failure site in pkg/rabbitmq/publisher.go fails TestPublisher_WriteFailureIsReportedAndChannelDiscarded (restored). Skimmed full diff: WithLogger(logger) wired only where logger is in scope, retry-bounded p95 test keeps the 5x bound, comments accurate. Merge-tree with main (2 newer commits, outbox headers #465 and UI) has no conflicts; no overlap with WithLogger edits. PR checks incl. CodeQL pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
