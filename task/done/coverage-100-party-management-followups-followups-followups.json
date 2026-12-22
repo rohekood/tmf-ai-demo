@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race tests 100% on every package, count=3 on cmd/server and both rabbit packages green, gofmt/vet/golangci-lint/check-modules-standalone clean. Non-blocking findings filed in coverage-100-party-management-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:32:12Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 4a3db6c: party-management go test -race -count=1 -p 2 -cover ./... 100% on all 8 packages; gofmt clean; check-modules-standalone ok; board validator clean; no go.work.sum/binary/humanMergePaths in diff. Read diff. Judged the superviseListener nil-return finding: Listener.Start returns nil only on ctx.Done (closed delivery channels, incl. consumer cancel / queue delete / connection close, return errors), so the silent no-consumer path is not reachable with the real listener; it stays a valid hardening follow-up."
   }
 }
