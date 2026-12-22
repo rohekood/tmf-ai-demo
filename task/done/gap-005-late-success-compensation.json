@@ -1,0 +1,118 @@
+{
+  "title": "Compensate late successes after a saga TIMED_OUT (order cancel, payment void)",
+  "description": "Split from gap-005-saga-timeout-monitor-followups (owner Q1=D: order-to-cash is a real target). When the TimeoutMonitor marks a saga TIMED_OUT, a reply may still arrive: a late evt.order.management.created leaves an orphan order in Order Management (the orderId is not recorded on the saga and the inventory was already released), and a late payment authorisation is never voided. Before this task both were only logged at Error in pocv (inLockedTx). Delivered here (no services/order-management or services/payment module exists, so the work was split, see decisions): (1) the contracts and topics for cmd.order.management.cancel / evt.order.management.cancelled (docs/interfaces/order-management.json, pkg/rabbitmq) with the provider idempotency requirements; (2) cmd.payment.void / evt.payment.voided handled idempotently by the Billing provider services/pocv/cmd/mock-billing (in-memory ledger keyed by sagaId); (3) pocv, in inLockedTx for a TIMED_OUT saga, queues the matching compensation through the outbox in the same transaction (the stale-command guard never skips it), then keeps ignoring the reply for saga state (TIMED_OUT stays terminal); each compensation is logged at Info with sagaId/orderId. NOT delivered here: the Order Management handler for cmd.order.management.cancel (split to gap-005-order-management-cancel-handler, after gap-002-order-management-step); until then the cancel is routed into pocv's own q.pocv.saga ('#' binding) and discarded, so that compensation is lost. Touches pkg/rabbitmq, services/pocv, scripts/rabbitmq and docs/interfaces.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, pkg/rabbitmq, scripts/rabbitmq, docs",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add cmd.order.management.cancel + evt.order.management.cancelled topics and the contract with idempotent outcomes in docs/interfaces/order-management.json; the handler itself moves to gap-005-order-management-cancel-handler (no order-management service exists yet, see decisions)",
+      "done": true
+    },
+    {
+      "step": "Add cmd.payment.void + evt.payment.voided topics and an idempotent handler in the payment provider (services/pocv/cmd/mock-billing), documented in docs/interfaces/billing.json",
+      "done": true
+    },
+    {
+      "step": "pocv inLockedTx queues the order cancel for a late order-created and the payment void for a late payment authorisation on a TIMED_OUT saga, in the same transaction; saga stays TIMED_OUT",
+      "done": true
+    },
+    {
+      "step": "Tests at 100% coverage in every touched module; e2e covers a late order-created after timeout ending with the order cancelled",
+      "done": true
+    },
+    {
+      "step": "Update services/pocv/docs/ARCHITECTURE.md section 6.2 (drop the two 'Not covered' notes) and docs/design/04",
+      "done": true
+    },
+    {
+      "step": "Outbox stale guard: compensation commands (release, cancel, void) are an explicit never-guarded set, tested",
+      "done": true
+    },
+    {
+      "step": "Topology: definitions.json binding for cmd.payment.void, definitions guard test; tmf-gitops reviewed (nothing needed now, noted for when its Billing/Order Management queues land)",
+      "done": true
+    },
+    {
+      "step": "Follow-up tasks filed: gap-005-order-management-cancel-handler, gap-005-void-payment-on-order-step-timeout",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the order-management handler out: this PR defines cmd.order.management.cancel / evt.order.management.cancelled (topics, docs/interfaces/order-management.json contract with idempotency outcomes, pocv wiring, e2e stand-in) but does not implement the handler. New dependent task gap-005-order-management-cancel-handler (depends on gap-002-order-management-step and this task) implements it in the real service.",
+      "rationale": "The task assumes services/order-management and services/payment exist; neither does (go.work has no such module). Order Management is the open XL task gap-002-order-management-step; the only Billing provider is services/pocv/cmd/mock-billing, and the e2e plays Order Management with a test stand-in. A handler cannot be added to a service that does not exist, and building the service here would swamp the PR and duplicate gap-002. Rejected: creating a throwaway order-management mock (gap-002's owner decision is 'no mock'). The pocv side, the contract and the e2e (stand-in cancels the order, asserting the late order ends cancelled) are complete."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The payment void handler is added to the existing Billing provider, services/pocv/cmd/mock-billing, with an in-memory ledger keyed by sagaId. Outcomes: authorised -> voided; repeat -> already_voided; never authorised/declined/unknown -> not_authorized; every command is answered with evt.payment.voided {sagaId, result}.",
+      "rationale": "mock-billing is the only payment provider in the repo, so 'the payment service' is it. Always answering (even for a no-op) keeps the void idempotent and observable. The ledger is in memory because the mock keeps no state; an authorisation made before a restart is answered not_authorized (documented). Rejected: a persistent ledger (a stand-in provider, out of scope); a void keyed by a transactionId (the authorized reply carries none, sagaId already is the key)."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The compensation commands are an explicit never-guarded set (compensationCommands in services/pocv/internal/adapter/worker/outbox_worker.go: release, order cancel, payment void), checked before the issuingStep map in skipIfStale; tests publish each for every saga status/step (first attempt and retry), pin that the set is disjoint from issuingStep, and prove the set wins over a mistaken issuingStep entry.",
+      "rationale": "The guard is an allowlist (only issuingStep topics are checked), so the new commands were already unguarded implicitly. The task asks for it to be explicit: a future mapping that captured a compensation topic would silently drop a cancel/void. Rejected: relying on the allowlist alone."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "In inLockedTx a TIMED_OUT saga now runs a per-reply lateCompensation (nil for replies that leave nothing behind) that queues the command via repo.Update(saga unchanged, [event]) in the locking transaction; logged at Info (replaces the old Error 'side effect not compensated'). Order cancel payload {sagaId, orderId (from the reply), reason SagaTimedOut}; void payload {sagaId, reason SagaTimedOut}. Replies for a saga that is FAILED/COMPENSATING/COMPLETED keep the old Error log (no compensation): the task scopes compensation to TIMED_OUT.",
+      "rationale": "Reusing Update (which writes the unchanged saga row and the outbox rows in one transaction) avoids a new repository port method and mocks. A redelivered late reply queues the command again; provider idempotency (documented) makes that harmless, rejected: a dedupe table in pocv (extra state for an at-least-once edge the providers already handle). The reply handler returns the Update error so a failed store retries the reply."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Late failure replies (inventory failed, payment declined) and a late released need no compensation (confirmed, logged at Warn). A late inventory reserved is covered by the release already queued at the timeout (whatever the step) and by the outbox stale guard for a reserve command still unpublished; it queues no payment command. Stated in ARCHITECTURE 6.2 and design/04 s.4.4.",
+      "rationale": "The timeout's release is queued in the same transaction as TIMED_OUT, i.e. after the reserve command, so it reaches the provider after the reserve that a late reply answers. Rejected: also releasing again on a late reserved reply (redundant, and the release is already idempotent)."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Topology: cmd.payment.void is bound to q.mock.billing on ex.domain.order in scripts/rabbitmq/definitions.json (the consumer also binds it itself on Subscribe, the dev auto-declare path); a pkg/rabbitmq definitions guard test pins both bindings of q.mock.billing and the mock's own topology test still passes (no new queue, so the DLX arguments are unchanged). No queue is added for cmd.order.management.cancel: no service consumes it yet (gap-005-order-management-cancel-handler adds the queue and binding with the handler). pocv's q.pocv.saga is bound '#' so it already receives and ignores the new events. tmf-gitops: it has no q.mock.billing (mock-billing is not in its topology) and pocv's wildcard binding, so nothing is needed there now; when the Billing queue or the Order Management queue are added to tmf-gitops (other board) they must bind cmd.payment.void / cmd.order.management.cancel.",
+      "rationale": "Checked clusters/dev/release/rabbitmq in tmf-gitops (not edited, other board). Rejected: declaring an orphan order-management queue now (a queue nobody consumes grows unbounded)."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment authorised in a saga that timed out in ORDER_CREATION is voided only on a late reply; if Order Management never answers, nothing voids it. Not fixed here; filed as follow-up gap-005-void-payment-on-order-step-timeout and listed under 'Not covered' in ARCHITECTURE 6.2.",
+      "rationale": "The task defines compensation on late replies only; voiding at the timeout is a behaviour change to the TimeoutMonitor (a step-dependent void with unknown-outcome semantics at PAYMENT) that deserves its own review. Rejected: silently extending scope."
+    },
+    {
+      "timestamp": "2026-12-22T17:50:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The e2e (Test8) ages the saga row by an hour and starts pocv with SAGA_TIMEOUT_INTERVAL=1s rather than shortening SAGA_TIMEOUT.",
+      "rationale": "A short SAGA_TIMEOUT would time out sagas of the other suite tests (flaky); ageing one cart's saga leaves the default 5m timeout in place for everything else."
+    },
+    {
+      "timestamp": "2026-12-22T18:18:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs state that cmd.order.management.cancel (and cmd.order.management.create, evt.order.management.cancelled, evt.payment.voided) are routed into pocv's own q.pocv.saga, not dropped by the broker, and that HandleSagaEvent acks and discards them; the discard is now logged at Debug (routing_key).",
+      "rationale": "Review round 1 found the 'no queue bound and dropped by the broker' wording false: q.pocv.saga is bound to ex.domain.order with '#' in scripts/rabbitmq/definitions.json and pocv subscribes '#'; the outbox does not use WithMandatory, so the row goes PUBLISHED and the compensation is silently lost until Order Management has a queue. The earlier Topology decision's 'receives and ignores' is read in that light. Rejected: making pocv return an error or dead-letter unknown keys (it would dead-letter every legitimate non-pocv message on the shared exchange); using WithMandatory (the '#' binding makes it never unroutable). Handling of cancels queued before the Order Management queue exists stays in the follow-up task."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-late-success-compensation",
+    "pr_number": 489,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/489",
+    "pushed_at": "2026-12-22T18:06:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T18:32:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/489",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 finding fixed: every rewritten doc claim verified against scripts/rabbitmq/definitions.json (q.pocv.saga bound '#' on ex.domain.order; pocv subscribes '#'; mock-billing publishes evt.payment.voided to ex.domain.order), HandleSagaEvent has no case for cancel/create/void/voided/cancelled, so they are acked and discarded; no leftover 'dropped by the broker' wording. Debug log test real: removing the slog.Debug line fails it. Diff since the review commit is docs, one log line, test and task JSON (plus a comment rewrap). gofmt/vet/golangci-lint all modules clean; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL/checks green, 0 open code-scanning alerts. Remaining follow-up (cancels queued before the Order Management queue exists) is tracked in gap-005-late-success-compensation-followups and gap-005-order-management-cancel-handler."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T18:37:21Z",
+    "verdict": "merge",
+    "notes": "Head 049ce6f3 pulled; mergeState CLEAN, 0 behind main, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts. Re-ran gofmt/vet/golangci-lint all modules (clean), coverage-gate go (100% all modules), check-modules-standalone ok, e2e TestE2ESuite twice (ok, 42s/40s), board validator clean. Mutation: disabling the compensationCommands guard in outbox_worker.go fails TestOutboxWorker_CompensationSetOverridesIssuingStep (restored). Skimmed full diff. Net improvement: late order-created/payment-authorized previously only logged Error; now queues cancel/void in the same locked tx, saga stays TIMED_OUT; the cancel is routed to pocv's own q.pocv.saga and discarded (Debug log) until Order Management exists, which is no worse than before and documented; the checklist's Order Management handler is split to gap-005-order-management-cancel-handler and recorded in decisions."
+  }
+}

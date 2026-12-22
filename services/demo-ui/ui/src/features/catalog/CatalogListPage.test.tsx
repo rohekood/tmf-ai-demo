@@ -46,11 +46,11 @@ describe('CatalogListPage', () => {
         expect(screen.getByRole('link', { name: /create your first catalog/i })).toBeInTheDocument();
     });
 
-    it('renders rows with Estonian-formatted dates and View/Edit links', () => {
+    it('renders rows with en-IE formatted dates and View/Edit links', () => {
         setup(catalogs);
         renderPage();
         expect(screen.getByText('Consumer')).toBeInTheDocument();
-        expect(screen.getByText('14.06.2026')).toBeInTheDocument();
+        expect(screen.getByText('14 Jun 2026')).toBeInTheDocument();
         expect(screen.getAllByTitle('View')[0]).toHaveAttribute('href', '/catalog/catalogs/c1');
         expect(screen.getAllByTitle('Edit')[0]).toHaveAttribute('href', '/catalog/catalogs/c1/edit');
         expect(screen.getByRole('link', { name: 'View Business' })).toBeInTheDocument();

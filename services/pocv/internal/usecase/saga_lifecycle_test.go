@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1037,17 +1038,16 @@ func TestReplySteps_StampSagaUser(t *testing.T) {
 	}
 }
 
-// A reply that arrives after the saga was timed out must not revive it, emit a
-// command or write anything.
-func TestSagaHandlers_IgnoreRepliesForTimedOutSaga(t *testing.T) {
+// A reply that arrives after the saga was timed out must not revive it. A reply
+// that leaves nothing behind (reserved, failed, declined, released) also emits
+// no command and writes nothing.
+func TestSagaHandlers_IgnoreHarmlessRepliesForTimedOutSaga(t *testing.T) {
 	ctx := context.Background()
 	handlers := map[string]func(*sagaUseCase) error{
 		"InventoryReserved": func(u *sagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") },
 		"InventoryFailed":   func(u *sagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") },
-		"PaymentAuthorized": func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") },
 		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") },
 		"InventoryReleased": func(u *sagaUseCase) error { return u.HandleInventoryReleased(ctx, "s") },
-		"OrderCreated":      func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") },
 	}
 	for name, call := range handlers {
 		t.Run(name, func(t *testing.T) {
@@ -1103,65 +1103,94 @@ func timedOutRepo() *mockSagaRepository {
 	}
 }
 
-// Late replies whose side effect the timeout compensation does not undo are
-// logged at Error with enough to clean up by hand.
-func TestSagaHandlers_LateSideEffectingReplyLogsError(t *testing.T) {
+// A success reply for a TIMED_OUT saga (an order created, a payment authorised)
+// queues its compensation command and nothing else, in the transaction that holds
+// the saga's row lock; the saga itself stays TIMED_OUT. Whatever step the saga
+// timed out in makes no difference.
+func TestSagaHandlers_LateSuccessQueuesCompensation(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
-		name string
-		call func(*sagaUseCase) error
-		kind string
-		want map[string]any
+		name  string
+		call  func(*sagaUseCase) error
+		kind  string
+		topic string
+		body  map[string]any
+		attrs map[string]any
 	}{
-		{"order created", func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "order-9") }, "order-created", map[string]any{"orderId": "order-9"}},
-		{"payment authorized", func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", nil},
+		{"order created", func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "order-9") }, "order-created",
+			rabbitmq.CmdOrderManagementCancel, map[string]any{"sagaId": "s", "orderId": "order-9", "reason": "SagaTimedOut"}, map[string]any{"orderId": "order-9"}},
+		{"payment authorized", func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized",
+			rabbitmq.CmdPaymentVoid, map[string]any{"sagaId": "s", "reason": "SagaTimedOut"}, nil},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			records := captureLogs(t)
-			if err := tc.call(timedOutUC()); err != nil {
-				t.Fatal(err)
-			}
-			recs := records()
-			if len(recs) != 1 {
-				t.Fatalf("got %d log records, want 1: %v", len(recs), recs)
-			}
-			r := recs[0]
-			if r["level"] != "ERROR" || r["msg"] != "Late reply for timed-out saga; downstream side effect not compensated" {
-				t.Errorf("record = %v", r)
-			}
-			if r["sagaId"] != "s" || r["replyKind"] != tc.kind || r["currentStep"] != string(domain.StepOrderCreation) {
-				t.Errorf("record fields = %v", r)
-			}
-			for k, v := range tc.want {
-				if r[k] != v {
-					t.Errorf("%s = %v, want %v", k, r[k], v)
+	for _, step := range []domain.SagaStep{domain.StepInventory, domain.StepPayment, domain.StepOrderCreation} {
+		for _, tc := range cases {
+			t.Run(tc.name+" at "+string(step), func(t *testing.T) {
+				records := captureLogs(t)
+				var updates int
+				repo := &mockSagaRepository{
+					get: func(context.Context, string) (*domain.SagaInstance, error) {
+						return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusTimedOut, CurrentStep: step, UserID: "u-1"}, nil
+					},
+					update: func(_ context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
+						updates++
+						if saga.Status != domain.SagaStatusTimedOut || saga.CurrentStep != step || saga.OrderID != nil {
+							t.Errorf("the timed-out saga must not change: %+v", saga)
+						}
+						if len(events) != 1 || events[0].Topic != tc.topic {
+							t.Fatalf("events = %+v, want exactly %s", events, tc.topic)
+						}
+						var body map[string]any
+						if err := json.Unmarshal(events[0].Payload, &body); err != nil {
+							t.Fatal(err)
+						}
+						if !reflect.DeepEqual(body, tc.body) {
+							t.Errorf("payload = %v, want %v", body, tc.body)
+						}
+						if !strings.Contains(string(events[0].Headers), "u-1") {
+							t.Errorf("the compensation must carry the saga's user: %s", events[0].Headers)
+						}
+						return nil
+					},
 				}
-			}
-		})
+				if err := tc.call(NewSagaUseCase(repo, repo, nil).(*sagaUseCase)); err != nil {
+					t.Fatal(err)
+				}
+				if updates != 1 || repo.locked != 1 || repo.lockedOutTx != 0 {
+					t.Errorf("updates=%d locked=%d lockedOutTx=%d: want one write in the locking transaction", updates, repo.locked, repo.lockedOutTx)
+				}
+				recs := records()
+				if len(recs) != 1 {
+					t.Fatalf("got %d log records, want 1: %v", len(recs), recs)
+				}
+				r := recs[0]
+				if r["level"] != "INFO" || r["msg"] != "Late reply for timed-out saga; queueing compensation" || r["compensation"] != tc.topic {
+					t.Errorf("record = %v", r)
+				}
+				if r["sagaId"] != "s" || r["replyKind"] != tc.kind || r["currentStep"] != string(step) {
+					t.Errorf("record fields = %v", r)
+				}
+				for k, v := range tc.attrs {
+					if r[k] != v {
+						t.Errorf("%s = %v, want %v", k, r[k], v)
+					}
+				}
+			})
+		}
 	}
 }
 
-// A payment-authorized reply for a timed-out saga still at the PAYMENT step (the
-// case a step-only guard would have advanced) is stopped by the TIMED_OUT filter
-// before the step guard: Error, no write, no command.
-func TestHandlePaymentAuthorized_TimedOutAtPaymentStepLogsError(t *testing.T) {
-	records := captureLogs(t)
-	repo := &mockSagaRepository{
-		get: func(context.Context, string) (*domain.SagaInstance, error) {
-			return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusTimedOut, CurrentStep: domain.StepPayment}, nil
-		},
-		update: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
-			t.Error("a late reply must not update the timed-out saga")
-			return nil
-		},
+// If the compensation cannot be stored the handler fails, so the reply is
+// retried instead of the orphan order or payment being forgotten.
+func TestSagaHandlers_LateSuccessCompensationStoreFailureIsReturned(t *testing.T) {
+	boom := errors.New("db down")
+	repo := timedOutRepo()
+	repo.update = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return boom }
+	uc := NewSagaUseCase(repo, repo, nil)
+	if err := uc.HandleOrderCreated(context.Background(), "s", "o"); !errors.Is(err, boom) {
+		t.Errorf("order created: %v", err)
 	}
-	if err := NewSagaUseCase(repo, repo, nil).HandlePaymentAuthorized(context.Background(), "s"); err != nil {
-		t.Fatal(err)
-	}
-	recs := records()
-	if len(recs) != 1 || recs[0]["level"] != "ERROR" || recs[0]["replyKind"] != "payment-authorized" || recs[0]["msg"] != "Late reply for timed-out saga; downstream side effect not compensated" {
-		t.Fatalf("records = %v", recs)
+	if err := uc.HandlePaymentAuthorized(context.Background(), "s"); !errors.Is(err, boom) {
+		t.Errorf("payment authorized: %v", err)
 	}
 }
 

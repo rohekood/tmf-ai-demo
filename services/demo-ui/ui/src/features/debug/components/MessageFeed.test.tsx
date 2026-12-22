@@ -25,6 +25,12 @@ describe('MessageFeed', () => {
     ];
     const mockOnSelect = vi.fn();
 
+    it('shows each message time as HH:mm:ss.SSS on a 24-hour clock', () => {
+        const msg: DebugMessage = { ...mockMessages[0], timestamp: new Date(2026, 5, 14, 21, 3, 9, 45).toISOString() };
+        render(<MessageFeed messages={[msg]} selectedId={null} onSelect={mockOnSelect} />);
+        expect(screen.getByText('21:03:09.045')).toBeInTheDocument();
+    });
+
     it('exposes a named listbox that is not itself a tab stop', () => {
         render(<MessageFeed messages={mockMessages} selectedId={null} onSelect={mockOnSelect} />);
         const list = screen.getByRole('listbox', { name: 'Captured messages' });

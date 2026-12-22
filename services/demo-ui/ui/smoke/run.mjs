@@ -166,10 +166,10 @@ const qualifyRoutes = {
 // Intl puts no-break spaces between an amount and its currency sign; compare with plain spaces.
 const plainSpaces = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
 
-// Cart page: line prices and the total are formatted money (`49,95 €`), not `49.95 EUR`.
+// Cart page: line prices and the total are formatted money (`€49.95`), not `49.95 EUR`.
 async function checkCart(page, problems) {
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
-    for (const want of ['49,95 €', '29,95 €', '79,90 €']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
+    for (const want of ['€49.95', '€29.95', '€79.90']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
     const vp = page.viewportSize();
     if (vp.width <= 640) {
@@ -193,7 +193,9 @@ async function checkFitsCards(page, problems) {
                 if (r.width === 0 || r.right <= limit + 0.5) continue;
                 let scrolls = false;
                 for (let a = el; a && a !== card; a = a.parentElement) {
-                    if (/auto|scroll|hidden/.test(globalThis.getComputedStyle(a).overflowX)) scrolls = true;
+                    // Only auto/scroll regions let the user reach the overflow; `hidden` (and `clip`) CLIPS it, so a
+                    // sticking-out element under one is still a defect.
+                    if (/^(auto|scroll)$/.test(globalThis.getComputedStyle(a).overflowX)) scrolls = true;
                 }
                 if (!scrolls) out.push(`${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).split(' ')[0] : ''} "${(el.textContent ?? '').trim().slice(0, 30)}" right ${Math.round(r.right)} > card content ${Math.round(limit)}`);
             }
@@ -218,7 +220,7 @@ async function checkQualifyOffers(page, problems) {
     await page.getByRole('button', { name: /check/i }).first().click();
     await page.getByText('Fibre 500').first().waitFor({ timeout: 15_000 });
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
-    for (const want of ['49,95 €', '1234,50 €']) if (!text.includes(want)) problems.push(`offer cards lack ${want}`);
+    for (const want of ['€49.95', '€1,234.50']) if (!text.includes(want)) problems.push(`offer cards lack ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('offer cards still show a raw currency code');
 }
 
@@ -230,7 +232,7 @@ async function checkCheckout(page, problems) {
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
-    for (const want of ['Fibre 500', 'Static IP', '49,95 €', '29,95 €', '79,90 €']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
+    for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
 }
 
@@ -342,7 +344,7 @@ const scenarios = [
     },
     { name: 'offering-detail', path: '/catalog/offerings/off-1', expect: 'Fibre to the home',
         check: async (page, problems) => {
-            if (!plainSpaces((await page.locator('main').textContent()) ?? '').includes('49,95 € / month')) problems.push('offering price is not formatted money');
+            if (!plainSpaces((await page.locator('main').textContent()) ?? '').includes('€49.95 / month')) problems.push('offering price is not formatted money');
         } },
     { name: 'offering-detail-narrow', path: '/catalog/offerings/off-1', expect: 'Fibre to the home', viewport: { width: 390, height: 800 } },
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },

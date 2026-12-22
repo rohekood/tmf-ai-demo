@@ -100,7 +100,9 @@ func (s *E2ESuite) SetupSuite() {
 	s.startService("qualification", "qualification", "Qualification Service Ready")
 	s.startService("shopping-cart", "cart", "Shopping Cart Service Started")
 	// Wait for "Starting" instead of "Started" to avoid buffering issues/hangs blocking the test
-	s.startService("pocv", "pocv", "POCV Service Started")
+	// The monitor ticks every second so a test can time a saga out without waiting for the 5m
+	// SAGA_TIMEOUT: it ages the saga row instead (see ageSaga).
+	s.startService("pocv", "pocv", "POCV Service Started", "SAGA_TIMEOUT_INTERVAL=1s")
 }
 
 func (s *E2ESuite) TearDownSuite() {
@@ -151,7 +153,7 @@ func (s *E2ESuite) freePort() string {
 	return port
 }
 
-func (s *E2ESuite) startService(name, dbName, waitForLog string) {
+func (s *E2ESuite) startService(name, dbName, waitForLog string, extraEnv ...string) {
 	binPath := s.binaries[name]
 	cmd := exec.Command(binPath)
 
@@ -164,6 +166,7 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string) {
 	// Every service answers its probes on its own port: they all run on this host, and their
 	// defaults (8080, 8081) would collide.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
+	cmd.Env = append(cmd.Env, extraEnv...)
 
 	if dbName != "" {
 		host, _ := s.pgContainer.Host(s.ctx)
@@ -603,6 +606,136 @@ func (s *E2ESuite) sagaStatusForCart(cartID string) string {
 		return ""
 	}
 	return status
+}
+
+// ageSaga makes the cart's newest saga look as if it had waited for a reply for an hour, so the
+// timeout monitor (ticking every second in this suite) times it out at its next tick instead of
+// after SAGA_TIMEOUT.
+func (s *E2ESuite) ageSaga(cartID string) {
+	u, err := url.Parse(s.dbURL)
+	s.Require().NoError(err)
+	u.Path = "/pocv"
+	conn, err := pgx.Connect(s.ctx, u.String())
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close(s.ctx) }()
+	tag, err := conn.Exec(s.ctx, "UPDATE saga_instances SET updated_at = now() - interval '1 hour' WHERE cart_id = $1", cartID)
+	s.Require().NoError(err)
+	s.Require().EqualValues(1, tag.RowsAffected(), "exactly one saga must be aged")
+}
+
+// bindQueue returns a deliveries channel for an exclusive queue bound to routingKey on exchange.
+func (s *E2ESuite) bindQueue(ch *amqp.Channel, exchange, routingKey string) <-chan amqp.Delivery {
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	s.Require().NoError(err)
+	s.Require().NoError(ch.QueueBind(q.Name, routingKey, exchange, false, nil))
+	msgs, err := ch.Consume(q.Name, "", true, false, false, false, nil)
+	s.Require().NoError(err)
+	return msgs
+}
+
+// next returns the next delivery of msgs, failing the test after a minute.
+func (s *E2ESuite) next(msgs <-chan amqp.Delivery, what string) amqp.Delivery {
+	select {
+	case d := <-msgs:
+		return d
+	case <-time.After(60 * time.Second):
+		s.FailNow("timeout waiting for " + what)
+		return amqp.Delivery{}
+	}
+}
+
+// Test8: a saga times out while Order Management is creating the order, then both the order and a
+// payment authorisation arrive late. Each late success is compensated (the order is cancelled,
+// the payment voided) while the saga stays TIMED_OUT and the timeout's own inventory release
+// already went out. Order Management is played by the test (the real service is
+// gap-002-order-management-step): it keeps the order and cancels it on cmd.order.management.cancel.
+func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
+	conn, _ := amqp.Dial(s.rabbitURL)
+	defer func() { _ = conn.Close() }()
+	ch, _ := conn.Channel()
+	defer func() { _ = ch.Close() }()
+	_ = ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil)
+
+	// A cheap cart (mock billing authorises amounts up to 1000).
+	_ = ch.ExchangeDeclare("catalog_events", "topic", true, false, false, false, nil)
+	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	s.publish(ch, "catalog_events", "evt.catalog.offering.created",
+		fmt.Sprintf(`{"productOffering": {"id": "%s", "name": "Cheap", "lifecycleStatus": "Active", "productOfferingPrice": [{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": 50}}]}}`, offeringID))
+	time.Sleep(100 * time.Millisecond)
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
+		fmt.Sprintf(`{"cartId": "%s", "offeringId": "%s", "quantity": 1}`, cartID, offeringID))
+	time.Sleep(1 * time.Second)
+
+	createCmds := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdOrderManagementCreate)
+	releases := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdInventoryResourceRelease)
+	cancels := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdOrderManagementCancel)
+	voids := s.bindQueue(ch, "ex.domain.order", rabbitmq.CmdPaymentVoid)
+	voided := s.bindQueue(ch, "ex.domain.order", rabbitmq.EvtPaymentVoided)
+
+	// 1. The saga reaches the order step (inventory reserved, payment authorised by mock billing)
+	// and Order Management does not answer in time.
+	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID), "auth0|e2e-user")
+	var create struct {
+		SagaID string `json:"sagaId"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(createCmds, "cmd.order.management.create").Body, &create))
+	s.Require().NotEmpty(create.SagaID)
+
+	s.ageSaga(cartID)
+	s.Eventually(func() bool { return s.sagaStatusForCart(cartID) == "TIMED_OUT" }, 30*time.Second, 250*time.Millisecond, "the aged saga must time out")
+	var release struct {
+		Reason string `json:"reason"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(releases, "the timeout's inventory release").Body, &release))
+	s.Equal("SagaTimedOut", release.Reason, "the inventory is released at the timeout; the saga queues no other release")
+
+	// 2. The order is created after all (Order Management is slow, not dead).
+	orders := map[string]string{} // Order Management's orders: id -> state
+	orderID := uuid.New().String()
+	orders[orderID] = "created"
+	s.publish(ch, "ex.domain.order", rabbitmq.EvtOrderManagementCreated,
+		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s"}`, create.SagaID, orderID))
+
+	// 3. The saga asks Order Management to cancel exactly that order; Order Management cancels it
+	// and confirms.
+	cancelDelivery := s.next(cancels, "cmd.order.management.cancel")
+	var cancel struct {
+		SagaID  string `json:"sagaId"`
+		OrderID string `json:"orderId"`
+		Reason  string `json:"reason"`
+	}
+	s.Require().NoError(json.Unmarshal(cancelDelivery.Body, &cancel))
+	s.Equal(create.SagaID, cancel.SagaID)
+	s.Equal(orderID, cancel.OrderID)
+	s.Equal("SagaTimedOut", cancel.Reason)
+	s.Equal("auth0|e2e-user", cancelDelivery.Headers[rabbitmq.HeaderUserID], "the compensation carries the saga's user")
+	orders[cancel.OrderID] = "cancelled"
+	s.publish(ch, "ex.domain.order", rabbitmq.EvtOrderManagementCancelled,
+		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s", "result": "cancelled"}`, cancel.SagaID, cancel.OrderID))
+	s.Equal("cancelled", orders[orderID], "the late order must end cancelled")
+
+	// 4. A late payment authorisation is voided by (the real) mock billing, which authorised this
+	// saga's payment before the timeout.
+	s.publish(ch, "ex.domain.order", rabbitmq.EvtPaymentTransactionAuthorized, fmt.Sprintf(`{"sagaId": "%s"}`, create.SagaID))
+	var void struct {
+		SagaID string `json:"sagaId"`
+		Reason string `json:"reason"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(voids, "cmd.payment.void").Body, &void))
+	s.Equal(create.SagaID, void.SagaID)
+	s.Equal("SagaTimedOut", void.Reason)
+	var answer struct {
+		SagaID string `json:"sagaId"`
+		Result string `json:"result"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(voided, "evt.payment.voided").Body, &answer))
+	s.Equal(create.SagaID, answer.SagaID)
+	s.Equal("voided", answer.Result)
+
+	// 5. The saga stayed TIMED_OUT and did not record the late order.
+	status, recordedOrder := s.sagaForCart(cartID)
+	s.Equal("TIMED_OUT", status)
+	s.Empty(recordedOrder, "a timed-out saga never records a late order")
 }
 
 func (s *E2ESuite) Test4_QualificationSession_VIPDiscount() {

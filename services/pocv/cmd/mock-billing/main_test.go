@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -111,11 +112,11 @@ type fakeConsumer struct {
 	subscribeErr   error
 	closeErr       error
 	closeCallCount int
-	topic          string
+	topics         []string
 }
 
 func (f *fakeConsumer) Subscribe(topic string, _ rabbitmq.ConsumerHandler) error {
-	f.topic = topic
+	f.topics = append(f.topics, topic)
 	return f.subscribeErr
 }
 func (f *fakeConsumer) Close() error { f.closeCallCount++; return f.closeErr }
@@ -146,7 +147,7 @@ func TestPaymentHandler_AuthorizesAtOrBelowThreshold(t *testing.T) {
 	for _, amount := range []string{`0`, `999.99`, `1000`} {
 		pub := &fakePublisher{}
 		logger, _ := newLogger()
-		h := paymentHandler(pub, logger)
+		h := paymentHandler(pub, logger, newLedger())
 
 		if err := h(context.Background(), []byte(`{"sagaId":"s-1","amount":`+amount+`}`)); err != nil {
 			t.Fatalf("amount %s: unexpected error %v", amount, err)
@@ -168,7 +169,7 @@ func TestPaymentHandler_DeclinesAboveThreshold(t *testing.T) {
 	pub := &fakePublisher{}
 	logger, logs := newLogger()
 
-	if err := paymentHandler(pub, logger)(context.Background(), []byte(`{"sagaId":"s-2","amount":1000.01}`)); err != nil {
+	if err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s-2","amount":1000.01}`)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(pub.published) != 1 || pub.published[0].key != rabbitmq.EvtPaymentTransactionDeclined {
@@ -183,7 +184,7 @@ func TestPaymentHandler_RejectsMalformedPayload(t *testing.T) {
 	pub := &fakePublisher{}
 	logger, _ := newLogger()
 
-	if err := paymentHandler(pub, logger)(context.Background(), []byte(`not json`)); err == nil {
+	if err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`not json`)); err == nil {
 		t.Fatal("expected an error for a malformed command")
 	}
 	if len(pub.published) != 0 {
@@ -196,7 +197,81 @@ func TestPaymentHandler_PropagatesPublishError(t *testing.T) {
 	pub := &fakePublisher{publishErr: boom}
 	logger, _ := newLogger()
 
-	err := paymentHandler(pub, logger)(context.Background(), []byte(`{"sagaId":"s","amount":1}`))
+	err := paymentHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s","amount":1}`))
+	if !errors.Is(err, boom) {
+		t.Fatalf("expected publish error, got %v", err)
+	}
+}
+
+// The void is idempotent: voiding an authorised payment voids it, a repeat or a saga with nothing
+// authorised changes nothing, and every command is answered with evt.payment.voided and the
+// outcome so the compensation is observable.
+func TestVoidHandler_IsIdempotent(t *testing.T) {
+	pub := &fakePublisher{}
+	logger, logs := newLogger()
+	l := newLedger()
+	if err := paymentHandler(pub, logger, l)(context.Background(), []byte(`{"sagaId":"s-ok","amount":10}`)); err != nil {
+		t.Fatal(err)
+	}
+	// A declined payment authorises nothing, so there is nothing to void.
+	if err := paymentHandler(pub, logger, l)(context.Background(), []byte(`{"sagaId":"s-declined","amount":5000}`)); err != nil {
+		t.Fatal(err)
+	}
+	pub.published = nil
+
+	void := voidHandler(pub, logger, l)
+	for _, tc := range []struct{ saga, want string }{
+		{"s-ok", voidResultVoided},
+		{"s-ok", voidResultAlreadyVoided}, // redelivery
+		{"s-unknown", voidResultNotAuthorized},
+		{"s-declined", voidResultNotAuthorized},
+	} {
+		if err := void(context.Background(), []byte(`{"sagaId":"`+tc.saga+`","reason":"SagaTimedOut"}`)); err != nil {
+			t.Fatalf("%s: %v", tc.saga, err)
+		}
+		got := pub.published[len(pub.published)-1]
+		body, _ := got.body.(map[string]string)
+		if got.exchange != orderExchange || got.key != rabbitmq.EvtPaymentVoided || body["sagaId"] != tc.saga || body["result"] != tc.want {
+			t.Errorf("%s: published %+v, want %s", tc.saga, got, tc.want)
+		}
+	}
+	if len(pub.published) != 4 {
+		t.Errorf("every void is answered: %d events", len(pub.published))
+	}
+	if !strings.Contains(logs.String(), "Voiding Payment") || !strings.Contains(logs.String(), "SagaTimedOut") {
+		t.Errorf("the void must be logged: %s", logs.String())
+	}
+}
+
+// A repeated authorize (redelivery) never un-voids a voided authorisation.
+func TestLedger_RepeatedAuthorizeKeepsVoid(t *testing.T) {
+	l := newLedger()
+	l.authorize("s")
+	if got := l.void("s"); got != voidResultVoided {
+		t.Fatalf("void = %s", got)
+	}
+	l.authorize("s")
+	if got := l.void("s"); got != voidResultAlreadyVoided {
+		t.Errorf("void after a repeated authorize = %s, want already_voided", got)
+	}
+}
+
+func TestVoidHandler_RejectsMalformedPayload(t *testing.T) {
+	pub := &fakePublisher{}
+	logger, _ := newLogger()
+	if err := voidHandler(pub, logger, newLedger())(context.Background(), []byte(`not json`)); err == nil {
+		t.Fatal("expected an error for a malformed command")
+	}
+	if len(pub.published) != 0 {
+		t.Fatalf("nothing must be published: %+v", pub.published)
+	}
+}
+
+func TestVoidHandler_PropagatesPublishError(t *testing.T) {
+	boom := errors.New("publish failed")
+	pub := &fakePublisher{publishErr: boom}
+	logger, _ := newLogger()
+	err := voidHandler(pub, logger, newLedger())(context.Background(), []byte(`{"sagaId":"s"}`))
 	if !errors.Is(err, boom) {
 		t.Fatalf("expected publish error, got %v", err)
 	}
@@ -265,8 +340,10 @@ func TestRun_LogsCloseErrorsAndStopsOnCancel(t *testing.T) {
 	if err := run(ctx, "amqp://ignored", logger); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cons.topic != rabbitmq.CmdPaymentTransactionAuthorize {
-		t.Fatalf("subscribed to %q", cons.topic)
+	got := slices.Clone(cons.topics)
+	slices.Sort(got)
+	if want := []string{rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.CmdPaymentVoid}; !slices.Equal(got, want) {
+		t.Fatalf("subscribed to %q, want %q", got, want)
 	}
 	if len(pub.declaredNames) != 1 || pub.declaredNames[0] != orderExchange {
 		t.Fatalf("exchange not declared: %v", pub.declaredNames)
@@ -339,7 +416,8 @@ func TestMain_DoesNotExitOnGracefulStop(t *testing.T) {
 }
 
 // TestRun_EndToEnd runs the real service against a real broker: a command
-// below the threshold is authorized, one above it is declined.
+// below the threshold is authorized, one above it is declined, and a void of
+// the authorised payment is confirmed (once voided, then as already voided).
 func TestRun_EndToEnd(t *testing.T) {
 	url := rabbitURL(t)
 	logger, logs := newLogger()
@@ -371,19 +449,19 @@ func TestRun_EndToEnd(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	results := make(chan [2]string, 4)
+	results := make(chan [3]string, 8)
 	probe, err := rabbitmq.NewConsumer(url, orderExchange, "q.test.probe")
 	if err != nil {
 		t.Fatalf("probe consumer: %v", err)
 	}
 	defer func() { _ = probe.Close() }()
-	for _, key := range []string{rabbitmq.EvtPaymentTransactionAuthorized, rabbitmq.EvtPaymentTransactionDeclined} {
+	for _, key := range []string{rabbitmq.EvtPaymentTransactionAuthorized, rabbitmq.EvtPaymentTransactionDeclined, rabbitmq.EvtPaymentVoided} {
 		if err := probe.Subscribe(key, func(_ context.Context, payload []byte) error {
 			var evt map[string]string
 			if err := json.Unmarshal(payload, &evt); err != nil {
 				return err
 			}
-			results <- [2]string{key, evt["sagaId"]}
+			results <- [3]string{key, evt["sagaId"], evt["result"]}
 			return nil
 		}); err != nil {
 			t.Fatalf("probe subscribe: %v", err)
@@ -419,6 +497,22 @@ func TestRun_EndToEnd(t *testing.T) {
 	}
 	if got["saga-big"] != rabbitmq.EvtPaymentTransactionDeclined {
 		t.Errorf("saga-big: %s", got["saga-big"])
+	}
+
+	// Void: the authorised payment is voided, a redelivered void is confirmed without change.
+	for _, want := range []string{voidResultVoided, voidResultAlreadyVoided} {
+		body := map[string]any{"sagaId": "saga-ok", "reason": "SagaTimedOut"}
+		if err := pub.Publish(context.Background(), orderExchange, rabbitmq.CmdPaymentVoid, body); err != nil {
+			t.Fatalf("publish void: %v", err)
+		}
+		select {
+		case r := <-results:
+			if r[0] != rabbitmq.EvtPaymentVoided || r[1] != "saga-ok" || r[2] != want {
+				t.Errorf("void answer = %v, want %s for saga-ok", r, want)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("timed out waiting for the void answer %s", want)
+		}
 	}
 }
 

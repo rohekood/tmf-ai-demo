@@ -21,12 +21,12 @@ describe('InteractionsList', () => {
         expect(screen.getByText('No interactions logged')).toBeInTheDocument();
     });
 
-    it('renders interactions with an Estonian-formatted date', () => {
+    it('renders interactions with an en-IE formatted date', () => {
         render(<InteractionsList items={items} />);
         expect(screen.getByText('by agent-7')).toBeInTheDocument();
         expect(screen.getByText('Support (phone)')).toBeInTheDocument();
         expect(screen.getByText('Asked about billing')).toBeInTheDocument();
-        // dd.MM.yyyy HH:mm:ss (no comma)
-        expect(screen.getByText(/^14\.06\.2026 \d{2}:\d{2}:\d{2}$/)).toBeInTheDocument();
+        // d MMM yyyy HH:mm:ss (no comma)
+        expect(screen.getByText(/^14 Jun 2026 \d{2}:\d{2}:\d{2}$/)).toBeInTheDocument();
     });
 });
