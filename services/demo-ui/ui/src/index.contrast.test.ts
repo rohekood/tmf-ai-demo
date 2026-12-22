@@ -134,3 +134,69 @@ describe('shared button styles live in index.css', () => {
         }
     });
 });
+
+// ---- UI-010: shared form-control styles and the input focus indicator ----------------------------
+// The selector list of the shared control rule: every text-entry <input type> the app renders must be
+// in it, or the field falls back to the browser's white box on the dark theme (type="tel" once did).
+const controlRule = /(?:^|\n)(\.input,[^{]*)\{/.exec(indexCss);
+const controlSelectors = (controlRule?.[1] ?? '').split(',').map((s) => s.trim());
+const TEXT_ENTRY_TYPES = ['text', 'email', 'number', 'search', 'password', 'url', 'tel', 'date', 'time', 'datetime-local', 'month', 'week'];
+// <input type> values that are not text-entry controls: they keep their own look.
+const NON_TEXT_TYPES = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'hidden', 'file', 'range', 'color', 'image']);
+
+describe('shared form-control styles (UI-010)', () => {
+    it('the shared rule exists and styles .input, .select, .textarea, select and textarea', () => {
+        expect(controlRule).not.toBeNull();
+        for (const s of ['.input', '.select', '.textarea', 'select', 'textarea']) expect(controlSelectors).toContain(s);
+    });
+
+    for (const type of TEXT_ENTRY_TYPES) {
+        it(`input[type="${type}"] shares the form-control styles`, () => {
+            expect(controlSelectors).toContain(`input[type="${type}"]`);
+        });
+    }
+
+    it('every literal <input type> in the app source is either listed or a non-text control', () => {
+        const used = new Set<string>();
+        for (const entry of readdirSync(srcDir, { recursive: true, encoding: 'utf8' })) {
+            if (!/\.tsx$/.test(entry) || /\.(test|stories)\.tsx$/.test(entry)) continue;
+            const src = readFileSync(join(srcDir, entry), 'utf8');
+            for (const tag of src.matchAll(/<input\b[^>]*?\btype="([\w-]+)"/g)) used.add(tag[1]);
+        }
+        expect(used.size).toBeGreaterThan(3);
+        const unstyled = [...used].filter((t) => !NON_TEXT_TYPES.has(t) && !controlSelectors.includes(`input[type="${t}"]`));
+        expect(unstyled).toEqual([]);
+    });
+});
+
+describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
+    // Split into `selector { body` chunks instead of one backtracking regex.
+    const focusChunk = indexCss.split('}').map((c) => c.split('{')).find(([sel]) => sel?.includes('input:focus-visible'));
+    const focusRule = focusChunk ? [focusChunk.join('{'), focusChunk[0], focusChunk[1] ?? ''] : null;
+    const body = focusRule?.[2] ?? '';
+
+    it('input, select and textarea get a :focus-visible outline instead of dropping it', () => {
+        expect(focusRule).not.toBeNull();
+        for (const s of ['input:focus-visible', 'select:focus-visible', 'textarea:focus-visible']) expect(focusRule![1]).toContain(s);
+        expect(body).toMatch(/outline:\s*2px solid var\(--[\w-]+\)\s*;/);
+        expect(body).toMatch(/outline-offset:\s*[1-9]\d*px\s*;/);
+        expect(body).not.toMatch(/outline:\s*(none|0)\b/);
+    });
+
+    it('no :focus rule in index.css removes the outline of a control', () => {
+        const dropped = [...indexCss.matchAll(/(?:^|\n)([^{}\n]*:focus[^{]*)\{([^}]*outline:\s*none[^}]*)\}/g)].map((m) => m[1].trim());
+        expect(dropped).toEqual([]);
+    });
+
+    it('the ring colour is a token that reaches 3:1 on every surface a control sits on', () => {
+        const ring = /outline:\s*2px solid (var\(--[\w-]+\))/.exec(body)?.[1];
+        expect(ring).toBeDefined();
+        for (const bg of SURFACES) {
+            expect(contrast(resolve(ring!), resolve(`var(${bg})`)), `${ring} on ${bg}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it('the date input does not suppress the global focus ring', () => {
+        expect(sheets['design-system/components/common/DateInput.css']).not.toMatch(/outline:\s*none/);
+    });
+});
