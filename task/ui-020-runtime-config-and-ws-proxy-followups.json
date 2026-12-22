@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:14:58Z",
@@ -31,5 +31,18 @@
     "pr_number": 425,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/425",
     "pushed_at": "2026-12-22T02:15:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:15:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/425",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stale claim left: F1 heading and the 'What remains true (verified)' bullet still say nginx.conf proxies only /api/ with no /ws/ location and no Upgrade headers (and that /ws/debug hits the SPA fallback), contradicting the refreshed bullet above and nginx.conf. Mark as pre-ui-020 snapshot or rewrite (also compose paragraph: API_URL need no longer point at the BFF).",
+        "file": "docs/analysis/UI_ANALYSIS.md",
+        "line": 79
+      }
+    ],
+    "notes": "Verified against nginx.conf, runtime.ts, useDebugWebSocket.ts and 40-generate-config.sh: CURRENT_STATE.md serving/runtime claims, ARCHITECTURE.md $http_host, UI_ANALYSIS line 77 and F12 note are accurate. Task file valid (area docs/, gitops item removed with decision); validator passes. Only line 79 / F1 heading remain stale."
   }
 }
