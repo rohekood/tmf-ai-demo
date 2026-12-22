@@ -18,10 +18,27 @@ Run from `services/demo-ui/ui`:
 | `yarn test` | Vitest unit tests (watch mode; `yarn test --run` for one pass) |
 | `yarn lint` | ESLint |
 | `yarn lint:classes` | Fail on CSS classes that nothing uses (`scripts/check-dead-classes.mjs`) |
+| `yarn smoke` | Browser smoke (see below) |
 | `yarn storybook` | Storybook on port 6006 |
 | `yarn build-storybook` | Static Storybook build into `storybook-static/` |
 
 Coverage is gated at 100% by `scripts/coverage-gate.sh ui` from the repository root.
+
+## Smoke test
+
+`yarn smoke` (`smoke/run.mjs`) drives headless Chromium through the main pages with no Auth0
+credentials and no backend: it starts `vite` on a free port, seeds a fake Auth0 session, mocks
+every `/api/**` call and the debug/event sockets, and writes screenshots to
+`smoke/screenshots/` (git-ignored). It exits non-zero on a missing text, console error or
+unmocked request, and stops the vite it started on exit, Ctrl-C (SIGINT, exit 130) or SIGTERM (exit 143), closing the browser too.
+
+| Variable | Meaning |
+| --- | --- |
+| `SMOKE_BASE_URL` | Use an already running server (e.g. `http://localhost:5173`) instead of starting vite |
+| `SMOKE_CHROMIUM_PATH` | Browser executable to use; wins over everything else |
+| `PLAYWRIGHT_BROWSERS_PATH` | Playwright browser cache searched for the newest installed `chromium_headless_shell-*` build. When unset the platform default cache is searched (`~/.cache/ms-playwright` on Linux, `~/Library/Caches/ms-playwright` on macOS, `%LOCALAPPDATA%\\ms-playwright` on Windows); when nothing matches, Playwright's own default browser is used |
+
+It checks the UI only; the token it fakes is not accepted by the real BFF.
 
 ## Runtime configuration
 
