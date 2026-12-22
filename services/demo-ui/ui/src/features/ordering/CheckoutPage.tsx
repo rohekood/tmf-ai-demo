@@ -7,7 +7,7 @@ import { useNotification } from '../../design-system/components/common/Toast';
 import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
-import { CART_ID_KEY } from './storage';
+import { useCartId } from './useCartId';
 import { formatMoney } from '../../lib/format';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
@@ -16,7 +16,7 @@ import { DetailSection } from '../../components/DetailSection/DetailSection';
 export default function CheckoutPage() {
     const navigate = useNavigate();
     // Same source as CartPage/CartBadge: the cart the user filled on the qualify page.
-    const cartId = localStorage.getItem(CART_ID_KEY) || undefined;
+    const cartId = useCartId();
 
     const { data: cart, isLoading } = useCart(cartId);
     const { mutate: submitCheckout, isPending } = useCheckout();
@@ -25,33 +25,6 @@ export default function CheckoutPage() {
     const { showToast } = useNotification();
 
     const [paymentMethod, setPaymentMethod] = useState('credit_card');
-
-    const handleCheckout = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!customerId) {
-            showToast('Your customer account is not ready yet. Please try again in a moment.', 'error');
-            return;
-        }
-        submitCheckout(
-            {
-                // Unreachable without a cart id: the empty-cart state has no checkout form.
-                cartId: cartId!,
-                customerId,
-                paymentDetails: {
-                    method: paymentMethod,
-                    token: 'tok_visa_demo'
-                }
-            },
-            {
-                onSuccess: (data) => {
-                    navigate(`/order/status/${data.sagaId}`);
-                },
-                onError: (err) => {
-                    showToast('Checkout failed: ' + err.message, 'error');
-                }
-            }
-        );
-    };
 
     if (!cartId) {
         return (
@@ -72,6 +45,33 @@ export default function CheckoutPage() {
     }
 
     if (isLoading) return <PageLoader />;
+
+    // Defined after the empty-cart guard so cartId is narrowed to a string here.
+    const handleCheckout = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!customerId) {
+            showToast('Your customer account is not ready yet. Please try again in a moment.', 'error');
+            return;
+        }
+        submitCheckout(
+            {
+                cartId,
+                customerId,
+                paymentDetails: {
+                    method: paymentMethod,
+                    token: 'tok_visa_demo'
+                }
+            },
+            {
+                onSuccess: (data) => {
+                    navigate(`/order/status/${data.sagaId}`);
+                },
+                onError: (err) => {
+                    showToast('Checkout failed: ' + err.message, 'error');
+                }
+            }
+        );
+    };
 
     return (
         <div className="page page--narrow">

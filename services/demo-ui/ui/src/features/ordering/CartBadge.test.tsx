@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CartBadge } from './CartBadge';
 import * as api from './api';
+import { clearCartId, setCartId } from './storage';
 
 vi.mock('./api', () => ({
     useCart: vi.fn(),
@@ -72,5 +73,23 @@ describe('CartBadge', () => {
         render(withQueryClient(<CartBadge />));
 
         expect(api.useCart).toHaveBeenCalledWith('my-cart-id');
+    });
+
+    it('follows the stored cart id when a cart is created and cleared while mounted', () => {
+        vi.mocked(api.useCart).mockImplementation(
+            (id) =>
+                ({
+                    data: id ? { items: [{ id: 'i1', offeringId: 'o1', quantity: 1, price: 10, currency: 'EUR' }] } : undefined,
+                }) as unknown as ReturnType<typeof api.useCart>,
+        );
+
+        render(withQueryClient(<CartBadge />));
+        expect(screen.queryByLabelText('1 item in cart')).not.toBeInTheDocument();
+
+        act(() => setCartId('new-cart'));
+        expect(screen.getByLabelText('1 item in cart')).toBeInTheDocument();
+
+        act(() => clearCartId());
+        expect(screen.queryByLabelText('1 item in cart')).not.toBeInTheDocument();
     });
 });

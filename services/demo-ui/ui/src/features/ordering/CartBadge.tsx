@@ -1,9 +1,9 @@
 import { useCart } from './api';
-import { CART_ID_KEY } from './storage';
+import { useCartId } from './useCartId';
 import './ordering.css';
 
 export function CartBadge() {
-    const cartId = localStorage.getItem(CART_ID_KEY) || undefined;
+    const cartId = useCartId();
     const { data: cart } = useCart(cartId);
 
     const itemCount = cart?.items?.length ?? 0;

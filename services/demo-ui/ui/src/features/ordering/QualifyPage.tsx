@@ -8,7 +8,8 @@ import { OfferingCard } from './OfferingCard';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useAuth } from '../../auth/context';
-import { CART_ID_KEY, QUALIFY_RESUME_KEY } from './storage';
+import { QUALIFY_RESUME_KEY, setCartId } from './storage';
+import { useCartId } from './useCartId';
 import './ordering.css';
 import { Button } from '../../components/button/Button';
 
@@ -18,6 +19,7 @@ export default function QualifyPage() {
     const { isAuthenticated, loginWithRedirect } = useAuth();
     const { mutate: checkQualify, isPending, data: result, error, reset } = useCheckQualification();
     const { mutate: addToCart, isPending: isAddingToCart } = useAddCartItem();
+    const existingCartId = useCartId();
     const [sessionExpired, setSessionExpired] = useState(false);
     const [redirectingToSignIn, setRedirectingToSignIn] = useState(false);
 
@@ -84,13 +86,12 @@ export default function QualifyPage() {
             return;
         }
 
-        const existingCartId = localStorage.getItem(CART_ID_KEY) || undefined;
         addToCart(
             { cartId: existingCartId, offeringId, quantity: 1, qualificationSessionId: sessionId },
             {
                 onSuccess: (response) => {
                     if (response?.cartId) {
-                        localStorage.setItem(CART_ID_KEY, response.cartId);
+                        setCartId(response.cartId);
                     }
                     navigate('/order/cart');
                 },
