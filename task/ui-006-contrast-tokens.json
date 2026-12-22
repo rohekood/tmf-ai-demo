@@ -83,5 +83,11 @@
       "rationale": "The follow-up suggested --border-strong, but #3a496b is only 1.84:1 on --surface (--border 1.36:1), still under the 3:1 non-text guideline; --text-faint clears it. The Go t.Cleanup item is left open."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-006-contrast-tokens",
+    "pr_number": 457,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/457",
+    "pushed_at": "2026-12-22T08:25:10Z"
+  }
 }
