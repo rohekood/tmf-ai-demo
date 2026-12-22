@@ -43,10 +43,26 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 		topic      string
 		wantStep   string
 		wantStatus string
+		wantEvents int64 // topic events expected for the saga
 	}{
-		{"inventory reserved", "INVENTORY", "IN_PROGRESS", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "PAYMENT", "IN_PROGRESS"},
-		{"payment authorized", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "ORDER_CREATION", "IN_PROGRESS"},
-		{"inventory released", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandleInventoryReleased(ctx, id) }, "evt.order.saga.status.changed", "PAYMENT", "FAILED"},
+		{"inventory reserved", "INVENTORY", "IN_PROGRESS", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "PAYMENT", "IN_PROGRESS", 1},
+		{"payment authorized", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "ORDER_CREATION", "IN_PROGRESS", 1},
+		{"inventory released", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandleInventoryReleased(ctx, id) }, "evt.order.saga.status.changed", "PAYMENT", "FAILED", 1},
+		{"inventory failed", "INVENTORY", "IN_PROGRESS", func(id string) error { return uc.HandleInventoryFailed(ctx, id) }, "evt.order.saga.status.changed", "INVENTORY", "FAILED", 1},
+		{"payment declined", "PAYMENT", "IN_PROGRESS", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 1},
+		{"order created", "ORDER_CREATION", "IN_PROGRESS", func(id string) error { return uc.HandleOrderCreated(ctx, id, uuid.New().String()) }, "evt.order.saga.status.changed", "ORDER_CREATION", "COMPLETED", 1},
+		// Replies that arrive concurrently for a saga that no longer expects them
+		// change nothing and queue nothing.
+		{"inventory reserved while failed", "INVENTORY", "FAILED", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "INVENTORY", "FAILED", 0},
+		{"inventory reserved while compensating", "INVENTORY", "COMPENSATING", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "INVENTORY", "COMPENSATING", 0},
+		{"inventory reserved while completed", "INVENTORY", "COMPLETED", func(id string) error { return uc.HandleInventoryReserved(ctx, id) }, "cmd.payment.transaction.authorize", "INVENTORY", "COMPLETED", 0},
+		{"payment authorized while failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "FAILED", 0},
+		{"payment authorized while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPENSATING", 0},
+		{"payment authorized while completed", "PAYMENT", "COMPLETED", func(id string) error { return uc.HandlePaymentAuthorized(ctx, id) }, "cmd.order.management.create", "PAYMENT", "COMPLETED", 0},
+		{"payment declined after failed", "PAYMENT", "FAILED", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "FAILED", 0},
+		{"payment declined while compensating", "PAYMENT", "COMPENSATING", func(id string) error { return uc.HandlePaymentDeclined(ctx, id) }, "cmd.inventory.resource.release", "PAYMENT", "COMPENSATING", 0},
+		{"inventory failed after failed", "INVENTORY", "FAILED", func(id string) error { return uc.HandleInventoryFailed(ctx, id) }, "evt.order.saga.status.changed", "INVENTORY", "FAILED", 0},
+		{"order created after completed", "ORDER_CREATION", "COMPLETED", func(id string) error { return uc.HandleOrderCreated(ctx, id, uuid.New().String()) }, "evt.order.saga.status.changed", "ORDER_CREATION", "COMPLETED", 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,8 +102,8 @@ func TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand(t *testing.T) {
 				}
 				var n int64
 				db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ?", tc.topic, id).Count(&n)
-				if n != 1 {
-					t.Errorf("iteration %d: %s events = %d, want exactly 1", iter, tc.topic, n)
+				if n != tc.wantEvents {
+					t.Errorf("iteration %d: %s events = %d, want exactly %d", iter, tc.topic, n, tc.wantEvents)
 				}
 			}
 		})
