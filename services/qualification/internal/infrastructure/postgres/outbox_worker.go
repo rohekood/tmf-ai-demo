@@ -45,9 +45,10 @@ type EventPublisher interface {
 //
 // A crash (or a stalled publish) leaves rows IN_FLIGHT until the lease expires,
 // after which they are reclaimed and published again. Delivery is therefore
-// at-least-once; consumers are idempotent (SaveResult).
+// at-least-once; consumers are idempotent (the use case's CreateIfAbsent).
 type OutboxWorker struct {
 	db        *sql.DB
+	tm        *TxManager
 	publisher EventPublisher
 	exchange  string
 	logger    *slog.Logger
@@ -89,7 +90,7 @@ const claimOutboxSQL = `
 `
 
 func NewOutboxWorker(db *sql.DB, publisher EventPublisher, exchange string, logger *slog.Logger) *OutboxWorker {
-	return &OutboxWorker{db: db, publisher: publisher, exchange: exchange, logger: logger, claimSQL: claimOutboxSQL,
+	return &OutboxWorker{db: db, tm: NewTxManager(db), publisher: publisher, exchange: exchange, logger: logger, claimSQL: claimOutboxSQL,
 		publishTimeout: outboxPublishTimeout, lease: outboxLease}
 }
 
@@ -157,8 +158,8 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 // transaction that attributes the change to the system user).
 func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) {
 	var events []domain.OutboxEvent
-	err := inAuditedTx(ctx, w.db, SystemUser, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
+	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) error {
+		rows, err := GetTx(ctx, w.db).QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
 		if err != nil {
 			return err
 		}
@@ -186,9 +187,9 @@ func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) 
 // user (the relay acts for the service, not for the user an event was raised for).
 func (w *OutboxWorker) execAsSystem(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	var res sql.Result
-	err := inAuditedTx(ctx, w.db, SystemUser, func(tx *sql.Tx) error {
+	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) error {
 		var err error
-		res, err = tx.ExecContext(ctx, query, args...)
+		res, err = GetTx(ctx, w.db).ExecContext(ctx, query, args...)
 		return err
 	})
 	return res, err

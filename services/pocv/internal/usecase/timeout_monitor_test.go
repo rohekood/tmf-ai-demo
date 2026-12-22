@@ -71,7 +71,7 @@ func TestTimeoutMonitor_TimesOutStaleSagaAndQueuesCompensation(t *testing.T) {
 		saga("fresh", domain.SagaStatusInProgress, domain.StepInventory, t0.Add(-4*time.Minute)),
 		saga("done", domain.SagaStatusCompleted, domain.StepOrderCreation, t0.Add(-time.Hour)),
 	)
-	m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now)
+	m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now)
 
 	n, err := m.Tick(context.Background())
 	if err != nil || n != 2 {
@@ -120,7 +120,7 @@ func TestTimeoutMonitor_TimesOutStaleSagaAndQueuesCompensation(t *testing.T) {
 func TestTimeoutMonitor_RepeatedTicksAreIdempotent(t *testing.T) {
 	clock := &fakeClock{now: t0}
 	repo := newStateRepo(saga("s", domain.SagaStatusInProgress, domain.StepInventory, t0.Add(-time.Hour)))
-	m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now)
+	m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now)
 
 	if n, _ := m.Tick(context.Background()); n != 1 {
 		t.Fatalf("first tick = %d, want 1", n)
@@ -155,7 +155,7 @@ func TestTimeoutMonitor_RechecksUnderLock(t *testing.T) {
 			if current != nil {
 				repo.sagas["s"] = current
 			}
-			m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now)
+			m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now)
 			if n, err := m.Tick(context.Background()); n != 0 || err != nil {
 				t.Fatalf("Tick = %d, %v; want 0, nil", n, err)
 			}
@@ -173,7 +173,7 @@ func TestTimeoutMonitor_ListUsesCutoffAndPendingStatuses(t *testing.T) {
 		gotCutoff, gotStatuses = c, s
 		return nil, nil
 	}}
-	m := NewTimeoutMonitor(repo, 2*time.Minute, time.Second, (&fakeClock{now: t0}).Now)
+	m := NewTimeoutMonitor(repo, repo, 2*time.Minute, time.Second, (&fakeClock{now: t0}).Now)
 	if _, err := m.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -183,14 +183,14 @@ func TestTimeoutMonitor_ListUsesCutoffAndPendingStatuses(t *testing.T) {
 }
 
 func TestNewTimeoutMonitor_Defaults(t *testing.T) {
-	m := NewTimeoutMonitor(nil, 0, -1, time.Now)
+	m := NewTimeoutMonitor(nil, nil, 0, -1, time.Now)
 	if m.timeout != DefaultSagaTimeout || m.interval != DefaultTimeoutInterval || m.maxAttempts != 3 {
 		t.Errorf("defaults = %v / %v / %d", m.timeout, m.interval, m.maxAttempts)
 	}
-	if got := NewTimeoutMonitor(nil, 0, 0, time.Now, WithCompensationMaxAttempts(0)).maxAttempts; got != DefaultCompensationMaxAttempts {
+	if got := NewTimeoutMonitor(nil, nil, 0, 0, time.Now, WithCompensationMaxAttempts(0)).maxAttempts; got != DefaultCompensationMaxAttempts {
 		t.Errorf("non-positive max attempts = %d, want the default", got)
 	}
-	if got := NewTimeoutMonitor(nil, 0, 0, time.Now, WithCompensationMaxAttempts(7)).maxAttempts; got != 7 {
+	if got := NewTimeoutMonitor(nil, nil, 0, 0, time.Now, WithCompensationMaxAttempts(7)).maxAttempts; got != 7 {
 		t.Errorf("max attempts = %d, want 7", got)
 	}
 	if DefaultSagaTimeout != 5*time.Minute {
@@ -204,7 +204,7 @@ func TestTimeoutMonitor_Errors(t *testing.T) {
 
 	t.Run("list fails", func(t *testing.T) {
 		repo := &mockSagaRepository{listStale: func(context.Context, []domain.SagaStatus, time.Time, int) ([]string, error) { return nil, boom }}
-		if n, err := NewTimeoutMonitor(repo, time.Minute, time.Second, clock.Now).Tick(context.Background()); !errors.Is(err, boom) || n != 0 {
+		if n, err := NewTimeoutMonitor(repo, repo, time.Minute, time.Second, clock.Now).Tick(context.Background()); !errors.Is(err, boom) || n != 0 {
 			t.Fatalf("Tick = %d, %v", n, err)
 		}
 	})
@@ -225,7 +225,7 @@ func TestTimeoutMonitor_Errors(t *testing.T) {
 			}
 			return okUpdate(ctx, s, ev)
 		}
-		n, err := NewTimeoutMonitor(repo, time.Minute, time.Second, clock.Now).Tick(context.Background())
+		n, err := NewTimeoutMonitor(repo, repo, time.Minute, time.Second, clock.Now).Tick(context.Background())
 		if !errors.Is(err, boom) || n != 1 {
 			t.Fatalf("Tick = %d, %v; want 1, boom", n, err)
 		}
@@ -240,7 +240,7 @@ func TestTimeoutMonitor_Errors(t *testing.T) {
 			return []string{"s"}, nil
 		}
 		repo.get = func(context.Context, string) (*domain.SagaInstance, error) { return nil, boom }
-		if _, err := NewTimeoutMonitor(repo, time.Minute, time.Second, clock.Now).Tick(context.Background()); !errors.Is(err, boom) {
+		if _, err := NewTimeoutMonitor(repo, repo, time.Minute, time.Second, clock.Now).Tick(context.Background()); !errors.Is(err, boom) {
 			t.Fatalf("err = %v", err)
 		}
 	})
@@ -264,7 +264,7 @@ func TestTimeoutMonitor_Run(t *testing.T) {
 	repo.get = func(context.Context, string) (*domain.SagaInstance, error) {
 		return saga("s", domain.SagaStatusInProgress, domain.StepInventory, t0.Add(-time.Hour)), nil
 	}
-	m := NewTimeoutMonitor(repo, time.Minute, time.Millisecond, clock.Now)
+	m := NewTimeoutMonitor(repo, repo, time.Minute, time.Millisecond, clock.Now)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -290,7 +290,7 @@ func TestTimeoutMonitor_Run(t *testing.T) {
 func TestTimeoutMonitor_CompensatingResendsThenFails(t *testing.T) {
 	clock := &fakeClock{now: t0}
 	repo := newStateRepo(saga("s", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Hour)))
-	m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now, WithCompensationMaxAttempts(2))
+	m := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now, WithCompensationMaxAttempts(2))
 	ctx := context.Background()
 	logs := captureLogs(t)
 
@@ -373,7 +373,7 @@ func TestTimeoutMonitor_CompensatingRechecksUnderLockAndSurfacesErrors(t *testin
 		repo.listStale = func(context.Context, []domain.SagaStatus, time.Time, int) ([]string, error) {
 			return []string{"s"}, nil
 		}
-		if n, err := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now).Tick(context.Background()); n != 0 || err != nil || len(repo.events) != 0 {
+		if n, err := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now).Tick(context.Background()); n != 0 || err != nil || len(repo.events) != 0 {
 			t.Fatalf("Tick = %d, %v, events %d", n, err, len(repo.events))
 		}
 	})
@@ -384,7 +384,7 @@ func TestTimeoutMonitor_CompensatingRechecksUnderLockAndSurfacesErrors(t *testin
 			s.CompensationAttempts = attempts
 			repo := newStateRepo(s)
 			repo.update = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return boom }
-			n, err := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now).Tick(context.Background())
+			n, err := NewTimeoutMonitor(repo, repo, 5*time.Minute, time.Second, clock.Now).Tick(context.Background())
 			if !errors.Is(err, boom) || n != 0 {
 				t.Fatalf("attempts %d: Tick = %d, %v; want 0, boom", attempts, n, err)
 			}

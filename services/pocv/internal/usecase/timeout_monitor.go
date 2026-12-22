@@ -41,6 +41,7 @@ const (
 // and does nothing.
 type TimeoutMonitor struct {
 	repo     ports.SagaRepository
+	tm       ports.TransactionManager
 	timeout  time.Duration
 	interval time.Duration
 	now      func() time.Time
@@ -64,14 +65,14 @@ func WithCompensationMaxAttempts(n int) TimeoutOption {
 
 // NewTimeoutMonitor builds a monitor. now is the injected clock (time.Now in
 // production); non-positive durations fall back to the defaults.
-func NewTimeoutMonitor(repo ports.SagaRepository, timeout, interval time.Duration, now func() time.Time, opts ...TimeoutOption) *TimeoutMonitor {
+func NewTimeoutMonitor(repo ports.SagaRepository, tm ports.TransactionManager, timeout, interval time.Duration, now func() time.Time, opts ...TimeoutOption) *TimeoutMonitor {
 	if timeout <= 0 {
 		timeout = DefaultSagaTimeout
 	}
 	if interval <= 0 {
 		interval = DefaultTimeoutInterval
 	}
-	m := &TimeoutMonitor{repo: repo, timeout: timeout, interval: interval, now: now, maxAttempts: DefaultCompensationMaxAttempts}
+	m := &TimeoutMonitor{repo: repo, tm: tm, timeout: timeout, interval: interval, now: now, maxAttempts: DefaultCompensationMaxAttempts}
 	for _, opt := range opts {
 		opt(m)
 	}
@@ -128,7 +129,7 @@ func (m *TimeoutMonitor) Tick(ctx context.Context) (int, error) {
 // monitored and stale (a reply or another replica may have got there first).
 func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Time) (bool, error) {
 	done := false
-	err := m.repo.InTx(ctx, func(ctx context.Context) error {
+	err := m.tm.Run(ctx, func(ctx context.Context) error {
 		saga, err := m.repo.GetForUpdate(ctx, id)
 		if err != nil || saga == nil || !saga.UpdatedAt.Before(cutoff) {
 			return err

@@ -22,7 +22,9 @@ type CheckEligibility struct {
 	gisClient     ports.GISClient
 	invClient     ports.InventoryClient
 	catalogClient ports.CatalogClient
-	store         ports.ResultStore
+	sessions      ports.SessionRepository
+	outbox        ports.OutboxRepository
+	tm            ports.TransactionManager
 	pricingCalc   *PricingCalculator
 	logger        *slog.Logger
 }
@@ -31,7 +33,9 @@ func NewCheckEligibility(
 	gis ports.GISClient,
 	inv ports.InventoryClient,
 	cat ports.CatalogClient,
-	store ports.ResultStore,
+	sessions ports.SessionRepository,
+	outbox ports.OutboxRepository,
+	tm ports.TransactionManager,
 	customerClient ports.CustomerPricingClient,
 	catalogPricing ports.CatalogPricingClient,
 	logger *slog.Logger,
@@ -42,7 +46,9 @@ func NewCheckEligibility(
 		gisClient:     gis,
 		invClient:     inv,
 		catalogClient: cat,
-		store:         store,
+		sessions:      sessions,
+		outbox:        outbox,
+		tm:            tm,
 		pricingCalc:   pricingCalc,
 		logger:        logger,
 	}
@@ -243,7 +249,7 @@ func (uc *CheckEligibility) Execute(ctx context.Context, cmd domain.CheckEligibi
 }
 
 // saveResult enriches the result and writes session + outbox event in one
-// transaction. Nothing is published directly: a crash after the commit cannot
+// transaction (opened here, the use case owns it). Nothing is published directly: a crash after the commit cannot
 // lose the event, and a failed transaction leaves neither row behind.
 func (uc *CheckEligibility) saveResult(ctx context.Context, logger *slog.Logger, cmd domain.CheckEligibilityCommand, session *domain.QualificationSession, result domain.EligibilityResult) error {
 	result.QualificationID = uuid.New().String()
@@ -265,7 +271,7 @@ func (uc *CheckEligibility) saveResult(ctx context.Context, logger *slog.Logger,
 	// Persist even when the scatter-gather deadline already expired, but bound it.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := uc.store.SaveResult(saveCtx, session, event); err != nil {
+	if err := uc.tm.Run(saveCtx, func(ctx context.Context) error { return uc.store(ctx, session, event) }); err != nil {
 		logger.Error("Failed to persist eligibility result", "error", err)
 		if errors.Is(err, domain.ErrSessionConflict) {
 			// A different request reusing the session id: retrying cannot help.
@@ -277,6 +283,19 @@ func (uc *CheckEligibility) saveResult(ctx context.Context, logger *slog.Logger,
 		logger.Info("Created qualification session", "sessionId", session.ID)
 	}
 	return nil
+}
+
+// store writes the session (when non-nil) and the outbox event on the transaction in ctx. It is
+// idempotent on the session ID: if the session already exists, the earlier commit also stored
+// the event (only the ack was lost), so nothing more is written.
+func (uc *CheckEligibility) store(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
+	if session != nil {
+		inserted, err := uc.sessions.CreateIfAbsent(ctx, session)
+		if err != nil || !inserted {
+			return err
+		}
+	}
+	return uc.outbox.Add(ctx, event)
 }
 
 // outboxHeaders captures propagation metadata only. The Authorization bearer
@@ -302,7 +321,7 @@ var sessionIDNamespace = uuid.MustParse("6f1d2c3a-5b7e-4c19-9a52-3e8a0c7d4b11")
 
 // deriveSessionID returns the session id for a command that carries none. It is
 // a UUIDv5 of the correlation id, so a redelivery of the same message (same
-// correlation id) maps to the same session and SaveResult stays idempotent. Without
+// correlation id) maps to the same session and the stored result stays idempotent. Without
 // a correlation id there is nothing stable to derive from, so a random id is used.
 func deriveSessionID(correlationID string) string {
 	if correlationID == "" {

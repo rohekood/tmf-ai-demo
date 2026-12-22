@@ -97,7 +97,7 @@ func TestSaveResultAtomic(t *testing.T) {
 
 	t.Run("commits session and outbox row together", func(t *testing.T) {
 		s, e := newSession(), newEvent("evt.qual.checked")
-		require.NoError(t, repo.SaveResult(ctx, s, e))
+		require.NoError(t, saveResult(db, ctx, s, e))
 
 		got, err := repo.Get(ctx, s.ID)
 		require.NoError(t, err)
@@ -107,11 +107,11 @@ func TestSaveResultAtomic(t *testing.T) {
 
 	t.Run("redelivery with the same session id and payload is a successful no-op", func(t *testing.T) {
 		s, e := newSession(), newEvent("evt.qual.checked")
-		require.NoError(t, repo.SaveResult(ctx, s, e))
+		require.NoError(t, saveResult(db, ctx, s, e))
 
 		again, e2 := newSession(), newEvent("evt.qual.checked")
 		again.ID = s.ID
-		require.NoError(t, repo.SaveResult(ctx, again, e2))
+		require.NoError(t, saveResult(db, ctx, again, e2))
 
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM qualification_sessions WHERE id=$1`, s.ID))
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e.ID))
@@ -124,23 +124,23 @@ func TestSaveResultAtomic(t *testing.T) {
 	t.Run("same session id with a different address or customer is a conflict", func(t *testing.T) {
 		s, e := newSession(), newEvent("evt.qual.checked")
 		s.CustomerID = uuid.New().String()
-		require.NoError(t, repo.SaveResult(ctx, s, e))
+		require.NoError(t, saveResult(db, ctx, s, e))
 
 		otherAddr, e2 := newSession(), newEvent("evt.qual.checked")
 		otherAddr.ID, otherAddr.CustomerID = s.ID, s.CustomerID
 		otherAddr.Address.Street = "Other St"
-		err := repo.SaveResult(ctx, otherAddr, e2)
+		err := saveResult(db, ctx, otherAddr, e2)
 		assert.ErrorIs(t, err, domain.ErrSessionConflict)
 
 		otherCust, e3 := newSession(), newEvent("evt.qual.checked")
 		otherCust.ID = s.ID
 		otherCust.CustomerID = uuid.New().String()
-		err = repo.SaveResult(ctx, otherCust, e3)
+		err = saveResult(db, ctx, otherCust, e3)
 		assert.ErrorIs(t, err, domain.ErrSessionConflict)
 
 		anon, e4 := newSession(), newEvent("evt.qual.checked")
 		anon.ID = s.ID
-		assert.ErrorIs(t, repo.SaveResult(ctx, anon, e4), domain.ErrSessionConflict, "anonymous vs customer")
+		assert.ErrorIs(t, saveResult(db, ctx, anon, e4), domain.ErrSessionConflict, "anonymous vs customer")
 
 		for _, id := range []string{e2.ID, e3.ID, e4.ID} {
 			assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, id), "no event for a conflicting command")
@@ -152,7 +152,7 @@ func TestSaveResultAtomic(t *testing.T) {
 		_, err := db.Exec(`INSERT INTO qualification_sessions (id, address, qualified_offers, status, created_at, expires_at)
 			VALUES ($1, '"junk"', '[]', 'Qualified', now(), now())`, s.ID)
 		require.NoError(t, err)
-		err = repo.SaveResult(ctx, s, newEvent("evt.qual.checked"))
+		err = saveResult(db, ctx, s, newEvent("evt.qual.checked"))
 		assert.ErrorContains(t, err, "failed to unmarshal address")
 	})
 
@@ -163,7 +163,7 @@ func TestSaveResultAtomic(t *testing.T) {
 
 	t.Run("event-only save (no session) and defaults", func(t *testing.T) {
 		e := domain.OutboxEvent{ID: uuid.New().String(), RoutingKey: "evt.qual.checked", Payload: json.RawMessage(`{}`)}
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		var status, headers string
 		require.NoError(t, db.QueryRow(`SELECT status, headers::text FROM outbox_events WHERE id=$1`, e.ID).Scan(&status, &headers))
@@ -176,7 +176,7 @@ func TestSaveResultAtomic(t *testing.T) {
 		e := newEvent("evt.qual.checked")
 		e.Payload = json.RawMessage(`not-json`) // jsonb rejects it
 
-		err := repo.SaveResult(ctx, s, e)
+		err := saveResult(db, ctx, s, e)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "failed to insert outbox event")
 
@@ -190,7 +190,7 @@ func TestSaveResultAtomic(t *testing.T) {
 		s.CustomerID = "not-a-uuid"
 		e := newEvent("evt.qual.checked")
 
-		err := repo.SaveResult(ctx, s, e)
+		err := saveResult(db, ctx, s, e)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "failed to create session")
 		assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e.ID))
@@ -203,7 +203,7 @@ func TestSaveResultAtomic(t *testing.T) {
 
 		_, err := repo.Create(ctx, s)
 		assert.ErrorContains(t, err, "failed to marshal qualified offers")
-		err = repo.SaveResult(ctx, s, e)
+		err = saveResult(db, ctx, s, e)
 		assert.ErrorContains(t, err, "failed to marshal qualified offers")
 		assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e.ID))
 	})
@@ -219,7 +219,7 @@ func TestSaveResultAtomic(t *testing.T) {
 		}()
 
 		s, e := newSession(), newEvent("evt.qual.checked")
-		err = repo.SaveResult(ctx, s, e)
+		err = saveResult(db, ctx, s, e)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "failed to commit transaction")
 		_, getErr := repo.Get(ctx, s.ID)
@@ -236,7 +236,7 @@ func TestSaveResultAtomic(t *testing.T) {
 	t.Run("begin failure", func(t *testing.T) {
 		bad, err := sql.Open("postgres", "postgres://user:pass@127.0.0.1:1/bad?sslmode=disable&connect_timeout=1")
 		require.NoError(t, err)
-		err = postgres.NewSessionRepository(bad).SaveResult(ctx, newSession(), newEvent("x"))
+		err = saveResult(bad, ctx, newSession(), newEvent("x"))
 		assert.ErrorContains(t, err, "failed to begin transaction")
 	})
 }
@@ -386,7 +386,6 @@ func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard
 func TestOutboxWorker(t *testing.T) {
 	db, _ := startPG(t)
 	ctx := context.Background()
-	repo := postgres.NewSessionRepository(db)
 
 	reset := func() {
 		_, err := db.Exec(`DELETE FROM outbox_events`)
@@ -402,7 +401,7 @@ func TestOutboxWorker(t *testing.T) {
 		reset()
 		e := newEvent("evt.qual.checked")
 		e.Headers = json.RawMessage(`{"X-Correlation-ID":"corr-1","user":"alice","X-User-ID":"u-42","Authorization":"Bearer leaked"}`)
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		pub := &fakePublisher{}
 		w := postgres.NewOutboxWorker(db, pub, "ex.domain.market", quietLogger())
@@ -428,7 +427,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("a failed publish leaves the row PENDING for retry", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.fail")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		pub := &fakePublisher{failFor: "evt.fail"}
 		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
@@ -443,7 +442,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("a publisher that blocks forever neither blocks the worker nor holds row locks", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.slow")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		pub := &stuckPublisher{release: make(chan struct{})}
 		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
@@ -479,7 +478,7 @@ func TestOutboxWorker(t *testing.T) {
 			e := newEvent("evt.batch")
 			e.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
 			ids[i] = e.ID
-			require.NoError(t, repo.SaveResult(ctx, nil, e))
+			require.NoError(t, saveResult(db, ctx, nil, e))
 		}
 		pub := &stuckPublisher{release: make(chan struct{})}
 		w := postgres.NewOutboxWorker(db, pub, "ex", quietLogger())
@@ -500,7 +499,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("a timed-out publish is logged as a stall, not a shutdown", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.timeout")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 		var buf bytes.Buffer
 		pub := &stuckPublisher{release: make(chan struct{})}
 		w := postgres.NewOutboxWorker(db, pub, "ex", slog.New(slog.NewTextHandler(&buf, nil)))
@@ -521,7 +520,7 @@ func TestOutboxWorker(t *testing.T) {
 			e := newEvent("evt.shutdown")
 			e.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
 			ids[i] = e.ID
-			require.NoError(t, repo.SaveResult(ctx, nil, e))
+			require.NoError(t, saveResult(db, ctx, nil, e))
 		}
 		var buf bytes.Buffer
 		pub := &stuckPublisher{release: make(chan struct{})}
@@ -554,7 +553,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("a pre-migration IN_FLIGHT row with NULL claim_token and expired lease is reclaimed", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.legacy")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 		// State left by a worker that ran before migration 000007: no claim token.
 		_, err := db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', claim_token=NULL,
 			lease_until = now() - interval '1 minute' WHERE id=$1`, e.ID)
@@ -577,7 +576,7 @@ func TestOutboxWorker(t *testing.T) {
 	twoWorkers := func(t *testing.T, aOutcome error) (id, statusAfterA string) {
 		reset()
 		e := newEvent("evt.race")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		bClaimed, bRelease, bDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		b := postgres.NewOutboxWorker(db, &hookPublisher{fn: func() {
@@ -618,7 +617,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("claimed rows are IN_FLIGHT with a lease while publishing and no lock is held", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.inflight")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		seen := make(chan struct{})
 		pub := &hookPublisher{fn: func() {
@@ -640,8 +639,8 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("rows whose lease expired are reclaimed, live leases are not", func(t *testing.T) {
 		reset()
 		expired, live := newEvent("evt.expired"), newEvent("evt.live")
-		require.NoError(t, repo.SaveResult(ctx, nil, expired))
-		require.NoError(t, repo.SaveResult(ctx, nil, live))
+		require.NoError(t, saveResult(db, ctx, nil, expired))
+		require.NoError(t, saveResult(db, ctx, nil, live))
 		_, err := db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', lease_until=now()-interval '1 minute' WHERE id=$1`, expired.ID)
 		require.NoError(t, err)
 		_, err = db.Exec(`UPDATE outbox_events SET status='IN_FLIGHT', lease_until=now()+interval '1 hour' WHERE id=$1`, live.ID)
@@ -659,7 +658,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("a worker that dies after claiming is recovered after the lease", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.crash")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		// Claim with a tiny lease, then "crash" (never publish or mark).
 		crashed := postgres.NewOutboxWorker(db, &fakePublisher{failFor: "evt.crash"}, "ex", quietLogger())
@@ -681,7 +680,7 @@ func TestOutboxWorker(t *testing.T) {
 		reset()
 		e := newEvent("evt.qual.checked")
 		e.Headers = json.RawMessage(`[1,2]`)
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		pub := &fakePublisher{}
 		require.NoError(t, postgres.NewOutboxWorker(db, pub, "ex", quietLogger()).ProcessBatch(ctx))
@@ -694,8 +693,8 @@ func TestOutboxWorker(t *testing.T) {
 		reset()
 		locked, free := newEvent("evt.locked"), newEvent("evt.free")
 		locked.CreatedAt = time.Now().UTC().Add(-time.Minute)
-		require.NoError(t, repo.SaveResult(ctx, nil, locked))
-		require.NoError(t, repo.SaveResult(ctx, nil, free))
+		require.NoError(t, saveResult(db, ctx, nil, locked))
+		require.NoError(t, saveResult(db, ctx, nil, free))
 
 		tx, err := db.BeginTx(ctx, nil)
 		require.NoError(t, err)
@@ -725,7 +724,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("claim, scan and iteration errors are returned", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.qual.checked")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 		w := postgres.NewOutboxWorker(db, &fakePublisher{}, "ex", quietLogger())
 
 		w.SetClaimSQL(`SELECT nope FROM outbox_events LIMIT $1 OFFSET $2*0`)
@@ -734,7 +733,7 @@ func TestOutboxWorker(t *testing.T) {
 		w.SetClaimSQL(`SELECT id, routing_key, NULL::jsonb, headers, claim_token FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "scan outbox event")
 
-		require.NoError(t, repo.SaveResult(ctx, nil, newEvent("boom")))
+		require.NoError(t, saveResult(db, ctx, nil, newEvent("boom")))
 		w.SetClaimSQL(`SELECT id, routing_key, CASE WHEN routing_key='boom' THEN (1/(length(routing_key)-4))::text::jsonb ELSE payload END, headers, COALESCE(claim_token, gen_random_uuid())
 			FROM outbox_events LIMIT $1 OFFSET $2*0`)
 		assert.ErrorContains(t, w.ProcessBatch(ctx), "iterate outbox events")
@@ -742,7 +741,7 @@ func TestOutboxWorker(t *testing.T) {
 
 	t.Run("mark-published failure is returned and release failure is logged", func(t *testing.T) {
 		reset()
-		require.NoError(t, repo.SaveResult(ctx, nil, newEvent("evt.qual.checked")))
+		require.NoError(t, saveResult(db, ctx, nil, newEvent("evt.qual.checked")))
 		_, err := db.Exec(`
 			CREATE FUNCTION fail_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 				IF NEW.status <> 'IN_FLIGHT' THEN RAISE EXCEPTION 'no updates'; END IF;
@@ -757,7 +756,7 @@ func TestOutboxWorker(t *testing.T) {
 		// A failed publish whose release also fails leaves the row IN_FLIGHT.
 		reset()
 		e := newEvent("evt.fail")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 		require.NoError(t, postgres.NewOutboxWorker(db, &fakePublisher{failFor: "evt.fail"}, "ex", quietLogger()).ProcessBatch(ctx))
 		assert.Equal(t, domain.OutboxStatusInFlight, status(e.ID))
 	})
@@ -772,7 +771,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("Start polls until cancelled and survives batch errors", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.qual.checked")
-		require.NoError(t, repo.SaveResult(ctx, nil, e))
+		require.NoError(t, saveResult(db, ctx, nil, e))
 
 		pub := &fakePublisher{}
 		runCtx, cancel := context.WithCancel(ctx)

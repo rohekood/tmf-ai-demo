@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -34,8 +35,18 @@ func asUser(user string) context.Context {
 	return context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, user)
 }
 
+// create and update run one repository write in a transaction opened by the transaction manager,
+// as a use case does.
+func create(tm *GormTransactionManager, repo *SagaRepository, ctx context.Context, s *domain.SagaInstance) error {
+	return tm.Run(ctx, func(ctx context.Context) error { return repo.Create(ctx, s, nil) })
+}
+
+func update(tm *GormTransactionManager, repo *SagaRepository, ctx context.Context, s *domain.SagaInstance) error {
+	return tm.Run(ctx, func(ctx context.Context) error { return repo.Update(ctx, s, nil) })
+}
+
 // GAP-016: Create and Update write the acting user to audit.logged_actions, on the transaction
-// that writes the saga.
+// the manager opens (its first statement sets the user).
 func TestSagaRepository_AuditsTheActingUser(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
@@ -44,30 +55,34 @@ func TestSagaRepository_AuditsTheActingUser(t *testing.T) {
 	sqlDB, err := db.DB()
 	must(t, err)
 	sqlDB.SetMaxOpenConns(5)
-	repo := NewSagaRepository(db)
+	repo, tm := NewSagaRepository(db), NewTransactionManager(db)
 
 	saga := auditedSaga()
-	must(t, repo.Create(asUser("alice"), saga, nil))
+	must(t, create(tm, repo, asUser("alice"), saga))
 	saga.Status = domain.SagaStatusCompleted
-	must(t, repo.Update(asUser("bob"), saga, nil))
+	must(t, update(tm, repo, asUser("bob"), saga))
 
 	wantUsers(t, sagaAuditUsers(t, db, "I"), "alice")
 	wantUsers(t, sagaAuditUsers(t, db, "U"), "bob")
 }
 
-// An Update made inside InTx (the saga handlers lock the saga first) is still audited with the
-// acting user: the setting is applied in the savepoint of the outer transaction.
-func TestSagaRepository_AuditsTheActingUserInsideInTx(t *testing.T) {
+// Several repository calls in one Run, and a nested Run, share the outer transaction and its
+// audit user. A nested Run whose function fails (and whose error the caller swallows) does not
+// revert the user: there is no savepoint, so later writes of the same transaction stay attributed.
+func TestTransactionManager_NestedRunKeepsTheOuterAuditUser(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
 		return
 	}
-	repo := NewSagaRepository(db)
+	repo, tm := NewSagaRepository(db), NewTransactionManager(db)
 	saga := auditedSaga()
-	must(t, repo.Create(asUser("alice"), saga, nil))
+	must(t, create(tm, repo, asUser("alice"), saga))
 
-	ctx := asUser("carol")
-	must(t, repo.InTx(ctx, func(ctx context.Context) error {
+	boom := errors.New("boom")
+	must(t, tm.Run(asUser("carol"), func(ctx context.Context) error {
+		if err := tm.Run(ctx, func(context.Context) error { return boom }); !errors.Is(err, boom) {
+			t.Errorf("nested Run = %v, want the function's error", err)
+		}
 		saga.Status = domain.SagaStatusFailed
 		return repo.Update(ctx, saga, nil)
 	}))
@@ -80,11 +95,11 @@ func TestSagaRepository_NoUserAuditsTheSystemUser(t *testing.T) {
 	if db == nil {
 		return
 	}
-	repo := NewSagaRepository(db)
+	repo, tm := NewSagaRepository(db), NewTransactionManager(db)
 	saga := auditedSaga()
-	must(t, repo.Create(context.Background(), saga, nil))
+	must(t, create(tm, repo, context.Background(), saga))
 	saga.Status = domain.SagaStatusTimedOut
-	must(t, repo.Update(context.Background(), saga, nil))
+	must(t, update(tm, repo, context.Background(), saga))
 
 	wantUsers(t, sagaAuditUsers(t, db, "I"), "system.pocv")
 	wantUsers(t, sagaAuditUsers(t, db, "U"), "system.pocv")
@@ -93,8 +108,22 @@ func TestSagaRepository_NoUserAuditsTheSystemUser(t *testing.T) {
 	}
 }
 
+// RunAs attributes the transaction to the given user whatever user ctx carries (the outbox relay
+// never acts as the user of an event it relays).
+func TestTransactionManager_RunAsOverridesTheContextUser(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo, tm := NewSagaRepository(db), NewTransactionManager(db)
+	must(t, tm.RunAs(asUser("alice"), SystemUser, func(ctx context.Context) error {
+		return repo.Create(ctx, auditedSaga(), nil)
+	}))
+	wantUsers(t, sagaAuditUsers(t, db, "I"), "system.pocv")
+}
+
 // set_config(..., true) is transaction-local: it does not leak to the pooled connection, so a
-// write outside the repository's transaction records the database role, not the last user.
+// write outside the manager's transaction records the database role, not the last user.
 func TestSagaRepository_AuditUserDoesNotLeakAcrossPooledConnections(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
@@ -103,21 +132,18 @@ func TestSagaRepository_AuditUserDoesNotLeakAcrossPooledConnections(t *testing.T
 	sqlDB, err := db.DB()
 	must(t, err)
 	sqlDB.SetMaxOpenConns(1) // the very next statement reuses the connection the tx just released
-	repo := NewSagaRepository(db)
-	must(t, repo.Create(asUser("alice"), auditedSaga(), nil))
+	repo, tm := NewSagaRepository(db), NewTransactionManager(db)
+	must(t, create(tm, repo, asUser("alice"), auditedSaga()))
 
 	must(t, db.Exec(`UPDATE saga_instances SET current_step = current_step`).Error)
 	wantUsers(t, sagaAuditUsers(t, db, "U"), "postgres")
 }
 
-func TestSagaRepository_WritesFailWhenTheAuditUserCannotBeSet(t *testing.T) {
+func TestTransactionManager_FailsWhenTheAuditUserCannotBeSet(t *testing.T) {
 	db := setupIntegrationDB(t)
 	if db == nil {
 		return
 	}
-	repo := NewSagaRepository(db)
-	saga := auditedSaga()
-	must(t, repo.Create(context.Background(), saga, nil))
 	must(t, db.Exec(`CREATE FUNCTION public.set_config(text, text, boolean) RETURNS text
 		LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no audit user'; END $$`).Error)
 	sqlDB, err := db.DB()
@@ -125,11 +151,10 @@ func TestSagaRepository_WritesFailWhenTheAuditUserCannotBeSet(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	must(t, db.Exec(`SET search_path = public, pg_catalog`).Error)
 
-	if repo.Create(context.Background(), auditedSaga(), nil) == nil {
-		t.Error("Create must fail when the audit user cannot be set")
-	}
-	if repo.Update(context.Background(), saga, nil) == nil {
-		t.Error("Update must fail when the audit user cannot be set")
+	ran := false
+	err = NewTransactionManager(db).Run(context.Background(), func(context.Context) error { ran = true; return nil })
+	if err == nil || ran {
+		t.Errorf("Run = %v (function ran: %v), want an error before the function runs", err, ran)
 	}
 }
 

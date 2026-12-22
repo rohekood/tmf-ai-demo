@@ -36,7 +36,7 @@ func newFixture(catPricing ports.CatalogPricingClient) *fixture {
 		catPricing = &MockCatalogPricingClient{}
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f.uc = NewCheckEligibility(f.gis, f.inv, f.cat, f.store, &MockCustomerPricingClient{}, catPricing, logger)
+	f.uc = NewCheckEligibility(f.gis, f.inv, f.cat, f.store, f.store, f.store, &MockCustomerPricingClient{}, catPricing, logger)
 	return f
 }
 
@@ -324,6 +324,34 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.ErrorContains(t, err, "db down")
 		assert.Empty(t, f.store.events, "no event without the session")
 		assert.Empty(t, f.store.sessions)
+	})
+
+	t.Run("A failing outbox write rolls the session back with it", func(t *testing.T) {
+		f := newFixture(nil)
+		f.store.addErr = errors.New("outbox down")
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
+
+		err := f.uc.Execute(context.Background(), cmd)
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "outbox down")
+		assert.Equal(t, 1, f.store.runs, "session and event are written in one transaction")
+		assert.Empty(t, f.store.sessions, "the session is not committed without its event")
+		assert.Empty(t, f.store.events)
+	})
+
+	t.Run("A redelivery whose session already exists writes nothing more", func(t *testing.T) {
+		f := newFixture(nil)
+		f.store.exists = true
+		f.gis.On("CheckPolygon", mock.Anything, mock.Anything).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, mock.Anything).Return(10, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, mock.Anything).Return(offers, nil).Maybe()
+
+		require.NoError(t, f.uc.Execute(context.Background(), cmd))
+		assert.Empty(t, f.store.sessions)
+		assert.Empty(t, f.store.events, "the earlier commit already stored the event")
 	})
 
 	t.Run("Catalog error is reported as an Error result", func(t *testing.T) {

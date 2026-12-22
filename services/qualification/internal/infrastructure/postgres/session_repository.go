@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"tmf/pkg/audituser"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 
@@ -28,93 +27,30 @@ func nullableCustomerID(customerID string) any {
 }
 
 // NewSessionRepository creates a new PostgreSQL-backed session repository
-func NewSessionRepository(db *sql.DB) SessionRepository {
+func NewSessionRepository(db *sql.DB) ports.SessionRepository {
 	return &sessionRepository{db: db}
 }
 
-// SessionRepository is the session persistence port plus the atomic result store.
-type SessionRepository interface {
-	ports.SessionRepository
-	ports.ResultStore
-}
-
-// execer is the subset of *sql.DB and *sql.Tx used to write rows, so the same
-// insert runs standalone or inside a transaction.
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-// SystemUser is the audit identity of the qualification service's own workers (outbox relay)
-// and of a message that carries no user.
-var SystemUser = audituser.SystemUser("qualification")
-
-// inAuditedTx runs fn in a transaction whose first statement sets app.current_user to user, so
-// the audit trigger attributes every row fn changes. The setting is transaction-local
-// (set_config(..., true)): it must be set on the transaction that writes, never on a separate
-// pooled connection. fn's error rolls the transaction back.
-func inAuditedTx(ctx context.Context, db *sql.DB, user string, fn func(tx *sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := setAuditUser(ctx, tx, user); err != nil {
-		return err
-	}
-	if err := fn(tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-	return nil
-}
-
-func setAuditUser(ctx context.Context, db execer, user string) error {
-	if _, err := db.ExecContext(ctx, `SELECT set_config('app.current_user', $1, true)`, user); err != nil {
-		return fmt.Errorf("failed to set audit user: %w", err)
-	}
-	return nil
-}
-
-// auditUser is the acting user of a request-driven write: the identity on ctx, else the system user.
-func auditUser(ctx context.Context) string {
-	return audituser.FromContext(ctx, SystemUser)
-}
-
-// Create stores a new qualification session and returns its ID
+// Create stores a new qualification session and returns its ID. Like every write it joins the
+// transaction in ctx (the use case runs it in TxManager.Run, which sets the audit user).
 func (r *sessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	err := inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
-		_, err := insertSession(ctx, tx, session, false)
-		return err
-	})
-	if err != nil {
+	if _, err := insertSession(ctx, GetTx(ctx, r.db), session, false); err != nil {
 		return "", err
 	}
 	return session.ID, nil
 }
 
-// SaveResult writes the session (when non-nil) and the outbox event in a single
-// transaction: either both are committed or neither is. It is idempotent on the
-// session ID: if the session already exists, the earlier commit also stored the
-// event, so the call succeeds without writing a duplicate. A session ID that
-// exists with a different customer or address is domain.ErrSessionConflict.
-func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
-	return inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
-		if session != nil {
-			inserted, err := insertSession(ctx, tx, session, true)
-			if err != nil {
-				return err
-			}
-			if !inserted {
-				// Redelivery: a previous attempt already committed this session together
-				// with its outbox event (only the ack was lost). Nothing left to write,
-				// provided it really is the same request.
-				return verifySameRequest(ctx, tx, session)
-			}
-		}
-		return insertOutboxEvent(ctx, tx, event)
-	})
+// CreateIfAbsent stores the session unless one with its ID exists, which means an earlier
+// attempt already committed it (and the outbox event written with it) and only the ack was
+// lost: inserted is false, provided it really is the same request. A session ID that exists
+// with a different customer or address is domain.ErrSessionConflict.
+func (r *sessionRepository) CreateIfAbsent(ctx context.Context, session *domain.QualificationSession) (bool, error) {
+	db := GetTx(ctx, r.db)
+	inserted, err := insertSession(ctx, db, session, true)
+	if err != nil || inserted {
+		return inserted, err
+	}
+	return false, verifySameRequest(ctx, db, session)
 }
 
 // verifySameRequest checks that the stored session for session.ID was created
@@ -129,7 +65,7 @@ func (r *sessionRepository) SaveResult(ctx context.Context, session *domain.Qual
 // on purpose: it runs only on the redelivery path, and the single-statement
 // alternative (ON CONFLICT DO UPDATE ... RETURNING) would rewrite the row and
 // fire the audit triggers on every redelivery.
-func verifySameRequest(ctx context.Context, tx *sql.Tx, session *domain.QualificationSession) error {
+func verifySameRequest(ctx context.Context, tx DBTX, session *domain.QualificationSession) error {
 	var customerID sql.NullString
 	var addressJSON []byte
 	if err := tx.QueryRowContext(ctx,
@@ -147,32 +83,9 @@ func verifySameRequest(ctx context.Context, tx *sql.Tx, session *domain.Qualific
 	return nil
 }
 
-func insertOutboxEvent(ctx context.Context, db execer, event domain.OutboxEvent) error {
-	headers := event.Headers
-	if len(headers) == 0 {
-		headers = json.RawMessage(`{}`)
-	}
-	status := event.Status
-	if status == "" {
-		status = domain.OutboxStatusPending
-	}
-	createdAt := event.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now().UTC()
-	}
-	_, err := db.ExecContext(ctx, `
-		INSERT INTO outbox_events (id, routing_key, payload, headers, status, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, event.ID, event.RoutingKey, []byte(event.Payload), []byte(headers), status, createdAt)
-	if err != nil {
-		return fmt.Errorf("failed to insert outbox event: %w", err)
-	}
-	return nil
-}
-
 // insertSession stores the session. With skipExisting, a duplicate ID is not an
 // error and inserted is false.
-func insertSession(ctx context.Context, db execer, session *domain.QualificationSession, skipExisting bool) (inserted bool, err error) {
+func insertSession(ctx context.Context, db DBTX, session *domain.QualificationSession, skipExisting bool) (inserted bool, err error) {
 	// Generate ID if not provided
 	if session.ID == "" {
 		session.ID = uuid.New().String()
@@ -231,7 +144,7 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 	var addressJSON, offersJSON []byte
 	var customerID sql.NullString
 
-	err := r.db.QueryRowContext(ctx, query, sessionID).Scan(
+	err := GetTx(ctx, r.db).QueryRowContext(ctx, query, sessionID).Scan(
 		&session.ID,
 		&customerID,
 		&addressJSON,
@@ -281,45 +194,41 @@ func (r *sessionRepository) Update(ctx context.Context, session *domain.Qualific
 		WHERE id = $1
 	`
 
-	return inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, query,
-			session.ID,
-			nullableCustomerID(session.CustomerID),
-			addressJSON,
-			offersJSON,
-			session.Status,
-			session.ExpiresAt,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to update session: %w", err)
-		}
+	result, err := GetTx(ctx, r.db).ExecContext(ctx, query,
+		session.ID,
+		nullableCustomerID(session.CustomerID),
+		addressJSON,
+		offersJSON,
+		session.Status,
+		session.ExpiresAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update session: %w", err)
+	}
 
-		// lib/pq's RowsAffected never returns an error.
-		rowsAffected, _ := result.RowsAffected()
-		if rowsAffected == 0 {
-			return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, session.ID)
-		}
-		return nil
-	})
+	// lib/pq's RowsAffected never returns an error.
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, session.ID)
+	}
+	return nil
 }
 
 // Delete removes a qualification session
 func (r *sessionRepository) Delete(ctx context.Context, sessionID string) error {
 	query := `DELETE FROM qualification_sessions WHERE id = $1`
 
-	return inAuditedTx(ctx, r.db, auditUser(ctx), func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, query, sessionID)
-		if err != nil {
-			return fmt.Errorf("failed to delete session: %w", err)
-		}
+	result, err := GetTx(ctx, r.db).ExecContext(ctx, query, sessionID)
+	if err != nil {
+		return fmt.Errorf("failed to delete session: %w", err)
+	}
 
-		// lib/pq's RowsAffected never returns an error.
-		rowsAffected, _ := result.RowsAffected()
-		if rowsAffected == 0 {
-			return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
-		}
-		return nil
-	})
+	// lib/pq's RowsAffected never returns an error.
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
+	}
+	return nil
 }
 
 // FindExpired returns all sessions that have expired
@@ -331,7 +240,7 @@ func (r *sessionRepository) FindExpired(ctx context.Context) ([]*domain.Qualific
 		ORDER BY expires_at ASC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, time.Now().UTC())
+	rows, err := GetTx(ctx, r.db).QueryContext(ctx, query, time.Now().UTC())
 	if err != nil {
 		return nil, fmt.Errorf("failed to query expired sessions: %w", err)
 	}

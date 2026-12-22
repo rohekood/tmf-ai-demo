@@ -117,7 +117,8 @@ func Run(ctx context.Context, cfg Config) error {
 	// Application layers
 	repo := repository.NewSagaRepository(db)
 	cartClient := rpc.NewCartClient(rpcClient)
-	uc := usecase.NewSagaUseCase(repo, cartClient)
+	tm := repository.NewTransactionManager(db)
+	uc := usecase.NewSagaUseCase(repo, tm, cartClient)
 	h := handler.NewRabbitMQHandler(uc, rmqPub)
 	rpcHandler := handler.NewRPCHandler(uc, rmqPub, slog.Default())
 
@@ -134,7 +135,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 
 	// Saga timeout monitor: stops with workCtx.
-	monitor := usecase.NewTimeoutMonitor(repo, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now,
+	monitor := usecase.NewTimeoutMonitor(repo, tm, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now,
 		usecase.WithCompensationMaxAttempts(cfg.CompensationMaxAttempts))
 	monitorDone := make(chan struct{})
 	go func() {

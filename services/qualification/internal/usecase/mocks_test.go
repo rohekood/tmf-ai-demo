@@ -41,22 +41,49 @@ func (m *MockCatalogClient) GetOffersByCategory(ctx context.Context, category st
 	return nil, args.Error(1)
 }
 
-// fakeStore records what would be committed atomically: a saved result is a
-// (session, event) pair, and a failing store records nothing.
+// fakeStore stands in for the session repository, the outbox repository and the transaction
+// manager at once. Run keeps what fn wrote only when fn succeeds (commit) and drops it otherwise
+// (rollback); a failing store (err) rejects every write.
 type fakeStore struct {
-	err      error
-	sessions []*domain.QualificationSession
-	events   []domain.OutboxEvent
-	ctxErr   error
+	ports.SessionRepository // only CreateIfAbsent is used by the use case
+	err                     error
+	addErr                  error // only the outbox write fails
+	exists                  bool  // CreateIfAbsent finds the session already stored
+	sessions                []*domain.QualificationSession
+	events                  []domain.OutboxEvent
+	ctxErr                  error
+	runs                    int
 }
 
-func (f *fakeStore) SaveResult(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
+func (f *fakeStore) Run(ctx context.Context, fn func(ctx context.Context) error) error {
+	f.runs++
+	sessions, events := len(f.sessions), len(f.events)
+	if err := fn(ctx); err != nil {
+		f.sessions, f.events = f.sessions[:sessions], f.events[:events]
+		return err
+	}
+	return nil
+}
+
+func (f *fakeStore) CreateIfAbsent(ctx context.Context, session *domain.QualificationSession) (bool, error) {
+	f.ctxErr = ctx.Err()
+	if f.err != nil {
+		return false, f.err
+	}
+	if f.exists {
+		return false, nil
+	}
+	f.sessions = append(f.sessions, session)
+	return true, nil
+}
+
+func (f *fakeStore) Add(ctx context.Context, event domain.OutboxEvent) error {
 	f.ctxErr = ctx.Err()
 	if f.err != nil {
 		return f.err
 	}
-	if session != nil {
-		f.sessions = append(f.sessions, session)
+	if f.addErr != nil {
+		return f.addErr
 	}
 	f.events = append(f.events, event)
 	return nil
