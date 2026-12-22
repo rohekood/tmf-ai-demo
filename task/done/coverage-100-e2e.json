@@ -52,5 +52,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Gate loophole probes (throwaway modules, go 1.26): all-tests-skipped, no test files, statements only in an untested subpackage, all still emit statement lines with count 0, so the mode-only branch is not reachable for a module with statements; go test failure still fails the gate before the check. Go toolchain pinned to 1.26.2 in go.work and every go.mod. scripts/coverage-gate.sh go: all 8 modules 100.0%, tests/e2e no statements. TestE2ESuite ok. bash -n ok, shellcheck not installed. go.work.sum not in diff. No tracked file matches test_*.log. No visible surface to smoke-test. Non-blocking hardening tracked in coverage-100-e2e-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:08:00Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (already up to date) in a throwaway worktree. bash -n ok; full scripts/coverage-gate.sh go with TESTCONTAINERS_HOST_OVERRIDE and RYUK disabled: 8 modules 100.0%, tests/e2e no statements. Diff skimmed: no go.work.sum, no humanMergePaths; board validator clean (274 files). Reviewer loophole probes accepted (go>=1.22 instruments untested packages; exit code checked first), so the find-based hardening is defence-in-depth, already tracked in coverage-100-e2e-followups; not required now."
   }
 }
