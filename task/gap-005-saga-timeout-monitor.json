@@ -1,7 +1,7 @@
 {
   "title": "Add saga timeout monitor (PENDING > 5 min -> TIMED_OUT + compensate)",
   "description": "Major. docs/design/04 s.6 and services/pocv/docs/ARCHITECTURE.md:84,119 (timeout_monitor.go, TimeoutMonitor) require sagas pending over 5 minutes to become TIMED_OUT and compensate; services/pocv/internal has no monitor and no TIMED_OUT status (grep finds none outside docs). A lost reply (e.g. before GAP-003) leaves sagas in progress forever with no user notification. Source: docs/analysis/GAP_ANALYSIS.md GAP-005. Severity/size/dependencies as in the gap index there.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv",
   "skill": "harness:spec-review",
@@ -96,8 +96,20 @@
   "review": {
     "reviewed_at": "2026-12-22T02:41:28Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/428",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Accepted. pocv tests 100% (one pre-existing flaky handler contract test, see follow-ups), e2e, gofmt/vet/lint/standalone, UI gate+lint+lint:classes, yarn smoke all pass. Index use verified by EXPLAIN. Non-blocking findings (late-success compensation, log detail, flaky test, smoke for TIMED_OUT, UI copy, COMPENSATING timeout) in gap-005-saga-timeout-monitor-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Late replies after TIMED_OUT are logged at Warn with only sagaId and currentStep: an orphan order (late order-created) or unvoided payment (late payment-authorized) cannot be found. Make inLockedTx take a reply kind and log at Error with sagaId, replyKind, currentStep and orderId for order-created / payment-authorized (Warn for harmless kinds); add a test asserting the record.",
+        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
+        "line": 123
+      },
+      {
+        "summary": "ARCHITECTURE.md 'Not covered' names only the unvoided payment. Add the orphan order: a late evt.order.management.created leaves an order in Order Management with the saga TIMED_OUT, orderId not recorded and inventory already released; logged at Error with the orderId, manual cancel until reconciliation lands.",
+        "file": "services/pocv/docs/ARCHITECTURE.md",
+        "line": 136
+      }
+    ],
+    "notes": "Accepted. pocv tests 100% (one pre-existing flaky handler contract test, see follow-ups), e2e, gofmt/vet/lint/standalone, UI gate+lint+lint:classes, yarn smoke all pass. Index use verified by EXPLAIN. Non-blocking findings (late-success compensation, log detail, flaky test, smoke for TIMED_OUT, UI copy, COMPENSATING timeout) in gap-005-saga-timeout-monitor-followups. OVERRIDDEN by pr-decision: follow-up 1 (late successes) is not fully deferrable, because the log and docs are too weak to find the orphans operationally. The two cheap fixes in review.comments are required now; the design-level compensation stays in the follow-up task."
+  },
+  "stage": "needs_work"
 }
