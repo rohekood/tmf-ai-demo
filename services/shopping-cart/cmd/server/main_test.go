@@ -382,6 +382,93 @@ func TestRun_ConsumedUserReachesAuditRow(t *testing.T) {
 	assert.Equal(t, []string{"alice"}, users)
 }
 
+// TestRun_ConsumedUserAndCorrelationReachTheRelayedEvent drives the real wiring end to end: a
+// command consumed with a user, a correlation id and an Authorization header makes the service
+// write an outbox row, which its outbox worker relays through the real RabbitMQ publisher. The
+// row and the relayed message carry the user and the correlation id and never the token
+// (docs/design/01 s.4.2, GAP-012).
+func TestRun_ConsumedUserAndCorrelationReachTheRelayedEvent(t *testing.T) {
+	dbURL := newDatabase(t, "outbox_hdr_e2e")
+	env := func(k string) string {
+		if k == "DB_URL" {
+			return dbURL
+		}
+		return testEnv(k)
+	}
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	require.NoError(t, pub.DeclareTopicExchange("ex.domain.commerce", true, false, false, false))
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, prabbit.EvtCartSessionUpdated, "ex.domain.commerce", false, nil))
+	deliveries, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+
+	const token = "Bearer eyJ.secret.token"
+	cartID, offeringID := uuid.New().String(), uuid.New().String()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderUserID), "auth0|alice")
+	pubCtx = context.WithValue(pubCtx, prabbit.Key(prabbit.HeaderCorrelationID), "corr-e2e")
+	pubCtx = context.WithValue(pubCtx, prabbit.Key(prabbit.HeaderAuthorization), token)
+	cmd := map[string]any{"cartId": cartID, "offeringId": offeringID, "quantity": 1}
+
+	var rowHeaders string
+	// The service binds its queue asynchronously, so republish until the outbox row shows up.
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(pubCtx, "ex.domain.commerce", prabbit.CmdCartItemAdd, cmd)
+		err := db.Raw(`SELECT COALESCE(headers::text, '') FROM outbox_events WHERE topic = ? AND payload->>'id' = ? LIMIT 1`,
+			prabbit.EvtCartSessionUpdated, cartID).Scan(&rowHeaders).Error
+		return err == nil && rowHeaders != ""
+	}, 30*time.Second, 500*time.Millisecond)
+
+	assert.JSONEq(t, `{"user":"auth0|alice","X-User-ID":"auth0|alice","X-Correlation-ID":"corr-e2e"}`, rowHeaders)
+	var leaked int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM outbox_events WHERE headers::text ILIKE '%authorization%'
+		OR headers::text LIKE '%secret%' OR payload::text LIKE '%secret%'`).Scan(&leaked).Error)
+	assert.Zero(t, leaked, "an outbox row holds the Authorization or token")
+
+	// Events of other tests share the exchange: pick this cart's.
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case d := <-deliveries:
+			var evt struct {
+				ID string `json:"id"`
+			}
+			if json.Unmarshal(d.Body, &evt) != nil || evt.ID != cartID {
+				continue
+			}
+			assert.Equal(t, "auth0|alice", d.Headers[prabbit.HeaderUser])
+			assert.Equal(t, "auth0|alice", d.Headers[prabbit.HeaderUserID])
+			assert.Equal(t, "corr-e2e", d.Headers[prabbit.HeaderCorrelationID])
+			assert.NotContains(t, d.Headers, prabbit.HeaderAuthorization, "the relayed event carries an Authorization header")
+			return
+		case <-timeout:
+			t.Fatal("the outbox worker did not relay the event")
+		}
+	}
+}
+
 // brokerConnectionNames lists the connection_name of every connection on the broker.
 func brokerConnectionNames(t *testing.T, rmq *rabbitmq.RabbitMQContainer) []string {
 	t.Helper()

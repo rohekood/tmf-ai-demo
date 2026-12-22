@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/adapter/worker"
 
@@ -123,4 +124,44 @@ func TestOutboxWorker_ShutdownStopsBatchAndKeepsPublished(t *testing.T) {
 	assert.Equal(t, "PUBLISHED", statusOf(t, db, events[0].ID))
 	assert.Equal(t, "PENDING", statusOf(t, db, events[1].ID))
 	assert.Equal(t, "PENDING", statusOf(t, db, events[2].ID))
+}
+
+// The relay re-attaches only the allow-listed identity and correlation keys of a stored row
+// (docs/design/01 s.4.2): an Authorization stored by an earlier version, or any other key, is
+// not replayed, and a row without or with unreadable headers still publishes.
+func TestOutboxWorker_RelaysOnlyAllowListedHeaders(t *testing.T) {
+	db := setupDB(t)
+	cases := []struct {
+		name    string
+		stored  string
+		wantKey map[string]string
+	}{
+		{"allow-listed keys", `{"user":"u","X-User-ID":"u","X-Correlation-ID":"c"}`,
+			map[string]string{"user": "u", "X-User-ID": "u", "X-Correlation-ID": "c"}},
+		{"Authorization and unknown keys are dropped", `{"user":"u","Authorization":"Bearer secret","authorization":"x","other":"y"}`,
+			map[string]string{"user": "u"}},
+		{"unreadable headers", `"not an object"`, map[string]string{}},
+		{"no headers", ``, map[string]string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			events := seedOutbox(t, db, 1)
+			if tc.stored != "" {
+				require.NoError(t, db.Exec("UPDATE outbox_events SET headers = ?::jsonb WHERE id = ?", tc.stored, events[0].ID).Error)
+			}
+			var got context.Context
+			pub := new(MockPublisher)
+			pub.On("Publish", mock.Anything, "ex", mock.Anything, mock.Anything).
+				Run(func(a mock.Arguments) { got = a.Get(0).(context.Context) }).Return(nil)
+
+			worker.NewOutboxWorker(db, pub, "ex").ProcessEvents(context.Background())
+
+			require.NotNil(t, got, "the event was not published")
+			for _, k := range []string{"user", "X-User-ID", "X-Correlation-ID", "Authorization", "authorization", "other"} {
+				v, _ := got.Value(rabbitmq.Key(k)).(string)
+				assert.Equal(t, tc.wantKey[k], v, "context value %q", k)
+			}
+			assert.Equal(t, "PUBLISHED", statusOf(t, db, events[0].ID))
+		})
+	}
 }

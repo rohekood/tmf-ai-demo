@@ -50,6 +50,25 @@ const (
 	batchTimeout = 2 * time.Minute
 )
 
+// relayedHeaders are the only stored header keys the relay re-attaches (docs/design/01 s.4.2,
+// GAP-012). Any other stored key, in particular an Authorization, is deliberately not replayed.
+var relayedHeaders = []string{rabbitmq.HeaderUser, rabbitmq.HeaderUserID, rabbitmq.HeaderCorrelationID}
+
+// publishContext returns ctx carrying the allow-listed stored headers under the keys the
+// publisher reads. Unparseable or empty headers leave ctx unchanged.
+func publishContext(ctx context.Context, stored []byte) context.Context {
+	var headers map[string]string
+	if len(stored) == 0 || json.Unmarshal(stored, &headers) != nil {
+		return ctx
+	}
+	for _, k := range relayedHeaders {
+		if v, ok := headers[k]; ok {
+			ctx = context.WithValue(ctx, rabbitmq.Key(k), v)
+		}
+	}
+	return ctx
+}
+
 // processEvents claims up to batchSize PENDING events (oldest first) with FOR UPDATE SKIP LOCKED
 // inside a transaction, publishes them and marks each published one PUBLISHED in that same
 // transaction. The row locks are held until the commit, so replicas polling the same table take
@@ -77,7 +96,7 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 				return nil
 			}
 			// Publish
-			if err := w.publisher.Publish(ctx, w.exchangeName, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
+			if err := w.publisher.Publish(publishContext(ctx, evt.Headers), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
 				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
 				continue
 			}

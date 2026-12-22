@@ -37,6 +37,7 @@ func TestCharacterisation_SchemaColumns(t *testing.T) {
 		"outbox_events": {
 			"id:uuid:NO", "topic:character varying:NO", "payload:jsonb:NO",
 			"status:character varying:YES", "created_at:timestamp without time zone:YES",
+			"headers:jsonb:YES",
 		},
 		"product_prices": {
 			"id:uuid:NO", "unit_amount:numeric:YES", "currency:character:YES",
