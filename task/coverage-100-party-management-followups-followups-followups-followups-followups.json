@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:09:53Z",
@@ -71,5 +71,11 @@
       "decision": "TestRPCClient_ConcurrentP99 now warms up (100 requests), then compares p95 of 500 sequential vs 2000 concurrent samples at factor 5.",
       "rationale": "A p99 of 100 samples was effectively the max. Rejected: an absolute floor or a retry, which would mask a real regression."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups-followups",
+    "pr_number": 434,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/434",
+    "pushed_at": "2026-12-22T03:34:48Z"
+  }
 }
