@@ -277,6 +277,12 @@ func TestListener_Start_AutoDeclareCreatesTopologyAndRoutesMessages(t *testing.T
 		}, 10*time.Second, 50*time.Millisecond)
 	})
 
+	t.Run("failing event is dead-lettered through the auto-declared event queue", func(t *testing.T) {
+		publish(t, EventExchange, EvtCustomerCreated, amqp.Publishing{Body: []byte(`{bad-json}`), MessageId: "dl-evt"})
+		d := nextMessage(t, DeadLetterQueue)
+		assert.Equal(t, "dl-evt", d.MessageId)
+	})
+
 	t.Run("failing command without ReplyTo is dead-lettered", func(t *testing.T) {
 		publish(t, CommandExchange, CmdPartyCreate, amqp.Publishing{
 			Headers: authedHeaders(), Body: []byte(`{bad-json}`), MessageId: "dl-1",

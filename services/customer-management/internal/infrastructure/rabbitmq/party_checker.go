@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	partyExchange   = "tmf.party"
-	queryPartyGet   = "query.party.get"
-	partyRPCTimeout = 5 * time.Second
+	partyExchange = "tmf.party"
+	queryPartyGet = "query.party.get"
+	// codePartyNotFound is the code of party-management's error envelope for a missing party.
+	codePartyNotFound = "NOT_FOUND"
+	partyRPCTimeout   = 5 * time.Second
 )
 
 // rpcRequester is a narrow interface satisfied by *pkgrmq.RPCClient.
@@ -31,6 +33,14 @@ func NewPartyCheckerRPC(rpcClient *pkgrmq.RPCClient) *PartyCheckerRPC {
 }
 
 // CheckParty returns an error if the party does not exist or is not in Active status.
+//
+// party-management answers a failed query.party.get with an error envelope
+// {"error": <message>, "code": <code>} instead of a party. Only code NOT_FOUND means the party does
+// not exist (domain.ErrPartyNotFound, which onboarding reports to the user as invalid input).
+// Any other envelope (INTERNAL for a database failure, INVALID_INPUT, an unauthenticated call that
+// carries no code, ...) is a failed lookup, returned as a plain error that does not wrap
+// ErrPartyNotFound: the caller (HandleOnboardCustomer) replies INTERNAL for it, the code the BFF
+// maps to a retryable server error, instead of telling the user their party is missing.
 func (c *PartyCheckerRPC) CheckParty(ctx context.Context, partyID string) error {
 	ctx, cancel := context.WithTimeout(ctx, partyRPCTimeout)
 	defer cancel()
@@ -43,9 +53,18 @@ func (c *PartyCheckerRPC) CheckParty(ctx context.Context, partyID string) error 
 
 	var party struct {
 		Status string `json:"status"`
+		Error  string `json:"error"`
+		Code   string `json:"code"`
 	}
 	if err := json.Unmarshal(responseBytes, &party); err != nil {
 		return fmt.Errorf("invalid party response: %w", err)
+	}
+
+	if party.Code != "" || party.Error != "" {
+		if party.Code == codePartyNotFound {
+			return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyNotFound)
+		}
+		return fmt.Errorf("party lookup failed: party-management replied code %q: %s", party.Code, party.Error)
 	}
 
 	switch party.Status {

@@ -8,6 +8,7 @@ import (
 	"tmf/services/customer-management/internal/domain"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type mockRPCRequester struct {
@@ -52,6 +53,35 @@ func TestPartyCheckerRPC_CheckParty_NotFound(t *testing.T) {
 	err := checker.CheckParty(context.Background(), "p1")
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrPartyNotFound)
+}
+
+// An error envelope is classified by its code: only NOT_FOUND is "party not found".
+func TestPartyCheckerRPC_CheckParty_ErrorEnvelopes(t *testing.T) {
+	tests := []struct {
+		name         string
+		response     string
+		wantNotFound bool
+		wantContains string
+	}{
+		{"not found", `{"error":"not found","code":"NOT_FOUND"}`, true, ""},
+		{"transient internal error", `{"error":"internal error","code":"INTERNAL"}`, false, `code "INTERNAL"`},
+		{"invalid input", `{"error":"id is required","code":"INVALID_INPUT"}`, false, `code "INVALID_INPUT"`},
+		{"unauthenticated, no code", `{"error":"missing Authorization header"}`, false, "missing Authorization header"},
+		{"code without message", `{"code":"INTERNAL"}`, false, `code "INTERNAL"`},
+		{"unknown code", `{"error":"boom","code":"WEIRD"}`, false, `code "WEIRD"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checker := &PartyCheckerRPC{rpcClient: &mockRPCRequester{response: []byte(tt.response)}}
+			err := checker.CheckParty(context.Background(), "p1")
+			require.Error(t, err)
+			assert.Equal(t, tt.wantNotFound, errors.Is(err, domain.ErrPartyNotFound))
+			assert.NotErrorIs(t, err, domain.ErrPartyDeleted)
+			if tt.wantContains != "" {
+				assert.Contains(t, err.Error(), tt.wantContains)
+			}
+		})
+	}
 }
 
 func TestPartyCheckerRPC_CheckParty_RPCError(t *testing.T) {

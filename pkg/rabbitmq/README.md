@@ -22,6 +22,10 @@ lose or reorder the message. Handlers must stay idempotent (at-least-once delive
 
 Mark errors that retrying cannot fix with `rabbitmq.Permanent(err)`; unmarked domain errors are retried.
 
+A service that reads its own deliveries (party-management's `Listener`, which needs the whole `amqp.Delivery` and
+replies to RPC callers) cannot use `Consumer`; it applies the same policy with `rabbitmq.Retry(ctx, done, rabbitmq.DefaultRetryPolicy, fn, onRetry)`,
+which `Consumer` itself is built on, and settles the delivery from the result (`ErrRetryAborted`: leave it unacked).
+
 ### Queue topology and who creates it
 
 For queue `Q` the consumer declares (non-passive mode, i.e. local/dev):

@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"tmf/services/customer-management/internal/domain"
@@ -121,3 +122,37 @@ func TestHandleOnboardCustomer_EmptyPartyID_SkipsCheck(t *testing.T) {
 
 // compile-time check: MockTransactionManager satisfies domain.TransactionManager
 var _ domain.TransactionManager = (*MockTransactionManager)(nil)
+
+// What onboarding tells the user for each CheckParty outcome: a missing party is invalid input,
+// a failed lookup (a transient INTERNAL reply from party-management included) is INTERNAL, never
+// "the party was not found".
+func TestHandleOnboardCustomer_PartyCheckFailureReplies(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want map[string]string
+	}{
+		{"party not found", fmt.Errorf("party p1: %w", domain.ErrPartyNotFound),
+			map[string]string{"error": domain.ErrPartyNotFound.Error(), "code": CodeInvalidInput}},
+		{"party deleted", fmt.Errorf("party p1: %w", domain.ErrPartyDeleted),
+			map[string]string{"error": domain.ErrPartyDeleted.Error(), "code": CodeInvalidInput}},
+		{"lookup failed", errors.New(`party lookup failed: party-management replied code "INTERNAL": internal error`),
+			map[string]string{"error": msgInternal, "code": CodeInternal}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockRepo := new(MockRepository)
+			pub := new(MockPublisher)
+			pub.On("Publish", testifymock.Anything, "", "reply.q", tt.want).Return(nil)
+			h := NewHandlers(mockRepo, pub, nil, nil).WithPartyChecker(&mockPartyChecker{err: tt.err})
+
+			err := h.HandleOnboardCustomer(context.Background(), amqp.Delivery{
+				Body: []byte(`{"id":"c1","name":"T","partyId":"p1"}`), ReplyTo: "reply.q",
+			})
+
+			assert.NoError(t, err)
+			pub.AssertExpectations(t)
+			mockRepo.AssertNotCalled(t, "CreateCustomer", testifymock.Anything, testifymock.Anything)
+		})
+	}
+}
