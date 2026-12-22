@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:57:05Z",
@@ -47,5 +47,11 @@
       "decision": "GAP_ANALYSIS.md GAP-013 and CURRENT_STATE.md F8 (plus the stale per-service outbox notes, the TODO table and the 'Reliability' summary line) now describe six SKIP LOCKED workers, not five, with qualification's lease-based claim called out, and mark GAP-013 fixed.",
       "rationale": "Checked each claim against code line numbers (party/customer outbox_repo.go:52/:47, cart :85, catalog :155, pocv :133, qualification :87) and against the failure semantics of each worker. The task text said five workers; qualification (#251) is the sixth."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-013-outbox-skip-locked-followups",
+    "pr_number": 481,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/481",
+    "pushed_at": "2026-12-22T16:08:49Z"
+  }
 }
