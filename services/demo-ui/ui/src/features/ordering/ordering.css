@@ -41,11 +41,11 @@
 }
 
 /* Disabled "Add to Cart": a flat outlined button, clearly not the filled green action.
-   Text is 6.4:1 and the dashed outline 3.45:1 against the card surface (WCAG 1.4.3 / 1.4.11). */
+   Text is 6.4:1 and the dashed outline 4.2:1 against the card surface (WCAG 1.4.3 / 1.4.11). */
 .offering-card .btn:disabled {
   opacity: 1;
   background: transparent;
-  border: 1px dashed #64748b;
+  border: 1px dashed var(--text-faint);
   color: var(--text-muted);
 }
 
@@ -171,7 +171,7 @@
 }
 
 .step__label { font-size: 1.0625rem; font-weight: 600; }
-.step__label--current { color: var(--primary); }
+.step__label--current { color: var(--primary-text); }
 .step__hint { margin-top: 0.15rem; font-size: 0.8125rem; color: var(--text-muted); }
 
 /* ---- Confirmation ---- */

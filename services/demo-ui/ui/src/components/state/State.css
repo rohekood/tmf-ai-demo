@@ -21,7 +21,7 @@
 }
 
 .state-loading p {
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .state-error {

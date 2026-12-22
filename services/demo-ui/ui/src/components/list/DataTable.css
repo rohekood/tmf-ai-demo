@@ -60,5 +60,5 @@
 
 .table-count {
     font-size: 0.8125rem;
-    color: #64748b;
+    color: var(--text-muted);
 }

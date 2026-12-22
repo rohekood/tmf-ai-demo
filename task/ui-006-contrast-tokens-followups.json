@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens review",
+  "description": "Non-blocking findings from the review of PR #457 (https://github.com/rohekood/tmf-ai-demo/pull/457) for task ui-006-contrast-tokens.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens"
+  ],
+  "checklist": [
+    {
+      "step": "index.contrast.test.ts: extend the hard-coded-colour guard so other sub-4.5:1 greys cannot creep back in (e.g. list the known failing hexes, or scan text `color:` literals), and also cover `.tsx` inline styles/index.html if any use colours",
+      "done": false
+    },
+    {
+      "step": "Add the shopping cart page to the demo-ui smoke run (or a one-off axe check) so link/danger-button colour changes there are screenshotted",
+      "done": false
+    },
+    {
+      "step": "Comment-precision nits (pre-existing, not from this PR): index.css --text-faint comment says ~4.9:1 on --bg-app but it is 4.84:1; PartyFormPage.css comment says white on --primary is 4.46:1 but it is 4.47:1 (index.css says 4.47)",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "title": "Fix WCAG AA colour contrast: hard-coded #64748b and the primary/success buttons",
+  "description": "axe flags colour-contrast (serious) on almost every page (UX_ANALYSIS M7): muted labels #64748b on #161f33 = 3.45:1 (needs 4.5:1; 12 nodes on customer detail, 10 on party detail), white on --primary #6366f1 = 4.46:1 for 15px text (.btn-primary, index.css:255-259) and the green `Add to Cart` label (.btn-success, index.css:286-289). Source of #64748b (traced here): it is hard-coded, not a token: --text-muted is #94a3b8 (index.css:28), --text-faint #74829a (:29). There are 38 occurrences in 17 per-feature/component CSS files, for example features/parties/PartyDetailPage.css:94-95 (`.detail-item dt`).\n\nSource: docs/analysis/UI_ISSUES.md (UI-006). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/index.css, plus the 17 CSS files that contain #64748b (features/{parties,customers,catalog,debug}/*.css, components/{layout,list,state}/*.css, design-system/components/common/IconButton.css)",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-list-scaffold",
+    "ui-component-app-shell-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Every `#64748b` replaced by `var(--text-muted)` (or `--text-faint` where measured >= 4.5:1 on its surface); grep for `#64748b` in src finds nothing",
+      "done": true
+    },
+    {
+      "step": "`.btn-primary` and `.btn-success` text/background pairs reach 4.5:1 (change the token or the text colour; record the chosen values and the measured ratios in decisions)",
+      "done": true
+    },
+    {
+      "step": "Before/after axe colour-contrast run on /order/qualify, customer detail and party detail with the numbers recorded; zero serious contrast nodes on those pages",
+      "done": true
+    },
+    {
+      "step": "Add a small test or script that computes the ratio of the design tokens used for text so a regression fails (decide and record)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M2 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced all 33 #64748b occurrences in 14 CSS files (the task said 38 in 17; re-counted on current main). Text/icon/placeholder uses became var(--text-muted) (#94a3b8: 7.34 on --bg-app, 6.41 on --surface, 5.71 on --surface-2, 5.14 on --surface-3, 7.04 on --surface-input). Non-text uses (Sidebar offline status dot, CategoryListPage hover border, disabled Add to Cart dashed outline) became var(--text-faint) (#74829a: 4.23 on --surface, 3.39 on --surface-3, so >= 3:1 non-text).",
+      "rationale": "Measured each on its actual surface (axe: #64748b = 3.45 on --surface, 3.68 on #121929 inner rows; computed 3.07 on --surface-2, 2.77 on --surface-3). --text-faint is only 4.23:1 on --surface and 3.76 on --surface-2, so it cannot be used for text on cards; placeholders sit on translucent/transparent fields over varying surfaces, so they also use --text-muted instead of the weaker --text-faint (rejected: faint for placeholders, 4.64 on --surface-input but unmeasured over the translucent PartyForm fields)."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Button pairs: no change needed to .btn-primary / .btn-success text pairs, the task's figures were stale. .btn-primary already uses --primary-solid #5a5dee with #fff = 4.96:1 (hover --primary-hover #4f46e5 = 6.29:1); .btn-success #10b981 with #04130d = 7.50:1 (hover #0ea271 = 5.82:1). axe reports 0 colour-contrast nodes on /order/qualify before and after. Found and fixed one real failure instead: .btn-danger #fff on --danger #f43f5e = 3.67:1, now new token --danger-solid #e11d48 = 4.70:1 (hover #be123c = 6.29:1).",
+      "rationale": "Measured with WCAG relative luminance, and the new regression test asserts the same pairs. Rejected darkening --primary / --success globally: they are also used as borders, text and glows where the current values are right."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Added token --primary-text #818cf8 (5.51:1 on --surface, 5.98 on --bg-app-2, 4.42 on --surface-3) and --primary-text-hover #a5b4fc (8.24 on --surface, >= 6.61 on every surface). a, .btn-link, .text-primary and the `color: var(--color-primary)` text/icon rules in 5 feature/layout CSS files now use them.",
+      "rationale": "axe flagged .party-link (--primary #6366f1 as link text) at 3.67:1 on customer detail, a serious contrast node the task's 'zero serious nodes' criterion requires fixing. The old a:hover colour --primary-hover #4f46e5 is a darker, lower-contrast hover on dark surfaces (2.4:1), so hover is lighter instead. Rejected changing --primary itself (fills, borders, focus ring depend on it). --primary-text is below 4.5 on --surface-3 (4.42), so it is not asserted there; no text sits on it today."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:50Z",
+      "recorded_by": "task-worker",
+      "decision": "axe colour-contrast, before -> after (axe-core 4.11 from node_modules, run on 1280x800 with Auth0 localStorage seed and Playwright API mocks): /order/qualify (address submitted, one QUALIFIED and one NOT_AVAILABLE offer) 0 -> 0 violation nodes; customer detail 8 -> 0 (7x #64748b dt/.account-type at 3.45/3.68, 1x .party-link #6366f1 at 3.67); party detail 12 -> 0 (all #64748b at 3.45/3.68). 'incomplete' nodes (bgGradient, short text) are unchanged at 24/28/32 before and after: axe cannot evaluate text over the page gradient; those are covered by the token test against --bg-app/--bg-app-2.",
+      "rationale": "Counts depend on my fixtures (the task's 12 on customer detail vs 8 here: fewer list rows rendered). No @axe-core/playwright dependency added: axe-core is already in yarn.lock (via storybook addon-a11y) and the run script injects node_modules/axe-core/axe.min.js, so package.json and yarn.lock are untouched."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Regression test is src/index.contrast.test.ts (Vitest, in the 100% gate). It parses the real :root tokens and .btn-* rules from src/index.css, computes WCAG ratios, asserts >= 4.5 for text tokens on the surfaces they are used on (--text, --text-muted, --primary-text, --primary-text-hover on all surfaces; --text-faint only on --bg-app/--bg-app-2/--surface-input), 3:1 for --text-faint non-text on --surface, 4.5 for the primary/success/danger filled buttons and hovers, and fails if #64748b appears in any stylesheet.",
+      "rationale": "A unit test over the CSS source runs in the existing coverage/lint pipeline with no new dependency or browser; rejected a Playwright axe run in CI (needs browser, dev server and mocks; out of scope) and a separate node script (not gated). Reads CSS with node:fs because Vitest blanks imported CSS, including ?raw."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Folded in two follow-ups from ui-party-attachment-form-followups-followups-followups: the read-only URL input is now styled by the modifier class input--fixed (applied only when the attachment is stored; tests assert it), replacing .form-group input[readonly]. Its dashed border uses var(--text-faint) (4.23:1 on --surface) instead of --border-strong.",
+      "rationale": "The follow-up suggested --border-strong, but #3a496b is only 1.84:1 on --surface (--border 1.36:1), still under the 3:1 non-text guideline; --text-faint clears it. The Go t.Cleanup item is left open."
+    },
+    {
+      "timestamp": "2026-12-22T10:12:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Escape all regex metacharacters (including backslash) in the test's selector-to-RegExp helper, using /[.*+?^${}()|[\\]\\\\-]/g.",
+      "rationale": "CodeQL js/incomplete-sanitization flagged the old /[.:()-]/g escape for missing backslash. Rejected avoiding RegExp entirely (would need a rule parser, more code than the fix). Mutation check: reintroducing #64748b in a stylesheet still fails the guard."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-006-contrast-tokens",
+    "pr_number": 457,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/457",
+    "pushed_at": "2026-12-22T08:25:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T10:20:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/457",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 after CodeQL fix (e376dc93). Escape /[.*+?^${}()|[\\]\\\\-]/g covers all regex metacharacters incl. backslash; verified on a selector containing backslash/parens/hyphen. Mutations fail the guard: --text-muted back to #64748b (7 tests), literal #64748b appended to a stylesheet (1 test). gh pr checks all pass incl. CodeQL; 0 open code-scanning alerts for refs/pull/457/merge. tsc, lint, vitest, coverage-gate ui 100%, board validator clean; no root yarn.lock. Diff since last accept is only the one-line escape plus task JSON. No visible surface change since the last smoke. Existing 3 follow-ups remain open."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T10:22:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran tsc -b, lint, vitest (139 files/1182 tests), coverage-gate ui (100%), board validator (clean). Skimmed diff; CodeQL fix e376dc93 escapes all regex metacharacters. gh pr checks all pass incl. CodeQL, no open code-scanning alerts on refs/pull/457/merge, mergeStateStatus CLEAN."
+  }
+}

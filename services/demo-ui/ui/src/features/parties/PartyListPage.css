@@ -17,7 +17,7 @@
 }
 
 .text-muted {
-    color: #64748b;
+    color: var(--text-muted);
     font-style: italic;
 }
 
