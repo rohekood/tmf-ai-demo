@@ -14,6 +14,9 @@ const (
 	StatusFailed = "FAILED"
 	// StatusDead is terminal: the retry cap was reached and the worker no longer polls the row.
 	StatusDead = "DEAD"
+	// StatusSkippedStale is terminal: a saga step command whose saga had moved on (timed out,
+	// terminal, compensating or at another step) was deliberately not published.
+	StatusSkippedStale = "SKIPPED_STALE"
 )
 
 type OutboxEventModel struct {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -238,9 +239,9 @@ func TestRetryBackoff(t *testing.T) {
 
 // Start reports DEAD events when it starts and on every report tick.
 func TestOutboxWorker_StartReportsDeadPeriodically(t *testing.T) {
-	var buf bytes.Buffer
+	logs := &syncBuffer{}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	db := setupTestDB(t)
@@ -253,10 +254,34 @@ func TestOutboxWorker_StartReportsDeadPeriodically(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); w.Start(ctx) }()
-	time.Sleep(100 * time.Millisecond)
+	// Poll under a deadline instead of sleeping: the report is at start plus one per tick.
+	deadline := time.Now().Add(10 * time.Second)
+	for logs.count("outbox has DEAD events") < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	cancel()
 	<-done
-	if n := strings.Count(buf.String(), "outbox has DEAD events"); n < 2 {
-		t.Errorf("DEAD reported %d times, want at least 2 (start + tick): %s", n, buf.String())
+	if n := logs.count("outbox has DEAD events"); n < 2 {
+		t.Errorf("DEAD reported %d times, want at least 2 (start + tick): %s", n, logs.String())
 	}
 }
+
+// syncBuffer is a log sink the test can read while the worker goroutine still writes to it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *syncBuffer) count(sub string) int { return strings.Count(b.String(), sub) }

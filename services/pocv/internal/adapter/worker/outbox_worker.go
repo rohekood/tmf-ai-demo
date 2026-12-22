@@ -8,6 +8,9 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/repository"
+	"tmf/services/pocv/internal/core/domain"
+
+	"github.com/google/uuid"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -142,6 +145,13 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 			if ctx.Err() != nil {
 				return nil
 			}
+			stale, err := w.skipIfStale(ctx, tx, &events[i])
+			if err != nil {
+				return err
+			}
+			if stale {
+				continue
+			}
 			if err := w.publishEvent(ctx, tx, &events[i]); err != nil {
 				return err
 			}
@@ -151,6 +161,59 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 	if err != nil {
 		slog.Error("POCV: error processing outbox batch", "error", err)
 	}
+}
+
+// issuingStep maps each saga command that starts a provider step to the saga step that issued
+// it. Compensation commands (cmd.inventory.resource.release) and events are not listed: they
+// are always published, whatever state the saga is in.
+var issuingStep = map[string]domain.SagaStep{
+	rabbitmq.CmdInventoryResourceReserve:    domain.StepInventory,
+	rabbitmq.CmdPaymentTransactionAuthorize: domain.StepPayment,
+	rabbitmq.CmdOrderManagementCreate:       domain.StepOrderCreation,
+}
+
+// skipIfStale is the stale-command guard. A step command (reserve, authorize, order create) is
+// only meaningful while its saga is still waiting in the step that issued it. An outbox row can
+// outlive that: a broker outage or a worker restart longer than the saga timeout, a retry
+// backoff (up to ~10 min) longer than the timeout, or a FAILED row left over from before the
+// retry migration. Publishing such a command after the saga TIMED_OUT, was compensated or moved
+// on would trigger a provider side effect nothing compensates (a late success reply is only
+// logged). So when the saga (read in the claim transaction itself, no second connection) is
+// terminal, TIMED_OUT, COMPENSATING or at another step, the row is saved SKIPPED_STALE, logged
+// and not published. It applies to every attempt, first ones included, since a PENDING row can
+// be just as old. A saga that is not found, or a row without a parsable sagaId, is published:
+// the guard only skips on positive evidence. It reports whether the row was skipped.
+func (w *OutboxWorker) skipIfStale(ctx context.Context, tx *gorm.DB, evt *repository.OutboxEventModel) (bool, error) {
+	step, ok := issuingStep[evt.Topic]
+	if !ok {
+		return false, nil
+	}
+	var body struct {
+		SagaID string `json:"sagaId"`
+	}
+	if json.Unmarshal(evt.Payload, &body) != nil {
+		return false, nil
+	}
+	if _, err := uuid.Parse(body.SagaID); err != nil {
+		return false, nil
+	}
+	var saga repository.SagaTable
+	res := tx.Select("id", "status", "current_step").Where("id = ?", body.SagaID).Limit(1).Find(&saga)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return false, nil
+	}
+	if domain.SagaStatus(saga.Status).IsPending() && domain.SagaStep(saga.CurrentStep) == step {
+		return false, nil
+	}
+	slog.Warn("POCV: outbox saga command skipped, its saga moved on",
+		"event_id", evt.ID, "topic", evt.Topic, "sagaId", body.SagaID, "attempts", evt.Attempts,
+		"sagaStatus", saga.Status, "sagaStep", saga.CurrentStep, "issuingStep", step)
+	evt.Status = repository.StatusSkippedStale
+	evt.NextAttemptAt = nil
+	return true, tx.Save(evt).Error
 }
 
 // publishEvent publishes one claimed event and saves its outcome in tx. A failed publish is

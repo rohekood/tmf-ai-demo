@@ -571,13 +571,13 @@ func TestMigrate_DownPolicy(t *testing.T) {
 		t.Errorf("000009 up must cover COMPENSATING, got %q", def)
 	}
 
-	// 000010 adds the outbox retry columns; down folds DEAD back into FAILED and drops them, and
+	// 000010 adds the outbox retry columns; down folds DEAD and SKIPPED_STALE back into FAILED and drops them, and
 	// the up is idempotent. Rows that were FAILED before it (never retried) are due immediately.
 	const outboxCols = `SELECT count(*)::text FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'outbox_events' AND column_name IN ('attempts', 'next_attempt_at')`
 	const outboxIdx = "SELECT count(*)::text FROM pg_indexes WHERE indexname = 'idx_outbox_events_failed_next_attempt'"
 	if _, err := db.Exec(`INSERT INTO outbox_events (id, topic, payload, status) VALUES
-		(gen_random_uuid(), 'dead', '{}', 'DEAD'), (gen_random_uuid(), 'old', '{}', 'FAILED')`); err != nil {
+		(gen_random_uuid(), 'dead', '{}', 'DEAD'), (gen_random_uuid(), 'stale', '{}', 'SKIPPED_STALE'), (gen_random_uuid(), 'old', '{}', 'FAILED')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := execMigrationFile(t, db, "000010_outbox_retry.down.sql"); err != nil {
@@ -589,8 +589,8 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	if n := scalar(t, db, outboxIdx); n != "0" {
 		t.Error("000010 down must drop the retry index")
 	}
-	if n := scalar(t, db, "SELECT count(*)::text FROM outbox_events WHERE status = 'FAILED'"); n != "2" {
-		t.Errorf("000010 down must fold DEAD into FAILED, got %s FAILED rows", n)
+	if n := scalar(t, db, "SELECT count(*)::text FROM outbox_events WHERE status = 'FAILED'"); n != "3" {
+		t.Errorf("000010 down must fold DEAD and SKIPPED_STALE into FAILED, got %s FAILED rows", n)
 	}
 	for i := 0; i < 2; i++ {
 		if err := execMigrationFile(t, db, "000010_outbox_retry.up.sql"); err != nil {
