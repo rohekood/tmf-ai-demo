@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx-followups review",
   "description": "Non-blocking findings from the review of PR #479 (gap-017-tx-ownership-gettx-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management, services/customer-management, docs/architecture",
   "depends_on": [
@@ -10,19 +10,52 @@
   "checklist": [
     {
       "step": "party handlers HandleFinalizeDeletion, cancel-deletion and the customer-created race handler ignore the error of `ind, _ := h.repo.GetIndividual(...)` / GetOrganization and then dereference the result (nil pointer panic on not found): handle the error",
-      "done": false
+      "done": true
     },
     {
       "step": "customer SearchCustomers uses r.db.WithContext(ctx) instead of GetTx(ctx, r.db), so called inside RunInTransaction it would use a second pooled connection and miss uncommitted writes: use GetTx like the other repository methods (no caller does so today)",
-      "done": false
+      "done": true
     },
     {
       "step": "qualification_sessions has an audit trigger for UPDATE and DELETE but, with the repository Update/Delete removed, no test or production path exercises them: decide whether the trigger coverage should be tested with raw SQL or accepted as untestable",
-      "done": false
+      "done": true
     },
     {
       "step": "catalog, party and customer have no nested-Run caller in production; add a short guard note or a lint/test that a use case does not call another use case inside Run so the join semantics stay deliberate (optional)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T15:58:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Party HandleFinalizeDeletion, HandleCancelDeletion and the customer-created race handler load the individual/organization through loadIndividual/loadOrganization and return the error. A missing sub-resource row (domain.ErrNotFound) is wrapped rabbitmq.Permanent; any other error is returned unmarked (retryable). The transaction rolls back, no status update or event is written. The listener then replies with the classified error and acks when ReplyTo is set, else nacks to the DLQ.",
+      "rationale": "Matches the handlers' existing GetParty error path (return the error) and gap-006 semantics: a base party row without its individual/organization row cannot be fixed by redelivery, a DB error can. Rejected: idempotent no-op on missing sub-resource (hides a data inconsistency while the saga believes it progressed) and swallowing. Mutation-checked: dropping the Permanent marking and the error check each fail the new tests."
+    },
+    {
+      "timestamp": "2026-12-22T15:58:06Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleCustomerCreated: GetParty returning domain.ErrNotFound is still an ack (nothing to protect), but any other GetParty error is now returned (retry) instead of being ignored. Existing test updated to return domain.ErrNotFound. HandleGetParty got the same fix (the `ind, _` pattern) and replies with the classified error.",
+      "rationale": "Swallowing a transient DB error would silently skip the race protection and lose the event; same-pattern ignored error in HandleGetParty was fixed because it is the identical bug class and cheap to cover."
+    },
+    {
+      "timestamp": "2026-12-22T15:58:06Z",
+      "recorded_by": "task-worker",
+      "decision": "SearchCustomers now uses GetTx(ctx, r.db); test creates a customer in RunInTransaction and sees it inside but not outside (mutation-checked against r.db.WithContext).",
+      "rationale": "Consistent with the other repository methods."
+    },
+    {
+      "timestamp": "2026-12-22T15:58:06Z",
+      "recorded_by": "task-worker",
+      "decision": "qualification_sessions UPDATE/DELETE audit trigger coverage: tested with a simple raw-SQL test (insert, update, delete in one transaction with app.current_user set, asserting I/U/D audit rows) instead of accepting it as untestable.",
+      "rationale": "The trigger is part of the schema and cheap to test; dropping it in a migration would otherwise go unnoticed. Rejected: accepting untestable."
+    },
+    {
+      "timestamp": "2026-12-22T15:58:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Nested use-case guard: documented in docs/architecture/POSTGRES_STANDARDS.md (no production nested Run; adding one is a deliberate decision, review rule). No lint or test added.",
+      "rationale": "A source scan for nested Run calls would be brittle and a runtime guard would change the join semantics that are already tested per service."
     }
   ]
 }

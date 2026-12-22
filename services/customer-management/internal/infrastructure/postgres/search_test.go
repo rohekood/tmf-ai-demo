@@ -70,3 +70,30 @@ func TestSearchCustomers_WithAccounts(t *testing.T) {
 	assert.Len(t, results[0].Accounts, 1)
 	assert.Equal(t, "acc-1", results[0].Accounts[0].ID)
 }
+
+// SearchCustomers uses the context transaction like every other repository method, so a search
+// inside RunInTransaction sees that transaction's uncommitted writes (a second pooled connection
+// would not) and a search outside it does not.
+func TestSearchCustomers_SeesUncommittedWritesInTransaction(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewCustomerRepository(db)
+	tm := NewTransactionManager(db)
+	ctx := context.WithValue(context.Background(), domain.UserContextKey, "search-tx-user")
+
+	err := tm.RunInTransaction(ctx, func(txCtx context.Context) error {
+		require.NoError(t, repo.CreateCustomer(txCtx, &domain.Customer{
+			ID: "search-tx-1", Name: "Uncommitted", Status: domain.CustomerStatusActive, PartyID: "p-tx", PartyType: "Individual",
+		}))
+
+		inside, err := repo.SearchCustomers(txCtx, map[string]any{"party_id": "p-tx"})
+		require.NoError(t, err)
+		require.Len(t, inside, 1, "search inside the transaction sees its own uncommitted insert")
+		assert.Equal(t, "search-tx-1", inside[0].ID)
+
+		outside, err := repo.SearchCustomers(ctx, map[string]any{"party_id": "p-tx"})
+		require.NoError(t, err)
+		assert.Empty(t, outside, "a search outside the transaction does not see it")
+		return nil
+	})
+	require.NoError(t, err)
+}

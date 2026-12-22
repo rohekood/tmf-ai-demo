@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -762,6 +763,34 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 	return h.replyTo(ctx, d, map[string]string{"status": "deletion_initiated"})
 }
 
+// loadIndividual reads the individual of a party whose base row exists. A missing individual row
+// is an inconsistency redelivery cannot fix (rabbitmq.Permanent, so it dead-letters at once); any
+// other error is a database failure that is returned unmarked so a retry can succeed.
+func (h *Handlers) loadIndividual(ctx context.Context, id string) (*domain.Individual, error) {
+	ind, err := h.repo.GetIndividual(ctx, id)
+	if err != nil {
+		err = fmt.Errorf("failed to load individual %s: %w", id, err)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, rabbitmq.Permanent(err)
+		}
+		return nil, err
+	}
+	return ind, nil
+}
+
+// loadOrganization is loadIndividual for organizations.
+func (h *Handlers) loadOrganization(ctx context.Context, id string) (*domain.Organization, error) {
+	org, err := h.repo.GetOrganization(ctx, id)
+	if err != nil {
+		err = fmt.Errorf("failed to load organization %s: %w", id, err)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, rabbitmq.Permanent(err)
+		}
+		return nil, err
+	}
+	return org, nil
+}
+
 func (h *Handlers) HandleFinalizeDeletion(ctx context.Context, d amqp.Delivery) error {
 	ctx = h.extractUser(ctx, d)
 	var payload DeletePartyPayload // Reusing payload structure as it has ID
@@ -784,13 +813,19 @@ func (h *Handlers) HandleFinalizeDeletion(ctx context.Context, d amqp.Delivery) 
 		newStatus := string(domain.PartyStatusDeleted)
 
 		if party.Type == domain.PartyTypeIndividual {
-			ind, _ := h.repo.GetIndividual(txCtx, payload.ID)
+			ind, err := h.loadIndividual(txCtx, payload.ID)
+			if err != nil {
+				return err
+			}
 			ind.Status = newStatus
 			if err := h.repo.UpdateIndividual(txCtx, ind); err != nil {
 				return fmt.Errorf("failed to finalize deletion (ind): %w", err)
 			}
 		} else {
-			org, _ := h.repo.GetOrganization(txCtx, payload.ID)
+			org, err := h.loadOrganization(txCtx, payload.ID)
+			if err != nil {
+				return err
+			}
 			org.Status = newStatus
 			if err := h.repo.UpdateOrganization(txCtx, org); err != nil {
 				return fmt.Errorf("failed to finalize deletion (org): %w", err)
@@ -834,13 +869,19 @@ func (h *Handlers) HandleCancelDeletion(ctx context.Context, d amqp.Delivery) er
 		newStatus := string(domain.PartyStatusActive)
 
 		if party.Type == domain.PartyTypeIndividual {
-			ind, _ := h.repo.GetIndividual(txCtx, payload.ID)
+			ind, err := h.loadIndividual(txCtx, payload.ID)
+			if err != nil {
+				return err
+			}
 			ind.Status = newStatus
 			if err := h.repo.UpdateIndividual(txCtx, ind); err != nil {
 				return fmt.Errorf("failed to cancel deletion (ind): %w", err)
 			}
 		} else {
-			org, _ := h.repo.GetOrganization(txCtx, payload.ID)
+			org, err := h.loadOrganization(txCtx, payload.ID)
+			if err != nil {
+				return err
+			}
 			org.Status = newStatus
 			if err := h.repo.UpdateOrganization(txCtx, org); err != nil {
 				return fmt.Errorf("failed to cancel deletion (org): %w", err)
@@ -876,9 +917,13 @@ func (h *Handlers) HandleCustomerCreated(ctx context.Context, d amqp.Delivery) e
 	return h.tm.Run(ctx, func(txCtx context.Context) error {
 		// Check if party is in deletion pending
 		party, err := h.repo.GetParty(txCtx, payload.PartyID)
-		if err != nil {
-			// If not found, ignore
+		if errors.Is(err, domain.ErrNotFound) {
+			// The party is gone: nothing to protect from deletion, ack.
 			return nil
+		}
+		if err != nil {
+			// A database error is transient: fail the transaction so the event is not lost.
+			return fmt.Errorf("failed to load party %s: %w", payload.PartyID, err)
 		}
 
 		if party.Status == string(domain.PartyStatusDeletionPending) {
@@ -887,14 +932,20 @@ func (h *Handlers) HandleCustomerCreated(ctx context.Context, d amqp.Delivery) e
 			// Revert to Active
 			newStatus := string(domain.PartyStatusActive)
 			if party.Type == domain.PartyTypeIndividual {
-				ind, _ := h.repo.GetIndividual(txCtx, payload.PartyID)
+				ind, err := h.loadIndividual(txCtx, payload.PartyID)
+				if err != nil {
+					return err
+				}
 				ind.Status = newStatus
 				if err := h.repo.UpdateIndividual(txCtx, ind); err != nil {
 					slog.Error("failed to revert party status (ind)", "error", err)
 					return err
 				}
 			} else {
-				org, _ := h.repo.GetOrganization(txCtx, payload.PartyID)
+				org, err := h.loadOrganization(txCtx, payload.PartyID)
+				if err != nil {
+					return err
+				}
 				org.Status = newStatus
 				if err := h.repo.UpdateOrganization(txCtx, org); err != nil {
 					slog.Error("failed to revert party status (org)", "error", err)
@@ -931,12 +982,17 @@ func (h *Handlers) HandleGetParty(ctx context.Context, d amqp.Delivery) error {
 	}
 
 	if party.Type == domain.PartyTypeIndividual {
-		ind, _ := h.repo.GetIndividual(ctx, payload.ID)
+		ind, err := h.repo.GetIndividual(ctx, payload.ID)
+		if err != nil {
+			return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
+		}
 		return h.replyTo(ctx, d, ind)
-	} else {
-		org, _ := h.repo.GetOrganization(ctx, payload.ID)
-		return h.replyTo(ctx, d, org)
 	}
+	org, err := h.repo.GetOrganization(ctx, payload.ID)
+	if err != nil {
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
+	}
+	return h.replyTo(ctx, d, org)
 }
 
 func (h *Handlers) HandlePurgeParty(ctx context.Context, d amqp.Delivery) error {
