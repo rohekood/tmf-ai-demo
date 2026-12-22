@@ -176,3 +176,46 @@ func TestWriteBadRequest_JSONBodyAndLog(t *testing.T) {
 		t.Errorf("log %q lacks id", buf.String())
 	}
 }
+
+func TestErrorLogLevelByStatus(t *testing.T) {
+	cases := []struct {
+		name  string
+		write func(w http.ResponseWriter)
+		want  string
+	}{
+		{"400 bad request is info", func(w http.ResponseWriter) { writeBadRequest(w, "ID is required") }, "INFO"},
+		{"404 reply is info", func(w http.ResponseWriter) {
+			writeServiceReply(w, "get party", []byte(`{"error":"gone","code":"NOT_FOUND"}`), 422)
+		}, "INFO"},
+		{"409 reply is info", func(w http.ResponseWriter) {
+			writeServiceReply(w, "create party", []byte(`{"error":"dup","code":"CONFLICT"}`), 422)
+		}, "INFO"},
+		{"422 reply is info", func(w http.ResponseWriter) {
+			writeServiceReply(w, "create party", []byte(`{"error":"bad","code":"INVALID_INPUT"}`), 409)
+		}, "INFO"},
+		{"502 reply is warn", func(w http.ResponseWriter) {
+			writeServiceReply(w, "create party", []byte(`{"error":"boom","code":"INTERNAL"}`), 422)
+		}, "WARN"},
+		{"5xx fallback is warn", func(w http.ResponseWriter) {
+			writeServiceReply(w, "create party", []byte(`{"error":"boom"}`), http.StatusInternalServerError)
+		}, "WARN"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			buf := captureLogs(t)
+			w := httptest.NewRecorder()
+			c.write(w)
+			var resp failureResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.CorrelationID == "" {
+				t.Fatalf("body %q err %v", w.Body.String(), err)
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+				t.Fatalf("log %q: %v", buf.String(), err)
+			}
+			if entry["level"] != c.want || entry["correlation_id"] != resp.CorrelationID {
+				t.Errorf("level %v id %v, want %s and %q", entry["level"], entry["correlation_id"], c.want, resp.CorrelationID)
+			}
+		})
+	}
+}
