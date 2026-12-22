@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:09:58Z",
@@ -39,5 +39,11 @@
       "decision": "Renamed TestRPCClient_ConcurrentP99 to TestRPCClient_ConcurrentP95 and kept the 5x factor without a median-of-runs.",
       "rationale": "20 runs under -race on an idle host gave 0.7x-2.5x; a global mutex gives about 9x. Tightening to 3-4x would leave under 2x headroom on a loaded host, and a median-of-runs multiplies runtime for a marginal gain in sensitivity to partial serialisation. Flakiness risk outweighs it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups-followups-followups",
+    "pr_number": 443,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/443",
+    "pushed_at": "2026-12-22T05:10:06Z"
+  }
 }
