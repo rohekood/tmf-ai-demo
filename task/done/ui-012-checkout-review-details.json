@@ -85,5 +85,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 re-review. Re-ran the probe myself on origin/main 2c630667 (scratch worktree, removed) and on head 3fd94e21 at 1280 and 390: output identical to the worker figures. Measured decision matches: h2 20/600/24 -> 16/700/19.2 (margin 0 on h2, 16px on header wrapper), content 5px higher, Payment card 143 -> 222 (1280) / 242 (390), Order Summary 262 -> 257, radio pitch 30 -> 35, legend 14/600 103x21, note 13/400 481x39 (1280) / 276x59 (390), no overflow. Nothing visible unrecorded. Code diff since last review is only the main merge and task JSON. lint, lint:classes, tsc -b, build, vitest 1348, coverage gate ui 100%, smoke passed, PR checks green, 0 open code-scanning alerts. Existing follow-ups kept (heading weight decision, aria-describedby, address review)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T16:48:27Z",
+    "verdict": "merge",
+    "notes": "Head 535ab39a, 0 behind main, mergeStateStatus CLEAN. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, vitest 1348/1348, coverage-gate ui 100%, smoke passed (viewed checkout 1280 and 390 screenshots: fieldset legend, notice, summary correct, no overflow). Mutation (note role -> status) failed the new test, restored. Diff skimmed: DetailSection use confined to CheckoutPage, checkout payload unchanged (method + tok_visa_demo), demo notice matches code. Spot-checked reviewer probe figures (Payment card 222 at 1280, 242 at 390, Order Summary 257) against my screenshots. PR checks incl. CodeQL pass, 0 open code-scanning alerts, board validator clean."
   }
 }
