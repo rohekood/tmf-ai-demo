@@ -4,7 +4,7 @@ import { Users, Building2, Bug, ChevronRight, ChevronsLeft, ChevronsRight, X, Bo
 import { LoginButton } from '../auth/LoginButton';
 import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
-import { claimInitial, claimString } from '../../lib/claims';
+import { claimImageUrl, claimInitial, claimString } from '../../lib/claims';
 import { CartBadge } from '../../features/ordering/CartBadge';
 import './Sidebar.css';
 
@@ -49,7 +49,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
     const { user, isAuthenticated, isLoading } = useAuth();
     const userName = claimString(user?.name);
     const userEmail = claimString(user?.email);
-    const userPicture = claimString(user?.picture);
+    const userPicture = claimImageUrl(user?.picture);
     const closeRef = useRef<HTMLButtonElement>(null);
 
     // Move focus into the drawer when it opens so keyboard users land in it.

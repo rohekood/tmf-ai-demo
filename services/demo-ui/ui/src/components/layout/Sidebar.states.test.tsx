@@ -54,9 +54,9 @@ describe('Sidebar states', () => {
     })
 
     it('picture without a name uses the generic alt text', () => {
-        auth = { isAuthenticated: true, isLoading: false, user: { picture: 'http://x/y.png' } }
+        auth = { isAuthenticated: true, isLoading: false, user: { picture: 'https://x/y.png' } }
         renderSidebar()
-        expect(screen.getByAltText('User')).toHaveAttribute('src', 'http://x/y.png')
+        expect(screen.getByAltText('User')).toHaveAttribute('src', 'https://x/y.png')
     })
 
     it('marks the current route active and applies mobile-open class', () => {
@@ -76,6 +76,9 @@ describe('Sidebar with non-string or empty Auth0 claims', () => {
         ['a missing name', {}, 'U'],
         ['a numeric name with an email', { name: 12345, email: 'bo@x.io' }, 'B'],
         ['a numeric picture', { picture: 42, name: 'Zed' }, 'Z'],
+        ['a javascript: picture', { picture: 'javascript:alert(1)', name: 'Zed' }, 'Z'],
+        ['a data: picture', { picture: 'data:image/png;base64,AAAA', name: 'Zed' }, 'Z'],
+        ['a remote http: picture', { picture: 'http://example.com/a.png', name: 'Zed' }, 'Z'],
     ])('renders without throwing for %s', (_label, user, initial) => {
         auth = { isAuthenticated: true, isLoading: false, user: user as unknown as TestUser }
         renderSidebar()

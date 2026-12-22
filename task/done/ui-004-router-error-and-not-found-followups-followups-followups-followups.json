@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups (PR #313, https://github.com/rohekood/tmf-ai-demo/pull/313).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Sidebar renders any non-empty string `picture` claim as <img src>, including `javascript:alert(1)` (verified in a smoke run: the attribute is set, and modern browsers do not execute javascript: URLs in img src, so no alert fired). Defence in depth: add a claimUrl helper in src/lib/claims.ts that only accepts http(s) URLs (optionally data:image/) and use it for the picture, falling back to the initial; add unit tests. components/ is a shared area.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:35:20Z",
+      "recorded_by": "task-worker",
+      "decision": "claimImageUrl in src/lib/claims.ts accepts https: anywhere and http: only for localhost, 127.0.0.1 and [::1]; data:image/ not accepted.",
+      "rationale": "http remote images are mixed content on https deployments and let a claim leak the viewer IP; dev avatars on loopback are plausible. Rejected data:image/ (task said optional): Auth0 pictures are remote URLs and data: widens the surface. Other user-controlled URLs (<a href={att.url}> in catalog AttachmentManager, OfferingDetailPage, parties AttachmentsSection) are anchors in features/ with their own tests, out of scope; noted for a follow-up."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups",
+    "pr_number": 409,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/409",
+    "pushed_at": "2026-12-22T00:35:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:38:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/409",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass; board validates. claimImageUrl edge cases verified (uppercase scheme normalised by URL, whitespace trimmed, https:/x parses as https://x/, [::1] accepted). Sidebar screenshots: javascript: picture falls back to initials. Anchor href with user-controlled att.url: React 19.2.7 (installed) replaces javascript: hrefs with a throwing stub, so not exploitable today; defence-in-depth follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:39:32Z",
+    "verdict": "merge",
+    "notes": "Read full diff (claims.ts claimImageUrl, Sidebar, tests). Verified installed react-dom 19.2.7 production build sanitizeURL replaces javascript: hrefs with a throwing stub, so unvalidated att.url anchors are not exploitable; follow-up task filed. Trial-merged with origin/main in a throwaway worktree: coverage-gate ui 100%, yarn build ok. No go.work.sum, no humanMergePaths touched. Board validator clean."
+  }
+}
