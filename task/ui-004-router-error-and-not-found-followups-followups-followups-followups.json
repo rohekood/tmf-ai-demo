@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups (PR #313, https://github.com/rohekood/tmf-ai-demo/pull/313).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Sidebar renders any non-empty string `picture` claim as <img src>, including `javascript:alert(1)` (verified in a smoke run: the attribute is set, and modern browsers do not execute javascript: URLs in img src, so no alert fired). Defence in depth: add a claimUrl helper in src/lib/claims.ts that only accepts http(s) URLs (optionally data:image/) and use it for the picture, falling back to the initial; add unit tests. components/ is a shared area.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:35:20Z",
+      "recorded_by": "task-worker",
+      "decision": "claimImageUrl in src/lib/claims.ts accepts https: anywhere and http: only for localhost, 127.0.0.1 and [::1]; data:image/ not accepted.",
+      "rationale": "http remote images are mixed content on https deployments and let a claim leak the viewer IP; dev avatars on loopback are plausible. Rejected data:image/ (task said optional): Auth0 pictures are remote URLs and data: widens the surface. Other user-controlled URLs (<a href={att.url}> in catalog AttachmentManager, OfferingDetailPage, parties AttachmentsSection) are anchors in features/ with their own tests, out of scope; noted for a follow-up."
     }
   ]
 }
