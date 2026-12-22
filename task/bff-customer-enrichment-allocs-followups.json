@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:30:28Z",
@@ -45,5 +45,11 @@
       "decision": "Added the differential fuzz test with an inline seed corpus (no testdata files) against a copy of the legacy map[string]any code.",
       "rationale": "Seeds run in normal go test; 3M execs of -fuzz ran clean. Kept in a new file customer_enrichment_splice_test.go to leave the existing table test untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-customer-enrichment-allocs-followups",
+    "pr_number": 418,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/418",
+    "pushed_at": "2026-12-22T01:30:46Z"
+  }
 }
