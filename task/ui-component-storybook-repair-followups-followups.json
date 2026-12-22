@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:09:49Z",
@@ -21,5 +21,11 @@
       "decision": "Shared lookup is services/demo-ui/ui/smoke/chromium.mjs (plain ESM, findChromium(envVars)) with a chromium.d.mts typing file; both smoke/run.mjs and vitest.stories.config.ts import it.",
       "rationale": "Node runs .mjs natively and vitest's config loader imports it too, with no build step; the .d.mts gives the TS config types. Rejected a .ts helper (node 'yarn smoke' would need a loader/strip-types) and allowJs in tsconfig (wider change). Env override names are passed in, so STORIES_CHROMIUM_PATH stays stories-only. Side effect: the stories config now also falls back to chromium.executablePath() like smoke, instead of undefined."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-storybook-repair-followups-followups",
+    "pr_number": 424,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/424",
+    "pushed_at": "2026-12-22T02:09:57Z"
+  }
 }
