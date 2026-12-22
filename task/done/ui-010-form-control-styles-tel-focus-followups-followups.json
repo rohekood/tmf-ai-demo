@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review at ba55baf6: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1404), coverage-gate ui 100%, smoke passed twice (first run 108s) and main smoke passed. All 80 focus lines measured on main are identical on head (incl. border/shadow after transitions); 8 new lines (picker-narrow x6, drawer 1000/390). Picker unchanged at 1280, usable at 390; drawer ring visible at 1000 and 390. Mutation: reverting min-width fails smoke category-picker-narrow and the unit test. Main was 1 commit ahead (#501, Go) at review time. Non-blocking findings tracked in ui-010-form-control-styles-tel-focus-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T21:27:46Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (#501, Go only). Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1404), coverage-gate ui 100%, yarn smoke passed (1m46s). Viewed category picker screenshots at 390 (fits card, search focused ring) and 1280 (unchanged) and drawer focus at 1000 and 390 (ring inside edge). Mutation: min-width back to 500px fails the unit test and smoke category-picker-narrow (search at x=83, 464px wide); restored. Skimmed full diff. Added missing SMOKE_ONLY row to ui README env table and dropped that item from the followups-followups-followups task. Board validator clean."
   }
 }

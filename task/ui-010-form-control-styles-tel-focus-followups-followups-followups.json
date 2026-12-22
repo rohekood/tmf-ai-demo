@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "services/demo-ui/ui/README.md smoke env-var table does not list SMOKE_ONLY (documented only in the smoke/run.mjs header); add a row",
-      "done": false
-    },
-    {
       "step": "focusRulesDroppingOutline (src/index.contrast.test.ts) still misses multi-token shorthands such as `outline: 0 none` / `outline: none 0` and reports `:not(:focus)` rules (false positive); also the reported selector has string contents blanked (`[data-x=\"\"]:focus`), which is cosmetic but misleading in a failure message. Verified in scratch; none occurs in the repo. Handle or document the limits in the scanner's comment",
       "done": false
     },
