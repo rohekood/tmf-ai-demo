@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-compensating-timeout review",
   "description": "Non-blocking findings from the review of gap-005-compensating-timeout (PR https://github.com/rohekood/tmf-ai-demo/pull/433).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -50,8 +50,15 @@
   "review": {
     "reviewed_at": "2026-12-22T03:54:53Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/435",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Docs checked against timeout_monitor.go, saga_lifecycle.go, main.go/app.go (states, SAGA_TIMEOUT 5m, SAGA_TIMEOUT_INTERVAL 30s, SAGA_COMPENSATION_MAX_ATTEMPTS 3, CompensationRetry/CompensationTimedOut, Error vs Warn late replies, released handling): all correct. Postgres migration tests pass. Items 1, 2, 6 were already in main from #433 (verified). One cosmetic non-blocking finding tracked in gap-005-compensating-timeout-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/design/04_order_capture_saga.md section 4.3 (the 'A provider that needs its own reservation id...' paragraph, now after the 'Provider requirement (release idempotency)' paragraph, with a stray leading space): this PR moved it out from under 'Reservation key', so it now reads as part of the idempotency requirement and is misleading. Fix: move that sentence back to the end of the 'Reservation key' paragraph (joined with a normal single space, no leading space) and leave the idempotency paragraph ending at '...Also stated in `docs/interfaces/inventory.json`.'. Then the followups task for this cosmetic finding is no longer needed.",
+        "file": "docs/design/04_order_capture_saga.md",
+        "line": 101
+      }
+    ],
+    "notes": "Docs checked against timeout_monitor.go, saga_lifecycle.go, main.go/app.go (states, SAGA_TIMEOUT 5m, SAGA_TIMEOUT_INTERVAL 30s, SAGA_COMPENSATION_MAX_ATTEMPTS 3, CompensationRetry/CompensationTimedOut, Error vs Warn late replies, released handling): all correct. Postgres migration tests pass. Items 1, 2, 6 were already in main from #433 (verified). One cosmetic non-blocking finding tracked in gap-005-compensating-timeout-followups-followups. pr-decision override: the misplaced paragraph was introduced by this PR and misleads readers, so it is fixed now instead of merged. Everything else re-verified (section 6 vs timeout_monitor.go, validator clean, postgres tests ok, no go.work.sum or humanMergePaths, merge-tree clean)."
+  },
+  "stage": "needs_work"
 }
