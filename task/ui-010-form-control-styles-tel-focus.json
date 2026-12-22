@@ -1,7 +1,7 @@
 {
   "title": "Style type=tel inputs and strengthen the input focus indicator",
   "description": "The global input rule lists text, email, number, search, password and url but not tel (index.css:347-357), so the Phone field on Complete your profile (CompleteProfilePage.tsx:94-99) renders as an unstyled white box on the dark theme: the first form a new customer sees (UX M4). Inputs also drop the outline and rely on a border colour plus a 3px soft glow (index.css:369-378), subtle compared with the 2px outline buttons get (:127-136) (UX M6; contrast not measured).\n\nSource: docs/analysis/UI_ISSUES.md (UI-010). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "skill": "ui-architecture-review",
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
-      "done": false
+      "done": true
     },
     {
       "step": "`input[type=\"tel\"]` (and date/time/tel selectors that are missing) share the form-control styles; a test or CSS-rule test guards the selector list",
-      "done": false
+      "done": true
     },
     {
       "step": "Input :focus-visible indication reaches 3:1 against its surroundings (WCAG 1.4.11/2.4.11); ratios recorded in decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Screenshot of Complete your profile before/after looked at",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
@@ -35,7 +35,7 @@
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -44,6 +44,31 @@
       "recorded_by": "task-worker",
       "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
       "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T19:22:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-verification against main db672151: `input[type=\"tel\"]` is ALREADY in the shared form-control rule (index.css), so the Phone defect no longer reproduces. Measured on main in Chromium: Phone on Complete your profile is 375x41, 1px solid rgb(42,54,80) border, dark input background, identical to Street. The real remaining gaps were: (a) date/time/datetime-local/month/week were not in the shared list (type=date was styled by a duplicate .date-input rule in DateInput.css); (b) `input:focus` set `outline: none`, so keyboard focus relied on a 1px border colour change plus a 3px glow at 14% alpha, and checkboxes/radios lost their browser focus ring; (c) DateInput.css repeated the same `outline: none`.",
+      "rationale": "Failing tests were written first in src/index.contrast.test.ts and run on main: 10 failed (date/time/datetime-local/month/week selector tests, the source-scan guard that every literal <input type> is listed, the :focus-visible rule test, the no-`:focus {outline:none}` test, the ring-contrast test and the DateInput-does-not-suppress-focus test). The tel selector test passes on main because tel was already fixed; it stays as a guard. Mutation: deleting the tel selector fails 2 tests (the tel test and the source scan); changing the ring token to --border-strong fails the 3:1 ring test (using --primary, 2.95:1 on --surface-3, would fail it too)."
+    },
+    {
+      "timestamp": "2026-12-22T19:22:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Focus ring: added `input/select/textarea:focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px }` (plus .input/.select/.textarea) and removed `outline: none` from the :focus rule; the 1px --primary border and 3px --primary-soft glow on :focus are unchanged. Ring token is --primary-text (#818cf8), not --primary (#6366f1) like buttons use. Contrast of the ring against every surface a control sits on (the app has one dark theme, no light theme): --bg-app 6.31, --bg-app-2 5.98, --surface 5.51, --surface-2 4.90, --surface-3 4.42, --surface-input 6.05 (all >= 3:1, WCAG 1.4.11). --primary would be 4.22, 4.00, 3.68, 3.27, 2.95 (fails on --surface-3), 4.04, so it was rejected. For reference the old indication: border --primary against --surface-input 4.04:1 but only 1px wide, and the glow rgba(99,102,241,0.14) over --surface is about 1.2:1. DataTable already uses --primary-text for its focus outlines.",
+      "rationale": "Rejected: raising --primary globally (affects every button/link, out of scope); dropping the glow (kept so the visual change is only an added ring). The ring is tested via a CSS-rule test because jsdom computes no colours; the smoke run measures it in Chromium."
+    },
+    {
+      "timestamp": "2026-12-22T19:22:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Selector list: added input[type=\"date\"|\"time\"|\"datetime-local\"|\"month\"|\"week\"] to the shared control rule and removed the duplicated base declarations (width, padding, border, background, colour, font, transition) and the focus rule from DateInput.css, keeping only color-scheme: dark, the disabled state and the calendar-indicator recolour. `.date-input` still exists for those. A source-scan test fails if any <input type=...> literal in src (not tests/stories) is neither listed nor a non-text type (button, submit, reset, checkbox, radio, hidden, file, range, color, image). Used today: text, email, number, tel, date, plus checkbox/radio/button/submit.",
+      "rationale": "Rejected: keeping a separate .date-input rule (two copies drift; it had already copied the old focus rule). Page-local rules that also drop the outline (.form-control in CategoryPicker.css, .input-group input, .search-input in DebugFilters.css, .search-input-full in CustomerOnboardPage.css) belong to wrapped search/picker widgets outside the profile and party forms and are left unchanged; flag as a follow-up."
+    },
+    {
+      "timestamp": "2026-12-22T19:22:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Measured visible change vs main (scratch worktree of origin/main, Chromium 1280 and 390, keyboard Tab through every control, 250ms after focus, getBoundingClientRect + computed style): resting state unchanged (sizes identical, e.g. Phone 375x41, text 445x41, date 445x43, select 445x42 at 1280, 276x41 at 390). On focus, per control the ONLY difference is the outline: main `none 3px rgb(241,245,249)` (text/tel/date/select) and `none` (radio, checkbox keeps only a glow) -> now `solid 2px rgb(129,140,248)` offset 2px. Border (1px solid rgb(99,102,241)) and box-shadow (rgba(99,102,241,0.14) 3px) while focused are identical before and after (diffing the two logs minus the outline field gives no difference, 36 controls across complete-profile, party-form-new, party-form-new-narrow, party-form-edit). Checkboxes/radios now show the ring instead of nothing. Pages checked: Complete your profile, party create (1280, 390), party edit; all other smoke scenarios (46) pass with no console errors and checkFitsCards passes on complete-profile-narrow. The ring has 2px offset and is not clipped: every form sits in .card (overflow visible).",
+      "rationale": "Added smoke helper checkInputFocus (Tab through controls, assert solid >=2px outline in the --primary-text colour and :focus-visible) and scenarios complete-profile, complete-profile-narrow (also compares Phone styling to Street), party-form-edit; party-form-new(+narrow) now run it. Screenshots before/after in the scratchpad ui010/{before,after}."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
