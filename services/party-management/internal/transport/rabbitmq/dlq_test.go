@@ -50,8 +50,7 @@ func TestIntegration_DLQ(t *testing.T) {
 	err = d.Nack(false, false)
 	require.NoError(t, err)
 
-	// Verify
-	time.Sleep(500 * time.Millisecond)
+	// Verify: the consumer receives the dead-lettered message whenever it arrives.
 	dlqMsgs, err := ch.Consume(DeadLetterQueue, "", false, false, false, false, nil)
 	require.NoError(t, err)
 
@@ -59,7 +58,7 @@ func TestIntegration_DLQ(t *testing.T) {
 	case dlqMsg := <-dlqMsgs:
 		assert.Equal(t, []byte("party-fail"), dlqMsg.Body)
 		_ = dlqMsg.Ack(false)
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("Message did not arrive in Party DLQ")
 	}
 }

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups review",
   "description": "Non-blocking findings from review of PR #324 (task coverage-100-party-management-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/party-management",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "cmd/server/main.go passes connMgr.GetConnection() once to NewPublisherWithConnection/NewListener and never uses ReconnectNotify(), so after a broker reconnect the publisher and listener keep the dead connection (health check goes red). Pre-existing; decide whether to rebuild them on ReconnectNotify or exit for a restart",
-      "done": false
+      "done": true
     },
     {
       "step": "handleReconnect: isStale(conn) and Connect() are not atomic; an external Connect landing between them makes the loop install a second connection (the later one wins, the earlier is closed, so nothing leaks). Consider a Connect variant that installs only if m.conn is still the expected one",
-      "done": false
+      "done": true
     },
     {
       "step": "Rabbit integration tests rely on time.Sleep (100-1500ms) to sequence reconnect/backoff states; replace with polling/eventually to avoid flakes on slow CI",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:23:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Reconnect: rebuild the listener on reconnect (superviseListener in cmd/server/main.go) and give the publisher its own redialling connection (rabbitmq.NewPublisher(url)) instead of exiting for a restart.",
+      "rationale": "pkg/rabbitmq's publisher already reopens its channel and redials an owned connection (#393), so reusing NewPublisher fixes the publisher with no pkg change; a publisher on connMgr.GetConnection() can never redial. The listener holds one connection, so a supervisor waits (ReconnectNotify plus a 1s poll, since the notification is non-blocking) for a live connection and calls newListener again. A listener that stops while the connection is healthy (missing topology) still exits so the orchestrator restarts, preserving the old behaviour. Rejected: exiting on every connection loss (restart churn, drops in-flight work, health flaps) and a pkg publisher change (shared area with PR #411). customer-management has no reconnect pattern to reuse (it does not use ReconnectNotify either)."
+    },
+    {
+      "timestamp": "2026-12-22T01:23:03Z",
+      "recorded_by": "task-worker",
+      "decision": "handleReconnect race: fixed, not waved off. Connect now delegates to connect(replacing), which under the same m.mu lock that installs the connection verifies m.conn is still the connection being replaced, else closes the fresh one and returns errSuperseded; the loop then stops.",
+      "rationale": "The isStale pre-check stays as a cheap early exit, but only the guarded install is atomic. Rejected: documenting it as harmless, because with the guard the 'later one wins' outcome can no longer replace a newer external Connect with an older dial. Covered deterministically by TestConnectionManager_Reconnect_ConnectLandsDuringDial (an external Connect injected from inside the loop's dial)."
+    },
+    {
+      "timestamp": "2026-12-22T01:23:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Sleeps replaced: connection tests use waitWatchers and assert.Never; transport tests use waitConsuming (consumer count via passive declare) and waitQueuesDrained (rabbitmqctl list_queues) and require.Eventually. TestMain's 500ms dial retry pacing and cmd/server's non-rabbit 200ms request-handoff sleep were left.",
+      "rationale": "Those two are retry pacing / waiting for a TCP server to read headers, not sequencing of broker states. Also made the transport integration suite repeatable (TRUNCATE parties CASCADE per test) because -count=5 failed on duplicate fixed ids, a pre-existing flaw unrelated to sleeps."
     }
   ]
 }

@@ -17,6 +17,11 @@ const defaultRetryDelay = 5 * time.Second
 // with Close cannot install (and leak) a fresh connection.
 var errManagerClosed = errors.New("connection manager is closed")
 
+// errSuperseded is returned by a reconnect that found, once its dial finished, that another
+// Connect had already installed a newer connection: the fresh connection is closed instead of
+// replacing the newer one.
+var errSuperseded = errors.New("connection was replaced by another Connect")
+
 type amqpDialFn func(url string) (*amqp.Connection, error)
 
 type ConnectionManager struct {
@@ -58,6 +63,14 @@ func NewConnectionManager(url string, dialFn ...amqpDialFn) *ConnectionManager {
 // the old channel and connection are closed (and the watcher of the old connection exits)
 // rather than leaked, mirroring how pkg/rabbitmq's RPCClient replaces a stale connection.
 func (m *ConnectionManager) Connect() error {
+	return m.connect(nil)
+}
+
+// connect is Connect with an optional guard: when replacing is non-nil, the new connection is
+// installed only if replacing is still the installed one, checked under the same lock that
+// installs it. The reconnect loop uses it so an external Connect landing between the loop's
+// staleness check and its dial cannot be overwritten (errSuperseded).
+func (m *ConnectionManager) connect(replacing *amqp.Connection) error {
 	if m.isClosed() {
 		return errManagerClosed
 	}
@@ -79,6 +92,12 @@ func (m *ConnectionManager) Connect() error {
 		_ = ch.Close()
 		_ = conn.Close()
 		return errManagerClosed
+	}
+	if replacing != nil && m.conn != replacing {
+		m.mu.Unlock()
+		_ = ch.Close()
+		_ = conn.Close()
+		return errSuperseded
 	}
 	oldCh, oldConn := m.ch, m.conn
 	m.conn = conn
@@ -121,7 +140,10 @@ func (m *ConnectionManager) handleReconnect(conn *amqp.Connection) {
 				if m.isStale(conn) {
 					return
 				}
-				connErr := m.Connect()
+				connErr := m.connect(conn)
+				if errors.Is(connErr, errSuperseded) {
+					return
+				}
 				if connErr == nil {
 					slog.Info("rabbitmq reconnected successfully")
 					select {

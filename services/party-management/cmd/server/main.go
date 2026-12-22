@@ -95,8 +95,11 @@ func runMigrations(dsn string) error {
 	return nil
 }
 
-func newPublisher(connMgr rmqConnManager) (rabbitmq.Publisher, error) {
-	return rabbitmq.NewPublisherWithConnection(connMgr.GetConnection())
+// newPublisher dials the publisher's own connection: pkg/rabbitmq's publisher redials it after a
+// broker connection loss, which a publisher built on connMgr.GetConnection() (a connection
+// whose lifecycle the caller owns) cannot do. The caller closes it.
+func newPublisher(url string) (rabbitmq.Publisher, error) {
+	return rabbitmq.NewPublisher(url)
 }
 
 func newListener(connMgr rmqConnManager, autoDeclare bool) (*rabbitTransport.Listener, error) {
@@ -107,6 +110,62 @@ type rmqConnManager interface {
 	Connect() error
 	Close() error
 	GetConnection() *amqp.Connection
+	// ReconnectNotify receives a value after the manager replaced a lost connection.
+	ReconnectNotify() <-chan struct{}
+}
+
+// listenerRetryInterval is how often a stopped listener re-checks for a usable connection
+// when no reconnect notification arrives (the notification is non-blocking and may be missed).
+// A variable so tests can shorten it.
+var listenerRetryInterval = time.Second
+
+// connectionLost reports whether the manager currently has no usable connection.
+func connectionLost(connMgr rmqConnManager) bool {
+	conn := connMgr.GetConnection()
+	return conn == nil || conn.IsClosed()
+}
+
+// superviseListener runs listener until ctx ends. When it stops because the broker connection
+// was lost, it waits for the connection manager to reconnect and then starts a fresh listener on
+// the new connection (the old listener holds the dead one). A listener that stops while the
+// connection is healthy (for example missing topology) is a real failure and is returned, so the
+// process exits and the orchestrator restarts it; so is a listener that cannot be rebuilt.
+func superviseListener(
+	ctx context.Context,
+	connMgr rmqConnManager,
+	listener *rabbitTransport.Listener,
+	autoDeclare bool,
+	handlers *rabbitTransport.Handlers,
+	newListenerFn func(rmqConnManager, bool) (*rabbitTransport.Listener, error),
+	logger *slog.Logger,
+) error {
+	for {
+		err := listener.Start(ctx, handlers)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err == nil || !connectionLost(connMgr) {
+			return err
+		}
+		logger.Error("listener stopped after the broker connection was lost, waiting for reconnect", "error", err)
+
+		ticker := time.NewTicker(listenerRetryInterval)
+		for connectionLost(connMgr) {
+			select {
+			case <-ctx.Done():
+				ticker.Stop()
+				return nil
+			case <-connMgr.ReconnectNotify():
+			case <-ticker.C:
+			}
+		}
+		ticker.Stop()
+
+		if listener, err = newListenerFn(connMgr, autoDeclare); err != nil {
+			return fmt.Errorf("failed to rebuild listener after reconnect: %w", err)
+		}
+		logger.Info("broker reconnected, restarting listener")
+	}
 }
 
 func run(
@@ -115,7 +174,7 @@ func run(
 	dbDialFn func(string) (*gorm.DB, error),
 	rabbitConnFn func(string) rmqConnManager,
 	runMigrationsFn func(string) error,
-	newPublisherFn func(rmqConnManager) (rabbitmq.Publisher, error),
+	newPublisherFn func(string) (rabbitmq.Publisher, error),
 	newListenerFn func(rmqConnManager, bool) (*rabbitTransport.Listener, error),
 	logger *slog.Logger,
 ) error {
@@ -138,10 +197,12 @@ func run(
 	defer func() { _ = connMgr.Close() }()
 
 	repo := infraPostgres.NewPartyRepository(db)
-	publisher, err := newPublisherFn(connMgr)
+	publisher, err := newPublisherFn(cfg.RabbitMQURL)
 	if err != nil {
 		return fmt.Errorf("failed to create publisher: %w", err)
 	}
+	// The publisher owns its connection (it redials after a loss); close it on the way out.
+	defer func() { _ = publisher.Close() }()
 	tm := infraPostgres.NewTransactionManager(db)
 	outboxRepo := infraPostgres.NewOutboxRepository(db)
 	outboxPublisher := infraPostgres.NewOutboxPublisher(outboxRepo)
@@ -182,13 +243,14 @@ func run(
 		waitDone(outboxDone, outboxStopTimeout, "outbox worker", logger)
 	}()
 
-	// A listener that stops with an error (broker closed its connection or channel) leaves
-	// the service unable to serve commands, so it is reported to run, which exits with the
-	// error and lets the orchestrator restart the process.
+	// A listener that stops after a broker connection loss is restarted on the reconnected
+	// connection; one that stops for any other reason leaves the service unable to serve
+	// commands, so it is reported to run, which exits with the error and lets the
+	// orchestrator restart the process.
 	listenerErr := make(chan error, 1)
 	if listener != nil {
 		go func() {
-			if err := listener.Start(signalCtx, handlers); err != nil {
+			if err := superviseListener(signalCtx, connMgr, listener, cfg.AutoDeclareTopology, handlers, newListenerFn, logger); err != nil {
 				logger.Error("listener stopped", "error", err)
 				listenerErr <- err
 			}
