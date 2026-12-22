@@ -23,6 +23,13 @@ import (
 // The scan helper is deliberately duplicated per service (the same code lives in each service's
 // domain tests, and in pocv): modules must stay standalone, and a shared test helper in pkg/
 // would add a dependency edge to every service for the sake of ~40 lines.
+//
+// Sibling copies (apply any fix to all; the other five):
+// services/pocv/internal/core/domain/purity_test.go,
+// services/shopping-cart/internal/core/domain, services/party-management/internal/domain,
+// services/product-catalog-management/internal/core/domain and
+// services/qualification/internal/core/domain (each persistence_tags_test.go, pocv's is
+// purity_test.go).
 var forbiddenTagKeys = []string{"gorm", "db", "sql"}
 
 // persistenceTagViolations parses src (named filename; nil src reads the file) and returns one
