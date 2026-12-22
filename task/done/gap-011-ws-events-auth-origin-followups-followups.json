@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Race x10 on events ok; BFF and pkg at 100 percent coverage; e2e 7/7; gofmt/vet/golangci-lint/check-modules-standalone clean; hub writer goroutines exit on unregister (manual leak check); overflow drops conn. Correlation-routing removal broke no real flow: it only matched when a correlation id equalled the user's sub, and no UI page uses /ws/events (status page polls). Compose smoke not run: no visible /ws/events surface. Gaps filed in gap-011-ws-events-auth-origin-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:25:18Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head aacd3a3 with current origin/main in a throwaway worktree (removed): BFF and pkg go test -race -cover all 100%; gofmt clean; check-modules-standalone ok; plain go test in pocv and qualification pass. Diff has no go.work.sum and no humanMergePaths. Read the hub/middleware/context diff: correlation routing removed with injection test, bounded queue with single writer, typed user id published. Grep: useEventsWebSocket only used by its own test, so no UI consumer of /ws/events. Board validator clean. Follow-ups filed."
   }
 }
