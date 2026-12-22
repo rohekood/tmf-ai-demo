@@ -1,4 +1,6 @@
 import React from 'react';
+import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 export interface AddressFormData {
     street: string;
@@ -18,8 +20,7 @@ export function AddressForm({ address, onChange, onSubmit, isPending }: AddressF
     return (
         <form onSubmit={onSubmit} className="form">
             <div className="form-grid">
-                <div className="form-field">
-                    <label htmlFor="address-street" className="label">Street</label>
+                <FormField label="Street" htmlFor="address-street">
                     <input
                         id="address-street"
                         type="text"
@@ -27,9 +28,8 @@ export function AddressForm({ address, onChange, onSubmit, isPending }: AddressF
                         onChange={(e) => onChange({ ...address, street: e.target.value })}
                         required
                     />
-                </div>
-                <div className="form-field">
-                    <label htmlFor="address-number" className="label">Number</label>
+                </FormField>
+                <FormField label="Number" htmlFor="address-number">
                     <input
                         id="address-number"
                         type="text"
@@ -37,9 +37,8 @@ export function AddressForm({ address, onChange, onSubmit, isPending }: AddressF
                         onChange={(e) => onChange({ ...address, number: e.target.value })}
                         required
                     />
-                </div>
-                <div className="form-field">
-                    <label htmlFor="address-city" className="label">City</label>
+                </FormField>
+                <FormField label="City" htmlFor="address-city">
                     <input
                         id="address-city"
                         type="text"
@@ -47,9 +46,8 @@ export function AddressForm({ address, onChange, onSubmit, isPending }: AddressF
                         onChange={(e) => onChange({ ...address, city: e.target.value })}
                         required
                     />
-                </div>
-                <div className="form-field">
-                    <label htmlFor="address-zip" className="label">ZIP</label>
+                </FormField>
+                <FormField label="ZIP" htmlFor="address-zip">
                     <input
                         id="address-zip"
                         type="text"
@@ -57,11 +55,11 @@ export function AddressForm({ address, onChange, onSubmit, isPending }: AddressF
                         onChange={(e) => onChange({ ...address, zip: e.target.value })}
                         required
                     />
-                </div>
+                </FormField>
             </div>
-            <button type="submit" disabled={isPending} className="btn btn-primary">
+            <Button variant="primary" type="submit" disabled={isPending}>
                 {isPending ? 'Checking...' : 'Check Availability'}
-            </button>
+            </Button>
         </form>
     );
 }

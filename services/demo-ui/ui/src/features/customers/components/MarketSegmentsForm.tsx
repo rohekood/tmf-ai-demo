@@ -1,5 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { MarketSegment } from '../types';
+import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface MarketSegmentsFormProps {
     items: Omit<MarketSegment, 'id'>[];
@@ -25,10 +27,10 @@ export default function MarketSegmentsForm({ items, onChange }: MarketSegmentsFo
         <div className="card form-section">
             <div className="section-header">
                 <h3>Market Segments</h3>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={add}>
+                <Button variant="secondary" size="sm" onClick={add}>
                     <Plus size={16} />
                     <span>Add Segment</span>
-                </button>
+                </Button>
             </div>
 
             {items.length === 0 ? (
@@ -38,8 +40,7 @@ export default function MarketSegmentsForm({ items, onChange }: MarketSegmentsFo
                     {items.map((item, index) => (
                         <div key={index} className="repeatable-item">
                             <div className="form-grid">
-                                <div className="form-group">
-                                    <label htmlFor={`ms-name-${index}`}>Segment Name</label>
+                                <FormField label="Segment Name" htmlFor={`ms-name-${index}`}>
                                     <input
                                         id={`ms-name-${index}`}
                                         type="text"
@@ -48,9 +49,8 @@ export default function MarketSegmentsForm({ items, onChange }: MarketSegmentsFo
                                         placeholder="e.g. Enterprise, SME"
                                         required
                                     />
-                                </div>
-                                <div className="form-group">
-                                    <label htmlFor={`ms-cat-${index}`}>Category</label>
+                                </FormField>
+                                <FormField label="Category" htmlFor={`ms-cat-${index}`}>
                                     <input
                                         id={`ms-cat-${index}`}
                                         type="text"
@@ -59,16 +59,15 @@ export default function MarketSegmentsForm({ items, onChange }: MarketSegmentsFo
                                         placeholder="e.g. B2B, B2C"
                                         required
                                     />
-                                </div>
-                                <div className="form-group form-group--action">
-                                    <button
-                                        type="button"
-                                        className="btn-icon btn-icon--danger"
+                                </FormField>
+                                <div className="form-grid__action">
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => remove(index)}
                                         aria-label={`Remove market segment ${index + 1}`}
                                     >
                                         <Trash2 size={16} />
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         </div>

@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Link } from 'react-router-dom';
+
 import { Edit, Plus } from 'lucide-react';
 import { PageHeader } from './PageHeader';
 import { StatusBadge } from '../StatusBadge/StatusBadge';
+import { ButtonLink } from '../button/Button';
 
 const meta = {
     title: 'Components/PageHeader',
@@ -20,10 +21,10 @@ export const ListPage: Story = {
         title: 'Product Catalogs',
         subtitle: 'Organizational collections of product offerings',
         actions: (
-            <Link to="/catalog/catalogs/new" className="btn btn-primary">
+            <ButtonLink variant="primary" to="/catalog/catalogs/new">
                 <Plus size={18} />
                 <span>New Catalog</span>
-            </Link>
+            </ButtonLink>
         ),
     },
 };
@@ -40,10 +41,10 @@ export const DetailPage: Story = {
             </>
         ),
         actions: (
-            <Link to="/catalog/offerings/1/edit" className="btn btn-secondary">
+            <ButtonLink variant="secondary" to="/catalog/offerings/1/edit">
                 <Edit size={18} />
                 <span>Edit Offering</span>
-            </Link>
+            </ButtonLink>
         ),
     },
 };

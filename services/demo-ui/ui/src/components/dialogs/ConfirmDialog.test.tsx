@@ -45,5 +45,7 @@ describe('ConfirmDialog', () => {
         expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Confirm' }).querySelector('.spin')).not.toBeNull();
+        expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-busy', 'true');
+        expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-busy');
     });
 });

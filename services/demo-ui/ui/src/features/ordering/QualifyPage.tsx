@@ -10,6 +10,7 @@ import { useNotification } from '../../design-system/components/common/Toast';
 import { useAuth } from '../../auth/context';
 import { CART_ID_KEY, QUALIFY_RESUME_KEY } from './storage';
 import './ordering.css';
+import { Button } from '../../components/button/Button';
 
 export default function QualifyPage() {
     const navigate = useNavigate();
@@ -120,9 +121,9 @@ export default function QualifyPage() {
                 <div role="alert" className="alert alert-warning">
                     <span>
                         Session expired – please{' '}
-                        <button onClick={handleRecheck} className="btn-link">re-check availability</button>.
+                        <Button variant="link" onClick={handleRecheck}>re-check availability</Button>.
                     </span>
-                    <button onClick={() => setSessionExpired(false)} aria-label="Dismiss" className="btn-link">✕</button>
+                    <Button variant="link" onClick={() => setSessionExpired(false)} aria-label="Dismiss">✕</Button>
                 </div>
             )}
 
@@ -136,9 +137,9 @@ export default function QualifyPage() {
                 {error && (
                     <div className="stack-sm" style={{ marginTop: '1rem' }}>
                         <p className="field-error">Failed to check qualification. Please try again.</p>
-                        <button onClick={handleRecheck} className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
+                        <Button variant="primary" onClick={handleRecheck} style={{ alignSelf: 'flex-start' }}>
                             Retry
-                        </button>
+                        </Button>
                     </div>
                 )}
             </div>
@@ -162,9 +163,9 @@ export default function QualifyPage() {
                             ))}
                         </div>
                     )}
-                    <button onClick={handleRecheck} className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
+                    <Button variant="primary" onClick={handleRecheck} style={{ alignSelf: 'flex-start' }}>
                         Check Another Address
-                    </button>
+                    </Button>
                 </div>
             )}
 

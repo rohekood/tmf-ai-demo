@@ -1,5 +1,6 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import './ordering.css';
+import { ButtonLink } from '../../components/button/Button';
 
 export default function OrderConfirmationPage() {
     const { orderId } = useParams<{ orderId: string }>();
@@ -16,7 +17,7 @@ export default function OrderConfirmationPage() {
             </div>
 
             <div style={{ paddingTop: '1.5rem' }}>
-                <Link to="/" className="btn-link">&larr; Return to Dashboard</Link>
+                <ButtonLink variant="link" to="/">&larr; Return to Dashboard</ButtonLink>
             </div>
         </div>
     );

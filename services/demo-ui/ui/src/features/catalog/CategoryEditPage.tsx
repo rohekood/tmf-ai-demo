@@ -8,6 +8,8 @@ import { DateInput } from '../../design-system/components/common/DateInput';
 import '../parties/PartyFormPage.css'; // Reusing styles
 import './CategoryEditPage.css';
 import { saveErrorMessage } from '../../lib/saveError';
+import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 interface CategoryFormProps {
     initialData?: Category;
@@ -49,8 +51,7 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                 <div className="card form-section">
                     <h2>Basic Information</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="name">Category Name</label>
+                        <FormField label="Category Name" htmlFor="name">
                             <input
                                 id="name"
                                 type="text"
@@ -59,9 +60,8 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                                 required
                                 placeholder="e.g., Electronics"
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="status">Lifecycle Status</label>
+                        </FormField>
+                        <FormField label="Lifecycle Status" htmlFor="status">
                             <select
                                 id="status"
                                 value={lifecycleStatus}
@@ -72,10 +72,9 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                                 <option value="Retired">Retired</option>
                                 <option value="Suspended">Suspended</option>
                             </select>
-                        </div>
+                        </FormField>
                     </div>
-                    <div className="form-group mt-3">
-                        <label htmlFor="description">Description</label>
+                    <FormField label="Description" htmlFor="description" className="mt-3">
                         <textarea
                             id="description"
                             value={description}
@@ -83,12 +82,12 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                             rows={3}
                             placeholder="Description of this category..."
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 <div className="card form-section">
                     <h2>Hierarchy</h2>
-                    <div className="form-group mb-3">
+                    <div className="form-field mb-3">
                         <label className="checkbox-label">
                             <input
                                 type="checkbox"
@@ -106,8 +105,7 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                     </div>
 
                     {!isRoot && (
-                        <div className="form-group">
-                            <label htmlFor="parent">Parent Category</label>
+                        <FormField label="Parent Category" htmlFor="parent">
                             <select
                                 id="parent"
                                 value={parentId}
@@ -119,29 +117,27 @@ function CategoryForm({ initialData, onSubmit, isPending, availableParents }: Ca
                                     <option key={c.id} value={c.id}>{c.name}</option>
                                 ))}
                             </select>
-                        </div>
+                        </FormField>
                     )}
                 </div>
 
                 <div className="card form-section">
                     <h2>Validity Period</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="startDate">Start Date</label>
+                        <FormField label="Start Date" htmlFor="startDate">
                             <DateInput
                                 id="startDate"
                                 value={startDate}
                                 onChange={(e) => setStartDate(e.target.value)}
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="endDate">End Date</label>
+                        </FormField>
+                        <FormField label="End Date" htmlFor="endDate">
                             <DateInput
                                 id="endDate"
                                 value={endDate}
                                 onChange={(e) => setEndDate(e.target.value)}
                             />
-                        </div>
+                        </FormField>
                     </div>
                 </div>
             </fieldset>
@@ -189,25 +185,25 @@ export default function CategoryEditPage() {
     return (
         <div className="container-fluid py-4 form-page">
             <div className="mb-4">
-                <button className="btn btn-link mb-2" style={{ display: 'inline-flex', alignItems: 'center' }} onClick={() => navigate('/catalog/categories')}>
+                <Button variant="link" className="mb-2" style={{ display: 'inline-flex', alignItems: 'center' }} onClick={() => navigate('/catalog/categories')}>
                     <ArrowLeft size={16} className="me-1" />
                     Back to Categories
-                </button>
+                </Button>
             </div>
 
             <PageHeader
                 title={isNew ? 'New Category' : 'Edit Category'}
                 subtitle={isNew ? 'Create a product category' : `Editing ${category?.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="category-form"
-                        className="btn btn-primary"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isNew ? 'Create Category' : 'Save Changes'}</span>
-                    </button>
+                    </Button>
                 }
             />
 

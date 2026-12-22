@@ -1,10 +1,11 @@
 import React, { forwardRef, useId } from 'react';
+import { FormField } from '../../../components/form/FormField';
 import './DateInput.css';
 
 export interface DateInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
     /**
      * Optional field label. When provided, the input is wrapped in a
-     * `.form-group` together with a `<label>`. When omitted, only the input
+     * a `FormField` together with a `<label>`. When omitted, only the input
      * element is rendered (so it can be placed inside an existing field group).
      */
     label?: string;
@@ -38,10 +39,9 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
         if (!label) return input;
 
         return (
-            <div className="form-group">
-                <label htmlFor={inputId}>{label}</label>
+            <FormField label={label} htmlFor={inputId}>
                 {input}
-            </div>
+            </FormField>
         );
     }
 );

@@ -5,6 +5,7 @@ import CatalogEditForm from './CatalogEditForm';
 import '../parties/PartyFormPage.css';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 export default function CatalogEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -23,9 +24,9 @@ export default function CatalogEditPage() {
         return (
             <div className="catalog-edit-page">
                 <ErrorState subject="catalog">
-                    <Link to="/catalog/catalogs" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/catalogs">
                         Back to Catalogs
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );

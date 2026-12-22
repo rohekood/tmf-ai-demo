@@ -10,7 +10,9 @@ import PriceEditor from './components/PriceEditor';
 import CategoryPicker from './components/CategoryPicker';
 import AttachmentManager from './components/AttachmentManager';
 import { DateInput } from '../../design-system/components/common/DateInput';
+import { FormField } from '../../components/form/FormField';
 import '../parties/PartyFormPage.css';
+import { Button } from '../../components/button/Button';
 
 interface OfferingEditFormProps {
     offering?: ProductOffering;
@@ -83,15 +85,16 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 title={isNew ? 'New Product Offering' : 'Edit Offering'}
                 subtitle={isNew ? 'Create a commercial offering' : `Editing ${offering?.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
+                        className="form-submit"
                         type="submit"
                         form="offering-form"
-                        className="btn btn-primary form-submit"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isNew ? 'Create Offering' : 'Save Changes'}</span>
-                    </button>
+                    </Button>
                 }
             />
 
@@ -105,8 +108,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 <div className="card form-section">
                     <h2>Basic Information</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="name">Offering Name</label>
+                        <FormField label="Offering Name" htmlFor="name">
                             <input
                                 id="name"
                                 type="text"
@@ -115,9 +117,8 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                                 required
                                 placeholder="e.g., iPhone 15 Pro - Premium Plan"
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="spec">Product Specification</label>
+                        </FormField>
+                        <FormField label="Product Specification" htmlFor="spec">
                             <select
                                 id="spec"
                                 value={specId}
@@ -129,9 +130,8 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                                     <option key={s.id} value={s.id}>{s.name} ({s.productNumber})</option>
                                 ))}
                             </select>
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="status">Lifecycle Status</label>
+                        </FormField>
+                        <FormField label="Lifecycle Status" htmlFor="status">
                             <select
                                 id="status"
                                 value={lifecycleStatus}
@@ -142,8 +142,8 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                                 <option value="Retired">Retired</option>
                                 <option value="Suspended">Suspended</option>
                             </select>
-                        </div>
-                        <div className="form-group" style={{ display: 'flex', gap: '1.5rem', marginTop: '1.5rem' }}>
+                        </FormField>
+                        <div className="form-field" style={{ display: 'flex', gap: '1.5rem', marginTop: '1.5rem' }}>
                             <label className="checkbox-label">
                                 <input
                                     type="checkbox"
@@ -162,8 +162,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                             </label>
                         </div>
                     </div>
-                    <div className="form-group mt-3">
-                        <label htmlFor="description">Description</label>
+                    <FormField label="Description" htmlFor="description" className="mt-3">
                         <textarea
                             id="description"
                             value={description}
@@ -171,7 +170,7 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                             rows={3}
                             placeholder="Detailed commercial description..."
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 <div className="card form-section">
@@ -186,22 +185,20 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 <div className="card form-section">
                     <h2>Validity Period</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="startDate">Start Date</label>
+                        <FormField label="Start Date" htmlFor="startDate">
                             <DateInput
                                 id="startDate"
                                 value={startDate}
                                 onChange={(e) => setStartDate(e.target.value)}
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="endDate">End Date</label>
+                        </FormField>
+                        <FormField label="End Date" htmlFor="endDate">
                             <DateInput
                                 id="endDate"
                                 value={endDate}
                                 onChange={(e) => setEndDate(e.target.value)}
                             />
-                        </div>
+                        </FormField>
                     </div>
                 </div>
             </form>

@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
+import { FormField } from '../form/FormField';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConfirmProvider } from './ConfirmProvider';
 import { useConfirm } from './Confirm';
+import { Button } from '../button/Button';
 
 const meta = {
     title: 'Components/Dialogs',
@@ -18,12 +20,12 @@ export const ModalWithForm: Story = {
     render: () => (
         <Modal open onClose={() => {}} title="Log Interaction">
             <form className="form-grid">
-                <div className="form-group"><label htmlFor="s-type">Type</label><input id="s-type" /></div>
-                <div className="form-group"><label htmlFor="s-ch">Channel</label><input id="s-ch" /></div>
+                <FormField label="Type" htmlFor="s-type"><input id="s-type" /></FormField>
+                <FormField label="Channel" htmlFor="s-ch"><input id="s-ch" /></FormField>
             </form>
             <div className="modal-actions">
-                <button type="button" className="btn btn-secondary">Cancel</button>
-                <button type="button" className="btn btn-primary">Log Interaction</button>
+                <Button variant="secondary">Cancel</Button>
+                <Button variant="primary">Log Interaction</Button>
             </div>
         </Modal>
     ),
@@ -34,8 +36,8 @@ export const ModalWithError: Story = {
         <Modal open onClose={() => {}} title="Log Interaction">
             <p className="modal-error" role="alert">Interaction store unavailable</p>
             <div className="modal-actions">
-                <button type="button" className="btn btn-secondary">Cancel</button>
-                <button type="button" className="btn btn-primary">Log Interaction</button>
+                <Button variant="secondary">Cancel</Button>
+                <Button variant="primary">Log Interaction</Button>
             </div>
         </Modal>
     ),
@@ -68,10 +70,15 @@ function UseConfirmDemo() {
     const [answer, setAnswer] = useState('not asked');
     return (
         <div>
-            <button className="btn btn-danger" onClick={async () => {
-                const ok = await confirmAction({ title: 'Delete item', message: 'This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' });
-                setAnswer(ok ? 'confirmed' : 'cancelled');
-            }}>Delete item</button>
+            <Button
+                variant="danger"
+                onClick={async () => {
+                    const ok = await confirmAction({ title: 'Delete item', message: 'This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' });
+                    setAnswer(ok ? 'confirmed' : 'cancelled');
+                }}
+            >
+                Delete item
+            </Button>
             <p>Answer: <span data-testid="answer">{answer}</span></p>
         </div>
     );

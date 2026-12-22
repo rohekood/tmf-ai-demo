@@ -21,6 +21,8 @@ import type {
 import RelatedPartiesForm from './components/RelatedPartiesForm';
 import PaymentMethodsForm from './components/PaymentMethodsForm';
 import MarketSegmentsForm from './components/MarketSegmentsForm';
+import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 export default function CustomerOnboardPage() {
     const navigate = useNavigate();
@@ -111,15 +113,15 @@ export default function CustomerOnboardPage() {
                 subtitle="Create a new customer linked to an existing party"
                 backTo={{ to: '/customers', label: 'Back to Customers' }}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="onboard-form"
-                        className="btn btn-primary"
                         disabled={onboardMutation.isPending || !selectedParty || !customerName}
                     >
                         {onboardMutation.isPending ? <Loader2 className="spin" size={18} /> : <UserPlus size={18} />}
                         <span>Onboard Customer</span>
-                    </button>
+                    </Button>
                 }
             />
 
@@ -153,8 +155,7 @@ export default function CustomerOnboardPage() {
                 {/* Customer Details */}
                 <div className="card form-section">
                     <h3>Customer Details</h3>
-                    <div className="form-group">
-                        <label htmlFor="customerName">Customer Name</label>
+                    <FormField label="Customer Name" htmlFor="customerName">
                         <input
                             id="customerName"
                             type="text"
@@ -163,22 +164,22 @@ export default function CustomerOnboardPage() {
                             placeholder="e.g. John Doe or Acme Corp"
                             required
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 {/* Privacy Consents */}
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Privacy Consents</h3>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addPrivacyConsent}>
+                        <Button variant="secondary" size="sm" onClick={addPrivacyConsent}>
                             Add Consent
-                        </button>
+                        </Button>
                     </div>
                     {privacyConsents.length > 0 ? (
                         <div className="items-list">
                             {privacyConsents.map((consent, index) => (
                                 <div key={index} className="item-row">
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={consent.consentType}
@@ -190,14 +191,13 @@ export default function CustomerOnboardPage() {
                                             placeholder="Consent Type"
                                         />
                                     </div>
-                                    <button
-                                        type="button"
-                                        className="btn-icon danger"
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => removePrivacyConsent(index)}
                                         aria-label={`Remove privacy consent ${index + 1}`}
                                     >
                                         <span aria-hidden="true">&times;</span>
-                                    </button>
+                                    </Button>
                                 </div>
                             ))}
                         </div>
@@ -223,24 +223,22 @@ export default function CustomerOnboardPage() {
 
                     {creditProfile && (
                         <div className="form-grid">
-                            <div className="form-group">
-                                <label htmlFor="creditScore">Credit Score</label>
+                            <FormField label="Credit Score" htmlFor="creditScore">
                                 <input
                                     id="creditScore"
                                     type="number"
                                     value={creditProfile.creditScore || ''}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, creditScore: parseInt(e.target.value) || 0 })}
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="riskScore">Risk Score</label>
+                            </FormField>
+                            <FormField label="Risk Score" htmlFor="riskScore">
                                 <input
                                     id="riskScore"
                                     type="number"
                                     value={creditProfile.creditRiskScore || ''}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, creditRiskScore: parseInt(e.target.value) || 0 })}
                                 />
-                            </div>
+                            </FormField>
                         </div>
                     )}
                 </div>
@@ -249,15 +247,15 @@ export default function CustomerOnboardPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Customer Accounts</h3>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addAccount}>
+                        <Button variant="secondary" size="sm" onClick={addAccount}>
                             Add Account
-                        </button>
+                        </Button>
                     </div>
                     {accounts.length > 0 ? (
                         <div className="items-list">
                             {accounts.map((account, index) => (
                                 <div key={index} className="item-row">
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.name}
@@ -269,7 +267,7 @@ export default function CustomerOnboardPage() {
                                             placeholder="Account Name"
                                         />
                                     </div>
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.accountType}
@@ -281,7 +279,7 @@ export default function CustomerOnboardPage() {
                                             placeholder="Type"
                                         />
                                     </div>
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.billFormat}
@@ -293,7 +291,7 @@ export default function CustomerOnboardPage() {
                                             placeholder="Bill Format"
                                         />
                                     </div>
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.billingCycle}
@@ -305,14 +303,13 @@ export default function CustomerOnboardPage() {
                                             placeholder="Cycle"
                                         />
                                     </div>
-                                    <button
-                                        type="button"
-                                        className="btn-icon danger"
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => removeAccount(index)}
                                         aria-label={`Remove account ${index + 1}`}
                                     >
                                         <span aria-hidden="true">&times;</span>
-                                    </button>
+                                    </Button>
                                 </div>
                             ))}
                         </div>

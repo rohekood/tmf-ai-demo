@@ -1,6 +1,7 @@
 import type { DebugFilterState } from '../types';
 import { Search, Filter, Ban } from 'lucide-react';
 import './DebugFilters.css';
+import { Button } from '../../../components/button/Button';
 import '../../../components/list/SearchBar.css'; // .search-icon
 
 interface DebugFiltersProps {
@@ -83,10 +84,10 @@ export function DebugFilters({ filter, onChange, onClear, totalCount, filteredCo
             </div>
 
             <div className="filter-actions">
-                <button className="btn btn-secondary btn-sm btn-full" onClick={onClear}>
+                <Button variant="secondary" size="sm" block onClick={onClear}>
                     <Ban size={14} />
                     <span>Clear Messages</span>
-                </button>
+                </Button>
             </div>
         </div>
     );

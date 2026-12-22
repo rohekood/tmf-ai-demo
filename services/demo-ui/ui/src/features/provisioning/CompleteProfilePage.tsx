@@ -7,6 +7,8 @@ import { claimString } from '../../lib/claims';
 import { saveErrorMessage } from '../../lib/saveError';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useProvisionCustomer, meCustomerQueryKey, type ProvisionRequest } from './api';
+import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 const SAVE_FAILED = 'Failed to save profile – try again';
 
@@ -87,13 +89,11 @@ export default function CompleteProfilePage() {
 
             <div className="card">
                 <form onSubmit={handleSubmit} className="form">
-                    <div className="form-field">
-                        <label htmlFor="profile-email" className="label">Email</label>
+                    <FormField label="Email" htmlFor="profile-email">
                         <input id="profile-email" type="email" value={claimString(user?.email) ?? ''} readOnly disabled />
-                    </div>
+                    </FormField>
                     <div className="form-grid">
-                        <div className="form-field">
-                            <label htmlFor="profile-given" className="label">First name</label>
+                        <FormField label="First name" htmlFor="profile-given">
                             <input
                                 id="profile-given"
                                 type="text"
@@ -101,9 +101,8 @@ export default function CompleteProfilePage() {
                                 onChange={(e) => update('givenName', e.target.value)}
                                 required
                             />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="profile-family" className="label">Last name</label>
+                        </FormField>
+                        <FormField label="Last name" htmlFor="profile-family">
                             <input
                                 id="profile-family"
                                 type="text"
@@ -111,56 +110,51 @@ export default function CompleteProfilePage() {
                                 onChange={(e) => update('familyName', e.target.value)}
                                 required
                             />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="profile-phone" className="label">Phone</label>
+                        </FormField>
+                        <FormField label="Phone" htmlFor="profile-phone">
                             <input
                                 id="profile-phone"
                                 type="tel"
                                 value={form.phone}
                                 onChange={(e) => update('phone', e.target.value)}
                             />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="profile-street" className="label">Street</label>
+                        </FormField>
+                        <FormField label="Street" htmlFor="profile-street">
                             <input
                                 id="profile-street"
                                 type="text"
                                 value={form.street}
                                 onChange={(e) => update('street', e.target.value)}
                             />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="profile-city" className="label">City</label>
+                        </FormField>
+                        <FormField label="City" htmlFor="profile-city">
                             <input
                                 id="profile-city"
                                 type="text"
                                 value={form.city}
                                 onChange={(e) => update('city', e.target.value)}
                             />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="profile-postcode" className="label">Postcode</label>
+                        </FormField>
+                        <FormField label="Postcode" htmlFor="profile-postcode">
                             <input
                                 id="profile-postcode"
                                 type="text"
                                 value={form.postcode}
                                 onChange={(e) => update('postcode', e.target.value)}
                             />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="profile-country" className="label">Country</label>
+                        </FormField>
+                        <FormField label="Country" htmlFor="profile-country">
                             <input
                                 id="profile-country"
                                 type="text"
                                 value={form.country}
                                 onChange={(e) => update('country', e.target.value)}
                             />
-                        </div>
+                        </FormField>
                     </div>
-                    <button type="submit" disabled={isPending} className="btn btn-primary">
+                    <Button variant="primary" type="submit" disabled={isPending}>
                         {isPending ? 'Saving...' : 'Save and continue'}
-                    </button>
+                    </Button>
                 </form>
             </div>
         </div>

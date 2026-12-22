@@ -2,6 +2,8 @@ import { Plus, Trash2 } from 'lucide-react';
 import type { RelatedParty } from '../types';
 import PartyPicker from '../../parties/components/PartyPicker';
 import { getPartyDisplayName } from '../../parties/types';
+import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface RelatedPartiesFormProps {
     items: Partial<RelatedParty>[];
@@ -27,10 +29,10 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
         <div className="card form-section">
             <div className="section-header">
                 <h3>Related Parties</h3>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={add}>
+                <Button variant="secondary" size="sm" onClick={add}>
                     <Plus size={16} />
                     <span>Add Party</span>
-                </button>
+                </Button>
             </div>
 
             {items.length === 0 ? (
@@ -40,7 +42,7 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                     {items.map((item, index) => (
                         <div key={index} className="repeatable-item">
                             <div className="form-grid">
-                                <div className="form-group form-group--full">
+                                <div className="form-field form-field--full">
                                     <label>Party</label>
                                     <PartyPicker
                                         value={item.relatedPartyId ? {
@@ -64,8 +66,7 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                                     />
                                 </div>
 
-                                <div className="form-group">
-                                    <label htmlFor={`rp-role-${index}`}>Role</label>
+                                <FormField label="Role" htmlFor={`rp-role-${index}`}>
                                     <input
                                         id={`rp-role-${index}`}
                                         type="text"
@@ -74,17 +75,16 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                                         placeholder="e.g. Parent, Partner"
                                         required
                                     />
-                                </div>
+                                </FormField>
 
-                                <div className="form-group form-group--action">
-                                    <button
-                                        type="button"
-                                        className="btn-icon btn-icon--danger"
+                                <div className="form-grid__action">
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => remove(index)}
                                         aria-label={`Remove related party ${index + 1}`}
                                     >
                                         <Trash2 size={16} />
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         </div>

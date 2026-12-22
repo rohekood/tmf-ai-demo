@@ -1,6 +1,8 @@
 import { Plus, Trash2, DollarSign } from 'lucide-react';
 import type { ProductOfferingPrice } from '../types';
 import { IconButton } from '../../../design-system/components/common/IconButton';
+import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface PriceEditorProps {
     prices: ProductOfferingPrice[];
@@ -32,10 +34,10 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
         <div className="card form-section">
             <div className="section-header">
                 <h2>Pricing</h2>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAdd}>
+                <Button variant="secondary" size="sm" onClick={handleAdd}>
                     <Plus size={16} />
                     <span>Add Price</span>
-                </button>
+                </Button>
             </div>
 
             {prices.length === 0 ? (
@@ -45,8 +47,7 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                     {prices.map((p, index) => (
                         <div key={index} className="repeatable-item">
                             <div className="form-grid" style={{ gridTemplateColumns: '150px 1fr 120px auto', gap: '1rem' }}>
-                                <div className="form-group">
-                                    <label htmlFor={`price-type-${index}`}>Type</label>
+                                <FormField label="Type" htmlFor={`price-type-${index}`}>
                                     <select
                                         id={`price-type-${index}`}
                                         value={p.priceType}
@@ -56,12 +57,13 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                                         <option value="recurring">Recurring</option>
                                         <option value="usage">Usage</option>
                                     </select>
-                                </div>
-                                <div className="form-group">
-                                    <label>Amount</label>
+                                </FormField>
+                                <div className="form-field">
+                                    <label htmlFor={`price-amount-${index}`}>Amount</label>
                                     <div className="input-with-icon">
                                         <DollarSign size={16} className="input-icon" />
                                         <input
+                                            id={`price-amount-${index}`}
                                             type="number"
                                             value={p.price.value}
                                             onChange={(e) => handleChange(index, { ...p, price: { ...p.price, value: parseFloat(e.target.value) || 0 } })}
@@ -69,16 +71,16 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                                         />
                                     </div>
                                 </div>
-                                <div className="form-group">
-                                    <label>Currency</label>
+                                <FormField label="Currency" htmlFor={`price-currency-${index}`}>
                                     <input
+                                        id={`price-currency-${index}`}
                                         type="text"
                                         value={p.price.unit}
                                         onChange={(e) => handleChange(index, { ...p, price: { ...p.price, unit: e.target.value } })}
                                         placeholder="EUR"
                                     />
-                                </div>
-                                <div className="form-group form-group--action">
+                                </FormField>
+                                <div className="form-grid__action">
                                     <IconButton
                                         variant="danger"
                                         size="sm"
@@ -89,15 +91,15 @@ export default function PriceEditor({ prices, onChange }: PriceEditorProps) {
                                 </div>
                             </div>
                             {p.priceType === 'recurring' && (
-                                <div className="form-group mt-2">
-                                    <label>Unit of Measure (e.g., month, year)</label>
+                                <FormField label="Unit of Measure (e.g., month, year)" htmlFor={`price-uom-${index}`} className="mt-2">
                                     <input
+                                        id={`price-uom-${index}`}
                                         type="text"
                                         value={p.unitOfMeasure || ''}
                                         onChange={(e) => handleChange(index, { ...p, unitOfMeasure: e.target.value })}
                                         placeholder="month"
                                     />
-                                </div>
+                                </FormField>
                             )}
                         </div>
                     ))}

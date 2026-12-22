@@ -1,5 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { PaymentMethod } from '../types';
+import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface PaymentMethodsFormProps {
     items: Omit<PaymentMethod, 'id'>[];
@@ -25,10 +27,10 @@ export default function PaymentMethodsForm({ items, onChange }: PaymentMethodsFo
         <div className="card form-section">
             <div className="section-header">
                 <h3>Payment Methods</h3>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={add}>
+                <Button variant="secondary" size="sm" onClick={add}>
                     <Plus size={16} />
                     <span>Add Method</span>
-                </button>
+                </Button>
             </div>
 
             {items.length === 0 ? (
@@ -38,8 +40,7 @@ export default function PaymentMethodsForm({ items, onChange }: PaymentMethodsFo
                     {items.map((item, index) => (
                         <div key={index} className="repeatable-item">
                             <div className="form-grid">
-                                <div className="form-group">
-                                    <label htmlFor={`pm-type-${index}`}>Type</label>
+                                <FormField label="Type" htmlFor={`pm-type-${index}`}>
                                     <input
                                         id={`pm-type-${index}`}
                                         type="text"
@@ -48,9 +49,8 @@ export default function PaymentMethodsForm({ items, onChange }: PaymentMethodsFo
                                         placeholder="e.g. CreditCard"
                                         required
                                     />
-                                </div>
-                                <div className="form-group">
-                                    <label htmlFor={`pm-token-${index}`}>Token</label>
+                                </FormField>
+                                <FormField label="Token" htmlFor={`pm-token-${index}`}>
                                     <input
                                         id={`pm-token-${index}`}
                                         type="text"
@@ -59,8 +59,8 @@ export default function PaymentMethodsForm({ items, onChange }: PaymentMethodsFo
                                         placeholder="Token"
                                         required
                                     />
-                                </div>
-                                <div className="form-group form-check-inline">
+                                </FormField>
+                                <div className="form-field">
                                     <input
                                         id={`pm-default-${index}`}
                                         type="checkbox"
@@ -69,15 +69,14 @@ export default function PaymentMethodsForm({ items, onChange }: PaymentMethodsFo
                                     />
                                     <label htmlFor={`pm-default-${index}`}>Default</label>
                                 </div>
-                                <div className="form-group form-group--action">
-                                    <button
-                                        type="button"
-                                        className="btn-icon btn-icon--danger"
+                                <div className="form-grid__action">
+                                    <Button
+                                        variant="icon-danger"
                                         onClick={() => remove(index)}
                                         aria-label={`Remove payment method ${index + 1}`}
                                     >
                                         <Trash2 size={16} />
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         </div>

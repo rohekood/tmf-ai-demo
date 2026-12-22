@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AuthContext, type AuthClient } from './context';
 import { safeReturnTo } from './returnTo';
 import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAuth';
+import { Button } from '../components/button/Button';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
 // The issuer's /token endpoint is unauthenticated by design: it is only ever called from here.
@@ -98,9 +99,9 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
             {error && <p role="alert" style={{ color: '#b00020' }}>{error}</p>}
             <div style={{ display: 'grid', gap: 8 }}>
               {DEV_ROLES.map((r) => (
-                <button key={r} type="button" className="btn btn-primary" onClick={() => void pick(r)}>
+                <Button variant="primary" key={r} onClick={() => void pick(r)}>
                   Log in as {r}
-                </button>
+                </Button>
               ))}
             </div>
           </div>

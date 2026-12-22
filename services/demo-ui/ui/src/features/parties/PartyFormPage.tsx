@@ -8,8 +8,10 @@ import { useParty, useCreateParty, useUpdateParty } from './api';
 import type { PartyType, PartyUnion, CreatePartyPayload, UpdatePartyPayload, ContactMedium, Identification, TaxExemption, ExternalReference, Attachment, NewAttachment, RelatedParty } from './types';
 import PartyPicker from './components/PartyPicker';
 import { getPartyDisplayName } from './types';
+import { FormField } from '../../components/form/FormField';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import { LoadingState } from '../../components/state/LoadingState';
+import { Button } from '../../components/button/Button';
 
 interface FormState {
     type: PartyType;
@@ -270,15 +272,16 @@ export default function PartyFormPage() {
                 subtitle={isEdit ? `Editing party ${id}` : 'Register a new Individual or Organization'}
                 backTo={{ to: '/parties', label: 'Back to Parties' }}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
+                        className="form-submit"
                         type="submit"
                         form="party-form"
-                        className="btn btn-primary form-submit"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isEdit ? 'Save Changes' : 'Create Party'}</span>
-                    </button>
+                    </Button>
                 }
             />
 
@@ -324,8 +327,7 @@ export default function PartyFormPage() {
 
                     {form.type === 'Individual' ? (
                         <div className="form-grid">
-                            <div className="form-group">
-                                <label htmlFor="givenName">Given Name *</label>
+                            <FormField label="Given Name" htmlFor="givenName" required>
                                 <input
                                     id="givenName"
                                     type="text"
@@ -334,9 +336,8 @@ export default function PartyFormPage() {
                                     required
                                     placeholder="John"
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="familyName">Family Name *</label>
+                            </FormField>
+                            <FormField label="Family Name" htmlFor="familyName" required>
                                 <input
                                     id="familyName"
                                     type="text"
@@ -345,9 +346,8 @@ export default function PartyFormPage() {
                                     required
                                     placeholder="Doe"
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="middleName">Middle Name</label>
+                            </FormField>
+                            <FormField label="Middle Name" htmlFor="middleName">
                                 <input
                                     id="middleName"
                                     type="text"
@@ -355,17 +355,15 @@ export default function PartyFormPage() {
                                     onChange={(e) => setForm((prev) => ({ ...prev, middleName: e.target.value }))}
                                     placeholder="Optional"
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="birthDate">Birth Date</label>
+                            </FormField>
+                            <FormField label="Birth Date" htmlFor="birthDate">
                                 <DateInput
                                     id="birthDate"
                                     value={form.birthDate}
                                     onChange={(e) => setForm((prev) => ({ ...prev, birthDate: e.target.value }))}
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="gender">Gender</label>
+                            </FormField>
+                            <FormField label="Gender" htmlFor="gender">
                                 <select
                                     id="gender"
                                     value={form.gender}
@@ -376,12 +374,11 @@ export default function PartyFormPage() {
                                     <option value="female">Female</option>
                                     <option value="other">Other</option>
                                 </select>
-                            </div>
+                            </FormField>
                         </div>
                     ) : (
                         <div className="form-grid">
-                            <div className="form-group form-group--full">
-                                <label htmlFor="tradingName">Trading Name *</label>
+                            <FormField label="Trading Name" htmlFor="tradingName" required full>
                                 <input
                                     id="tradingName"
                                     type="text"
@@ -390,9 +387,8 @@ export default function PartyFormPage() {
                                     required
                                     placeholder="Acme Corporation"
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="organizationType">Organization Type</label>
+                            </FormField>
+                            <FormField label="Organization Type" htmlFor="organizationType">
                                 <input
                                     id="organizationType"
                                     type="text"
@@ -400,8 +396,8 @@ export default function PartyFormPage() {
                                     onChange={(e) => setForm((prev) => ({ ...prev, organizationType: e.target.value }))}
                                     placeholder="e.g., LLC, Inc, GmbH"
                                 />
-                            </div>
-                            <div className="form-group">
+                            </FormField>
+                            <div className="form-field">
                                 <label className="checkbox-label">
                                     <input
                                         type="checkbox"
@@ -419,10 +415,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Contact Mediums</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addContactMedium}>
+                        <Button variant="secondary" size="sm" onClick={addContactMedium}>
                             <Plus size={16} />
                             <span>Add Contact</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.contactMediums.length === 0 ? (
@@ -432,8 +428,7 @@ export default function PartyFormPage() {
                             {form.contactMediums.map((contact, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
-                                        <div className="form-group">
-                                            <label htmlFor={`contact-medium-type-${index}`}>Type</label>
+                                        <FormField label="Type" htmlFor={`contact-medium-type-${index}`}>
                                             <select
                                                 id={`contact-medium-type-${index}`}
                                                 value={contact.mediumType || 'email'}
@@ -447,9 +442,8 @@ export default function PartyFormPage() {
                                                 <option value="phone">Phone</option>
                                                 <option value="postal">Postal</option>
                                             </select>
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`contact-medium-value-${index}`}>Value</label>
+                                        </FormField>
+                                        <FormField label="Value" htmlFor={`contact-medium-value-${index}`}>
                                             <input
                                                 id={`contact-medium-value-${index}`}
                                                 type="text"
@@ -461,16 +455,15 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder={contact.mediumType === 'email' ? 'email@example.com' : '+1234567890'}
                                             />
-                                        </div>
-                                        <div className="form-group form-group--action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                        </FormField>
+                                        <div className="form-grid__action">
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeContactMedium(index)}
                                                 aria-label={`Remove contact medium ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -483,10 +476,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Identifications</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addIdentification}>
+                        <Button variant="secondary" size="sm" onClick={addIdentification}>
                             <Plus size={16} />
                             <span>Add ID</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.identifications.length === 0 ? (
@@ -496,8 +489,7 @@ export default function PartyFormPage() {
                             {form.identifications.map((ident, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
-                                        <div className="form-group">
-                                            <label htmlFor={`identification-type-${index}`}>ID Type</label>
+                                        <FormField label="ID Type" htmlFor={`identification-type-${index}`}>
                                             <input
                                                 id={`identification-type-${index}`}
                                                 type="text"
@@ -509,9 +501,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="e.g., Passport, SSN"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`identification-number-${index}`}>ID Number</label>
+                                        </FormField>
+                                        <FormField label="ID Number" htmlFor={`identification-number-${index}`}>
                                             <input
                                                 id={`identification-number-${index}`}
                                                 type="text"
@@ -523,16 +514,15 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="ID number"
                                             />
-                                        </div>
-                                        <div className="form-group form-group--action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                        </FormField>
+                                        <div className="form-grid__action">
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeIdentification(index)}
                                                 aria-label={`Remove identification ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -545,10 +535,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Tax Exemptions</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addTaxExemption}>
+                        <Button variant="secondary" size="sm" onClick={addTaxExemption}>
                             <Plus size={16} />
                             <span>Add Exemption</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.taxExemptions.length === 0 ? (
@@ -558,8 +548,7 @@ export default function PartyFormPage() {
                             {form.taxExemptions.map((ex, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
-                                        <div className="form-group">
-                                            <label htmlFor={`tax-exemption-certificate-${index}`}>Certificate Number</label>
+                                        <FormField label="Certificate Number" htmlFor={`tax-exemption-certificate-${index}`}>
                                             <input
                                                 id={`tax-exemption-certificate-${index}`}
                                                 type="text"
@@ -571,9 +560,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="Certificate #"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`tax-exemption-jurisdiction-${index}`}>Jurisdiction</label>
+                                        </FormField>
+                                        <FormField label="Jurisdiction" htmlFor={`tax-exemption-jurisdiction-${index}`}>
                                             <input
                                                 id={`tax-exemption-jurisdiction-${index}`}
                                                 type="text"
@@ -585,9 +573,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="Issuing Jurisdiction"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`tax-exemption-start-${index}`}>Start Date</label>
+                                        </FormField>
+                                        <FormField label="Start Date" htmlFor={`tax-exemption-start-${index}`}>
                                             <DateInput
                                                 id={`tax-exemption-start-${index}`}
                                                 value={ex.validFor?.startDateTime ? new Date(ex.validFor.startDateTime).toISOString().split('T')[0] : ''}
@@ -601,16 +588,15 @@ export default function PartyFormPage() {
                                                     setForm((prev) => ({ ...prev, taxExemptions: newExemptions }));
                                                 }}
                                             />
-                                        </div>
-                                        <div className="form-group form-group--action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                        </FormField>
+                                        <div className="form-grid__action">
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeTaxExemption(index)}
                                                 aria-label={`Remove tax exemption ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -623,10 +609,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>External References</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addExternalReference}>
+                        <Button variant="secondary" size="sm" onClick={addExternalReference}>
                             <Plus size={16} />
                             <span>Add Reference</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.externalReferences.length === 0 ? (
@@ -636,8 +622,7 @@ export default function PartyFormPage() {
                             {form.externalReferences.map((ref, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
-                                        <div className="form-group">
-                                            <label htmlFor={`external-reference-system-${index}`}>System ID</label>
+                                        <FormField label="System ID" htmlFor={`external-reference-system-${index}`}>
                                             <input
                                                 id={`external-reference-system-${index}`}
                                                 type="text"
@@ -649,9 +634,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="e.g. LegacyCRM"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`external-reference-id-${index}`}>Reference ID</label>
+                                        </FormField>
+                                        <FormField label="Reference ID" htmlFor={`external-reference-id-${index}`}>
                                             <input
                                                 id={`external-reference-id-${index}`}
                                                 type="text"
@@ -663,16 +647,15 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="e.g. CUST-123"
                                             />
-                                        </div>
-                                        <div className="form-group form-group--action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                        </FormField>
+                                        <div className="form-grid__action">
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeExternalReference(index)}
                                                 aria-label={`Remove external reference ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -685,10 +668,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Attachments</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addAttachment}>
+                        <Button variant="secondary" size="sm" onClick={addAttachment}>
                             <Plus size={16} />
                             <span>Add Attachment</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.attachments.length === 0 ? (
@@ -701,8 +684,7 @@ export default function PartyFormPage() {
                                 return (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
-                                        <div className="form-group">
-                                            <label htmlFor={`attachment-name-${index}`}>Name</label>
+                                        <FormField label="Name" htmlFor={`attachment-name-${index}`}>
                                             <input
                                                 id={`attachment-name-${index}`}
                                                 type="text"
@@ -714,9 +696,14 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="Document Name"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`attachment-url-${index}`}>{stored ? 'URL' : 'URL *'}</label>
+                                        </FormField>
+                                        <FormField
+                                            label="URL"
+                                            htmlFor={`attachment-url-${index}`}
+                                            required={!stored}
+                                            hint={stored ? ATTACHMENT_URL_STORED_HINT : undefined}
+                                            error={urlMissing ? ATTACHMENT_URL_REQUIRED : undefined}
+                                        >
                                             <input
                                                 id={`attachment-url-${index}`}
                                                 type="text"
@@ -726,8 +713,6 @@ export default function PartyFormPage() {
                                                 readOnly={stored}
                                                 className={stored ? 'input--fixed' : undefined}
                                                 aria-required={!stored}
-                                                aria-invalid={urlMissing}
-                                                aria-describedby={stored ? `attachment-url-hint-${index}` : urlMissing ? `attachment-url-error-${index}` : undefined}
                                                 onChange={(e) => {
                                                     const newAtts = [...form.attachments];
                                                     newAtts[index] = { ...att, url: e.target.value };
@@ -736,19 +721,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="https://..."
                                             />
-                                            {stored && (
-                                                <span id={`attachment-url-hint-${index}`} className="field-hint">
-                                                    {ATTACHMENT_URL_STORED_HINT}
-                                                </span>
-                                            )}
-                                            {urlMissing && (
-                                                <span id={`attachment-url-error-${index}`} className="field-error" role="alert">
-                                                    {ATTACHMENT_URL_REQUIRED}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`attachment-type-${index}`}>Attachment Type</label>
+                                        </FormField>
+                                        <FormField label="Attachment Type" htmlFor={`attachment-type-${index}`}>
                                             <input
                                                 id={`attachment-type-${index}`}
                                                 type="text"
@@ -760,9 +734,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="Document"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`attachment-mime-${index}`}>Mime Type</label>
+                                        </FormField>
+                                        <FormField label="Mime Type" htmlFor={`attachment-mime-${index}`}>
                                             <input
                                                 id={`attachment-mime-${index}`}
                                                 type="text"
@@ -774,16 +747,15 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="application/pdf"
                                             />
-                                        </div>
-                                        <div className="form-group form-group--action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                        </FormField>
+                                        <div className="form-grid__action">
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeAttachment(index)}
                                                 aria-label={`Remove attachment ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -797,10 +769,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Related Parties</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addRelatedParty}>
+                        <Button variant="secondary" size="sm" onClick={addRelatedParty}>
                             <Plus size={16} />
                             <span>Add Relationship</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.relatedParties.length === 0 ? (
@@ -810,7 +782,7 @@ export default function PartyFormPage() {
                             {form.relatedParties.map((rel, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid">
-                                        <div className="form-group form-group--full">
+                                        <div className="form-field form-field--full">
                                             <label id={`related-party-label-${index}`}>Party</label>
                                             <div role="group" aria-labelledby={`related-party-label-${index}`}>
                                                 <PartyPicker
@@ -839,8 +811,7 @@ export default function PartyFormPage() {
                                                 />
                                             </div>
                                         </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`related-party-role-${index}`}>Role</label>
+                                        <FormField label="Role" htmlFor={`related-party-role-${index}`}>
                                             <input
                                                 id={`related-party-role-${index}`}
                                                 type="text"
@@ -852,9 +823,8 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="e.g. Employee, Next of Kin"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`related-party-permissions-${index}`}>Permissions (comma separated)</label>
+                                        </FormField>
+                                        <FormField label="Permissions (comma separated)" htmlFor={`related-party-permissions-${index}`}>
                                             <input
                                                 id={`related-party-permissions-${index}`}
                                                 type="text"
@@ -867,16 +837,15 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="read, write"
                                             />
-                                        </div>
-                                        <div className="form-group form-group--action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                        </FormField>
+                                        <div className="form-grid__action">
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeRelatedParty(index)}
                                                 aria-label={`Remove related party ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>

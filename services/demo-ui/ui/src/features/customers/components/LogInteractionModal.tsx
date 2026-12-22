@@ -3,6 +3,8 @@ import { useLogInteraction } from '../api';
 import { Loader2 } from 'lucide-react';
 import { Modal } from '../../../components/dialogs/Modal';
 import { saveErrorMessage } from '../../../lib/saveError';
+import { FormField } from '../../../components/form/FormField';
+import { Button } from '../../../components/button/Button';
 
 interface LogInteractionModalProps {
     customerId: string;
@@ -42,8 +44,7 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
         <Modal open onClose={onClose} title="Log Interaction">
             <form onSubmit={handleSubmit}>
                 <div className="form-grid">
-                    <div className="form-group">
-                        <label htmlFor="int-type">Type</label>
+                    <FormField label="Type" htmlFor="int-type">
                         <input
                             id="int-type"
                             type="text"
@@ -52,9 +53,8 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
                             placeholder="e.g. Call, Email, Ticket"
                             required
                         />
-                    </div>
-                    <div className="form-group">
-                        <label htmlFor="int-channel">Channel</label>
+                    </FormField>
+                    <FormField label="Channel" htmlFor="int-channel">
                         <input
                             id="int-channel"
                             type="text"
@@ -63,9 +63,8 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
                             placeholder="e.g. Phone, Web, App"
                             required
                         />
-                    </div>
-                    <div className="form-group">
-                        <label htmlFor="int-agent">Agent ID</label>
+                    </FormField>
+                    <FormField label="Agent ID" htmlFor="int-agent">
                         <input
                             id="int-agent"
                             type="text"
@@ -73,9 +72,8 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
                             onChange={(e) => setAgentId(e.target.value)}
                             required
                         />
-                    </div>
-                    <div className="form-group form-group--full">
-                        <label htmlFor="int-desc">Description</label>
+                    </FormField>
+                    <FormField label="Description" htmlFor="int-desc" full>
                         <textarea
                             id="int-desc"
                             value={description}
@@ -83,17 +81,17 @@ export default function LogInteractionModal({ customerId, onClose }: LogInteract
                             rows={4}
                             required
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 {error && <p className="modal-error" role="alert">{error}</p>}
 
                 <div className="modal-actions">
-                    <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-                    <button type="submit" className="btn btn-primary" disabled={logInteractionMutation.isPending}>
+                    <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                    <Button variant="primary" type="submit" disabled={logInteractionMutation.isPending}>
                         {logInteractionMutation.isPending && <Loader2 className="spin" size={16} />}
                         Log Interaction
-                    </button>
+                    </Button>
                 </div>
             </form>
         </Modal>
