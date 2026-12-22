@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of head 50e8e21d. Both earlier findings resolved. Mutations re-run: handler guard only removed fails TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard plus the redelivery/stale-reply/log-level tests and the Postgres payment declined, after failed, while compensating and while completed cases; inLockedTx TIMED_OUT filter only removed fails the Postgres timed-out (late-reply branch) case via the log count; both removed fails everything. Every layer pinned. Slog default capture is restored via t.Cleanup, no t.Parallel in the repository or usecase packages, handler is mutex-guarded, count is exactly 32x5 deterministically (passes under -race). Decisions entry accurate. Gates: gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts, mergeState CLEAN. No visible surface (test-only change). Minor, not tracked: slog.SetDefault(prev) does not undo the log-package redirect (same as existing captureLogs helper); harmless here."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:47:43Z",
+    "verdict": "merge",
+    "notes": "Head 5f8d6f42 confirmed, 0 behind main. Re-ran: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate go 100% all modules; check-modules-standalone; e2e TestE2ESuite ok; board validator clean. Mutations isolated and restored: removing only the handler guard fails TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard; disabling only inLockedTx TIMED_OUT filter fails only the Postgres 'payment declined while timed out (late-reply branch)' case (log count). Diff skimmed, names/comments accurate. CodeQL and all checks pass, 0 open code-scanning alerts, mergeState CLEAN."
   }
 }
