@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:14:25Z",
@@ -32,7 +32,7 @@
     "branch": "task/gap-033-party-delete-precheck-fail-closed-followups",
     "pr_number": 504,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
-    "pushed_at": "2026-12-22T21:30:34Z"
+    "pushed_at": "2026-12-22T21:43:20Z"
   },
   "review": {
     "reviewed_at": "2026-12-22T21:39:46Z",
