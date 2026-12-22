@@ -86,5 +86,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full run on head f6bca03f: lint, lint:classes, tsc -b, build, build-storybook, test:stories (96), full vitest (1289) pass; coverage-gate ui 100%; smoke 2x pass, screenshots compared with main (identical or improved; debug detail icon buttons were unstyled on main); every untyped old button had type=button, all 12 submit buttons kept; mutations (default type, loading disable, aria-busy, icon-danger class, danger tone) are caught by tests; ButtonLink stays an <a>. Non-blocking findings in ui-component-button-followups. Note: initial focus in ConfirmDialog is the Close button on main and PR alike."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T13:58:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head e210f158 (main only moved by Go-only #471, mergeStateStatus CLEAN, no merge needed): yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (96), full vitest (1289) pass; coverage-gate ui 100%; yarn smoke passed, party-form-new screenshot checked (secondary add buttons and primary submit styled correctly); board validator clean; own mutation Button type default 'button'->'submit' failed the type-default test, restored. Skimmed diff: submit buttons keep type=submit, onClick/disabled/aria parity kept, destructive actions use danger/icon-danger. No doc inaccuracies. pr checks incl. CodeQL pass, no open code-scanning alerts."
   }
 }
