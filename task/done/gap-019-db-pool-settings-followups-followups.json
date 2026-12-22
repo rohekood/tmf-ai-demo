@@ -1,0 +1,54 @@
+{
+  "title": "Follow-ups from gap-019-db-pool-settings-followups review",
+  "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/488).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/*/cmd, services/pocv/internal/app",
+  "depends_on": [
+    "gap-019-db-pool-settings-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Four services (customer, party, catalog, cart) carry an identical bindDB helper and a copy of the notSQLPool error-path test; consider moving the open-and-bound step into pkg/dbpool (e.g. gormpool.Open) so there is one implementation and one test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T18:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added gormpool.Open(dialector, getenv, ...gorm.Option) in a new subpackage pkg/dbpool/gormpool (not in pkg/dbpool itself); the four services call it and their bindDB helpers and duplicated notSQLPool tests are deleted.",
+      "rationale": "My first attempt put OpenGorm in pkg/dbpool, but qualification imports dbpool without gorm and check-modules-standalone then failed for it (go.sum would need gorm). With the subpackage, pkg/dbpool stays gorm-free: qualification and bff are untouched. The only cost is gorm.io/gorm v1.31.2 (the version every service already uses) plus indirect jinzhu/inflection, jinzhu/now, x/text in pkg/go.mod and pkg/go.sum; no service go.mod and not go.work.sum changes, and check-modules-standalone passes."
+    },
+    {
+      "timestamp": "2026-12-22T18:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv keeps its own openDB; it does not use gormpool.Open.",
+      "rationale": "gormpool.Open reads the environment and returns only *gorm.DB; pocv applies a programmatic Config (zero Config means defaults, whereas Sanitize would turn a zero MaxIdleConns into 0 idle), returns the *sql.DB for Close and wraps errors with its own messages. Switching would change behaviour."
+    },
+    {
+      "timestamp": "2026-12-22T18:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No per-service thin startup tests remain; the shared pkg/dbpool/gormpool Open tests (success, open error, ErrInvalidDB) are the single proof.",
+      "rationale": "Each service's dialDB is a one-line call to gormpool.Open with a real postgres dialector, so a service-level test could only re-test the shared function; the dialector is not injectable there without reintroducing a helper."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-019-db-pool-settings-followups-followups",
+    "pr_number": 494,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/494",
+    "pushed_at": "2026-12-22T19:12:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T19:23:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/494",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean on all 9 modules; coverage-gate go 100% everywhere; check-modules-standalone and go mod tidy clean per module (no go.mod/go.sum/go.work.sum drift); e2e TestE2ESuite ok; CodeQL green, 0 open alerts. Behaviour per service identical (catalog TranslateError kept). Mutation-checked: swallowing the error or bypassing gormpool at customer/cart call sites fails service integration tests. Non-blocking findings in gap-019-db-pool-settings-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T19:34:57Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Re-ran gofmt, go vet, golangci-lint (all 9 modules), scripts/coverage-gate.sh go (100% everywhere), check-modules-standalone, go mod tidy (no drift), e2e TestE2ESuite: all pass. Mutation (ignoring ConfigureGorm error in gormpool.Open) fails TestOpen_FailsWhenPoolCannotBeBounded. New deps MIT/BSD-3 (gorm, jinzhu/inflection, jinzhu/now, x/text). Skimmed full diff. Fixed two accuracy issues introduced by this PR: gormpool.Open doc comment (a *gorm.Config option replaces the default) and decision text naming dbpool.OpenGorm; dropped those two items from the followups-followups-followups task."
+  }
+}
