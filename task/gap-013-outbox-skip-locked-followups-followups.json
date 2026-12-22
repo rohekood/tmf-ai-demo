@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-013-outbox-skip-locked-followups review",
+  "description": "Non-blocking findings from the review of PR #481 (task gap-013-outbox-skip-locked-followups, https://github.com/rohekood/tmf-ai-demo/pull/481).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv, docs/analysis",
+  "depends_on": [
+    "gap-013-outbox-skip-locked-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pocv migration 000010: outbox rows already FAILED before the migration (terminal, mostly from shutdown cancels) are retried on the first poll, however old. A stale cmd.inventory.resource.reserve for a saga that already timed out and was compensated could re-reserve inventory. Decide whether to guard (e.g. existing FAILED rows get next_attempt_at far in the future or DEAD, or are skipped when the saga is terminal) or add an operator pre-deploy check to the pocv ARCHITECTURE.md note; record the decision",
+      "done": false
+    },
+    {
+      "step": "pocv relay: a retried (FAILED) row is republished after later rows of the same saga (e.g. evt.order.saga.status.changed to the BFF), so a stale status can arrive after a newer one. Document the reordering in pocv ARCHITECTURE.md s.5.2 or make the BFF/consumers ignore stale status events; add a test if code changes",
+      "done": false
+    },
+    {
+      "step": "TestOutboxWorker_StartReportsDeadPeriodically relies on time.Sleep(100ms) against a 10ms ticker; replace with polling the log buffer with a deadline (or an injectable ticker) so it is not wall-clock dependent under load",
+      "done": false
+    }
+  ]
+}
