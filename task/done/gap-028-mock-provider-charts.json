@@ -1,7 +1,7 @@
 {
   "title": "Add Helm charts for mock-gis, mock-inventory and mock-billing",
   "description": "Major. docs/plans/FINAL_IMPLEMENTATION_PLAN.md 2.3 (mock-inventory, mock-gis) and docs/interfaces/*.json require providers for qualification and the saga; releases/charts/ has no chart for mock-gis, mock-inventory or mock-billing (CS s.7.4), so in a cluster Check Availability's GIS/inventory RPCs and the saga's inventory/payment steps have no responder. Absence verified in this repo; cluster state unverified. The tmf-gitops side is gap-028-mock-provider-gitops. releases/charts/tmf-platform is a shared area. Source: docs/analysis/GAP_ANALYSIS.md GAP-028 (charts part). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "releases/charts",
   "skill": "service-architecture-review",
@@ -64,11 +64,17 @@
       "rationale": "Owner moved gitops work to the tmf-gitops board (gap-028-mock-provider-gitops); tmf-gitops is out of scope for this task."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-028-mock-provider-charts",
     "pr_number": 447,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/447",
     "pushed_at": "2026-12-22T05:41:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T05:42:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/447",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint passes for all 12 charts; umbrella renders no mock resources by default and three Deployments with mocks enabled; helm dependency build clean with no Chart.lock drift. Distroless nonroot is uid 65532 and the mocks write nothing to disk, so the read-only root FS is safe. Chart conventions match qualification (labels, tag default, imagePullSecrets, tmf-secrets/RABBITMQ_URL). No Go changes, so coverage/Go checks unaffected. Visible surface: none (no HTTP, not rendered UI); kubeconform not installed, skipped. Follow-ups filed."
   }
 }
