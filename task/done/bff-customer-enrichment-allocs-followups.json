@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from bff-customer-enrichment-allocs review",
+  "description": "Non-blocking findings from the review of PR #413 (https://github.com/rohekood/tmf-ai-demo/pull/413), parent task bff-customer-enrichment-allocs.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff/internal/transport/http/customer_handlers.go",
+  "depends_on": [
+    "bff-customer-enrichment-allocs"
+  ],
+  "checklist": [
+    {
+      "step": "Enrichment matches keys case-insensitively (encoding/json struct decoding): a customer with key \"PartyId\"/\"pArtYId\" is now enriched (old map code ignored it), and party keys \"Error\", \"@TYPE\", \"GivenName\" etc. are honoured (old code ignored them, e.g. party {\"Error\":\"x\"} used to enrich, now returns customer unchanged). Either make probe/party matching exact (e.g. decode into map[string]json.RawMessage for party, or check the exact key) or record the deliberate change in the characterisation test and BFF_ALLOC_BASELINE.md",
+      "done": true
+    },
+    {
+      "step": "Add missing characterisation tests for the splice: empty object {}, leading whitespace, trailing \\r\\n\\t, partyName with quotes/backslashes/</script>/U+2028/control chars/emoji (assert json.Valid and decoded value), partyType only nested or inside a string value (must splice, not fall back), spaced key `\"partyType\" :`, non-object bodies (array, null, string), and a multi-MB body",
+      "done": true
+    },
+    {
+      "step": "Escaped duplicate key: the fallback detector uses bytes.Contains on the literal \"partyType\"/\"partyName\", so a customer key written as \"party\\u0054ype\" is not detected and the output carries duplicate keys (valid JSON, last wins, so semantics hold). Either document it in a comment or test it",
+      "done": true
+    },
+    {
+      "step": "Optional: add a short (seed-corpus) differential fuzz test of enrichCustomerWithParty versus the old map[string]any semantics (scratch version at /tmp/claude-1000/s/401591409059/scratchpad/rv413/zz_fuzz_test.go ran 2.4M execs clean apart from the case-insensitivity item)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Restore exact key matching by scanning the top-level members of the customer and party replies with a small allocation-free scanner (scanTopLevel) instead of struct decoding.",
+      "rationale": "Struct decoding is case-insensitive; the original map[string]any code was exact. Rejected: recording the change as deliberate (alters behaviour for no gain) and decoding into map[string]json.RawMessage (allocates a map for every reply, loses the alloc gains). The scanner is cheaper than the struct decode: GetCustomer 48 -> 36 allocs/op, NoEnrichment 14 -> 11."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Detect an existing partyType/partyName from the decoded top-level keys (escapes decoded) rather than bytes.Contains.",
+      "rationale": "Makes escaped spellings like \"party\\u0054ype\" take the overwrite path (no duplicate keys) and stops nested or string-valued occurrences triggering the slow path. Rejected: documenting the gap only, since the scanner makes detection exact for free."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the differential fuzz test with an inline seed corpus (no testdata files) against a copy of the legacy map[string]any code.",
+      "rationale": "Seeds run in normal go test; 3M execs of -fuzz ran clean. Kept in a new file customer_enrichment_splice_test.go to leave the existing table test untouched."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-customer-enrichment-allocs-followups",
+    "pr_number": 418,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/418",
+    "pushed_at": "2026-12-22T01:30:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:35:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/418",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fuzzed FuzzEnrichMatchesLegacy 71s/5.5M execs clean; extra 300k structure-aware hand-crafted cases (escaped partyId keys, surrogates, nested brackets in strings, number/object/array/null partyId, whitespace everywhere, duplicate keys, party error variants) all match the legacy map[string]any reference. BFF race tests green, 100% coverage; bench 36/11 allocs confirmed; gofmt/vet/golangci-lint clean; modules standalone OK. Scanner kept: ~80 lines, gated by json.Valid (no OOB possible), guarded by differential fuzz. No smoke (no UI surface; BFF JSON only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:37:50Z",
+    "verdict": "merge",
+    "notes": "Read scanTopLevel and helpers (json.Valid-gated, bounds safe); fuzzed FuzzEnrichMatchesLegacy 30s/2.4M execs clean; trial-merged with origin/main 6757210: BFF go test -race -cover ./... all 100%, gofmt clean, check-modules-standalone OK; diff has no go.work.sum, testdata or humanMergePaths; board validator run."
+  }
+}
