@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/services/shopping-cart/internal/adapter/worker"
 
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -552,4 +554,73 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// backendCount is the number of server backends on the database of db's connection, not
+// counting db's own.
+func backendCount(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var n int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()").Scan(&n))
+	return n
+}
+
+// TestRun_ClosesTheDatabasePool: once run returns, none of its database connections remain.
+// The probe connection is the only one left, so a leaked pool shows in pg_stat_activity.
+func TestRun_ClosesTheDatabasePool(t *testing.T) {
+	dbURL := newDatabase(t, "pool_close")
+	probeDB, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	probe, err := probeDB.DB()
+	require.NoError(t, err)
+	defer func() { _ = probe.Close() }()
+	probe.SetMaxOpenConns(1)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, func(k string) string {
+			if k == "DB_URL" {
+				return dbURL
+			}
+			return testEnv(k)
+		})
+	}()
+
+	// run holds pool connections while it runs (the outbox worker polls the database).
+	require.Eventually(t, func() bool { return backendCount(t, probe) > 0 }, 30*time.Second, 100*time.Millisecond)
+	cancel()
+	require.NoError(t, <-done)
+	// The server reaps a closed connection's backend shortly after the client hangs up.
+	require.Eventually(t, func() bool { return backendCount(t, probe) == 0 }, 10*time.Second, 50*time.Millisecond,
+		"database connections left after run returned: the pool was not closed")
+}
+
+// TestRun_WaitsForTheOutboxWorker: run does not return before the outbox worker has stopped,
+// so a tick cannot hit the closed pool or publisher.
+func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
+	started := make(chan struct{})
+	var stopped atomic.Bool
+	old := runOutbox
+	runOutbox = func(ctx context.Context, _ *worker.OutboxWorker) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(300 * time.Millisecond) // a tick still in flight when the context ends
+		stopped.Store(true)
+	}
+	defer func() { runOutbox = old }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox worker was not started")
+	}
+	cancel()
+	require.NoError(t, <-done)
+	require.True(t, stopped.Load(), "run returned before the outbox worker stopped")
 }

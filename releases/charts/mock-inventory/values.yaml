@@ -9,7 +9,8 @@ image:
 imagePullSecrets: []
 
 # mock-inventory is a pure AMQP consumer (no HTTP endpoint). It exits 1 when the broker
-# connection is lost and relies on the kubelet restarting the container
+# connection is lost (after a 2s pause) and relies on the kubelet restarting the container,
+# whose CrashLoopBackOff supplies the restart backoff; it does not reconnect in-process
 # (Deployment restartPolicy is always Always; no probe is needed, a dead process is restarted).
 env:
   secretName: tmf-secrets

@@ -217,3 +217,16 @@
     background: rgba(239, 68, 68, 0.1);
     color: #ef4444;
 }
+
+/* A stored attachment's URL cannot change: show it as fixed, not as an editable field. */
+.form-group input[readonly] {
+    background: transparent;
+    border-style: dashed;
+    color: var(--text-muted);
+    cursor: default;
+}
+
+.field-hint {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}

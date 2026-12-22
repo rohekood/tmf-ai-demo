@@ -31,6 +31,7 @@ const (
 var (
 	newRPCClient = rabbitmq.NewRPCClient
 	newConsumer  = rabbitmq.NewConsumerWithConnection
+	runOutbox    = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
@@ -73,6 +74,10 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
 
 	// Database schema: SQL migrations (golang-migrate), never gorm AutoMigrate.
 	if err := pgmigrations.Migrate(cfg.DatabaseURL); err != nil {
@@ -102,7 +107,14 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Outbox Worker
 	outboxWorker := worker.NewOutboxWorker(db, rmqPub, cfg.Exchange)
-	go outboxWorker.Start(ctx)
+	// Run waits for the worker before returning, so no tick is left running against the
+	// pool or the publisher closed by the defers above (deferred last, run first).
+	outboxDone := make(chan struct{})
+	go func() {
+		defer close(outboxDone)
+		runOutbox(ctx, outboxWorker)
+	}()
+	defer func() { <-outboxDone }()
 
 	// Saga timeout monitor: stops with ctx, and Run waits for it before returning
 	// so no tick is left running against a closed publisher or database.

@@ -42,6 +42,7 @@ function isStoredAttachment(att: FormAttachment): att is Attachment {
     return 'id' in att;
 }
 
+const ATTACHMENT_URL_STORED_HINT = 'The link of a saved attachment cannot be changed. Remove the attachment and add a new one to use a different link.';
 const ATTACHMENT_URL_REQUIRED = 'Enter a URL for this attachment.';
 
 const initialState: FormState = {
@@ -725,7 +726,7 @@ export default function PartyFormPage() {
                                                 readOnly={stored}
                                                 aria-required={!stored}
                                                 aria-invalid={urlMissing}
-                                                aria-describedby={urlMissing ? `attachment-url-error-${index}` : undefined}
+                                                aria-describedby={stored ? `attachment-url-hint-${index}` : urlMissing ? `attachment-url-error-${index}` : undefined}
                                                 onChange={(e) => {
                                                     const newAtts = [...form.attachments];
                                                     newAtts[index] = { ...att, url: e.target.value };
@@ -734,6 +735,11 @@ export default function PartyFormPage() {
                                                 }}
                                                 placeholder="https://..."
                                             />
+                                            {stored && (
+                                                <span id={`attachment-url-hint-${index}`} className="field-hint">
+                                                    {ATTACHMENT_URL_STORED_HINT}
+                                                </span>
+                                            )}
                                             {urlMissing && (
                                                 <span id={`attachment-url-error-${index}`} className="field-error" role="alert">
                                                     {ATTACHMENT_URL_REQUIRED}

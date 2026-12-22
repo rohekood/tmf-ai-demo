@@ -42,6 +42,7 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newRPCClient    = rabbitmq.NewRPCClient
+	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 )
 
@@ -74,6 +75,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
 
 	// 3. Database Migrations
 	m, err := migrate.New(
@@ -83,6 +88,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize migrations: %w", err)
 	}
+	defer func() { _, _ = m.Close() }()
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
@@ -189,7 +195,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = sup.Close() }()
 
 	// 10. Start
-	go outboxWorker.Start(ctx)
+	// Run waits for the worker before returning, so no tick is left running against the
+	// pool or the publisher closed by the defers above (deferred last, run first).
+	outboxDone := make(chan struct{})
+	go func() {
+		defer close(outboxDone)
+		runOutbox(ctx, outboxWorker)
+	}()
+	defer func() { <-outboxDone }()
 
 	slog.Info("Shopping Cart Service Started")
 	<-ctx.Done()
