@@ -1,34 +1,43 @@
 /**
- * Centralised display formatting helpers (dates, date-times, money).
+ * Centralised display formatting helpers (dates, date-times, times, money).
  *
- * The whole UI formats dates AND amounts in one fixed locale, `et-EE` (`APP_LOCALE`): the demo
- * operator is Estonian and bills in EUR, so dates read `dd.MM.yyyy`, date-times
- * `dd.MM.yyyy HH:mm:ss` (24-hour) and amounts `1 234,50 €`. The locale is fixed rather than taken
- * from the browser so every viewer, test run and screenshot sees the same text, and dates and
- * prices never come from two different locales. Always format through these helpers.
+ * The whole UI formats dates, times AND amounts in one fixed locale, `en-IE` (`APP_LOCALE`): the
+ * copy is English and the demo bills in EUR, and en-IE is the English locale that keeps the euro
+ * natural, so dates read `14 Jun 2026`, date-times `14 Jun 2026 09:25:04` (24-hour clock) and
+ * amounts `€1,234.50`. The month is spelled out so a date is never ambiguous (`04/06/2026`
+ * is 4 June or 6 April?). The locale is fixed rather than taken from the browser so every viewer,
+ * test run and screenshot sees the same text, and dates and prices never come from two different
+ * locales. Always format through these helpers.
  */
 
-export const APP_LOCALE = 'et-EE';
+export const APP_LOCALE = 'en-IE';
 
 type DateInput = string | number | Date | null | undefined;
 
-// Explicit options force zero-padded day/month and a 24-hour clock, so the
-// output is `dd.MM.yyyy` regardless of the runtime's ICU defaults (Node's CLDR
-// for `et` is non-padded; browsers pad — explicit options make both agree).
+// Explicit options pin the field widths and a 24-hour clock (`h23`: midnight is `00`, never `24`), so
+// the output is the same whatever the runtime's ICU defaults are.
 const dateFormatter = new Intl.DateTimeFormat(APP_LOCALE, {
-    day: '2-digit',
-    month: '2-digit',
+    day: 'numeric',
+    month: 'short',
     year: 'numeric',
 });
 
 const dateTimeFormatter = new Intl.DateTimeFormat(APP_LOCALE, {
-    day: '2-digit',
-    month: '2-digit',
+    day: 'numeric',
+    month: 'short',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
+});
+
+const timeFormatter = new Intl.DateTimeFormat(APP_LOCALE, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    fractionalSecondDigits: 3,
+    hourCycle: 'h23',
 });
 
 function toDate(value: DateInput): Date | null {
@@ -38,7 +47,7 @@ function toDate(value: DateInput): Date | null {
 }
 
 /**
- * Format a value as an Estonian date: `dd.MM.yyyy` (e.g. `14.06.2026`).
+ * Format a value as a date: `d MMM yyyy` (e.g. `14 Jun 2026`).
  * Returns `fallback` (default empty string) for missing/invalid input.
  */
 export function formatDate(value: DateInput, fallback = ''): string {
@@ -47,8 +56,8 @@ export function formatDate(value: DateInput, fallback = ''): string {
 }
 
 /**
- * Format a value as an Estonian date-time: `dd.MM.yyyy HH:mm:ss`.
- * The locale's literal comma separator (`14.06.2026, 12:25:04`) is dropped so
+ * Format a value as a date-time: `d MMM yyyy HH:mm:ss`.
+ * The locale's literal comma separator (`14 Jun 2026, 12:25:04`) is dropped so
  * the date and time are separated by a single space.
  * Returns `fallback` (default empty string) for missing/invalid input.
  */
@@ -59,6 +68,15 @@ export function formatDateTime(value: DateInput, fallback = ''): string {
         .formatToParts(date)
         .map((part) => (part.type === 'literal' ? part.value.replace(/,\s*/g, ' ') : part.value))
         .join('');
+}
+
+/**
+ * Format a value as a time of day with milliseconds: `HH:mm:ss.SSS` (24-hour, e.g. `09:25:04.007`).
+ * Returns `fallback` (default empty string) for missing/invalid input.
+ */
+export function formatTime(value: DateInput, fallback = ''): string {
+    const date = toDate(value);
+    return date ? timeFormatter.format(date) : fallback;
 }
 
 const moneyFormatters = new Map<string, Intl.NumberFormat>();
@@ -81,11 +99,11 @@ function currencyFormatter(code: string): Intl.NumberFormat | null {
 }
 
 /**
- * Format an amount in a currency: `formatMoney(1234.5, 'EUR')` is `1 234,50 €`. The currency's own
+ * Format an amount in a currency: `formatMoney(1234.5, 'EUR')` is `€1,234.50`. The currency's own
  * fraction digits apply (two for EUR, none for JPY).
  *
- * Never guesses a currency: a missing code renders the bare number (`1 234,50`), and a code Intl
- * rejects renders the number followed by the code as given (`1 234,50 EURO`). A missing or
+ * Never guesses a currency: a missing code renders the bare number (`1,234.50`), and a code Intl
+ * rejects renders the number followed by the code as given (`1,234.50 EURO`). A missing or
  * non-finite amount returns `fallback` (default empty string).
  */
 export function formatMoney(

@@ -134,7 +134,7 @@ describe('OfferingDetailPage', () => {
 
         renderComponent();
 
-        const price = screen.getByText(/10,00/);
+        const price = screen.getByText(/€10\.00/);
         expect(price.textContent).toContain('€');
         expect(price.textContent).not.toContain('$');
         expect(screen.getByText('One-time')).toBeInTheDocument();

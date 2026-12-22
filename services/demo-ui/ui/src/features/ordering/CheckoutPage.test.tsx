@@ -54,7 +54,7 @@ describe('CheckoutPage', () => {
             </MemoryRouter>
         );
 
-        expect(screen.getAllByText(/^29,90.€$/)).toHaveLength(2);
+        expect(screen.getAllByText(/^€29\.90$/)).toHaveLength(2);
         expect(screen.queryByText(/29\.9 EUR/)).not.toBeInTheDocument();
     });
 
