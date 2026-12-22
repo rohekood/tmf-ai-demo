@@ -3,18 +3,19 @@ import { AuthContext, type AuthClient } from './context';
 import { safeReturnTo } from './returnTo';
 import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAuth';
 import { Button } from '../components/button/Button';
+import { safeSessionItem } from '../lib/safeStorage';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
 // The issuer's /token endpoint is unauthenticated by design: it is only ever called from here.
 
-const SESSION_KEY = 'dev-auth.session';
+const sessionItem = safeSessionItem('dev-auth.session');
 const REFRESH_MARGIN_MS = 30_000;
 
 type Session = { role: DevRole; token: string; expiresAt: number };
 
 const readSession = (): Session | null => {
   try {
-    const s = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? 'null') as Session | null;
+    const s = JSON.parse(sessionItem.get() ?? 'null') as Session | null;
     return s && DEV_ROLES.includes(s.role) ? s : null;
   } catch {
     return null;
@@ -35,7 +36,7 @@ const mintToken = async (role: DevRole): Promise<Session> => {
   if (!res.ok) throw new Error(`Local token issuer answered ${res.status}`);
   const body = (await res.json()) as { access_token: string; expires_in: number };
   const session: Session = { role, token: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
-  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  sessionItem.set(JSON.stringify(session));
   return session;
 };
 
@@ -58,7 +59,7 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback<AuthClient['logout']>((options) => {
-    window.sessionStorage.removeItem(SESSION_KEY);
+    sessionItem.remove();
     window.location.assign(options?.logoutParams?.returnTo ?? window.location.origin);
   }, []);
 

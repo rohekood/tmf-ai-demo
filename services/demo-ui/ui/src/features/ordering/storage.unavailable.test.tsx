@@ -107,4 +107,29 @@ describe('cart id storage when localStorage is unavailable', () => {
             if (desc) Object.defineProperty(globalThis, 'localStorage', desc);
         }
     });
+
+    describe('accepted edge cases of the fallback', () => {
+        it('while memoryOnly, a cross-tab storage event notifies subscribers but getCartId keeps the memory id', async () => {
+            const { s } = await load();
+            vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom);
+            s.setCartId('mem-a');
+            const spy = vi.fn();
+            s.subscribeCartId(spy);
+            // another tab writes a different id; the event reaches us, the (working) read is ignored
+            vi.spyOn(Storage.prototype, 'setItem').mockRestore();
+            localStorage.setItem('cartId', 'other-tab');
+            window.dispatchEvent(new StorageEvent('storage', { key: 'cartId', newValue: 'other-tab' }));
+            expect(spy).toHaveBeenCalledTimes(1);
+            expect(s.getCartId()).toBe('mem-a');
+        });
+
+        it('after a successful write, a later throwing getItem can return a memory id another tab has changed', async () => {
+            const { s } = await load();
+            s.setCartId('mine');
+            localStorage.setItem('cartId', 'changed-by-other-tab');
+            expect(s.getCartId()).toBe('changed-by-other-tab');
+            vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
+            expect(s.getCartId()).toBe('mine');
+        });
+    });
 });

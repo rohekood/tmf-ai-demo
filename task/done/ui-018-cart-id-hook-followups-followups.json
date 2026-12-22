@@ -1,0 +1,76 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook-followups review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/505).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/storage.unavailable.test.tsx, services/demo-ui/ui/src/auth/LocalAuthProvider.tsx, services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Guard the other unguarded Web Storage users the same way cart id is now guarded: auth/LocalAuthProvider.tsx (sessionStorage get at line 17, set at 38, remove at 61), api/client.ts (sessionStorage login-redirect throttle, lines 140 and 145), features/ordering/QualifyPage.tsx (sessionStorage QUALIFY_RESUME_KEY, lines 31, 47, 49, 76); decide per site whether a shared safe-storage helper or per-site try/catch fits, record it in decisions, and add tests that make storage throw",
+      "done": true
+    },
+    {
+      "step": "Document (comment or test) the accepted edge cases of the fallback: while memoryOnly, a `storage` event from another tab notifies subscribers but getCartId still returns the in-memory id; and after a successful write, a later throwing getItem can return a memory id that another tab has since changed",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "One shared helper, services/demo-ui/ui/src/lib/safeStorage.ts (safeSessionItem(key) -> get/set/remove), used by LocalAuthProvider, api/client.ts and QualifyPage.",
+      "rationale": "All three sites need the same fallback (in-memory copy, memoryOnly authority flag as in the cart id storage), so a helper avoids three divergent try/catch blocks. Placed in lib/ (not components/, which is a shared area and UI-only). Rejected: per-site try/catch (duplicated, easy to get the failed-remove-resurrects case wrong); a Storage wrapper object (the sites each touch one key)."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-site fallback is the helper's in-memory copy for the page lifetime: dev auth session stays usable in the tab (never persisted anywhere beyond sessionStorage, lost on reload, so no weaker than before); the 401 login-redirect throttle still works in memory so the redirect cannot loop within a page load; Qualify resume has no cross-reload resume without storage.",
+      "rationale": "A memory copy is strictly less persistent than sessionStorage, so it cannot weaken auth. Rejected: treating a throwing storage as 'no throttle' (could loop redirects) and as 'logged out' (dev login would be unusable)."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests break storage via src/test/brokenSessionStorage.ts (swap the window.sessionStorage property), not vi.spyOn on the Storage object.",
+      "rationale": "jsdom's Storage treats own-property assignment as a stored item, so spying on the instance (and on Storage.prototype for window.sessionStorage) does not make it throw; the new tests were verified to fail against the unguarded sites and the helper mutations (no try/catch fallback, no memoryOnly, no memory writes) are each killed."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart fallback edge cases are documented in a storage.ts comment and pinned by two tests in storage.unavailable.test.tsx; behaviour unchanged.",
+      "rationale": "They only arise when storage is unusable, where cross-tab cart sharing cannot work anyway; changing them would need an authority model the review did not ask for."
+    },
+    {
+      "timestamp": "2026-12-22T22:28:08Z",
+      "recorded_by": "task-worker",
+      "decision": "api/client.ts redirectToLogin does not auto-redirect when sessionStorage is unusable: it logs an error and returns, so the original 401 is surfaced to the caller. It no longer uses safeSessionItem (raw sessionStorage in a try/catch).",
+      "rationale": "The login-redirect cooldown must survive the login round trip; an in-memory copy is lost on every page load, so with broken storage a persistently rejected token could loop login -> 401 -> login across loads. Before the PR the storage throw escaped redirectToLogin (no redirect); no redirect without the throw keeps that outcome and a loop is worse than no redirect. Rejected: in-memory throttle (only holds within one page load), rewording and accepting the residual loop (a redirect loop is worse for the user)."
+    },
+    {
+      "timestamp": "2026-12-22T22:28:08Z",
+      "recorded_by": "task-worker",
+      "decision": "QualifyPage.storageUnavailable.test.tsx loads QualifyPage and ./api with vi.resetModules + dynamic import per test; safeStorage tests gain two-key isolation, a mixed-key test and a setItem-only-throws test, plus an external-change check after a recovered write.",
+      "rationale": "Order independence without adding production API for tests. Mutations re-run on safeStorage.ts: shared memory, shared memoryOnly, set-catch memoryOnly=false, remove-catch false, set/remove success not resetting memoryOnly, get ignoring memoryOnly, set without memory, remove without memory clear: all killed (one survivor, set success not resetting memoryOnly, found and killed with the external-change assertion)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups",
+    "pr_number": 507,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/507",
+    "pushed_at": "2026-12-22T22:17:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:41:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/507",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of rework round 1 on head 51146313. (1) QualifyPage.storageUnavailable test order-independent: 6 shuffled passes over the 5 new test files and 3 full-suite shuffled runs; only router.test.tsx fails (12-14 tests, pre-existing, tracked in ...-followups-followups). (2) safeStorage mutation sweep, 9 mutants (shared memory+memoryOnly, set/remove catch resets memoryOnly, set/remove success not resetting, get ignoring memoryOnly, set/remove without memory, get catch returning null): all killed. (3) client.ts: with unusable storage redirectToLogin returns before bridge.login, logs, original 401 rejects to the caller (same path as the existing cooldown-suppressed 401), so no loop possible; with working storage same key, same read, set only when cooldown elapsed, same redirect/timing. Comment, test titles, UI_ISSUES.md lines and decisions are accurate. Gates passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1428, coverage-gate ui 100%, yarn smoke, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking: router.test.tsx order dependence tracked in ui-018-cart-id-hook-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:46:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 7f7e1733: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1428), coverage-gate ui 100%, yarn smoke, board validator clean. Mutation on client.ts (redirect even when sessionStorage unusable) fails both storageUnavailable loop tests; restored. Skimmed full diff: working-storage behaviour unchanged at client.ts, LocalAuthProvider and QualifyPage (same keys, same reads/writes). CodeQL pass, 0 open code-scanning alerts, mergeStateStatus CLEAN, 0 behind main."
+  }
+}

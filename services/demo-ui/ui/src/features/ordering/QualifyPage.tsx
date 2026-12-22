@@ -9,9 +9,13 @@ import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useAuth } from '../../auth/context';
 import { QUALIFY_RESUME_KEY, setCartId } from './storage';
+import { safeSessionItem } from '../../lib/safeStorage';
 import { useCartId } from './useCartId';
 import './ordering.css';
 import { Button } from '../../components/button/Button';
+
+// No usable sessionStorage: the address is only remembered in memory (no resume after a reload).
+const qualifyResume = safeSessionItem(QUALIFY_RESUME_KEY);
 
 export default function QualifyPage() {
     const navigate = useNavigate();
@@ -28,7 +32,7 @@ export default function QualifyPage() {
     // Restore the address entered before login (if any) as the initial form
     // value, so a returning user sees it prefilled.
     const [address, setAddress] = useState<AddressFormData>(() => {
-        const saved = sessionStorage.getItem(QUALIFY_RESUME_KEY);
+        const saved = qualifyResume.get();
         if (saved) {
             try {
                 return JSON.parse(saved) as AddressFormData;
@@ -44,9 +48,9 @@ export default function QualifyPage() {
     // auto-retried — the customer must confirm against the re-priced offers.
     useEffect(() => {
         if (!isAuthenticated) return;
-        const saved = sessionStorage.getItem(QUALIFY_RESUME_KEY);
+        const saved = qualifyResume.get();
         if (!saved) return;
-        sessionStorage.removeItem(QUALIFY_RESUME_KEY);
+        qualifyResume.remove();
         try {
             checkQualify({ address: JSON.parse(saved) as AddressFormData });
         } catch {
@@ -73,7 +77,7 @@ export default function QualifyPage() {
         // sent into the login flow; we stash the address so qualification can be
         // resumed (and re-priced for the customer) when they come back.
         if (!isAuthenticated) {
-            sessionStorage.setItem(QUALIFY_RESUME_KEY, JSON.stringify(address));
+            qualifyResume.set(JSON.stringify(address));
             setRedirectingToSignIn(true);
             loginWithRedirect({
                 appState: { returnTo: '/order/qualify' },

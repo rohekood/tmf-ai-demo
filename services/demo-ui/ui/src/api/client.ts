@@ -117,6 +117,10 @@ export const holdRequestsUntilAuthReady = () => {
 };
 
 // ---- 401 handling -----------------------------------------------------------
+// The cooldown below lives in sessionStorage so it survives the login round trip. If sessionStorage is
+// unusable (throws) there is no way to remember a redirect across page loads, so a persistently rejected
+// token could loop login -> 401 -> login. In that case we never auto-redirect: the 401 is surfaced to the
+// caller as an error instead (the same outcome as before storage failures were handled, minus the throw).
 const LOGIN_REDIRECT_KEY = 'auth.401-login-redirect-at';
 // A login redirect that already happened this recently and still ended in a
 // 401 means the backend rejects the token: stop instead of looping.
@@ -137,12 +141,20 @@ const refreshToken = () => {
 
 const redirectToLogin = async () => {
     setAuthToken(null);
-    const last = Number(window.sessionStorage.getItem(LOGIN_REDIRECT_KEY) ?? 0);
+    let last: number;
+    try {
+        last = Number(window.sessionStorage.getItem(LOGIN_REDIRECT_KEY) ?? 0);
+        if (Date.now() - last >= LOGIN_REDIRECT_COOLDOWN_MS) {
+            window.sessionStorage.setItem(LOGIN_REDIRECT_KEY, String(Date.now()));
+        }
+    } catch {
+        console.error('Unauthorized and sessionStorage is unavailable; not redirecting to login (cannot throttle).');
+        return;
+    }
     if (Date.now() - last < LOGIN_REDIRECT_COOLDOWN_MS) {
         console.error('Unauthorized after re-login; not redirecting again.');
         return;
     }
-    window.sessionStorage.setItem(LOGIN_REDIRECT_KEY, String(Date.now()));
     const { pathname, search, hash } = window.location;
     await bridge!.login(pathname + search + hash);
 };
