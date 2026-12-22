@@ -33,3 +33,4 @@ package-lock.json
 
 # Browser smoke output (yarn smoke)
 smoke/screenshots
+.storybook/storybook.lock

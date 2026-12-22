@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-storybook-repair review",
   "description": "Non-blocking findings from the review of task ui-component-storybook-repair (PR https://github.com/rohekood/tmf-ai-demo/pull/215).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock, services/demo-ui/ui/.storybook",
   "depends_on": [
@@ -9,16 +9,61 @@
   ],
   "checklist": [
     {
-      "step": "Run stories as tests in vitest: add the storybookTest plugin as a separate vitest browser-mode project (@vitest/browser-playwright is already installed), install the browser in CI, keep the 100% coverage gate and thresholds unchanged (deferred by decision in ui-component-storybook-repair)",
-      "done": false
+      "step": "Run stories as tests in vitest: storybookTest plugin in a separate browser-mode vitest config (vitest.stories.config.ts, `yarn test:stories`, 63 story tests pass), 100% coverage gate and thresholds unchanged. CI browser install is NOT done here (.github/workflows is a human-merge path); tracked by task ui-stories-tests-ci-wiring",
+      "done": true
     },
     {
-      "step": "A story requests GET /api/categories unmocked (404 when Storybook is served statically); mock it (msw or a fetch decorator in .storybook/preview.ts) so stories do not depend on the BFF",
-      "done": false
+      "step": "A story requests GET /api/categories unmocked (404 when Storybook is served statically); mock it (msw or a fetch decorator in .storybook/preview.ts) so stories do not depend on the BFF (done: .storybook/mockApi.ts installs a mock axios adapter in preview.ts)",
+      "done": true
     },
     {
-      "step": "Resolve the pre-existing yarn peer warning: vitest 4.1.11 vs @vitest/browser-playwright and @vitest/coverage-v8 4.1.8 (align them on one version)",
-      "done": false
+      "step": "Resolve the pre-existing yarn peer warning: vitest 4.1.11 vs @vitest/browser-playwright and @vitest/coverage-v8 4.1.8 (align them on one version) (done: all on 4.1.11, yarn install --immutable has no YN0060)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Stories run through a separate config file vitest.stories.config.ts (yarn test:stories) rather than a `projects` entry in vitest.config.ts.",
+      "rationale": "Leaves vitest.config.ts and the 100% coverage gate (scripts/coverage-gate.sh ui, plain `vitest --run --coverage`) byte-for-byte untouched; a projects array would make the gate run the browser project too and need Chromium. Rejected: projects in one config."
+    },
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "The chromium binary is found like smoke/run.mjs: STORIES_CHROMIUM_PATH or SMOKE_CHROMIUM_PATH, else the newest chromium_headless_shell-* in the Playwright cache (PLAYWRIGHT_BROWSERS_PATH or the platform default), else Playwright's own resolution.",
+      "rationale": "The devcontainer has only build 1260 while the installed playwright expects another; reusing the established lookup avoids a download."
+    },
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted .storybook/vitest.setup.ts.",
+      "rationale": "@storybook/addon-vitest 11 applies the preview and addon annotations itself and throws SB_ADDON_VITEST_0002 if a setup file calls setProjectAnnotations; the file was unused by the unit project and only held that call."
+    },
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Mocked the API with a mock axios adapter on apiClient (.storybook/mockApi.ts, installed in preview.ts), not msw and not a fetch decorator.",
+      "rationale": "apiClient is axios over XHR, so a fetch decorator would not intercept it; msw would add a dependency and a service-worker file for one fixture. Unmocked requests are logged with console.error and rejected with 404. Verified by removing the fixture: only GET /api/categories (CategoryPicker, which calls useCategories even with categories passed) is requested by any story."
+    },
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the Sidebar Guest story by wrapping it in NotificationProvider.",
+      "rationale": "Running stories as tests exposed a real failure: LoginButton needs useNotification and the Guest story had no provider."
+    },
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Aligned vitest packages on 4.1.11 (bumped @vitest/browser-playwright and @vitest/coverage-v8 pins) instead of downgrading vitest to 4.1.8.",
+      "rationale": "4.1.11 is already the installed vitest and is published for both packages; downgrading would regress."
+    },
+    {
+      "timestamp": "2026-12-22T02:02:18Z",
+      "recorded_by": "task-worker",
+      "decision": "CI wiring split into new task ui-stories-tests-ci-wiring; .github/workflows not edited.",
+      "rationale": "Human-merge path per the task instructions."
     }
   ]
 }
