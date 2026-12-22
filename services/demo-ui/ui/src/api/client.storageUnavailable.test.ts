@@ -23,16 +23,18 @@ describe('401 login-redirect throttle with unusable sessionStorage', () => {
         setAuthToken(null)
     })
 
-    it('still redirects once, then throttles in memory so it cannot loop', async () => {
+    // Guarantee: with sessionStorage unusable the 401 handler never starts a login redirect. The cooldown
+    // lives in sessionStorage, so without it a persistently rejected token could loop login -> 401 -> login
+    // across page loads (each load would start with no memory of the last redirect).
+    it.each(['methods', 'access'] as const)('never redirects to login and rejects with the original 401 (%s)', async (mode) => {
+        restore()
+        restore = breakSessionStorage(mode)
         const login = vi.fn<(returnTo: string) => Promise<void>>().mockResolvedValue(undefined)
-        // the refreshed token is rejected again: the second 401 must not redirect a second time
         configureAuthBridge({ getAccessToken: vi.fn().mockResolvedValue('still-bad'), login })
-        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
         setAuthToken('stale')
         await expect(apiClient.get('/x')).rejects.toThrow('nope')
-        expect(login).toHaveBeenCalledTimes(1)
-        setAuthToken('stale')
-        await expect(apiClient.get('/x')).rejects.toThrow('nope')
-        expect(login).toHaveBeenCalledTimes(1)
+        expect(login).not.toHaveBeenCalled()
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('sessionStorage is unavailable'))
     })
 })

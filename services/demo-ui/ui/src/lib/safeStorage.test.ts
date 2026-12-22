@@ -43,6 +43,9 @@ describe('safeSessionItem', () => {
         item.set('real');
         expect(item.get()).toBe('real');
         expect(sessionStorage.getItem('k')).toBe('real');
+        // storage is the source of truth again: an external change is visible
+        sessionStorage.setItem('k', 'external');
+        expect(item.get()).toBe('external');
     });
 
     it('a failed remove does not resurrect the still-stored value, and recovers on a later remove', () => {
@@ -65,5 +68,64 @@ describe('safeSessionItem', () => {
         item.set('ok');
         restore = breakSessionStorage('access');
         expect(item.get()).toBe('ok');
+    });
+
+    it('two keys never share memory or memoryOnly state', () => {
+        restore = breakSessionStorage();
+        const a = safeSessionItem('a');
+        const b = safeSessionItem('b');
+        a.set('A');
+        expect(b.get()).toBeNull();
+        b.set('B');
+        expect(a.get()).toBe('A');
+        a.remove();
+        expect(b.get()).toBe('B');
+        restore();
+        restore = undefined;
+        // a is memoryOnly (failed remove), b is too; a recovers on its own write without touching b's authority
+        sessionStorage.setItem('b', 'stored-b');
+        a.set('A2');
+        expect(sessionStorage.getItem('a')).toBe('A2');
+        expect(a.get()).toBe('A2');
+        expect(b.get()).toBe('B');
+    });
+
+    it('a key whose storage works is not affected by another key that failed', () => {
+        const ok = safeSessionItem('ok');
+        const bad = safeSessionItem('bad');
+        const real = window.sessionStorage;
+        const setSpy = vi.fn((k: string, v: string) => {
+            if (k === 'bad') throw new Error('quota');
+            real.setItem(k, v);
+        });
+        restore = breakSessionStorage();
+        Object.defineProperty(window, 'sessionStorage', {
+            configurable: true,
+            get: () => ({ getItem: (k: string) => real.getItem(k), setItem: setSpy, removeItem: (k: string) => real.removeItem(k) }),
+        });
+        bad.set('x');
+        ok.set('y');
+        real.setItem('ok', 'external');
+        expect(ok.get()).toBe('external');
+        expect(bad.get()).toBe('x');
+    });
+
+    it('when only setItem throws, a failed write is authoritative in memory over a readable stale value', () => {
+        const real = window.sessionStorage;
+        real.setItem('k', 'stale');
+        restore = breakSessionStorage();
+        Object.defineProperty(window, 'sessionStorage', {
+            configurable: true,
+            get: () => ({
+                getItem: (k: string) => real.getItem(k),
+                setItem: () => {
+                    throw new Error('quota');
+                },
+                removeItem: (k: string) => real.removeItem(k),
+            }),
+        });
+        const item = safeSessionItem('k');
+        item.set('fresh');
+        expect(item.get()).toBe('fresh');
     });
 });

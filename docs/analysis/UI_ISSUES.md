@@ -150,6 +150,8 @@ Behaviour of the fix (follow-ups in `ui-014-auth-token-readiness-and-401-followu
   on purpose: a second legitimate re-login within 30 s of the first is suppressed (the 401 is only logged as
   `Unauthorized after re-login; not redirecting again.`), and concurrent 401s that arrive after the first redirect only log.
   No code change: the redirect leaves the page anyway, and a shorter or smarter cooldown would reopen the loop risk.
+  If sessionStorage is unusable (it throws) the cooldown cannot be remembered across page loads, so `redirectToLogin` does
+  not redirect at all: it logs `Unauthorized and sessionStorage is unavailable; ...` and the 401 reaches the caller.
 - After the Auth0 login callback `onRedirectCallback` (`auth/client.tsx`) only follows `appState.returnTo` when it is a
   same-origin path (starts with `/`, not `//`, not `/\`; `auth/returnTo.ts`), otherwise it goes to `/`. The dev
   local login uses the same check.

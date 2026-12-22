@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:13:44Z",
@@ -42,6 +42,18 @@
       "recorded_by": "task-worker",
       "decision": "Cart fallback edge cases are documented in a storage.ts comment and pinned by two tests in storage.unavailable.test.tsx; behaviour unchanged.",
       "rationale": "They only arise when storage is unusable, where cross-tab cart sharing cannot work anyway; changing them would need an authority model the review did not ask for."
+    },
+    {
+      "timestamp": "2026-12-22T22:28:08Z",
+      "recorded_by": "task-worker",
+      "decision": "api/client.ts redirectToLogin does not auto-redirect when sessionStorage is unusable: it logs an error and returns, so the original 401 is surfaced to the caller. It no longer uses safeSessionItem (raw sessionStorage in a try/catch).",
+      "rationale": "The login-redirect cooldown must survive the login round trip; an in-memory copy is lost on every page load, so with broken storage a persistently rejected token could loop login -> 401 -> login across loads. Before the PR the storage throw escaped redirectToLogin (no redirect); no redirect without the throw keeps that outcome and a loop is worse than no redirect. Rejected: in-memory throttle (only holds within one page load), rewording and accepting the residual loop (a redirect loop is worse for the user)."
+    },
+    {
+      "timestamp": "2026-12-22T22:28:08Z",
+      "recorded_by": "task-worker",
+      "decision": "QualifyPage.storageUnavailable.test.tsx loads QualifyPage and ./api with vi.resetModules + dynamic import per test; safeStorage tests gain two-key isolation, a mixed-key test and a setItem-only-throws test, plus an external-change check after a recovered write.",
+      "rationale": "Order independence without adding production API for tests. Mutations re-run on safeStorage.ts: shared memory, shared memoryOnly, set-catch memoryOnly=false, remove-catch false, set/remove success not resetting memoryOnly, get ignoring memoryOnly, set without memory, remove without memory clear: all killed (one survivor, set success not resetting memoryOnly, found and killed with the external-change assertion)."
     }
   ],
   "git": {
