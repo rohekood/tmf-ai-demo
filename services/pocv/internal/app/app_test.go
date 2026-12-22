@@ -11,10 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/pocv/internal/adapter/worker"
 	"tmf/services/pocv/internal/app"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 
@@ -606,5 +608,93 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("app.Run did not stop after the context was cancelled")
+	}
+}
+
+// backendCount is the number of server backends on the database of db's connection, not
+// counting db's own.
+func backendCount(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestRun_ClosesTheDatabasePool: once Run returns, none of its database connections remain.
+// The probe connection is the only one left, so a leaked pool shows in pg_stat_activity.
+func TestRun_ClosesTheDatabasePool(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	amqpURL := rabbitURL(t)
+	probe, err := sql.Open("postgres", pgConnStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = probe.Close() }()
+	probe.SetMaxOpenConns(1)
+
+	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.pool"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- app.Run(ctx, cfg) }()
+
+	// Run holds pool connections while it runs (the outbox worker polls the database).
+	deadline := time.Now().Add(30 * time.Second)
+	for backendCount(t, probe) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("Run never opened a database connection")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	// The server reaps a closed connection's backend shortly after the client hangs up.
+	for deadline := time.Now().Add(10 * time.Second); backendCount(t, probe) != 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d database connections left after Run returned: the pool was not closed", backendCount(t, probe))
+		}
+	}
+}
+
+// TestRun_WaitsForTheOutboxWorker: Run does not return before the outbox worker has stopped,
+// so a tick cannot hit the closed pool or publisher.
+func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	amqpURL := rabbitURL(t)
+	started := make(chan struct{})
+	var stopped atomic.Bool
+	defer app.SetRunOutbox(func(ctx context.Context, _ *worker.OutboxWorker) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(300 * time.Millisecond) // a tick still in flight when the context ends
+		stopped.Store(true)
+	})()
+
+	cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.outbox"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- app.Run(ctx, cfg) }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the outbox worker was not started")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !stopped.Load() {
+		t.Fatal("Run returned before the outbox worker stopped")
 	}
 }

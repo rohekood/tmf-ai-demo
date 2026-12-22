@@ -42,6 +42,7 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newRPCClient    = rabbitmq.NewRPCClient
+	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 )
 
@@ -196,7 +197,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = sup.Close() }()
 
 	// 10. Start
-	go outboxWorker.Start(ctx)
+	// Run waits for the worker before returning, so no tick is left running against the
+	// pool or the publisher closed by the defers above (deferred last, run first).
+	outboxDone := make(chan struct{})
+	go func() {
+		defer close(outboxDone)
+		runOutbox(ctx, outboxWorker)
+	}()
+	defer func() { <-outboxDone }()
 
 	slog.Info("Shopping Cart Service Started")
 	<-ctx.Done()

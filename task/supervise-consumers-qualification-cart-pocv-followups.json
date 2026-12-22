@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "Chart docs state the 2s pause only for mock-gis and mock-inventory; mock-billing exits immediately.",
       "rationale": "That is what the code does; claiming a pause for billing would be false. Edited releases/README.md and the two values.yaml comments."
+    },
+    {
+      "timestamp": "2026-12-22T07:39:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Pool close and outbox await are pinned by pg_stat_activity probes and a runOutbox seam; mock connection names by calling the real default dial against a broker and reading the management API.",
+      "rationale": "A recording Close seam would not prove the real pool closes; pg_stat_activity does, and survives refactors. The outbox seam (runOutbox) lets the test hold the worker past ctx cancel so a missing await fails deterministically. Rejected running whole mock run() for names: dialing the default seam directly is the narrowest check of the mutation."
     }
   ],
   "git": {
@@ -69,5 +75,5 @@
     ],
     "notes": "Tests -race 100% for qualification, shopping-cart, pocv; shopping-cart cmd/server -count=5 -race passes; gofmt/vet/golangci-lint, check-modules-standalone, helm lint (3 mock charts), e2e TestE2ESuite pass. db.DB() verified non-nil for the postgres dialector (gorm v1.31.2). Docs match code (mock-billing exits immediately, gis/inventory pause 2s). Non-blocking findings filed in -followups-followups. OVERRIDE by pr-decision: both the pool-close and the connection-name wiring survive mutation, so the accept's claims (-count=5 passes) were not evidence the changes are pinned. Trial merge with main 86d71d4a otherwise passed: qualification/shopping-cart/pocv -race 100%, gofmt, check-modules-standalone. The outbox-worker-vs-closed-pool race is newly introduced by this PR but only logs at exit; acceptable as the filed follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

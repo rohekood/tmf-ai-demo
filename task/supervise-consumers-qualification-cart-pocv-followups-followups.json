@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "shopping-cart run() and pocv app.Run start the outbox worker with `go outboxWorker.Start(ctx)` and never wait for it, so on return the deferred pool/publisher close can race a tick still inside processEvents (an in-flight query or publish fails on a closed pool, logged only). Wait for the worker to stop before returning (pocv already does this for the timeout monitor via a done channel), with a test.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/qualification amqpconn.DialNamed duplicates pkg/rabbitmq.DialNamed (same DialConfig + connection_name). Consider having pkg/rabbitmq expose a helper the narrowed amqpconn.Connection can wrap, so there is one implementation.",
