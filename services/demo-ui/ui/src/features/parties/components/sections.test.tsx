@@ -23,8 +23,8 @@ describe('AttachmentsSection', () => {
     })
     it('lists attachments and links only those with a url', () => {
         render(<AttachmentsSection attachments={[
-            { id: '1', ownerId: 'p', name: 'a.pdf', type: 'Doc', mimeType: 'application/pdf', url: 'http://x/a.pdf' },
-            { id: '2', ownerId: 'p', name: 'b.txt', type: 'Doc', mimeType: 'text/plain', url: '' },
+            { id: '1', ownerId: 'p', name: 'a.pdf', attachmentType: 'Doc', mimeType: 'application/pdf', refType: 'S3', refId: 'http://x/a.pdf' },
+            { id: '2', ownerId: 'p', name: 'b.txt', attachmentType: 'Doc', mimeType: 'text/plain', refType: 'Internal', refId: 'f3b1c2d4' },
         ]} />)
         expect(screen.getByText('a.pdf')).toBeInTheDocument()
         expect(screen.getByText('Doc • application/pdf')).toBeInTheDocument()
@@ -33,12 +33,20 @@ describe('AttachmentsSection', () => {
         expect(screen.getByRole('link')).toHaveAttribute('rel', 'noopener noreferrer')
         expect(screen.getByRole('link')).toHaveAttribute('target', '_blank')
     })
-    it('renders an unsafe url as plain text, not a link', () => {
+    it('prefers a url over the stored reference', () => {
         render(<AttachmentsSection attachments={[
-            { id: '1', ownerId: 'p', name: 'evil', type: 'Doc', mimeType: 'text/html', url: 'javascript:alert(1)' },
+            { id: '1', ownerId: 'p', name: 'a.pdf', attachmentType: 'Doc', mimeType: 'application/pdf', refType: 'S3', refId: 'http://x/ref', url: 'http://x/url' },
+        ]} />)
+        expect(screen.getByRole('link')).toHaveAttribute('href', 'http://x/url')
+    })
+    it('renders an unsafe S3 reference or url as plain text, not a link', () => {
+        render(<AttachmentsSection attachments={[
+            { id: '1', ownerId: 'p', name: 'evil', attachmentType: 'Doc', mimeType: 'text/html', refType: 'S3', refId: 'javascript:alert(1)' },
+            { id: '2', ownerId: 'p', name: 'evil2', attachmentType: 'Doc', mimeType: 'text/html', refType: '', refId: '', url: 'data:text/html,x' },
         ]} />)
         expect(screen.queryByRole('link')).not.toBeInTheDocument()
         expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument()
+        expect(screen.getByText('data:text/html,x')).toBeInTheDocument()
     })
 })
 

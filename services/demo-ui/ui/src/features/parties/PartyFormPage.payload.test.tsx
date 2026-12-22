@@ -56,7 +56,7 @@ const subResources: Pick<Individual, 'contactMediums' | 'identifications' | 'tax
     identifications: [{ id: 'i1', identificationType: 'Passport', identificationId: 'X1' }],
     taxExemptions: [{ id: 't1', partyId: 'p', certificateNumber: 'C1', issuingJurisdiction: 'EE', validFor: { startDateTime: '2026-01-01T00:00:00.000Z' } }],
     externalReferences: [{ id: 'e1', partyId: 'p', externalSystemId: 'CRM', externalReference: 'C-1' }],
-    attachments: [{ id: 'a1', ownerId: 'p', mimeType: 'application/pdf', name: 'Doc', url: 'https://example.com/d.pdf', type: 'doc' }],
+    attachments: [{ id: 'a1', ownerId: 'p', mimeType: 'application/pdf', name: 'Doc', attachmentType: 'doc', refType: 'S3', refId: 'https://example.com/d.pdf' }],
     relatedParties: [{ id: 'r1', relatedPartyId: 'rel-1', role: 'Employee', permissions: ['read'] }],
 };
 
@@ -103,6 +103,7 @@ describe('PartyFormPage exact payloads', () => {
         type(screen.getByPlaceholderText('Document Name'), 'Doc');
         type(screen.getByPlaceholderText('https://...'), 'https://example.com/d.pdf');
         type(screen.getByPlaceholderText('application/pdf'), 'application/pdf');
+        type(screen.getByPlaceholderText('Document'), 'Contract');
         fireEvent.click(screen.getByRole('button', { name: /add relationship/i }));
         fireEvent.click(screen.getByText('rp-pick'));
         type(screen.getByPlaceholderText('e.g. Employee, Next of Kin'), 'Employee');
@@ -125,7 +126,7 @@ describe('PartyFormPage exact payloads', () => {
                 validFor: { startDateTime: '2026-03-04T05:06:07.000Z' },
             }],
             externalReferences: [{ externalSystemId: 'CRM', externalReference: 'C-1' }],
-            attachments: [{ name: 'Doc', url: 'https://example.com/d.pdf', mimeType: 'application/pdf', type: 'Document' }],
+            attachments: [{ name: 'Doc', url: 'https://example.com/d.pdf', mimeType: 'application/pdf', attachmentType: 'Contract' }],
             relatedParties: [expect.objectContaining({ relatedPartyId: 'rel-1', role: 'Employee', permissions: ['read', 'write'] })],
         });
     });

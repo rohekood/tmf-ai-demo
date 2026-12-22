@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from round 2 review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups (PR #449, https://github.com/rohekood/tmf-ai-demo/pull/449).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "ARCHITECTURE.md 7.1 snippet shows 'id = ?'; the real SearchParties uses 'parties.id = ?' (qualified because of the joins). Align the snippet or mark it illustrative.",
+      "done": true
+    },
+    {
+      "step": "party-management: infrastructure/rabbitmq.Publisher (and GetChannel) is unused by production wiring (pkg/rabbitmq is used); remove it or document why it remains.",
+      "done": false
+    },
+    {
+      "step": "party ARCHITECTURE.md 7.1 snippet shows criteria[\"id\"] as a known key, but HandleSearchParty never sets an \"id\" criterion (query.party.search has no id field; the id match is via the \"search\" filter). Note this in the doc so readers do not expect an id filter.",
+      "done": false
+    }
+  ]
+}
