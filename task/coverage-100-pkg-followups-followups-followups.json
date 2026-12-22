@@ -10,18 +10,18 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq TestRPCClient_ConcurrentP99 is flaky on a loaded machine (1 of 10 runs: 62ms vs a 55ms limit): the sequential p99 of 100 samples is effectively the max, so 5x it is a noisy bound. Add an absolute floor to the limit (e.g. max(5*p99Seq, 250ms)) or compare medians/p95, and keep it catching a serialising lock.",
-      "done": false
+      "done": true
     },
     {
       "step": "Services build RPCClient via NewRPCClient without WithLogger, so reconnect warnings go to slog.Default(). Pass each service's configured logger with rabbitmq.WithLogger so connection-loss warnings carry the service's fields.",
-      "done": false
+      "done": true
     },
     {
       "step": "Make scripts/coverage-gate.sh go deterministic for pkg: publisher.go publishConfirmed/send were only fully covered when a stress test happened to hit a write failure; add a deterministic test and prove 10 consecutive 100% pkg runs.",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T10:59:00Z",
@@ -41,5 +41,11 @@
       "decision": "WithLogger is passed at every service NewRPCClient call site: the run() logger in party-management, qualification and shopping-cart; slog.Default() in customer-management, pocv and the BFF client, which have no logger in scope.",
       "rationale": "Every service main calls slog.SetDefault with its configured logger, so slog.Default() is that logger; the explicit option makes the wiring independent of the default and keeps edits to the one call line each, to stay conflict-light against PR #460. Rejected threading new logger parameters through pocv and the BFF."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-pkg-followups-followups-followups",
+    "pr_number": 463,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/463",
+    "pushed_at": "2026-12-22T11:32:06Z"
+  }
 }
