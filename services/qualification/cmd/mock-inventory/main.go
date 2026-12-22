@@ -3,20 +3,32 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/infrastructure/amqpconn"
 )
 
-// Seams for tests: the process exit and the broker dialer.
+// errConsumerLost is returned when the broker connection drops under the running mock: the
+// process exits non-zero and is restarted by the container runtime.
+var errConsumerLost = errors.New("broker connection lost: consumer deliveries ended")
+
+// failPause is how long the process waits before exiting non-zero, so a broker outage does
+// not turn the container restart policy into a tight crash loop. It matches the services'
+// minimum reconnect backoff.
+const failPause = 2 * time.Second
+
+// Seams for tests: the process exit, the pause before it, and the broker dialer.
 var (
 	osExit = os.Exit
+	sleep  = time.Sleep
 	dial   = amqpconn.Dial
 )
 
@@ -26,6 +38,7 @@ func main() {
 
 	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("Fatal error", "error", err)
+		sleep(failPause)
 		osExit(1)
 	}
 }
@@ -109,11 +122,26 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	logger.Info("Mock Inventory Started. Waiting for RPC queries...")
 
-	go serveInventory(ch, msgs, logger)
-	go serveReservations(ch, exchangeOrder, msgsOrder, logger)
+	// The serve loops end only when their delivery channel closes: the connection or channel
+	// was lost (or ctx ended and the deferred Close ran). The mock does not rebuild its
+	// topology, it exits so the container restart policy starts a fresh process that dials the
+	// broker again.
+	lost := make(chan struct{}, 2)
+	go func() {
+		defer func() { lost <- struct{}{} }()
+		serveInventory(ch, msgs, logger)
+	}()
+	go func() {
+		defer func() { lost <- struct{}{} }()
+		serveReservations(ch, exchangeOrder, msgsOrder, logger)
+	}()
 
-	<-ctx.Done()
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-lost:
+		return errConsumerLost
+	}
 }
 
 // serveInventory answers resource-capacity RPC queries until msgs is closed.

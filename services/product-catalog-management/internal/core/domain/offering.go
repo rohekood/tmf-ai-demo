@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"slices"
 	"time"
 )
 
@@ -63,8 +64,20 @@ func (o *ProductOffering) Validate() error {
 // Update calls it only when the request replaces the attachments, so a legacy unsafe attachment
 // already stored does not block an unrelated change (see UpdateProductOffering).
 func (o *ProductOffering) ValidateAttachments() error {
+	return o.ValidateChangedAttachments(nil)
+}
+
+// ValidateChangedAttachments is ValidateAttachments for an update: an attachment that is
+// byte-identical (every field equal) to one of the stored attachments is an echo of data already
+// held and is not validated again, so a client that sends back the stored attachments (the UI
+// edit form does) is not blocked by a legacy unsafe one. A new or changed attachment is always
+// validated; there is no partial match, so changing the url of a stored attachment is rejected.
+func (o *ProductOffering) ValidateChangedAttachments(stored []Attachment) error {
 	// Attachment URLs are rendered as links: only absolute http(s) URLs are accepted.
 	for _, a := range o.Attachments {
+		if slices.Contains(stored, a) {
+			continue
+		}
 		if err := ValidateAttachmentURL(a.URL); err != nil {
 			return err
 		}

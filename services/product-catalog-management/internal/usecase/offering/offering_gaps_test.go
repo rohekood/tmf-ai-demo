@@ -163,3 +163,57 @@ func TestUpdateOffering_LegacyUnsafeAttachmentDoesNotBlockUnrelatedUpdate(t *tes
 		assert.NoError(t, err)
 	})
 }
+
+// An edit that echoes the stored (legacy unsafe) attachments back unchanged succeeds; a changed
+// or new unsafe attachment is still rejected, even one that differs from a stored one by a
+// single field.
+func TestUpdateOffering_EchoedLegacyAttachment(t *testing.T) {
+	ctx := context.Background()
+	stored := func() []domain.Attachment {
+		return []domain.Attachment{{ID: "a", Name: "old", Description: "d", URL: "javascript:alert(1)", Type: "Picture"}}
+	}
+	run := func(t *testing.T, in []domain.Attachment) (*domain.ProductOffering, error) {
+		repo := new(MockOfferingRepo)
+		pub := new(MockEventPublisher)
+		repo.On("Get", ctx, "1").Return(&domain.ProductOffering{ID: "1", Name: "Offer", LifecycleStatus: domain.LifecycleStatusDraft, Attachments: stored()}, nil)
+		repo.On("Update", ctx, mock.Anything).Return(nil).Maybe()
+		pub.On("PublishProductOfferingUpdated", mock.Anything, mock.Anything).Return(nil).Maybe()
+		uc := NewUpdateProductOfferingUseCase(repo, nil, pub, &repository.NoOpTransactionManager{})
+		got, err := uc.Execute(ctx, ports.UpdateProductOfferingInput{ID: "1", Attachments: in})
+		if err != nil {
+			repo.AssertNotCalled(t, "Update")
+		}
+		return got, err
+	}
+	t.Run("an echoed legacy attachment succeeds", func(t *testing.T) {
+		got, err := run(t, stored())
+		assert.NoError(t, err)
+		assert.Equal(t, stored(), got.Attachments)
+	})
+	t.Run("echo plus a new safe attachment succeeds", func(t *testing.T) {
+		_, err := run(t, append(stored(), domain.Attachment{Name: "new", URL: "https://example.com/a.pdf"}))
+		assert.NoError(t, err)
+	})
+	t.Run("echo plus a new unsafe attachment is rejected", func(t *testing.T) {
+		_, err := run(t, append(stored(), domain.Attachment{Name: "new", URL: "data:text/html,x"}))
+		assert.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+	t.Run("a changed unsafe url is rejected", func(t *testing.T) {
+		in := stored()
+		in[0].URL = "javascript:alert(2)"
+		_, err := run(t, in)
+		assert.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+	t.Run("a changed name with the same unsafe url is rejected", func(t *testing.T) {
+		in := stored()
+		in[0].Name = "renamed"
+		_, err := run(t, in)
+		assert.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+	t.Run("an unsafe attachment without the stored id is rejected", func(t *testing.T) {
+		in := stored()
+		in[0].ID = ""
+		_, err := run(t, in)
+		assert.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+}

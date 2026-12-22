@@ -1,6 +1,7 @@
+// @vitest-environment node
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect } from 'vitest'
 import { claimString, claimInitial, claimImageUrl, safeHref, MAX_ATTACHMENT_URL_LENGTH } from './claims'
 
@@ -57,7 +58,7 @@ interface UrlCase {
 
 // The table is shared with party-management and product-catalog-management.
 const fixture = JSON.parse(
-    readFileSync(resolve(process.cwd(), '../../../testdata/attachment-url/cases.json'), 'utf-8')
+    readFileSync(fileURLToPath(new URL('../../../../../testdata/attachment-url/cases.json', import.meta.url)), 'utf-8')
 ) as { maxLength: number; cases: UrlCase[] };
 
 function caseValue(c: UrlCase): string {

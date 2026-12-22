@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups (PR #444, https://github.com/rohekood/tmf-ai-demo/pull/444).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The new party refType/refId rules (refType in {empty, Internal, S3}, refId <= 2048 chars, no whitespace/control chars, schemed refId must be safe http(s) or s3://), the 2048 url cap in both services and migration 000014 are a contract change but are documented nowhere (no mention in services/party-management/docs, product-catalog docs or docs/interfaces). Document them (party RELEASE_NOTES for 000014 and the rejected inputs, plus the API docs).",
+      "done": true
+    },
+    {
+      "step": "Legacy-data round trip: a catalog PATCH that echoes back the same stored legacy unsafe attachments counts as replacing (input.Attachments != nil) and is rejected 422, and the party edit form resends party.attachments (including server-supplied refType/refId) so legacy refIds with spaces or unknown refTypes would block any party edit. Decide whether to skip validation for attachments identical to the stored ones, and add a test.",
+      "done": true
+    },
+    {
+      "step": "Cosmetic: the doc comment of domain.ValidateAttachmentRef in party-management attachment_url.go has a broken line wrap ('is rejected). A bare'); reflow it.",
+      "done": true
+    },
+    {
+      "step": "UI claims.test.ts resolves the shared fixture from process.cwd() ('../../../testdata'), which only works when vitest runs from services/demo-ui/ui; resolve relative to import.meta.url instead.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T05:39:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Skip re-validation of attachments byte-identical to stored ones on update, in both services. Party: same id, name, mimeType, attachmentType, refType, refId, and no url and no content. Catalog: every field equal (struct equality). Anything else (changed field, missing/other id, extra url/content, new attachment) is validated in full.",
+      "rationale": "The UI edit form resends stored attachments, so legacy values would block every edit. Rejected: never validating on update (lets unsafe values in), matching by id alone (would let a stored id vouch for a changed url), and rewriting legacy rows in a migration (data change with no safe default). Contract documented in docs/interfaces/ATTACHMENTS.md, party release notes and architecture docs."
+    },
+    {
+      "timestamp": "2026-12-22T05:57:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: ATTACHMENTS.md narrowed to cmd.party.create/update and cmd.catalog.offering.create/update; '422 through the gateway' reworded to INVALID_INPUT mapped to 422 by the demo-ui BFF; stored party attachment response shape completed (ownerId, createdAt, updatedAt).",
+      "rationale": "Swept every doc claim against code. There is no separate gateway service (the BFF maps INVALID_INPUT to 422), and delete/patch commands carry no attachments. Left the pre-existing stray text at the top of party ARCHITECTURE.md untouched as out of scope."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 446,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
+    "pushed_at": "2026-12-22T05:39:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T06:08:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3: every line of the PR's markdown diff checked against code: command names (cmd.party.create/update/patch/delete, cmd.catalog.offering.create/update; patch has no attachments), payload fields (AttachmentDTO, catalog Attachment), stored party response fields (no url/content; ownerId, createdAt, updatedAt), 2048 cap (rune count) in both services, migration 000014 up/down, refType/refId rules, ErrInvalidAttachmentURL/Ref -> INVALID_INPUT -> 422 in demo-ui BFF rpc_errors.go, echo rule (party: id,name,mimeType,attachmentType,refType,refId, no url/content; catalog: struct equality; catalog validates only when attachments present), catalog create validates all. No inaccuracy found. Code diff since round-2 accept is docs and task JSON only. party-management and product-catalog-management 100% under -race; UI gate 100%; gofmt and module check clean; go.work.sum and yarn.lock clean. Follow-up filed for pre-existing stray text at top of party ARCHITECTURE.md."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T06:15:30Z",
+    "verdict": "merge",
+    "notes": "Round-3 final gate. Read all of ATTACHMENTS.md and spot-checked claims against code (party/catalog shapes, cmd.* subjects, 2048 cap and migration 000014, ref rules, echo rule in handlers.go/offering.go/update_offering.go, create passes nil). Trial merge with origin/main (already up to date): party-management and product-catalog-management go test -race -cover all 100%; gofmt clean; check-modules-standalone ok; UI install --immutable, coverage-gate ui 100%, build, yarn smoke passed; e2e TestE2ESuite ok. No go.work.sum, humanMergePaths or root yarn.lock in diff; board validator clean."
+  }
+}

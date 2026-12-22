@@ -13,13 +13,13 @@ import (
 )
 
 func TestValidateAttachmentURLs(t *testing.T) {
-	assert.NoError(t, validateAttachments(nil))
-	assert.NoError(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {Name: "internal"}}))
-	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {URL: "javascript:alert(1)"}}), domain.ErrInvalidAttachmentURL)
+	assert.NoError(t, validateAttachments(nil, nil))
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {Name: "internal"}}, nil))
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {URL: "javascript:alert(1)"}}, nil), domain.ErrInvalidAttachmentURL)
 	// refType S3 with a javascript: refId passes the url check (no url) but not the ref check.
-	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "javascript:alert(1)"}}), domain.ErrInvalidAttachmentRef)
-	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "Nope"}}), domain.ErrInvalidAttachmentRef)
-	assert.NoError(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "s3://bucket/key"}}))
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "javascript:alert(1)"}}, nil), domain.ErrInvalidAttachmentRef)
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "Nope"}}, nil), domain.ErrInvalidAttachmentRef)
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "s3://bucket/key"}}, nil))
 }
 
 // An unsafe attachment url is rejected on create and update, for both party types,
@@ -43,6 +43,68 @@ func TestHandlers_RejectUnsafeAttachmentURL(t *testing.T) {
 			body, _ := json.Marshal(map[string]any{"@type": typ, "id": "p-1", "attachments": evil})
 			err := h.HandleUpdateParty(ctx, amqp.Delivery{Body: body})
 			assert.ErrorIs(t, err, domain.ErrInvalidAttachmentURL)
+		})
+	}
+}
+
+// An edit that resends the stored attachments (as the UI edit form does) succeeds even when a
+// stored attachment is a legacy value that would be rejected today; a changed or new unsafe
+// attachment is still rejected.
+func TestValidateAttachments_EchoedStoredAttachment(t *testing.T) {
+	stored := []domain.Attachment{
+		{ID: "a1", Name: "old", MimeType: "text/plain", AttachmentType: "Doc", RefType: "S3", RefID: "javascript:alert(1)"},
+		{ID: "a2", Name: "spaced", RefType: "Weird", RefID: "has space"},
+	}
+	echo := func(i int) AttachmentDTO {
+		a := stored[i]
+		return AttachmentDTO{ID: a.ID, Name: a.Name, MimeType: a.MimeType, AttachmentType: a.AttachmentType, RefType: a.RefType, RefID: a.RefID}
+	}
+	assert.NoError(t, validateAttachments([]AttachmentDTO{echo(0), echo(1)}, stored))
+	// Without the stored attachments the same payload is rejected (create).
+	assert.Error(t, validateAttachments([]AttachmentDTO{echo(0)}, nil))
+
+	changed := func(f func(*AttachmentDTO)) error {
+		d := echo(0)
+		f(&d)
+		return validateAttachments([]AttachmentDTO{d}, stored)
+	}
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.RefID = "javascript:alert(2)" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.Name = "renamed" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.MimeType = "x/y" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.AttachmentType = "Other" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.RefType = "Internal" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.ID = "" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.ID = "other" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.URL = "javascript:alert(1)" }))
+	assert.Error(t, changed(func(d *AttachmentDTO) { d.Content = []byte("x") }))
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{echo(0), {Name: "new", URL: "data:text/html,x"}}, stored), domain.ErrInvalidAttachmentURL)
+}
+
+// HandleUpdateParty accepts an echoed legacy attachment and still rejects a changed one.
+func TestHandleUpdateParty_EchoedLegacyAttachment(t *testing.T) {
+	legacy := domain.Attachment{ID: "a1", Name: "old", RefType: "S3", RefID: "javascript:alert(1)"}
+	echo := map[string]any{"id": "a1", "name": "old", "refType": "S3", "refId": "javascript:alert(1)"}
+	changed := map[string]any{"id": "a1", "name": "old", "refType": "S3", "refId": "javascript:alert(2)"}
+	for _, typ := range []string{"Individual", "Organization"} {
+		run := func(att map[string]any) (*MockRepository, error) {
+			h, repo, pub := setupHandlerWithMocks()
+			ctx := context.Background()
+			repo.On("GetParty", ctx, "p-1").Return(&domain.Party{ID: "p-1", Type: domain.PartyType(typ), Status: "Initialized", Attachments: []domain.Attachment{legacy}}, nil)
+			repo.On("UpdateIndividual", ctx, testifymock.Anything).Return(nil).Maybe()
+			repo.On("UpdateOrganization", ctx, testifymock.Anything).Return(nil).Maybe()
+			pub.On("Publish", ctx, testifymock.Anything, testifymock.Anything, testifymock.Anything).Return(nil).Maybe()
+			body, _ := json.Marshal(map[string]any{"@type": typ, "id": "p-1", "attachments": []map[string]any{att}})
+			return repo, h.HandleUpdateParty(ctx, amqp.Delivery{Body: body})
+		}
+		t.Run("echo "+typ, func(t *testing.T) {
+			_, err := run(echo)
+			assert.NoError(t, err)
+		})
+		t.Run("changed "+typ, func(t *testing.T) {
+			repo, err := run(changed)
+			assert.ErrorIs(t, err, domain.ErrInvalidAttachmentRef)
+			repo.AssertNotCalled(t, "UpdateIndividual", testifymock.Anything, testifymock.Anything)
+			repo.AssertNotCalled(t, "UpdateOrganization", testifymock.Anything, testifymock.Anything)
 		})
 	}
 }

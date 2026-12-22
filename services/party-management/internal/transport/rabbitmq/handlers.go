@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"tmf/pkg/rabbitmq"
@@ -319,7 +320,7 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		ind.Characteristics = h.mapCharacteristics(payload.Characteristics, ind.ID)
 		ind.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, ind.ID)
 		ind.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, ind.ID)
-		if err := validateAttachments(payload.Attachments); err != nil {
+		if err := validateAttachments(payload.Attachments, nil); err != nil {
 			return err
 		}
 		ind.Attachments = h.mapAttachments(payload.Attachments, ind.ID)
@@ -370,7 +371,7 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		org.Characteristics = h.mapCharacteristics(payload.Characteristics, org.ID)
 		org.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, org.ID)
 		org.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, org.ID)
-		if err := validateAttachments(payload.Attachments); err != nil {
+		if err := validateAttachments(payload.Attachments, nil); err != nil {
 			return err
 		}
 		org.Attachments = h.mapAttachments(payload.Attachments, org.ID)
@@ -460,7 +461,7 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		ind.Characteristics = h.mapCharacteristics(payload.Characteristics, ind.ID)
 		ind.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, ind.ID)
 		ind.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, ind.ID)
-		if err := validateAttachments(payload.Attachments); err != nil {
+		if err := validateAttachments(payload.Attachments, existingParty.Attachments); err != nil {
 			return err
 		}
 		ind.Attachments = h.mapAttachments(payload.Attachments, ind.ID)
@@ -538,7 +539,7 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		org.Characteristics = h.mapCharacteristics(payload.Characteristics, org.ID)
 		org.ExternalReferences = h.mapExternalReferences(payload.ExternalReferences, org.ID)
 		org.TaxExemptions = h.mapTaxExemptions(payload.TaxExemptions, org.ID)
-		if err := validateAttachments(payload.Attachments); err != nil {
+		if err := validateAttachments(payload.Attachments, existingParty.Attachments); err != nil {
 			return err
 		}
 		org.Attachments = h.mapAttachments(payload.Attachments, org.ID)
@@ -1200,9 +1201,14 @@ func (h *Handlers) mapTaxExemptions(dtos []TaxExemptionDTO, partyID string) []do
 }
 
 // validateAttachments rejects any attachment whose url is not an absolute http(s) URL, or whose
-// refType/refId is not a safe reference.
-func validateAttachments(dtos []AttachmentDTO) error {
+// refType/refId is not a safe reference. An attachment that echoes a stored one is not validated
+// again (see isStoredAttachment), so resending the stored attachments on an edit is not blocked
+// by a legacy value; pass nil on create.
+func validateAttachments(dtos []AttachmentDTO, stored []domain.Attachment) error {
 	for _, dto := range dtos {
+		if isStoredAttachment(dto, stored) {
+			continue
+		}
 		if err := domain.ValidateAttachmentURL(dto.URL); err != nil {
 			return err
 		}
@@ -1211,6 +1217,20 @@ func validateAttachments(dtos []AttachmentDTO) error {
 		}
 	}
 	return nil
+}
+
+// isStoredAttachment reports whether dto is byte-identical to a stored attachment: the same id
+// and the same name, mimeType, attachmentType, refType and refId, with no url and no uploaded
+// content (neither is part of what the API returns for a stored attachment). Any difference makes
+// it a new or changed attachment, which is validated in full.
+func isStoredAttachment(dto AttachmentDTO, stored []domain.Attachment) bool {
+	if dto.ID == "" || dto.URL != "" || len(dto.Content) > 0 {
+		return false
+	}
+	return slices.ContainsFunc(stored, func(a domain.Attachment) bool {
+		return a.ID == dto.ID && a.Name == dto.Name && a.MimeType == dto.MimeType &&
+			a.AttachmentType == dto.AttachmentType && a.RefType == dto.RefType && a.RefID == dto.RefID
+	})
 }
 
 func (h *Handlers) mapAttachments(dtos []AttachmentDTO, partyID string) []domain.Attachment {

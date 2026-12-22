@@ -14,6 +14,7 @@ import (
 
 	"tmf/pkg/rabbitmq"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/testcontainers/testcontainers-go"
 	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -119,10 +120,13 @@ func (f *fakeConsumer) Subscribe(topic string, _ rabbitmq.ConsumerHandler) error
 }
 func (f *fakeConsumer) Close() error { f.closeCallCount++; return f.closeErr }
 
+// swapConstructors replaces the consumer and publisher constructors with fakes. The consumers'
+// connection is a real one on the shared broker (the supervisor needs an *amqp.Connection);
+// the consumer built on it is the fake.
 func swapConstructors(t *testing.T, c *fakeConsumer, cErr error, p *fakePublisher, pErr error) {
 	t.Helper()
-	oldC, oldP := newConsumerFunc, newPublisher
-	newConsumerFunc = func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+	oldC, oldP, oldD := newConsumerFunc, newPublisher, dialRabbit
+	newConsumerFunc = func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
 		if cErr != nil {
 			return nil, cErr
 		}
@@ -134,7 +138,8 @@ func swapConstructors(t *testing.T, c *fakeConsumer, cErr error, p *fakePublishe
 		}
 		return p, nil
 	}
-	t.Cleanup(func() { newConsumerFunc, newPublisher = oldC, oldP })
+	dialRabbit = func(string) (*amqp.Connection, error) { return amqp.Dial(rabbitURL(t)) }
+	t.Cleanup(func() { newConsumerFunc, newPublisher, dialRabbit = oldC, oldP, oldD })
 }
 
 func TestPaymentHandler_AuthorizesAtOrBelowThreshold(t *testing.T) {
@@ -210,8 +215,8 @@ func TestRun_InitialisationFailures(t *testing.T) {
 		wantLogged   string
 	}{
 		{name: "consumer", consErr: boom, cons: &fakeConsumer{}, pub: &fakePublisher{}, wantMsg: "create consumer"},
-		{name: "publisher", cons: &fakeConsumer{}, pub: &fakePublisher{}, pubErr: boom, wantMsg: "create publisher", wantConsumer: 1},
-		{name: "declare", cons: &fakeConsumer{}, pub: &fakePublisher{declareErr: boom}, wantMsg: "declare exchange", wantConsumer: 1},
+		{name: "publisher", cons: &fakeConsumer{}, pub: &fakePublisher{}, pubErr: boom, wantMsg: "create publisher"},
+		{name: "declare", cons: &fakeConsumer{}, pub: &fakePublisher{declareErr: boom}, wantMsg: "declare exchange"},
 		{name: "subscribe", cons: &fakeConsumer{subscribeErr: boom}, pub: &fakePublisher{}, wantMsg: "subscribe", wantConsumer: 1},
 	}
 	for _, tc := range cases {
@@ -226,10 +231,26 @@ func TestRun_InitialisationFailures(t *testing.T) {
 			if tc.cons.closeCallCount != tc.wantConsumer {
 				t.Fatalf("consumer closed %d times, want %d", tc.cons.closeCallCount, tc.wantConsumer)
 			}
-			if tc.pubErr == nil && tc.consErr == nil && tc.pub.closeCallCount != 1 {
+			if tc.pubErr == nil && tc.pub.closeCallCount != 1 {
 				t.Fatalf("publisher must be closed on failure, closed %d times", tc.pub.closeCallCount)
 			}
 		})
+	}
+}
+
+func TestRun_BrokerDialFails(t *testing.T) {
+	boom := errors.New("broker down")
+	pub := &fakePublisher{}
+	swapConstructors(t, &fakeConsumer{}, nil, pub, nil)
+	dialRabbit = func(string) (*amqp.Connection, error) { return nil, boom }
+	logger, _ := newLogger()
+
+	err := run(context.Background(), "amqp://ignored", logger)
+	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "connect to RabbitMQ") {
+		t.Fatalf("expected a connect error wrapping boom, got %v", err)
+	}
+	if pub.closeCallCount != 1 {
+		t.Fatalf("publisher must be closed on failure, closed %d times", pub.closeCallCount)
 	}
 }
 
@@ -269,7 +290,7 @@ func swapExit(t *testing.T) *[]int {
 
 func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	codes := swapExit(t)
-	swapConstructors(t, nil, errors.New("no broker"), nil, nil)
+	swapConstructors(t, nil, nil, nil, errors.New("no broker"))
 	t.Setenv("RABBITMQ_URL", "amqp://custom")
 
 	main()
@@ -282,13 +303,11 @@ func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 func TestMain_DefaultsURLWhenUnset(t *testing.T) {
 	codes := swapExit(t)
 	var gotURL string
-	oldC, oldP := newConsumerFunc, newPublisher
-	t.Cleanup(func() { newConsumerFunc, newPublisher = oldC, oldP })
-	newConsumerFunc = func(url string, _, _ string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+	swapConstructors(t, nil, nil, &fakePublisher{}, nil)
+	dialRabbit = func(url string) (*amqp.Connection, error) {
 		gotURL = url
 		return nil, errors.New("stop here")
 	}
-	newPublisher = oldP
 	t.Setenv("RABBITMQ_URL", "")
 
 	main()
@@ -400,5 +419,121 @@ func TestRun_EndToEnd(t *testing.T) {
 	}
 	if got["saga-big"] != rabbitmq.EvtPaymentTransactionDeclined {
 		t.Errorf("saga-big: %s", got["saga-big"])
+	}
+}
+
+// The production failure: the broker drops the service's connections while it runs. The mock
+// must keep working afterwards: the consumer is rebuilt on the reconnected connection (the
+// queue has a consumer again, and a payment command is answered again through the publisher,
+// which redials by itself). Runs against a broker this test owns: close_all_connections drops
+// every client connection on it.
+func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T) {
+	ctx := context.Background()
+	rmq, err := tcrabbit.Run(ctx, "rabbitmq:3-management",
+		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(90*time.Second)))
+	if err != nil {
+		t.Fatalf("cannot start rabbitmq: %v", err)
+	}
+	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
+	url, err := rmq.AmqpURL(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDelay := rabbitRetryDelay
+	rabbitRetryDelay = 100 * time.Millisecond
+	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
+
+	logger, _ := newLogger()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(runCtx, url, logger) }()
+
+	dial := func() *amqp.Connection {
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			conn, err := amqp.Dial(url)
+			if err == nil {
+				return conn
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("cannot dial the broker: %v", err)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	waitConsumer := func() {
+		t.Helper()
+		deadline := time.Now().Add(60 * time.Second)
+		for {
+			conn := dial()
+			ch, err := conn.Channel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			q, err := ch.QueueDeclarePassive(billingQueue, true, false, false, false, nil)
+			_ = conn.Close()
+			if err == nil && q.Consumers == 1 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the billing queue never had a consumer")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	// roundTrip sends a payment command and waits for the authorized event the mock publishes.
+	roundTrip := func() {
+		t.Helper()
+		conn := dial()
+		defer func() { _ = conn.Close() }()
+		ch, err := conn.Channel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := ch.QueueDeclare("", false, true, true, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ch.QueueBind(q.Name, rabbitmq.EvtPaymentTransactionAuthorized, orderExchange, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		events, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ch.PublishWithContext(ctx, orderExchange, rabbitmq.CmdPaymentTransactionAuthorize, false, false,
+			amqp.Publishing{ContentType: "application/json", Body: []byte(`{"sagaId":"saga-reconnect","amount":10}`)}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case d, ok := <-events:
+			if !ok || !strings.Contains(string(d.Body), "saga-reconnect") {
+				t.Fatalf("unexpected event %q (open %v)", d.Body, ok)
+			}
+		case <-time.After(60 * time.Second):
+			t.Fatal("no authorized event: the mock did not consume or publish")
+		}
+	}
+
+	waitConsumer()
+	roundTrip()
+
+	code, _, err := rmq.Exec(ctx, []string{"rabbitmqctl", "close_all_connections", "test"})
+	if err != nil || code != 0 {
+		t.Fatalf("close_all_connections: code %d err %v", code, err)
+	}
+
+	waitConsumer()
+	roundTrip()
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected nil, got %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
 	}
 }
