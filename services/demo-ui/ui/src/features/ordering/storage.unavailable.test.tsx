@@ -75,6 +75,23 @@ describe('cart id storage when localStorage is unavailable', () => {
         expect(s.getCartId()).toBe('other-tab');
     });
 
+    it('reads fall back to the last set id when only getItem throws', async () => {
+        const { s } = await load();
+        s.setCartId('set-ok');
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
+        expect(s.getCartId()).toBe('set-ok');
+    });
+
+    it('returns to localStorage once a clear succeeds again', async () => {
+        const { s } = await load();
+        const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom);
+        s.setCartId('mem-5');
+        set.mockRestore();
+        s.clearCartId();
+        localStorage.setItem('cartId', 'other-tab');
+        expect(s.getCartId()).toBe('other-tab');
+    });
+
     it('survives window.localStorage itself throwing on access', async () => {
         const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
         Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: boom });
