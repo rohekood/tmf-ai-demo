@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook (PR https://github.com/rohekood/tmf-ai-demo/pull/492).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
   "depends_on": [
@@ -42,22 +42,10 @@
     "pushed_at": "2026-12-22T21:37:49Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T21:47:39Z",
+    "reviewed_at": "2026-12-22T22:01:04Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/505",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "services/demo-ui/ui/src/features/ordering/storage.ts:26: getCartId's catch returning undefined instead of memoryCartId passes all 6 tests in storage.unavailable.test.tsx (verified by mutation). Add a test: setCartId succeeds (memoryOnly stays false), then only Storage.prototype.getItem throws; getCartId must return the last set id.",
-        "file": "services/demo-ui/ui/src/features/ordering/storage.ts",
-        "line": 26
-      },
-      {
-        "summary": "services/demo-ui/ui/src/features/ordering/storage.ts:47 (clearCartId success path `memoryOnly = false`): removing it passes all 6 tests (verified by mutation). Add a test: setItem fails (memoryOnly true), storage recovers, clearCartId succeeds, then localStorage.setItem('cartId','other-tab') must be visible via getCartId; or delete the reset if it proves dead.",
-        "file": "services/demo-ui/ui/src/features/ordering/storage.ts",
-        "line": 47
-      }
-    ],
-    "notes": "Head af64523d, mergeStateStatus CLEAN. Gate: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1410), coverage-gate ui 100%, yarn smoke passed; gh pr checks green; 0 open code-scanning alerts. Diff reviewed: getSnapshot returns strings/undefined so it stays stable; getItem throwing (and window.localStorage getter throwing) covered; memoryOnly handoff verified. Own mutations: killed memoryOnly read short-circuit, setCartId memoryOnly=true/false, clearCartId memoryOnly=true, memory set/clear, clear notify. Survivors: getCartId catch returning undefined, clearCartId success memoryOnly=false (tracked as follow-ups). Comments and decision text accurate. Non-blocking findings in ui-018-cart-id-hook-followups-followups. pr-decision override (2026-12-22T21:48:32Z): the two surviving mutations are in code this PR added, so the new behaviour is not pinned by tests that fail on revert; both reproduced independently. Their follow-up items were removed from the follow-ups task and moved into this task's checklist."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of head cb0b2f5b after rework round 1. Both required tests present in storage.unavailable.test.tsx: the `return undefined` getCartId catch mutant and the clearCartId memoryOnly-reset removal mutant are now killed. Own sweep of 25 mutants over every guard/flag in storage.ts (reads, memoryOnly set/clear/init, notifies, memory writes, storage-event key checks, subscribe/unsubscribe): all killed (a few are killed only by the wider ordering/auth suites, not storage.* tests, which is fine). Decision entry accurate. Rework diff plus origin/main merge reviewed: only a 17-line test addition and unrelated merged files. Gate: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (1412), coverage-gate ui 100%, yarn smoke passed, gh pr checks green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Non-blocking findings stay in ui-018-cart-id-hook-followups-followups. Stale pr_decision cleared."
+  }
 }
