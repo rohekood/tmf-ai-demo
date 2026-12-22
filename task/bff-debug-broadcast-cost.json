@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:07:00Z",
@@ -79,5 +79,11 @@
       "decision": "Failing-test-first was done as a mutation check: the new tests were written with the change and verified to fail when debugActive() is reverted to the old nil-only check (TestClient_NoDebugClient_NoBroadcastWork, TestClient_PublishCommand_NoDebugClient_NoBroadcast).",
       "rationale": "The change and its tests were developed together in one pass, so a literal red commit does not exist; the mutation run proves the tests bite."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-debug-broadcast-cost",
+    "pr_number": 423,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/423",
+    "pushed_at": "2026-12-22T02:07:11Z"
+  }
 }
