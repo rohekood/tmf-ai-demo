@@ -15,10 +15,6 @@
     {
       "step": "Smoke run only exercises the customers-list delete confirm and LogInteractionModal; add smoke coverage (or a decision) for the other confirm pages and the checkout/onboard toasts, which are covered by unit tests only",
       "done": false
-    },
-    {
-      "step": "Toast (z-index 9999) sits above the Modal overlay (1000/1001) while Radix marks the page inert; confirm a toast raised while a dialog is open is still announced/readable and decide if the toast region needs to live outside aria-hidden",
-      "done": false
     }
   ]
 }

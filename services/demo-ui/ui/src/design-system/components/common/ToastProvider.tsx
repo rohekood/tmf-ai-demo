@@ -23,7 +23,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     return (
         <NotificationContext.Provider value={{ showToast }}>
             {children}
-            <div className="toast-container">
+            <div className="toast-container" aria-live="off">
                 {toasts.map((toast) => (
                     <ToastItem key={toast.id} toast={toast} onClose={removeToast} />
                 ))}

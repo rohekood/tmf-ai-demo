@@ -72,6 +72,12 @@
       "recorded_by": "task-worker",
       "decision": "useConfirm() throws outside a ConfirmProvider (like useNotification) and the local handle is named confirmAction; page tests wrap pages in ConfirmProvider/NotificationProvider and use src/test/confirmDialog.ts helpers (fireEvent+act, fake-timer safe).",
       "rationale": "A silent fallback to window.confirm would hide a missing provider. The name confirmAction keeps the `confirm(` grep of non-test src empty. The CustomerOnboardPage validation message became an error toast (task asks for showToast), not an inline form error."
+    },
+    {
+      "timestamp": "2026-12-22T11:53:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Toast container gets aria-live=\"off\" so aria-hidden (used by Radix Modal) skips it while a dialog is open; ToastItem keeps role=\"alert\" as the single announcement channel.",
+      "rationale": "Verified in node_modules/aria-hidden: it keeps every [aria-live] element and its ancestors (keep chain) and hides only siblings, so #root's other content is hidden but the toast container chain is not. aria-live=\"off\" matches the [aria-live] selector but adds no live region of its own, so role=alert children are not announced twice. Rejected aria-live=\"polite/assertive\" on the container (double announcement with role=alert) and portaling the toast container (larger change, z-index/CSS risk). Regression test in Toast.test.tsx fails when the attribute is removed (verified)."
     }
   ],
   "git": {
@@ -93,5 +99,5 @@
     ],
     "notes": "Overridden by pr-decision. Independent re-run all green (lint, lint:classes, tsc -b, build, build-storybook, test:stories 73, vitest 1228, coverage-gate ui 100%, CodeQL pass, 0 alerts) and isolated mutations (drop focus restore, block Escape, ignore confirm result on CategoryListPage) each fail tests. Sole blocker: toasts raised while a dialog is open are aria-hidden (see comment); it was recorded only as non-blocking follow-up #3 but is an a11y regression introduced by this PR."
   },
-  "stage": "needs_work"
+  "stage": "implementing"
 }
