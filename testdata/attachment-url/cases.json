@@ -1,0 +1,246 @@
+{
+  "description": "Shared attachment-url edge cases. Read by services/party-management (internal/domain), services/product-catalog-management (internal/core/domain) and services/demo-ui/ui (src/lib/claims.test.ts). An entry has either `input` or prefix+pad+totalLength (the input is prefix padded with the pad character up to totalLength Unicode characters). `valid` is the expected result of ValidateAttachmentURL / safeHref. Keep the three implementations aligned: change a case here and all three suites must agree.",
+  "maxLength": 2048,
+  "cases": [
+    {
+      "name": "empty means no link",
+      "input": "",
+      "valid": true
+    },
+    {
+      "name": "https",
+      "input": "https://example.com/a.pdf",
+      "valid": true
+    },
+    {
+      "name": "http",
+      "input": "http://example.com/a.pdf",
+      "valid": true
+    },
+    {
+      "name": "uppercase scheme",
+      "input": "HTTPS://example.com",
+      "valid": true
+    },
+    {
+      "name": "mixed case scheme",
+      "input": "HtTp://example.com/a",
+      "valid": true
+    },
+    {
+      "name": "localhost with port, query and fragment",
+      "input": "http://localhost:8080/x?y=1#z",
+      "valid": true
+    },
+    {
+      "name": "ipv6 literal host",
+      "input": "http://[::1]:8080/a",
+      "valid": true
+    },
+    {
+      "name": "IDN host",
+      "input": "https://münchen.de/a",
+      "valid": true
+    },
+    {
+      "name": "punycode host",
+      "input": "https://xn--mnchen-3ya.de/a",
+      "valid": true
+    },
+    {
+      "name": "userinfo",
+      "input": "https://user@example.com/a",
+      "valid": true
+    },
+    {
+      "name": "javascript",
+      "input": "javascript:alert(1)",
+      "valid": false
+    },
+    {
+      "name": "javascript mixed case",
+      "input": "JaVaScRiPt:alert(1)",
+      "valid": false
+    },
+    {
+      "name": "javascript with newline",
+      "input": "java\nscript:alert(1)",
+      "valid": false
+    },
+    {
+      "name": "javascript with tab",
+      "input": "java\tscript:alert(1)",
+      "valid": false
+    },
+    {
+      "name": "data",
+      "input": "data:text/html,<script>alert(1)</script>",
+      "valid": false
+    },
+    {
+      "name": "vbscript",
+      "input": "vbscript:msgbox(1)",
+      "valid": false
+    },
+    {
+      "name": "mailto",
+      "input": "mailto:a@b.c",
+      "valid": false
+    },
+    {
+      "name": "ftp",
+      "input": "ftp://example.com/a",
+      "valid": false
+    },
+    {
+      "name": "file",
+      "input": "file:///etc/passwd",
+      "valid": false
+    },
+    {
+      "name": "relative path",
+      "input": "/relative/a.pdf",
+      "valid": false
+    },
+    {
+      "name": "protocol-relative",
+      "input": "//example.com/a",
+      "valid": false
+    },
+    {
+      "name": "not a url",
+      "input": "not a url",
+      "valid": false
+    },
+    {
+      "name": "https without authority",
+      "input": "https://",
+      "valid": false
+    },
+    {
+      "name": "https with empty authority and path",
+      "input": "https:///x",
+      "valid": false
+    },
+    {
+      "name": "https with empty authority and query",
+      "input": "https://?x",
+      "valid": false
+    },
+    {
+      "name": "https with empty authority and fragment",
+      "input": "https://#x",
+      "valid": false
+    },
+    {
+      "name": "https with port only",
+      "input": "https://:80/x",
+      "valid": false
+    },
+    {
+      "name": "https with userinfo and no host",
+      "input": "https://user@/x",
+      "valid": false
+    },
+    {
+      "name": "single slash",
+      "input": "https:/example.com",
+      "valid": false
+    },
+    {
+      "name": "no slashes",
+      "input": "https:example.com",
+      "valid": false
+    },
+    {
+      "name": "backslash authority",
+      "input": "https://\\example.com",
+      "valid": false
+    },
+    {
+      "name": "leading space",
+      "input": " https://example.com",
+      "valid": false
+    },
+    {
+      "name": "trailing space",
+      "input": "https://example.com ",
+      "valid": false
+    },
+    {
+      "name": "leading newline",
+      "input": "\nhttps://example.com",
+      "valid": false
+    },
+    {
+      "name": "space in host",
+      "input": "https://exa mple.com",
+      "valid": false
+    },
+    {
+      "name": "nul byte",
+      "input": "https://example.com/\u0000",
+      "valid": false
+    },
+    {
+      "name": "no-break space",
+      "input": "https://example.com/ a",
+      "valid": false
+    },
+    {
+      "name": "line separator",
+      "input": "https://example.com/ a",
+      "valid": false
+    },
+    {
+      "name": "unterminated ipv6",
+      "input": "http://[::1",
+      "valid": false
+    },
+    {
+      "name": "bad percent escape",
+      "input": "%zz",
+      "valid": false
+    },
+    {
+      "name": "whitespace only",
+      "input": " ",
+      "valid": false
+    },
+    {
+      "name": "exactly the maximum length",
+      "prefix": "https://example.com/",
+      "pad": "a",
+      "totalLength": 2048,
+      "valid": true
+    },
+    {
+      "name": "one over the maximum length",
+      "prefix": "https://example.com/",
+      "pad": "a",
+      "totalLength": 2049,
+      "valid": false
+    },
+    {
+      "name": "multi-byte characters counted as characters at the maximum",
+      "prefix": "https://example.com/",
+      "pad": "é",
+      "totalLength": 2048,
+      "valid": true
+    },
+    {
+      "name": "multi-byte characters one over the maximum",
+      "prefix": "https://example.com/",
+      "pad": "é",
+      "totalLength": 2049,
+      "valid": false
+    },
+    {
+      "name": "5000 characters",
+      "prefix": "https://example.com/",
+      "pad": "a",
+      "totalLength": 5000,
+      "valid": false
+    }
+  ]
+}

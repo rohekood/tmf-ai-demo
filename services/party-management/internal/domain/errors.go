@@ -18,4 +18,7 @@ var (
 
 	// ErrInvalidAttachmentURL indicates an attachment url that is not an absolute http(s) URL
 	ErrInvalidAttachmentURL = errors.New("attachment url must be an absolute http or https URL")
+	// ErrInvalidAttachmentRef indicates an attachment refType other than Internal or S3, or a
+	// refId that is too long, has whitespace or control characters, or is a non-http(s) URI.
+	ErrInvalidAttachmentRef = errors.New("attachment refType must be Internal or S3 and refId a safe reference")
 )

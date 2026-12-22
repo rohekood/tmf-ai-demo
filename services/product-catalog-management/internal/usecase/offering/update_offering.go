@@ -98,8 +98,15 @@ func (uc *UpdateProductOfferingUseCase) Execute(ctx context.Context, input ports
 
 	offering.LastUpdate = time.Now().UTC()
 
-	if err := offering.Validate(); err != nil {
+	// Attachments are validated only when the request replaces them: an attachment stored
+	// before url validation existed must not block an unrelated update (e.g. a rename).
+	if err := offering.ValidateFields(); err != nil {
 		return nil, err
+	}
+	if input.Attachments != nil {
+		if err := offering.ValidateAttachments(); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := uc.tm.Run(ctx, func(ctx context.Context) error {

@@ -1,5 +1,8 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { claimString, claimInitial, claimImageUrl, safeHref } from './claims'
+import { claimString, claimInitial, claimImageUrl, safeHref, MAX_ATTACHMENT_URL_LENGTH } from './claims'
 
 describe('claimString', () => {
     it('returns trimmed non-empty strings', () => {
@@ -43,28 +46,40 @@ describe('claimImageUrl', () => {
     ])('rejects %j', (v) => expect(claimImageUrl(v)).toBeUndefined())
 })
 
+interface UrlCase {
+    name: string;
+    input?: string;
+    prefix?: string;
+    pad?: string;
+    totalLength?: number;
+    valid: boolean;
+}
+
+// The table is shared with party-management and product-catalog-management.
+const fixture = JSON.parse(
+    readFileSync(resolve(process.cwd(), '../../../testdata/attachment-url/cases.json'), 'utf-8')
+) as { maxLength: number; cases: UrlCase[] };
+
+function caseValue(c: UrlCase): string {
+    if (c.pad === undefined) return c.input ?? '';
+    const prefix = c.prefix ?? '';
+    return prefix + c.pad.repeat((c.totalLength ?? 0) - Array.from(prefix).length);
+}
+
 describe('safeHref', () => {
-    it.each([
-        'https://example.com/a.pdf',
-        '  http://example.com/a.pdf ',
-        'http://localhost:3000/a.pdf',
-    ])('accepts %j', (v) => expect(safeHref(v)).toBe(v.trim()))
-    it.each([
-        'javascript:alert(1)',
-        'JaVaScRiPt:alert(1)',
-        'java\nscript:alert(1)',
-        'data:text/html,<script>alert(1)</script>',
-        'vbscript:msgbox(1)',
-        'mailto:a@b.c',
-        'ftp://example.com/a.pdf',
-        '/relative/a.pdf',
-        '//example.com/a.pdf',
-        'not a url',
-        'https://',
-        '',
-        42,
-        null,
-        undefined,
-        {},
-    ])('rejects %j', (v) => expect(safeHref(v)).toBeUndefined())
+    it('uses the same maximum length as the services', () => {
+        expect(MAX_ATTACHMENT_URL_LENGTH).toBe(fixture.maxLength);
+    })
+    it.each(fixture.cases)('shared case: $name', (c) => {
+        const value = caseValue(c);
+        // An empty url is valid for the services (no link); there is nothing to link to.
+        expect(safeHref(value)).toBe(c.valid && value !== '' ? value : undefined);
+    })
+    it.each([42, null, undefined, {}, ['https://example.com']])('rejects the non-string %j', (v) => {
+        expect(safeHref(v)).toBeUndefined()
+    })
+    it('rejects a url the parser refuses although the pattern matches', () => {
+        expect(safeHref('https://[::1')).toBeUndefined()
+        expect(safeHref('https://:80/x')).toBeUndefined()
+    })
 })

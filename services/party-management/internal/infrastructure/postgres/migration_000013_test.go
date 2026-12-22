@@ -128,3 +128,27 @@ func TestMigration000013_BackfillAndDown(t *testing.T) {
 	// Up again on the table as it is now.
 	require.NoError(t, m.Migrate(13))
 }
+
+// Migration 000014 widens ref_id to hold a 2048-character attachment url; the down migration
+// narrows it back and refuses (rather than truncates) when a longer value is stored.
+func TestMigration000014_RefIDLength(t *testing.T) {
+	db, m := newMigrationDB(t)
+	require.NoError(t, m.Migrate(13))
+	require.NoError(t, db.Exec("INSERT INTO parties (id, type, status) VALUES ('mig14', 'Individual', 'Active')").Error)
+	insert := func(refID string) error {
+		return db.Exec(`INSERT INTO party_attachments (id, owner_id, name, mime_type, ref_type, ref_id)
+			VALUES (?, 'mig14', 'n', 'text/plain', 'S3', ?)`, uuid.NewString(), refID).Error
+	}
+	long := "https://example.com/" + strings.Repeat("a", 2048-len("https://example.com/"))
+	assert.Error(t, insert(long), "255 characters before the migration")
+
+	require.NoError(t, m.Migrate(14))
+	assert.NoError(t, insert(long))
+	assert.Error(t, insert(long+"a"), "the column still has a bound")
+
+	assert.Error(t, m.Migrate(13), "down refuses to truncate a long ref_id")
+	require.NoError(t, db.Exec("DELETE FROM party_attachments").Error)
+	require.NoError(t, m.Force(14))
+	require.NoError(t, m.Migrate(13))
+	assert.Error(t, insert(long))
+}
