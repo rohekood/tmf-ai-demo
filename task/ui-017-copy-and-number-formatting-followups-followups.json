@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "docs/analysis/UI_ISSUES.md:160 still cites MessageFeed.tsx:40 (`et-EE`) as UI-017 evidence without marking it as historical; add 'before ui-017' wording so it is not read as current",
-      "done": false
-    },
-    {
       "step": "Debug console at 390px (debug-console-detail-narrow) is cramped: filter panel and message pane overlap/clip the feed. Pre-existing (byte-identical to main), so file a separate responsive-layout task",
       "done": false
     }

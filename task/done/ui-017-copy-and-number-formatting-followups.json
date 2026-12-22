@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest 1368, coverage gate ui 100%, yarn smoke all ok; gh checks green, 0 open code-scanning alerts. Smoke compared against a scratch main worktree (c5dc670c): money/date text changes as recorded; debug-console-detail-narrow is byte-identical to main (cramped look is pre-existing). Mutations killed: h23->h24, month short->2-digit. Survived: DateInput lang (untested, tracked in follow-ups). Non-blocking findings in ui-017-copy-and-number-formatting-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T18:35:07Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (#488 Go-only). Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1368), coverage-gate ui 100%, yarn smoke all ok; looked at cart, checkout-narrow, qualify-offers, offering-detail-narrow, debug-console, party-form-new screenshots (money is EUR-first en-IE, dates d MMM yyyy). Own mutation APP_LOCALE en-IE->en-GB killed by format.test.ts. Skimmed full diff. DateInput lang is untested but display-only (headless Chromium ignores it: birth date still shows mm/dd/yyyy) and tracked as a follow-up, so not blocking. Fixed stale et-EE wording in UI_ISSUES.md:160 and removed that follow-up item."
   }
 }

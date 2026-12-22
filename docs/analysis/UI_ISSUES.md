@@ -157,7 +157,7 @@ Behaviour of the fix (follow-ups in `ui-014-auth-token-readiness-and-401-followu
 **UI-017 Developer-facing copy, unformatted prices, mixed locales.** Evidence: `components/layout/Layout.tsx:51-52`
 (`Managed via Golang BFF & RabbitMQ`), prices `OfferingCard.tsx:15-18`, `CartPage.tsx:64`, `CheckoutPage.tsx:84,89`
 (vs `features/catalog/OfferingDetailPage.tsx:21` using `Intl.NumberFormat`), `OrderConfirmationPage.tsx:19`
-(`Return to Dashboard`), `features/debug/components/MessageFeed.tsx:40` (`et-EE`). UX L4. Open product question,
+(`Return to Dashboard`), `features/debug/components/MessageFeed.tsx:40` (`et-EE`, before UI-017). UX L4. Open product question,
 not tasked: customer self-service and back-office pages share one navigation (`Sidebar.tsx`); role-based visibility
 depends on `gap-010-jwt-roles-scopes-authorization`. Task: `ui-017-copy-and-number-formatting` (M3).
 
