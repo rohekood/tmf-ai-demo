@@ -94,11 +94,9 @@ If Payment fails, we must undo the Inventory reservation.
 ```
 The saga stays `COMPENSATING` until Inventory confirms with **`evt.inventory.resource.released`** (`{"sagaId": "SAGA_1"}`); POCV then sets it `FAILED`. A confirmation for a saga that is not `COMPENSATING` (redelivery, unknown id) is ignored.
 
-**Reservation key**: the release command names no resource. The Inventory provider keys every reservation by `sagaId` (the reserve command carries the same `sagaId`), so `sagaId` alone identifies what to release.
+**Reservation key**: the release command names no resource. The Inventory provider keys every reservation by `sagaId` (the reserve command carries the same `sagaId`), so `sagaId` alone identifies what to release. A provider that needs its own reservation id must add it to `evt.inventory.resource.reserved` and `cmd.inventory.resource.release` (a contract change) before it is integrated.
 
 **Provider requirement (release idempotency)**: the release must be idempotent. A repeated `cmd.inventory.resource.release` for the same `sagaId` (a monitor re-send, see section 6, or a redelivery) must be a no-op that still re-confirms with `evt.inventory.resource.released`; a release for a `sagaId` with no reservation is also confirmed. A provider that rejects or silently drops a repeat leaves the saga to end `FAILED` via `CompensationTimedOut` with the inventory possibly still held. Also stated in `docs/interfaces/inventory.json`.
-
- A provider that needs its own reservation id must add it to `evt.inventory.resource.reserved` and `cmd.inventory.resource.release` (a contract change) before it is integrated.
 
 **Failure visibility**: a saga that ends `FAILED` (inventory failed, or compensation confirmed) emits no further event, just as `COMPLETED` does not. The BFF and UI learn the outcome by polling the saga status (`GET` saga by id), which reads the persisted `status`.
 
