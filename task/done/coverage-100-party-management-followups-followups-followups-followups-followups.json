@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #426 (task coverage-100-party-management-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -96,17 +96,10 @@
     "pushed_at": "2026-12-22T03:34:48Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T03:55:15Z",
+    "reviewed_at": "2026-12-22T04:37:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/434",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Reconnect backoff restarts at attempt 0 after every connection loss with a 0.5-1s first pause; a flapping broker is redialled 2-4x faster than main fixed 2s, forever. Reset the attempt only after the connection stayed up at least 30s (max backoff) and keep a 2s floor for the first pause; add a test.",
-        "file": "pkg/rabbitmq/supervise.go",
-        "line": 199
-      }
-    ],
-    "notes": "Reviewed PR #434: pkg/customer-management/product-catalog 100% under -race; count=10 on supervise/backoff/P99 green; other pkg importers and e2e green; gofmt/vet/lint/standalone clean. P99 mutation (global mutex around RequestWithHeaders) fails the test at ratio ~9x. No visible surface. Non-blocking findings filed in follow-ups. pr-decision override: the flapping-broker follow-up is blocking, not non-blocking; the PR redials 0.5-1s after each loss vs main fixed 2s."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at 672de4a. Flap trace: dial ok -> attempt returned 1; lost under 30s keeps the attempt, pauses 2s,4s,8s,16s,30s,30s with jitter [d,1.5d] (never under 2s, cap up to 45s, acceptable worst-case recovery after broker restart). Plain outage escalates identically. Test-only Install/Cancel live in export_test.go (not in production API); WithSuperviseStableAfter is a deliberate public option. Round-1 diff contains only the described changes. pkg/customer-management/product-catalog 100% under -race; count=10 Supervise|Backoff green; other pkg importers, e2e, gofmt, vet, lint, standalone green. No visible surface."
+  }
 }
