@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Hub forwards the raw payload (no envelope), so e.sagaId matches what statusEvent writes. Bindings narrowing breaks no consumer (debug page uses its own queues; cart events go to ex.domain.commerce). Broker test uses deadline-based reads, cleans up the container, passes -race -count=3. pkg/BFF 100%, e2e, fmt/vet/lint, standalone modules, UI gate 100%, lint, lint:classes, build all pass. ARCHITECTURE 5.1 matches migration 000007 and hub routing. Smoke: no new visible surface beyond the existing status page logic; covered by UI tests."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:42:28Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head fd4f3b1 with origin/main 6757210 in a throwaway worktree: pkg and BFF go test -race -count=1 -p 2 -cover 100%, e2e TestE2ESuite ok, gofmt clean, check-modules-standalone ok, coverage-gate ui 100%, yarn build ok. Read full diff: sagaId filter, narrowed bindings (guard test pins exact keys), broker chain test cleans its container via startBroker t.Cleanup Terminate, ARCHITECTURE 5.1 accurate. No go.work.sum or humanMergePaths in diff; board validator clean."
   }
 }
