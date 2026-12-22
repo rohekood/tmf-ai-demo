@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "gofmt, vet, golangci-lint (9 modules), coverage gate (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL green, 0 open code-scanning alerts. Isolated mutations (drop Sanitize in Apply, drop idle clamp, ignore ConfigureGorm error in customer, restore pocv db.DB() ignored error -> nil panic) each fail a test. Env-path behaviour unchanged (open<2 -> default, negatives -> default, idle>open was clamped by database/sql, now clamped and logged). One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T18:12:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, vet, golangci-lint (9 modules), coverage-gate go (100% all modules, incl. each service cmd tests), check-modules-standalone, e2e TestE2ESuite, board validator: all pass. Mutation (drop cfg.Sanitize() in dbpool.Apply) fails dbpool_test (MaxOpenConnections=1, want 10); restored. Skimmed full diff; docker compose config -q ok and compose change is comments only; doc values match Helm defaults (10/5/30m/5m). qualification uses database/sql with dbpool.Configure, unchanged. CodeQL and all checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
