@@ -119,7 +119,7 @@ polling-paced until the saga completes. There is deliberately no backfill (an or
 reliably derivable from the cart), and new sagas are unaffected.
 
 ### 5.2 `outbox_events` Table
-Standard Outbox table for reliable messaging.
+Standard Outbox table for reliable messaging. The `OutboxWorker` claims each batch (10 `PENDING` rows, oldest first) in one transaction with `SELECT ... FOR UPDATE SKIP LOCKED` and saves each result in that transaction, so several replicas take disjoint rows and never publish the same event at once; if the transaction cannot commit, the batch is published again (at-least-once). A failed publish is saved as `FAILED`, which the worker does not poll again.
 
 ## 6. Error Handling & Recovery
 
