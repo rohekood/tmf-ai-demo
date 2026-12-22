@@ -70,5 +70,11 @@
       "rationale": "The task asks that the tests fail without the fix; on main the party/customer API differs, so the no-lock mutation of the new code is the equivalent of main."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-013-outbox-skip-locked",
+    "pr_number": 462,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/462",
+    "pushed_at": "2026-12-22T11:18:14Z"
+  }
 }
