@@ -15,6 +15,10 @@
     {
       "step": "smoke/run.mjs customer-detail fixture has no credit profile, consents, segments or interactions, so the populated Customer page (Log Interaction in the section) and the category/specification/offering detail pages are not screenshot by yarn smoke; add scenarios.",
       "done": false
+    },
+    {
+      "step": "demo-ui-ci.yml has no pull_request trigger (push to main/feature/feat/fix only), so UI PRs from task/* branches get no UI CI check, only CodeQL; add a pull_request job running lint, tests and build (needs a human merge: .github/workflows/)",
+      "done": false
     }
   ]
 }

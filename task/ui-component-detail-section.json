@@ -95,22 +95,27 @@
     "pushed_at": "2026-12-22T14:13:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T14:25:50Z",
+    "reviewed_at": "2026-12-22T14:44:28Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Customer Log Interaction (the page's primary action) moved from the PageHeader actions to the last card of an 8-card page; at 390px it is ~1600px down the page (smoke customer-detail-narrow.png). On main it was at the top. This is a UX regression, not a follow-up: keep Log Interaction in the header actions (the Interactions card may also offer it) or order Interactions higher.",
-        "file": "services/demo-ui/ui/src/features/customers/CustomerDetailPage.tsx",
-        "line": 80
+        "summary": "Unrecorded visible change on catalog/category/specification/offering detail pages: the count badge ('2 Prices', '2 Items', '1 Items') moved from the right edge of the card header to directly beside the title (main: justify-between, badge right-aligned; PR: badge next to h2). Decision text says 'catalog keeps its neutral look' and 'catalog cards otherwise unchanged'. Fix: either restore right alignment (e.g. margin-left:auto on the badge in DetailSection.css, which would also change party/customer, so record that) or record this change.",
+        "file": "services/demo-ui/ui/src/components/DetailSection/DetailSection.css",
+        "line": 1
       },
       {
-        "summary": "Recorded decision inaccurate: it says only the party cards lost their header divider, but the customer cards also lost it (the party stylesheet's global .detail-card h3 divider applied to them on main) and the customer count badges lost the accent colour (now neutral StatusBadge). Append a decision that states the real visual changes, or restore them.",
+        "summary": "Unrecorded visible change: the empty-state text on catalog pages (spec 'Characteristics', offering 'Pricing' etc.) was left-aligned, non-italic, no padding on main; it is now centred, italic with 1rem padding (global .empty-text moved to index.css), making those empty cards 44px taller (103px -> 147px at 1280, 127 -> 171px at 390 for the specification characteristics card). Decision item (5) 'Empty-text and catalog cards are otherwise unchanged' is false. Fix: record it, or scope the party style so catalog keeps its look.",
+        "file": "services/demo-ui/ui/src/index.css",
+        "line": 233
+      },
+      {
+        "summary": "Decision item (3) 'party and customer cards about 13-30px shorter' is inaccurate: measured main vs PR at 1280 and 390 the party/customer cards are 8px or 13px shorter (e.g. 251->238, 222->209, 171->163, 154->141), never 30. Correct the figure when appending the corrected decision.",
         "file": "task/ui-component-detail-section.json",
         "line": 0
       }
     ],
-    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), vitest (1311) all pass; coverage gate ui 100%; smoke 2x green; CI+CodeQL green, 0 open code-scanning alerts for the PR merge ref. Existing tests untouched (additions only). Isolated mutations (h2->h3, drop sr-only items, wrong aria-labelledby, isEmpty off, re-added .empty-text in a page css) each caught by tests. Compared party/customer/catalog/category/spec/offering at 1280 and 390 with main: no layout break; Log Interaction now sits in the Interactions section (last card, bottom of page at 390px). Non-blocking findings in ui-component-detail-section-followups. | pr-decision override: gates re-run green (lint, lint:classes, tsc, build, storybook, 103 stories, 1311 vitest, coverage 100%, smoke), but the Log Interaction relocation is a primary-action regression and the decision record is inexact about the visual changes; both were filed only as non-blocking follow-ups. Fix both in this PR (then the matching followups items can be dropped)."
+    "notes": "Rework round 1 re-review. Log Interaction fix verified: it is in the PageHeader actions first (before Edit/Delete), once, smoke customer-detail.png and -narrow.png show it at the top; the new actions test fails when the button is moved into the Interactions section (mutated, then restored). Title colour #f8fafc -> --text (#f1f5f9) is visually equivalent and recorded. Gates all pass: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1312, coverage-gate ui 100%, yarn smoke, 0 open code-scanning alerts. Only the decision record remains inaccurate (3 findings above, from main-vs-PR screenshots of party, customer, catalog, category, specification, offering, with and without data, at 1280 and 390). CI: demo-ui-ci.yml triggers only on push to main/feature/feat/fix, not pull_request, so no UI CI runs on task/* PRs; #472 had the same CodeQL-only checks. Pre-existing pipeline gap, not caused by this PR."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
