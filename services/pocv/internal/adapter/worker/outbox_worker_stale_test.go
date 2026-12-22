@@ -162,3 +162,34 @@ func TestOutboxWorker_SagaLookupErrorAbortsBatch(t *testing.T) {
 		t.Errorf("row = %s, want PENDING", s)
 	}
 }
+
+// Each step command is published only while its saga is IN_PROGRESS in the step that issues it
+// (reserve: INVENTORY, authorize: PAYMENT, order create: ORDER_CREATION) and skipped as
+// SKIPPED_STALE in every other step. This pins every issuingStep entry.
+func TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep(t *testing.T) {
+	db := startPostgres(t)
+	steps := []domain.SagaStep{domain.StepInit, domain.StepInventory, domain.StepPayment, domain.StepOrderCreation}
+	for _, tc := range []struct {
+		topic string
+		step  domain.SagaStep
+	}{
+		{rabbitmq.CmdInventoryResourceReserve, domain.StepInventory},
+		{rabbitmq.CmdPaymentTransactionAuthorize, domain.StepPayment},
+		{rabbitmq.CmdOrderManagementCreate, domain.StepOrderCreation},
+	} {
+		for _, current := range steps {
+			id := seedCommand(t, db, tc.topic, seedSaga(t, db, domain.SagaStatusInProgress, current), repository.StatusPending, 0)
+			published := relay(db)
+			want, wantPublished := repository.StatusSkippedStale, 0
+			if current == tc.step {
+				want, wantPublished = repository.StatusPublished, 1
+			}
+			if len(published) != wantPublished {
+				t.Errorf("%s with saga at %s: published %v, want %d", tc.topic, current, published, wantPublished)
+			}
+			if s := statusOf(t, db, id); s != want {
+				t.Errorf("%s with saga at %s: row = %s, want %s", tc.topic, current, s, want)
+			}
+		}
+	}
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-013-outbox-skip-locked-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 486 (task gap-013-outbox-skip-locked-followups-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv, docs/analysis",
+  "depends_on": [
+    "gap-013-outbox-skip-locked-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pocv outbox stale-command guard: extend TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep (or add a sibling) to cover saga status PENDING at the issuing step (published) alongside IN_PROGRESS, since skipIfStale uses SagaStatus.IsPending() which accepts both; today changing IsPending to IN_PROGRESS-only would survive the matrix",
+      "done": false
+    }
+  ]
+}

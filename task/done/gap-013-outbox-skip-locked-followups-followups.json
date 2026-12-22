@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-013-outbox-skip-locked-followups review",
+  "description": "Non-blocking findings from the review of PR 481 (task gap-013-outbox-skip-locked-followups).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pocv, docs/analysis",
+  "depends_on": [
+    "gap-013-outbox-skip-locked-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pocv outbox stale-command guard: add unit tests (real Postgres) that a live-saga cmd.payment.transaction.authorize (saga IN_PROGRESS/PAYMENT) and cmd.order.management.create (IN_PROGRESS/ORDER_CREATION) are published; today mutating the issuingStep entry for authorize survives all worker tests and only e2e catches the others",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T16:56:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Added one table-driven test TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep: each of reserve/authorize/order.create with a saga IN_PROGRESS in each of INIT/INVENTORY/PAYMENT/ORDER_CREATION; published only in the issuing step, SKIPPED_STALE otherwise. Test-only, no production change.",
+      "rationale": "Covers live-saga publish and wrong-step skip for every issuingStep entry in one matrix rather than three near-duplicate tests. Mutation check (each restored with git checkout): authorize->INVENTORY fails only the new test; order.create->PAYMENT fails only the new test; reserve->PAYMENT fails the new test plus PreMigrationFailedRowForTerminalSagaNotReplayed and ValidAndNonStepRowsStillPublished. All are worker unit tests, not e2e."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-013-outbox-skip-locked-followups-followups",
+    "pr_number": 486,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/486",
+    "pushed_at": "2026-12-22T17:09:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T17:13:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/486",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Real Postgres matrix (3 commands x 4 steps) asserts publish vs SKIPPED_STALE per cell; each cell seeds its own saga and row and relays immediately, container terminated in cleanup. All three issuingStep mutations (authorize->INVENTORY, order.create->PAYMENT, reserve->PAYMENT) fail by assertion in ~3.5s. gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, CodeQL all green. One non-blocking follow-up filed (PENDING saga status)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T17:16:02Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was BEHIND, clean merge). Re-ran gofmt, vet, golangci-lint pocv, pocv worker tests, new matrix test alone, coverage-gate go (100% all modules), check-modules-standalone, board validator. Own mutation (authorize->StepOrderCreation in issuingStep) fails the matrix test, restored. Diff is the stale test plus task JSON only; follow-up task for PENDING-at-issuing-step exists and validates."
+  }
+}
