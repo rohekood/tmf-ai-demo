@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests/coverage 100%, -count=50 DebugSubscriber clean, gofmt/vet/golangci-lint/modules-standalone clean. Lost() cannot misreport a normal Stop (DebugConsumer.Stop sets stopped under dc.mu before closing the channel; the loop checks isStopped). Brief duplicate broadcast window between detach and Stop's close(stop) is undocumented: filed as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T02:45:42Z",
+    "verdict": "merge",
+    "notes": "Re-traced Lost(): DebugConsumer.Stop sets stopped under dc.mu before close(stop)/ch.Close, and the consume loop reports a drop only when !isStopped(), so a normal leave cannot reach Lost(). Trial merge with origin/main 785ae76 (PR head is a fast-forward of it): BFF go test -race -count=1 -p 2 -cover ./... 100% all packages; -race -count=30 -run DebugSubscriber clean; gofmt -l empty; check-modules-standalone.sh passes; board validator clean; no go.work.sum or humanMergePaths in the diff. Read the full diff (retry bounded to one per Reconcile, panic recovery restores mutex, Stop outside mutex, ws_auth comment matches nginx.conf $http_host). Decisions recorded; follow-up task filed."
   }
 }
