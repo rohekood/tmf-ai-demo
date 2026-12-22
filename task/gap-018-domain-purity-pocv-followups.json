@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T19:53:37Z",
@@ -27,5 +27,11 @@
       "decision": "Not changed, noted as follow-up: services/customer-management/internal/domain/purity_test.go and services/party-management/internal/domain/purity_test.go have similar go list -deps purity tests, and shopping-cart's cart_test.go has a similar dependency check; none scan struct tags.",
       "rationale": "Task scope is pocv only; the same persistenceTagViolations helper could be copied there in a separate task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-pocv-followups",
+    "pr_number": 498,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/498",
+    "pushed_at": "2026-12-22T20:10:14Z"
+  }
 }
