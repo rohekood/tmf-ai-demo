@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:21:40Z",
@@ -29,5 +29,11 @@
       "decision": "Removed the outline:none from the page-local :focus rules so the global input:focus-visible ring (2px var(--primary-text)) applies, keeping each rule's border/box-shadow; the category-picker input-group input and the debug drawer draw the ring inset (offset -2px). The :focus rule scan allowlists only .layout-content:focus.",
       "rationale": "Ring contrast: --primary-text #818cf8 is 4.42:1 on --surface-3 (worst global surface), 5.07:1 or more on the translucent-black wrappers (alpha 0.3) over every surface, 5.98:1 on the drawer (--bg-app-2); all >= 3:1. The new smoke clipping assertion found a real clip: the picker's input-group sits flush in the scrolling .picker-dropdown, so an outer ring was cut at the top; hence the inset ring. Rejected: per-file explicit outline rules (duplicates the shared token) and wrapper :focus-within rings (would change the focus affordance). Cart has no text inputs, so its buttons/links are Tab-checked for a 2px solid ring of any colour (buttons use --primary, out of scope). Measured against main in a scratch worktree: 204 resting control rows (bg, border, radius, padding, colour, shadow, size) identical; on main the new smoke fails for the 5 listed controls only."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups",
+    "pr_number": 499,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/499",
+    "pushed_at": "2026-12-22T20:21:49Z"
+  }
 }
