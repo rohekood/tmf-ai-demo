@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups review",
   "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/407).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:47:59Z",
@@ -73,21 +72,10 @@
     "pushed_at": "2026-12-22T00:48:16Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T00:55:32Z",
+    "reviewed_at": "2026-12-22T01:13:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/411",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The pocv change is to dead code. services/pocv OutboxPublisher (adapter/publisher/outbox_publisher.go) is never constructed in production (no NewOutboxPublisher call in pocv app/cmd). The real saga outbox is usecase/saga_lifecycle.go building domain.OutboxEvent (Headers never set) persisted by repository.toDAOOutbox (adapter/repository/dao.go:82-93), which drops Headers entirely, so cmd.inventory.resource.reserve, cmd.payment.transaction.authorize, cmd.order.management.create leave pocv without X-User-ID and every reply (mock-billing/inventory/order-management) and later status event loses the user. Fix: capture ContextKeyUserID into OutboxEvent.Headers in the saga use case (or toDAOOutbox) and persist Headers in OutboxTable; add a test proving a saga step from a reply carries the original user (store the user on the saga instance since reply events lack X-User-ID).",
-        "file": "services/pocv/internal/adapter/repository/dao.go",
-        "line": 82
-      },
-      {
-        "summary": "No end-to-end test covers the order chain (e2e Test1 only checks evt.qual.checked); checklist item 1 required an order event reaching the submitting user's /ws/events. pocv never emits evt.order.created/completed/failed (those OutboxPublisher methods are unused), so evt.order.* seen by the BFF can only come from order management and replies.",
-        "file": "tests/e2e/e2e_test.go",
-        "line": 0
-      }
-    ],
-    "notes": "Go tests -race 100% for pocv, qualification, pkg, bff pass; gofmt clean. Blocking: pocv X-User-ID fix targets an unwired publisher; real saga outbox drops headers. e2e, UI gate, lint were not run after the blocking finding. Hub close-frame goroutine is bounded (1s deadline, client unregistered before so one goroutine per client); anonymous users cannot reach status/:sagaId (RequireAuth)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at 3c3b02f. go test -race 100% for pocv, qualification, pkg, bff; e2e TestE2ESuite pass (asserts X-User-ID and sagaId incl. COMPLETED); gofmt, vet, golangci-lint on all modules, check-modules-standalone, UI coverage 100%, lint, lint:classes, build pass. BFF hub routes only on X-User-ID/user (never correlation id); user-less events are ack'd and dropped, no broadcast. Consumer unmatched/unknown payloads are not parsed (no nack). Migration 000007 is next after 000006, ADD/DROP IF EXISTS, round-trip tested, default '' safe. Status events are written in the same repo Create/Update transaction as the saga row. Compose smoke not run (needs full image build plus token issuer); relied on e2e and earlier .smoke screenshots. Non-blocking findings filed on the followups task."
   }
 }
