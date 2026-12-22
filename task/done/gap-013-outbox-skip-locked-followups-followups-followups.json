@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. All 6 SagaStatus constants x 4 steps x 3 commands (72 cases, one shared postgres container, ~4s). Mutations (IN_PROGRESS-only; status ignored) each fail by assertion. Decision verified: saga_lifecycle creates IN_PROGRESS; IsPending/PendingStatuses/migration indexes treat PENDING as waiting. Gates, coverage 100%, CodeQL green, 0 open alerts. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T17:39:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, vet, golangci-lint (pocv), pocv worker tests, coverage-gate.sh go (all 100%), check-modules-standalone: pass. Own mutation in skipIfStale (exclude PENDING) fails TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep; restored. Diff is the stale test plus task JSON only. Decision verified: timeout_monitor.go:144 uses IsPending (PENDING and IN_PROGRESS), MonitoredStatuses includes PENDING, so PENDING as waiting is accurate. CodeQL and all checks pass, 0 open alerts, mergeStateStatus CLEAN."
   }
 }
