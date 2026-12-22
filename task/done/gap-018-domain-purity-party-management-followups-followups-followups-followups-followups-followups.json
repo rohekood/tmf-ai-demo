@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #406 (https://github.com/rohekood/tmf-ai-demo/pull/406), task gap-018-domain-purity-party-management-followups-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:23:03Z",
@@ -27,5 +26,12 @@
     "pr_number": 408,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/408",
     "pushed_at": "2026-12-22T00:23:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:28:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/408",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race -race -count=20 TestConcurrency, coverage 100%, lint, vet, modules, e2e all pass. Loosened concurrency assertion still catches deadlocks and order bugs for kept ids. Lookup is parameterised, uses PK index, read-only. UI omits child ids. No follow-ups."
   }
 }
