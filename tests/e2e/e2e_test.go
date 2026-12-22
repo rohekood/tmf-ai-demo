@@ -644,10 +644,11 @@ func (s *E2ESuite) next(msgs <-chan amqp.Delivery, what string) amqp.Delivery {
 	}
 }
 
-// Test8: a saga times out while Order Management is creating the order, then both the order and a
-// payment authorisation arrive late. Each late success is compensated (the order is cancelled,
-// the payment voided) while the saga stays TIMED_OUT and the timeout's own inventory release
-// already went out. Order Management is played by the test (the real service is
+// Test8: a saga times out while Order Management is creating the order and does not answer: the
+// timeout itself releases the inventory and voids the payment mock billing authorised (no reply
+// exists to trigger it). Then the order and a payment authorisation arrive late; each late
+// success is compensated (the order is cancelled, the payment voided again, idempotently:
+// already_voided) while the saga stays TIMED_OUT. Order Management is played by the test (the real service is
 // gap-002-order-management-step): it keeps the order and cancels it on cmd.order.management.cancel.
 func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	conn, _ := amqp.Dial(s.rabbitURL)
@@ -689,6 +690,10 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 	s.Require().NoError(json.Unmarshal(s.next(releases, "the timeout's inventory release").Body, &release))
 	s.Equal("SagaTimedOut", release.Reason, "the inventory is released at the timeout; the saga queues no other release")
 
+	// The same timeout voids the payment mock billing authorised: Order Management never
+	// answers, so no late reply would ever trigger the void.
+	s.assertVoid(voids, voided, create.SagaID, "voided")
+
 	// 2. The order is created after all (Order Management is slow, not dead).
 	orders := map[string]string{} // Order Management's orders: id -> state
 	orderID := uuid.New().String()
@@ -714,28 +719,34 @@ func (s *E2ESuite) Test8_LateSuccessAfterTimeout_IsCompensated() {
 		fmt.Sprintf(`{"sagaId": "%s", "orderId": "%s", "result": "cancelled"}`, cancel.SagaID, cancel.OrderID))
 	s.Equal("cancelled", orders[orderID], "the late order must end cancelled")
 
-	// 4. A late payment authorisation is voided by (the real) mock billing, which authorised this
-	// saga's payment before the timeout.
+	// 4. A late payment authorisation is voided again: the authorisation is already void, so
+	// (the real) mock billing answers already_voided and changes nothing.
 	s.publish(ch, "ex.domain.order", rabbitmq.EvtPaymentTransactionAuthorized, fmt.Sprintf(`{"sagaId": "%s"}`, create.SagaID))
+	s.assertVoid(voids, voided, create.SagaID, "already_voided")
+
+	// 5. The saga stayed TIMED_OUT and did not record the late order.
+	status, recordedOrder := s.sagaForCart(cartID)
+	s.Equal("TIMED_OUT", status)
+	s.Empty(recordedOrder, "a timed-out saga never records a late order")
+}
+
+// assertVoid expects the next cmd.payment.void for sagaID (reason SagaTimedOut) and mock billing's
+// evt.payment.voided answer with the given result.
+func (s *E2ESuite) assertVoid(voids, voided <-chan amqp.Delivery, sagaID, wantResult string) {
 	var void struct {
 		SagaID string `json:"sagaId"`
 		Reason string `json:"reason"`
 	}
 	s.Require().NoError(json.Unmarshal(s.next(voids, "cmd.payment.void").Body, &void))
-	s.Equal(create.SagaID, void.SagaID)
+	s.Equal(sagaID, void.SagaID)
 	s.Equal("SagaTimedOut", void.Reason)
 	var answer struct {
 		SagaID string `json:"sagaId"`
 		Result string `json:"result"`
 	}
 	s.Require().NoError(json.Unmarshal(s.next(voided, "evt.payment.voided").Body, &answer))
-	s.Equal(create.SagaID, answer.SagaID)
-	s.Equal("voided", answer.Result)
-
-	// 5. The saga stayed TIMED_OUT and did not record the late order.
-	status, recordedOrder := s.sagaForCart(cartID)
-	s.Equal("TIMED_OUT", status)
-	s.Empty(recordedOrder, "a timed-out saga never records a late order")
+	s.Equal(sagaID, answer.SagaID)
+	s.Equal(wantResult, answer.Result)
 }
 
 func (s *E2ESuite) Test4_QualificationSession_VIPDiscount() {

@@ -1,0 +1,63 @@
+{
+  "title": "Void the payment when a saga times out in ORDER_CREATION",
+  "description": "Found while implementing gap-005-late-success-compensation: a saga that timed out in step ORDER_CREATION has a payment that Billing already authorised (its reply was handled when the saga entered the order step). pocv voids a payment only when a late evt.payment.transaction.authorized arrives, so if Order Management never answers, no reply triggers the void and the authorisation stays; the TimeoutMonitor queues only cmd.inventory.resource.release. Decide and implement: in the TimeoutMonitor, when the saga's current_step is ORDER_CREATION, also queue cmd.payment.void (reason SagaTimedOut) in the same transaction as the release (the payment outcome at PAYMENT is unknown while the reply is missing: decide whether to void there too, a void for a never-authorised payment is a no-op by contract; a late authorized reply then voids again, which is idempotent). Document in services/pocv/docs/ARCHITECTURE.md section 6.2 (remove the 'Not covered' note) and docs/design/04 s.4.4/6.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-005-late-success-compensation"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: void at ORDER_CREATION only, or at PAYMENT too, with rationale",
+      "done": true
+    },
+    {
+      "step": "TimeoutMonitor queues cmd.payment.void with the release in the same transaction; tests at 100% coverage including the stale guard never skipping it",
+      "done": true
+    },
+    {
+      "step": "ARCHITECTURE 6.2 and design/04 updated",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T18:41:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Queue cmd.payment.void with the release when the saga times out in PAYMENT or ORDER_CREATION (not INIT/INVENTORY); reuse voidLatePayment's payload and user header; the saga stays TIMED_OUT.",
+      "rationale": "ORDER_CREATION: the authorisation is certain and no reply can trigger a void if Order Management is silent. PAYMENT: the authorize was issued and its reply may be lost or dead-lettered, in which case nothing else would ever void an existing authorisation. Traced against mock-billing's ledger: a void before the authorize is processed answers not_authorized (no-op) and the authorize that lands later produces a late payment-authorized reply on the TIMED_OUT saga, which voids it (#489); a void after the authorize answers voided; a late reply after a successful timeout void queues a second void answered already_voided. So the PAYMENT void is useful (lost reply) and does no harm, but it is not self-sufficient: if the void is processed before the authorize (not_authorized, mock-billing keeps no tombstone) the later authorisation is voided only if its late reply reaches pocv, and if that reply is lost the payment stays authorised (no worse than before). The overtake needs an authorize claimed by another outbox replica before the timeout committed and published after the void was claimed (about one publish wide). Both residuals are documented; see gap-005-void-payment-on-order-step-timeout-followups. Rejected: ORDER_CREATION only (leaves the lost-reply authorisation at PAYMENT, and the extra void costs one idempotent message); voiding at INIT/INVENTORY too (no authorize was ever issued, pure noise). Rejected adding a separate helper: the payload is identical to the late-reply void. Test8 e2e now asserts voided at the timeout and already_voided for the late authorisation."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-void-payment-on-order-step-timeout",
+    "pr_number": 493,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/493",
+    "pushed_at": "2026-12-22T18:56:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T19:16:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/493",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Docs and the decision say the PAYMENT-timeout void is 'harmless'/'never harmful', but it is only recoverable, not self-sufficient: if the void is processed before the authorize (not_authorized; mock-billing keeps no tombstone, so the later authorize authorizes) the authorisation is voided only if the late evt.payment.transaction.authorized reply reaches pocv; if that reply is lost the payment stays authorised (no worse than before the PR). State this residual in ARCHITECTURE 6.2 / design/04 4.4 / billing.json."
+      },
+      {
+        "summary": "Document the ordering window: the void can only overtake an authorize that a different outbox replica claimed before the timeout committed and publishes after the void was claimed (one publish wide; a single worker, and any authorize claimed after the commit, is ordered or skipped by the stale guard). The late-reply path covers it, but the docs do not mention it."
+      },
+      {
+        "summary": "No integration/e2e coverage of the PAYMENT-step timeout void (only the unit table in timeout_monitor_test.go); Test8 covers ORDER_CREATION. Add an e2e or postgres-backed test with an authorize whose reply is withheld."
+      },
+      {
+        "summary": "voidLatePayment is now also used by the TimeoutMonitor: rename (e.g. voidTimedOutPayment) and rewrap its doc comment in saga_lifecycle.go (one line is over-long), and the reason const compensationReasonLateReply is no longer only for late replies."
+      }
+    ],
+    "notes": "Reviewed on a scratch merge with origin/main (PR is BEHIND by one task-board/test commit, no conflicts). gofmt, vet, golangci-lint (9 modules) clean; check-modules-standalone ok; coverage-gate go 100% on all modules; e2e TestE2ESuite passed twice (40s each); two mutations (drop PAYMENT from holdsPaymentAuthorization, disable the void) both fail the unit tests. CodeQL and checks green, 0 open code-scanning alerts. Race trace: authorize and void share q.mock.billing; the authorize row is created earlier so ordering holds, the stale guard skips authorize once TIMED_OUT, void is exempt (compensationCommands); mock-billing not_authorized leaves no ledger entry so a later authorize is accepted and its reply triggers the late void (already_voided if voided earlier). Docs claims are accurate as worded; residuals are follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T19:19:42Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts). Re-ran gofmt, vet, golangci-lint (9 modules) clean; check-modules-standalone ok; coverage-gate.sh go 100% all modules; e2e TestE2ESuite passed; mutation (drop PAYMENT from holdsPaymentAuthorization) fails the timeout unit tests, restored; board validator clean. Skimmed full diff. Corrected the decision rationale and the docs (ARCHITECTURE 6.2, design/04 4.4, billing.json) that over-claimed the PAYMENT void as never harmful/voided by the late-reply path: now state the lost-late-reply residual and the one-publish overtake window."
+  }
+}
