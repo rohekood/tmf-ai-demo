@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pocv-outbox-store-request-headers review",
   "description": "Non-blocking findings from the review of PR #467 (task pocv-outbox-store-request-headers).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "Doc: split the single very long services/pocv/docs/ARCHITECTURE.md s.5.2 paragraph (headers contract, relay allow-list, consumers, outbox claim) into short paragraphs or a list.",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide whether reply-driven outbox rows (handlers of inventory/payment/order replies) should keep the originating request's correlation id (today they carry the correlation of the reply being handled, and timeout-monitor rows have none); record the decision in services/pocv/docs/ARCHITECTURE.md s.5.2.",
-      "done": false
+      "done": true
     },
     {
       "step": "Note in docs/design/01 s.4.2 or pocv ARCHITECTURE s.5.2 why pocv rows store both `user` and `X-User-ID` (BFF hub routingIDs and customer/party consumers read different keys), or converge on one key once consumers agree.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T23:26:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep reply-driven outbox rows carrying the correlation id of the reply being handled (timeout-monitor rows none); do not persist the originating request's id on the saga. Documented in pocv ARCHITECTURE s.5.2 (Correlation id).",
+      "rationale": "No consumer acts on X-Correlation-ID: the BFF hub deliberately does not route on it (client-controlled) and pocv code never reads it. Persisting it needs a saga column, a migration and handler changes for traceability only, and the sagaId in every payload already links messages. Rejected: persisting on the saga (not cheap, no consumer benefit)."
+    },
+    {
+      "timestamp": "2026-12-22T23:26:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep both user and X-User-ID in pocv rows and document why in pocv ARCHITECTURE s.5.2.",
+      "rationale": "pkg/rabbitmq consumer reads only X-User-ID (BFF hub, audituser, shopping-cart); party-management and customer-management read the raw user header. Converging would break one family. Rejected: dropping either key."
     }
   ]
 }
