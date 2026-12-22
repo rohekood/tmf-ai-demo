@@ -116,7 +116,10 @@ func (u *sagaUseCase) aliasToExisting(ctx context.Context, existing *domain.Saga
 //
 // kind names the reply for the late-reply log; attrs are extra log attributes
 // (for example the orderId) for a reply that arrives after the saga timed out.
-func (u *sagaUseCase) inLockedTx(ctx context.Context, sagaID string, kind replyKind, attrs []any, step func(context.Context, *domain.SagaInstance) error) error {
+// late, when not nil, builds the compensation for a reply that arrives after the
+// saga timed out (see lateCompensation); a nil late means the late reply has no
+// side effect to undo.
+func (u *sagaUseCase) inLockedTx(ctx context.Context, sagaID string, kind replyKind, attrs []any, step func(context.Context, *domain.SagaInstance) error, late lateCompensation) error {
 	return u.tm.Run(ctx, func(ctx context.Context) error {
 		saga, err := u.repo.GetForUpdate(ctx, sagaID)
 		if err != nil || saga == nil {
@@ -125,11 +128,36 @@ func (u *sagaUseCase) inLockedTx(ctx context.Context, sagaID string, kind replyK
 		if saga.Status == domain.SagaStatusTimedOut {
 			// A reply that outlived the timeout: the saga was given up on and its
 			// compensation queued, so the reply must not revive it.
-			logLateReply(ctx, saga, kind, attrs)
-			return nil
+			return u.handleLateReply(ctx, saga, kind, attrs, late)
 		}
 		return step(ctx, saga)
 	})
+}
+
+// lateCompensation builds the outbox event that undoes the side effect of a
+// success reply that arrived after its saga TIMED_OUT.
+type lateCompensation func(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent
+
+// handleLateReply deals with a reply for a TIMED_OUT saga, under the saga's row
+// lock. The saga is never changed (TIMED_OUT is terminal). A success reply whose
+// provider side effect outlived the timeout (an order was created, a payment was
+// authorised) queues its compensation command in the same transaction, and is
+// logged at Info; the timeout itself only released the inventory. Replies that
+// leave nothing behind (a failure or a decline, or a late reserved or released
+// confirmation, whose reservation the timeout's release already covers) are only
+// logged at Warn.
+//
+// A redelivered late reply queues the command again: compensation commands are
+// idempotent at the provider and deduplicated there (docs/interfaces).
+func (u *sagaUseCase) handleLateReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any, late lateCompensation) error {
+	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "currentStep", saga.CurrentStep}, attrs...)
+	if late == nil {
+		slog.WarnContext(ctx, "Ignoring reply for timed-out saga", args...)
+		return nil
+	}
+	evt := late(ctx, saga)
+	slog.InfoContext(ctx, "Late reply for timed-out saga; queueing compensation", append(args, "compensation", evt.Topic)...)
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{evt})
 }
 
 // replyKind names a saga reply for logging.
@@ -144,19 +172,6 @@ const (
 	replyOrderCreated      replyKind = "order-created"
 )
 
-// logLateReply records a reply that outlived its saga's timeout. A late
-// order-created or payment-authorized reply means a downstream side effect (an
-// order, an authorised payment) that the timeout compensation does not undo, so
-// it is an Error; the other replies are harmless and only a Warn.
-func logLateReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any) {
-	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "currentStep", saga.CurrentStep}, attrs...)
-	if kind == replyOrderCreated || kind == replyPaymentAuthorized {
-		slog.ErrorContext(ctx, "Late reply for timed-out saga; downstream side effect not compensated", args...)
-		return
-	}
-	slog.WarnContext(ctx, "Ignoring reply for timed-out saga", args...)
-}
-
 // awaitingStep reports whether the saga is still waiting for a reply to the
 // command of step: pending and at that step. Any other saga (finished,
 // compensating, or already past the step) has handled the reply before.
@@ -168,9 +183,10 @@ func awaitingStep(saga *domain.SagaInstance, step domain.SagaStep) bool {
 // reply for a saga that finished or is compensating). It is a Warn, except an
 // order-created reply for a saga that did not complete (an order now exists that
 // the saga does not account for) and a payment-authorized reply for a saga that
-// is no longer pending (an authorised payment the saga does not account for):
-// the same Error as for a timed-out saga. A payment-authorized redelivery to a
-// saga that is still pending already moved on and is only a Warn.
+// is no longer pending (an authorised payment the saga does not account for).
+// Unlike for a TIMED_OUT saga (handleLateReply) nothing is compensated here: the
+// Error is for an operator. A payment-authorized redelivery to a saga that is
+// still pending already moved on and is only a Warn.
 func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any) {
 	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "status", string(saga.Status), "currentStep", saga.CurrentStep}, attrs...)
 	if kind == replyOrderCreated && saga.Status != domain.SagaStatusCompleted {
@@ -185,7 +201,7 @@ func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyK
 }
 
 func (u *sagaUseCase) HandleInventoryReserved(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyInventoryReserved, nil, u.handleInventoryReserved)
+	return u.inLockedTx(ctx, sagaID, replyInventoryReserved, nil, u.handleInventoryReserved, nil)
 }
 
 func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.SagaInstance) error {
@@ -219,7 +235,7 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 }
 
 func (u *sagaUseCase) HandleInventoryFailed(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyInventoryFailed, nil, u.handleInventoryFailed)
+	return u.inLockedTx(ctx, sagaID, replyInventoryFailed, nil, u.handleInventoryFailed, nil)
 }
 
 func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.SagaInstance) error {
@@ -236,7 +252,7 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 }
 
 func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyPaymentAuthorized, nil, u.handlePaymentAuthorized)
+	return u.inLockedTx(ctx, sagaID, replyPaymentAuthorized, nil, u.handlePaymentAuthorized, voidLatePayment)
 }
 
 func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.SagaInstance) error {
@@ -268,7 +284,7 @@ func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.
 }
 
 func (u *sagaUseCase) HandlePaymentDeclined(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyPaymentDeclined, nil, u.handlePaymentDeclined)
+	return u.inLockedTx(ctx, sagaID, replyPaymentDeclined, nil, u.handlePaymentDeclined, nil)
 }
 
 func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.SagaInstance) error {
@@ -301,7 +317,7 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 // reserved resource was released, so the COMPENSATING saga ends FAILED. A saga
 // in any other state (a redelivered reply, an unknown id) is left untouched.
 func (u *sagaUseCase) HandleInventoryReleased(ctx context.Context, sagaID string) error {
-	return u.inLockedTx(ctx, sagaID, replyInventoryReleased, nil, u.handleInventoryReleased)
+	return u.inLockedTx(ctx, sagaID, replyInventoryReleased, nil, u.handleInventoryReleased, nil)
 }
 
 func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.SagaInstance) error {
@@ -319,6 +335,8 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 func (u *sagaUseCase) HandleOrderCreated(ctx context.Context, sagaID, orderID string) error {
 	return u.inLockedTx(ctx, sagaID, replyOrderCreated, []any{"orderId", orderID}, func(ctx context.Context, saga *domain.SagaInstance) error {
 		return u.handleOrderCreated(ctx, saga, orderID)
+	}, func(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
+		return cancelLateOrder(ctx, saga, orderID)
 	})
 }
 
@@ -333,6 +351,26 @@ func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaI
 	saga.UpdatedAt = time.Now().UTC()
 
 	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
+}
+
+// compensationReasonLateReply is the reason carried by the compensation commands
+// queued for a success reply that arrived after the saga timed out.
+const compensationReasonLateReply = "SagaTimedOut"
+
+// cancelLateOrder builds cmd.order.management.cancel for an order Order
+// Management created after its saga timed out. The orderId comes from the late
+// reply: it is not recorded on the saga (TIMED_OUT never completes).
+func cancelLateOrder(ctx context.Context, saga *domain.SagaInstance, orderID string) domain.OutboxEvent {
+	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "orderId": orderID, "reason": compensationReasonLateReply})
+	return newOutboxEvent(ctx, rabbitmq.CmdOrderManagementCancel, body, saga.UserID)
+}
+
+// voidLatePayment builds cmd.payment.void for a payment authorised after its
+// saga timed out. Billing keys the authorisation by sagaId, which the reply
+// echoes, so no other reference is needed.
+func voidLatePayment(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
+	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": compensationReasonLateReply})
+	return newOutboxEvent(ctx, rabbitmq.CmdPaymentVoid, body, saga.UserID)
 }
 
 func (u *sagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error) {

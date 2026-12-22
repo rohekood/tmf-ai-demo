@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -50,5 +51,40 @@ func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("q.bff.events has bindings from unexpected exchanges: %v", got)
+	}
+}
+
+// TestDefinitionsBindMockBillingToItsCommands pins that the Billing stand-in's queue receives
+// both commands it consumes: the authorize command and the void that compensates a payment
+// authorised after its saga timed out. The consumer binds its own routing keys when it
+// subscribes, but the compose and production brokers are provisioned from definitions.json
+// alone (the queue is declared passively), so a missing binding silently drops the void and
+// leaves the payment authorised.
+func TestDefinitionsBindMockBillingToItsCommands(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defs struct {
+		Bindings []struct {
+			Source, Destination string
+			DestinationType     string `json:"destination_type"`
+			Key                 string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	if err := json.Unmarshal(raw, &defs); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, b := range defs.Bindings {
+		if b.Destination == "q.mock.billing" && b.DestinationType == "queue" && b.Source == "ex.domain.order" {
+			got = append(got, b.Key)
+		}
+	}
+	want := []string{CmdPaymentTransactionAuthorize, CmdPaymentVoid}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("q.mock.billing is bound to %v on ex.domain.order, want %v", got, want)
 	}
 }

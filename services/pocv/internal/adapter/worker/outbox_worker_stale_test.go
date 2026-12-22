@@ -203,3 +203,75 @@ func TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep(t *testing.T) {
 		}
 	}
 }
+
+// The compensation commands are issued for a saga that is no longer in a forward step (the
+// timeout queues the release for a TIMED_OUT one, a late order or payment reply queues the cancel
+// or void for a TIMED_OUT one), so the guard must publish them whatever the saga's status and
+// step, on first attempts and retries alike. Skipping one would leave the side effect in place.
+func TestOutboxWorker_CompensationCommandsNeverSkipped(t *testing.T) {
+	db := startPostgres(t)
+	topics := []string{rabbitmq.CmdInventoryResourceRelease, rabbitmq.CmdOrderManagementCancel, rabbitmq.CmdPaymentVoid}
+	steps := []domain.SagaStep{domain.StepInit, domain.StepInventory, domain.StepPayment, domain.StepOrderCreation}
+	statuses := []domain.SagaStatus{
+		domain.SagaStatusPending, domain.SagaStatusInProgress,
+		domain.SagaStatusCompleted, domain.SagaStatusFailed, domain.SagaStatusTimedOut, domain.SagaStatusCompensating,
+	}
+	for _, topic := range topics {
+		for _, status := range statuses {
+			for _, step := range steps {
+				for _, row := range []struct {
+					status   string
+					attempts int
+				}{{repository.StatusPending, 0}, {repository.StatusFailed, 3}} {
+					id := seedCommand(t, db, topic, seedSaga(t, db, status, step), row.status, row.attempts)
+					published := relay(db)
+					if len(published) != 1 || published[0] != topic {
+						t.Errorf("%s with saga %s at %s (%s): published %v", topic, status, step, row.status, published)
+					}
+					if s := statusOf(t, db, id); s != repository.StatusPublished {
+						t.Errorf("%s with saga %s at %s (%s): row = %s, want PUBLISHED", topic, status, step, row.status, s)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The never-guarded set and the guarded step commands never overlap, and every command the saga
+// queues is in exactly one of them, so a new saga command must be classified on purpose.
+func TestCompensationCommandsAreDisjointFromGuardedStepCommands(t *testing.T) {
+	for topic := range compensationCommands {
+		if _, guarded := issuingStep[topic]; guarded {
+			t.Errorf("%s is both a compensation command and a guarded step command", topic)
+		}
+	}
+	for _, topic := range []string{
+		rabbitmq.CmdInventoryResourceRelease, rabbitmq.CmdOrderManagementCancel, rabbitmq.CmdPaymentVoid,
+	} {
+		if !compensationCommands[topic] {
+			t.Errorf("%s must be in compensationCommands", topic)
+		}
+	}
+	for _, topic := range []string{
+		rabbitmq.CmdInventoryResourceReserve, rabbitmq.CmdPaymentTransactionAuthorize, rabbitmq.CmdOrderManagementCreate,
+	} {
+		if _, ok := issuingStep[topic]; !ok {
+			t.Errorf("%s must be a guarded step command", topic)
+		}
+	}
+}
+
+// The never-guarded set wins even over a (mistaken) issuingStep entry for the same topic.
+func TestOutboxWorker_CompensationSetOverridesIssuingStep(t *testing.T) {
+	db := startPostgres(t)
+	issuingStep[rabbitmq.CmdPaymentVoid] = domain.StepPayment
+	t.Cleanup(func() { delete(issuingStep, rabbitmq.CmdPaymentVoid) })
+
+	id := seedCommand(t, db, rabbitmq.CmdPaymentVoid, seedSaga(t, db, domain.SagaStatusTimedOut, domain.StepOrderCreation), repository.StatusPending, 0)
+	if published := relay(db); len(published) != 1 {
+		t.Errorf("published %v, want the void", published)
+	}
+	if s := statusOf(t, db, id); s != repository.StatusPublished {
+		t.Errorf("row = %s, want PUBLISHED", s)
+	}
+}

@@ -1,0 +1,29 @@
+{
+  "title": "Order Management: handle cmd.order.management.cancel idempotently",
+  "description": "Split from gap-005-late-success-compensation (no order-management service existed when it was implemented). pocv already queues cmd.order.management.cancel {sagaId, orderId, reason} for a late evt.order.management.created on a TIMED_OUT saga, and the contract with its idempotency outcomes is in docs/interfaces/order-management.json. The real Order Management service (gap-002-order-management-step) must consume it from its own queue (declared in scripts/rabbitmq/definitions.json with the DLX arguments, bound to ex.domain.order with cmd.order.management.cancel; tmf-gitops topology is a follow-up on that board) and answer evt.order.management.cancelled {sagaId, orderId, result}: cancelled (existing order cancelled), already_cancelled (redelivery, no change), not_found (unknown orderId, no-op, no tombstone). Update the 'Not covered' note in services/pocv/docs/ARCHITECTURE.md section 6.2 and the e2e Test8 stand-in to use the real service.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/order-management, scripts/rabbitmq",
+  "depends_on": [
+    "gap-002-order-management-step",
+    "gap-005-late-success-compensation"
+  ],
+  "checklist": [
+    {
+      "step": "Handler consumes cmd.order.management.cancel from a provisioned queue (definitions.json, topology test) and cancels the order idempotently with the documented results",
+      "done": false
+    },
+    {
+      "step": "Tests at 100% coverage: cancel, redelivered cancel, unknown order, malformed payload; the answer evt.order.management.cancelled is published in every case",
+      "done": false
+    },
+    {
+      "step": "tests/e2e Test8 uses the real Order Management and ends with the late order cancelled",
+      "done": false
+    },
+    {
+      "step": "Drop the 'Not covered' note about the missing cancel consumer in services/pocv/docs/ARCHITECTURE.md section 6.2 and design/04 s.4.4",
+      "done": false
+    }
+  ]
+}

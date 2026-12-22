@@ -24,5 +24,19 @@
       "sagaId": "uuid",
       "reason": "string"
     }
+  },
+  "cmd.payment.void": {
+    "description": "Compensation command: undo the authorisation of a payment that was authorised after its saga TIMED_OUT (pocv queues it, through the outbox in the same transaction as the late evt.payment.transaction.authorized is handled; the saga stays TIMED_OUT). The provider keys the authorisation by sagaId (one authorisation per saga), so no separate payment or authorisation reference is carried. Provider requirement (idempotency): a repeated void for the same sagaId is a no-op that is still answered, and a void for a sagaId with no authorisation (never authorised, declined, unknown) is a no-op that is also answered. Delivery is at-least-once, so a redelivered late reply can queue the command more than once.",
+    "payload": {
+      "sagaId": "uuid",
+      "reason": "string (SagaTimedOut)"
+    }
+  },
+  "evt.payment.voided": {
+    "description": "Reply to cmd.payment.void, always published once the command is processed. POCV does not consume it (a timed-out saga stays TIMED_OUT); it is for operators and audit.",
+    "payload": {
+      "sagaId": "uuid",
+      "result": "string: voided (the authorisation existed and is now void) | already_voided (redelivered void, nothing changed) | not_authorized (no authorisation is known for the saga, nothing to void)"
+    }
   }
 }

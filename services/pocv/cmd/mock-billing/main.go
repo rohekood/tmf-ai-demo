@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -57,8 +58,8 @@ func main() {
 	}
 }
 
-// run consumes payment authorize commands and answers with an authorized or
-// declined event until ctx is cancelled. Resources are always closed on return.
+// run consumes payment authorize and void commands and answers with an authorized or declined
+// event, or a voided event, until ctx is cancelled. Resources are always closed on return.
 func run(ctx context.Context, url string, logger *slog.Logger) error {
 	publisher, err := newPublisher(url)
 	if err != nil {
@@ -76,6 +77,7 @@ func run(ctx context.Context, url string, logger *slog.Logger) error {
 	// The consumer runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes (the publisher redials by itself). The
 	// supervisor builds the consumer on the first connection and rebuilds it on every reconnect.
+	ledger := newLedger()
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
 		consumer, err := newConsumerFunc(conn, orderExchange, billingQueue)
 		if err != nil {
@@ -86,9 +88,14 @@ func run(ctx context.Context, url string, logger *slog.Logger) error {
 				logger.Error("Failed to close consumer", "error", err)
 			}
 		}
-		if err := consumer.Subscribe(rabbitmq.CmdPaymentTransactionAuthorize, paymentHandler(publisher, logger)); err != nil {
-			stop()
-			return nil, fmt.Errorf("subscribe: %w", err)
+		for topic, handler := range map[string]rabbitmq.ConsumerHandler{
+			rabbitmq.CmdPaymentTransactionAuthorize: paymentHandler(publisher, logger, ledger),
+			rabbitmq.CmdPaymentVoid:                 voidHandler(publisher, logger, ledger),
+		} {
+			if err := consumer.Subscribe(topic, handler); err != nil {
+				stop()
+				return nil, fmt.Errorf("subscribe %s: %w", topic, err)
+			}
 		}
 		return stop, nil
 	}
@@ -109,9 +116,52 @@ func run(ctx context.Context, url string, logger *slog.Logger) error {
 	return nil
 }
 
+// Results of a void, reported in evt.payment.voided (docs/interfaces/billing.json).
+const (
+	voidResultVoided        = "voided"         // the authorisation existed and is now void
+	voidResultAlreadyVoided = "already_voided" // a redelivered void: nothing changes, the answer is repeated
+	voidResultNotAuthorized = "not_authorized" // no authorisation is known for the saga: nothing to void
+)
+
+// ledger remembers which sagas this process authorised and which authorisations it voided, so a
+// void is idempotent: voiding twice is answered twice with the same outcome and changes nothing
+// the second time. It is in memory (this is a stand-in provider): an authorisation made before a
+// restart is no longer known and a void for it is answered not_authorized. A real provider
+// persists this.
+type ledger struct {
+	mu     sync.Mutex
+	voided map[string]bool // sagaId -> voided? (present: authorised)
+}
+
+func newLedger() *ledger { return &ledger{voided: map[string]bool{}} }
+
+// authorize records an authorisation. A repeated authorize for a voided saga leaves it voided.
+func (l *ledger) authorize(sagaID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, known := l.voided[sagaID]; !known {
+		l.voided[sagaID] = false
+	}
+}
+
+// void voids the saga's authorisation and reports the outcome.
+func (l *ledger) void(sagaID string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	voided, known := l.voided[sagaID]
+	switch {
+	case !known:
+		return voidResultNotAuthorized
+	case voided:
+		return voidResultAlreadyVoided
+	}
+	l.voided[sagaID] = true
+	return voidResultVoided
+}
+
 // paymentHandler decides the payment outcome: amounts above declineThreshold
-// are declined, everything else is authorized.
-func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger) rabbitmq.ConsumerHandler {
+// are declined, everything else is authorized (and recorded in the ledger).
+func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger) rabbitmq.ConsumerHandler {
 	return func(ctx context.Context, payload []byte) error {
 		var cmd struct {
 			SagaID string  `json:"sagaId"`
@@ -124,10 +174,33 @@ func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger) rabbitmq.
 		topic := rabbitmq.EvtPaymentTransactionAuthorized
 		if cmd.Amount > declineThreshold {
 			topic = rabbitmq.EvtPaymentTransactionDeclined
+		} else {
+			l.authorize(cmd.SagaID)
 		}
 
 		logger.Info("Processing Payment", "sagaId", cmd.SagaID, "amount", cmd.Amount, "outcome", topic)
 
 		return publisher.Publish(ctx, orderExchange, topic, map[string]string{"sagaId": cmd.SagaID})
+	}
+}
+
+// voidHandler voids the authorisation of a saga (compensation for a payment authorised after the
+// saga timed out) and always answers evt.payment.voided with the outcome, also for a repeated
+// void or a saga with nothing authorised, so the compensation is idempotent and observable.
+func voidHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger) rabbitmq.ConsumerHandler {
+	return func(ctx context.Context, payload []byte) error {
+		var cmd struct {
+			SagaID string `json:"sagaId"`
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal(payload, &cmd); err != nil {
+			return err
+		}
+
+		result := l.void(cmd.SagaID)
+		logger.Info("Voiding Payment", "sagaId", cmd.SagaID, "reason", cmd.Reason, "result", result)
+
+		return publisher.Publish(ctx, orderExchange, rabbitmq.EvtPaymentVoided,
+			map[string]string{"sagaId": cmd.SagaID, "result": result})
 	}
 }

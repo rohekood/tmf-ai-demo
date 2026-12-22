@@ -1,0 +1,33 @@
+{
+  "cmd.order.management.create": {
+    "description": "Command to store the final order (the cart payload plus sagaId). Replies evt.order.management.created.",
+    "payload": {
+      "sagaId": "uuid",
+      "cartId": "uuid",
+      "items": "[cart items]"
+    }
+  },
+  "evt.order.management.created": {
+    "description": "Reply to cmd.order.management.create. POCV completes the saga and records orderId when it is still waiting for the order; for a TIMED_OUT saga it queues cmd.order.management.cancel instead (the saga stays TIMED_OUT). Replies missing either field, or with a non-UUID orderId, are dropped by POCV.",
+    "payload": {
+      "sagaId": "uuid (echoed from the command)",
+      "orderId": "uuid"
+    }
+  },
+  "cmd.order.management.cancel": {
+    "description": "Compensation command: cancel an order that Order Management created after its saga TIMED_OUT (the saga's inventory was released and the order is not recorded on it). Provider requirement (idempotency): cancelling an order that is already cancelled, or an orderId that is unknown, is a no-op that is still answered; the reply tells which. Delivery is at-least-once, so a redelivered late created event can queue the command more than once. An unknown orderId is not remembered (no tombstone): the command is only queued after evt.order.management.created, so it cannot overtake the creation.",
+    "payload": {
+      "sagaId": "uuid",
+      "orderId": "uuid",
+      "reason": "string (SagaTimedOut)"
+    }
+  },
+  "evt.order.management.cancelled": {
+    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. POCV does not consume it; it is for operators and audit.",
+    "payload": {
+      "sagaId": "uuid",
+      "orderId": "uuid",
+      "result": "string: cancelled (the order existed and is now cancelled) | already_cancelled (redelivered cancel, nothing changed) | not_found (no such order, nothing to cancel)"
+    }
+  }
+}
