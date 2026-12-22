@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 (final). Head f9dfbcd4. Diff since d028dddd: main merge (qualification, shopping-cart, pocv only) plus party ARCHITECTURE.md and task JSON; no party-management or UI code change. Whole ARCHITECTURE.md verified claim by claim against listener.go (Start, declareQueue passive vs declare, DLX arg only on autoDeclare, party.events/party.dlq declared without args, unknown key nack), config.go (RABBITMQ_AUTO_DECLARE default false), definitions.json (party.commands, party.events x-dead-letter-exchange tmf.dlx, tmf.dlx->party.dlq binding), main.go wiring (NewNamedPublisher, superviseListener, health/metrics), handlers, error_reply, middleware, outbox worker. No inaccuracy found; the doc cites no main.go line numbers. Party-management go test -race -p 2: all packages 100%; UI coverage gate 100%; gofmt clean; check-modules-standalone ok; board validator clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T06:50:40Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main (already up to date). party-management go test -race -p 2 -cover: all packages 100%; UI coverage-gate 100%; build, yarn smoke, gofmt, check-modules-standalone, e2e TestE2ESuite pass; board validator clean; no go.work.sum or humanMergePaths in diff, no root yarn.lock. Spot-checked 10+ ARCHITECTURE.md claims against code (dead-letter arg only when autoDeclare, RABBITMQ_AUTO_DECLARE default false, definitions.json DLX on party.commands/party.events, outbox 500ms/50/oldest-first/no SKIP LOCKED, NewNamedPublisher wiring, reply shapes deletion_initiated/purged/purge error, error codes, middleware chain with Tracing commented out, /health and /metrics). Section 7.1 snippet criteria[\"id\"] matches party_repository.go:367, so it is an accurate excerpt (cosmetic)."
   }
 }
