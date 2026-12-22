@@ -69,6 +69,24 @@
       "recorded_by": "task-worker",
       "decision": "TestRPCClient_ConcurrentP99 now warms up (100 requests), then compares p95 of 500 sequential vs 2000 concurrent samples at factor 5.",
       "rationale": "A p99 of 100 samples was effectively the max. Rejected: an absolute floor or a retry, which would mask a real regression."
+    },
+    {
+      "timestamp": "2026-12-22T04:10:49Z",
+      "recorded_by": "task-worker",
+      "decision": "The backoff attempt counter resets only when the lost connection had stayed up at least WithSuperviseStableAfter (default 30s, the maximum backoff); a connection lost sooner continues the escalating sequence. reconnect now takes the start attempt and returns the next one.",
+      "rationale": "Resetting on every loss redialled a flapping broker (accept then drop) every 0.5-1s forever. Rejected: a fixed threshold with no option (untestable without 30s sleeps) and an injected clock (a public threshold option is simpler and also useful to operators)."
+    },
+    {
+      "timestamp": "2026-12-22T04:10:49Z",
+      "recorded_by": "task-worker",
+      "decision": "ExponentialBackoff now jitters into [d, 1.5d] instead of [d/2, d], and the default base is 2s (2s, 4s, ... capped at 30s before jitter, so up to 45s).",
+      "rationale": "Keeps every pause at or above the 2s fixed delay on main. Rejected: a separate 2s floor in the Supervisor, which would also override custom backoffs; and [d/2, d] with a 4s base, which doubles the whole schedule."
+    },
+    {
+      "timestamp": "2026-12-22T04:10:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Supervisor.install returns ctx.Err() when the Supervisor is already closed, tested deterministically through test-only Install/Cancel exports.",
+      "rationale": "Covers the dial select interleaving (result wins after Close) without a racy test; the leaked-install path is gone."
     }
   ],
   "git": {
@@ -90,5 +108,5 @@
     ],
     "notes": "Reviewed PR #434: pkg/customer-management/product-catalog 100% under -race; count=10 on supervise/backoff/P99 green; other pkg importers and e2e green; gofmt/vet/lint/standalone clean. P99 mutation (global mutex around RequestWithHeaders) fails the test at ratio ~9x. No visible surface. Non-blocking findings filed in follow-ups. pr-decision override: the flapping-broker follow-up is blocking, not non-blocking; the PR redials 0.5-1s after each loss vs main fixed 2s."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

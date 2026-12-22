@@ -26,15 +26,19 @@ func NewNamedPublisher(url, name string) (Publisher, error) {
 	return newPublisher(func(u string) (*amqp.Connection, error) { return DialNamed(u, name) }, url)
 }
 
-// Default reconnect backoff: the pause before the first attempt, doubling up to the cap.
+// Default reconnect backoff: the pause before the first attempt, doubling up to the cap. The
+// first pause is never shorter than 2s (the fixed delay this replaced), so a struggling broker
+// is never redialled faster than before.
 const (
-	defaultSuperviseRetryMin = time.Second
+	defaultSuperviseRetryMin = 2 * time.Second
 	defaultSuperviseRetryMax = 30 * time.Second
+	// A connection must stay up this long before the backoff restarts from its first step.
+	defaultSuperviseStableAfter = defaultSuperviseRetryMax
 )
 
 // ExponentialBackoff returns a backoff func (attempt counts from 0) that pauses base, 2*base,
-// 4*base, ... capped at max, with the pause jittered into [d/2, d] so services that lost the
-// same broker do not redial in lockstep. jitter returns a value in [0, 1); nil uses math/rand.
+// 4*base, ... capped at max, with the pause jittered into [d, 1.5d] so services that lost the
+// same broker do not redial in lockstep and no pause is shorter than base. jitter returns a value in [0, 1); nil uses math/rand.
 func ExponentialBackoff(base, max time.Duration, jitter func() float64) func(attempt int) time.Duration {
 	if jitter == nil {
 		jitter = rand.Float64
@@ -45,7 +49,7 @@ func ExponentialBackoff(base, max time.Duration, jitter func() float64) func(att
 		if attempt < 32 && base<<uint(attempt) > 0 && base<<uint(attempt) < max {
 			d = base << uint(attempt)
 		}
-		return d/2 + time.Duration(jitter()*float64(d/2))
+		return d + time.Duration(jitter()*float64(d/2))
 	}
 }
 
@@ -68,9 +72,17 @@ func WithSuperviseRetryDelay(d time.Duration) SuperviseOption {
 }
 
 // WithSuperviseBackoff sets the pause before reconnect attempt n (counting from 0 after each
-// connection loss). The default is ExponentialBackoff(1s, 30s, nil).
+// connection loss that did not follow a stable connection, see WithSuperviseStableAfter). The
+// default is ExponentialBackoff(2s, 30s, nil).
 func WithSuperviseBackoff(backoff func(attempt int) time.Duration) SuperviseOption {
 	return func(s *Supervisor) { s.backoff = backoff }
+}
+
+// WithSuperviseStableAfter sets how long a connection must have stayed up before its loss
+// restarts the backoff from attempt 0. A connection lost sooner (a broker that accepts and then
+// drops) continues the escalating sequence. The default is 30s.
+func WithSuperviseStableAfter(d time.Duration) SuperviseOption {
+	return func(s *Supervisor) { s.stableAfter = d }
 }
 
 // Supervisor keeps a service's consumers alive across broker connection losses. The shared
@@ -81,6 +93,8 @@ type Supervisor struct {
 	redial  func() (*amqp.Connection, error)
 	setup   SetupFunc
 	backoff func(attempt int) time.Duration
+
+	stableAfter time.Duration
 
 	conn atomic.Pointer[amqp.Connection]
 	stop func() // stops the current setup; only the constructor and the watcher goroutine touch it
@@ -100,12 +114,13 @@ type Supervisor struct {
 func Supervise(conn *amqp.Connection, redial func() (*amqp.Connection, error), setup SetupFunc, opts ...SuperviseOption) (*Supervisor, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Supervisor{
-		redial:  redial,
-		setup:   setup,
-		backoff: ExponentialBackoff(defaultSuperviseRetryMin, defaultSuperviseRetryMax, nil),
-		ctx:     ctx,
-		cancel:  cancel,
-		errCh:   make(chan error, 1),
+		redial:      redial,
+		setup:       setup,
+		backoff:     ExponentialBackoff(defaultSuperviseRetryMin, defaultSuperviseRetryMax, nil),
+		ctx:         ctx,
+		stableAfter: defaultSuperviseStableAfter,
+		cancel:      cancel,
+		errCh:       make(chan error, 1),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -146,6 +161,10 @@ func (s *Supervisor) Close() error {
 
 // install runs setup on conn and, when it succeeds, makes conn the current connection.
 func (s *Supervisor) install(conn *amqp.Connection) error {
+	if err := s.ctx.Err(); err != nil {
+		// Closed while a redial was in flight: the select in dial may still hand over its result.
+		return err
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	stop, err := s.setup(ctx, conn, func(err error) { s.fail(conn, err) })
 	if err != nil {
@@ -179,6 +198,8 @@ func (s *Supervisor) fail(conn *amqp.Connection, err error) {
 // over and over until the Supervisor is closed.
 func (s *Supervisor) watch(conn *amqp.Connection) {
 	defer s.wg.Done()
+	attempt := 0
+	upSince := time.Now()
 	for {
 		var closeErr *amqp.Error
 		select {
@@ -189,29 +210,34 @@ func (s *Supervisor) watch(conn *amqp.Connection) {
 		slog.Error("rabbitmq connection lost, rebuilding consumers on a new connection", "error", closeErr)
 		s.stop()
 		s.stop = nil
-		if conn = s.reconnect(); conn == nil {
+		if time.Since(upSince) >= s.stableAfter {
+			attempt = 0
+		}
+		if conn, attempt = s.reconnect(attempt); conn == nil {
 			return
 		}
+		upSince = time.Now()
 		slog.Info("rabbitmq reconnected, consumers restarted")
 	}
 }
 
 // reconnect dials and sets up until one attempt succeeds; nil when the Supervisor was closed
-// first. The pause between attempts follows the backoff, restarting from its first step after
-// every connection loss.
-func (s *Supervisor) reconnect() *amqp.Connection {
-	for attempt := 0; ; attempt++ {
+// first. The pause between attempts follows the backoff from attempt start; the attempt the
+// next pause would use is returned so the caller can continue the sequence when the new
+// connection is lost before it proved stable.
+func (s *Supervisor) reconnect(start int) (*amqp.Connection, int) {
+	for attempt := start; ; attempt++ {
 		timer := time.NewTimer(s.backoff(attempt))
 		select {
 		case <-s.ctx.Done():
 			timer.Stop()
-			return nil
+			return nil, attempt
 		case <-timer.C:
 		}
 		fresh, err := s.dial()
 		if err != nil {
 			if s.ctx.Err() != nil {
-				return nil // closed while dialling
+				return nil, attempt // closed while dialling
 			}
 			slog.Warn("rabbitmq redial failed, retrying", "error", err)
 			continue
@@ -221,7 +247,7 @@ func (s *Supervisor) reconnect() *amqp.Connection {
 			_ = fresh.Close()
 			continue
 		}
-		return fresh
+		return fresh, attempt + 1
 	}
 }
 
