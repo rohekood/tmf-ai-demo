@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -294,10 +295,15 @@ func TestConcurrency_OppositeOrderSameChildIDs(t *testing.T) {
 		}
 		require.True(t, errs[0] == nil || errs[1] == nil, "round %d: at least one writer wins", round)
 
-		// The callers' slices are untouched by the sorting.
+		// The callers' slices keep their order (the sorting works on a copy). An id the other
+		// party had already committed is regenerated, so a slot holds its own id or a fresh one.
 		for i := range ids {
-			require.Equal(t, shared[i], first.ContactMediums[i].ID)
-			require.Equal(t, shared[ids-1-i], second.TaxExemptions[i].ID)
+			if got := first.ContactMediums[i].ID; slices.Contains(shared, got) {
+				require.Equal(t, shared[i], got)
+			}
+			if got := second.TaxExemptions[i].ID; slices.Contains(shared, got) {
+				require.Equal(t, shared[ids-1-i], got)
+			}
 		}
 		// Whoever committed has all of its rows.
 		for i, c := range []struct {

@@ -43,7 +43,7 @@ rows. What to do:
 - `DeleteParty` now locks the party row first. This fixes a deadlock (SQLSTATE 40P01, surfaced as
   a server error) when an update of a party raced its deletion.
 
-### Known residual: existence oracle on client-chosen attachment ids
+### Known residual: existence oracle on client-chosen attachment and child ids
 
 Replacing a taken attachment id silently (above) hides the id, but not that it was taken: a
 caller who sends a client-chosen attachment id and gets a different id back learns that the id
@@ -51,3 +51,13 @@ is already in use by another party. Ids are random UUIDs, so this does not allow
 other parties' data; it is accepted. Callers must treat the returned attachment id, not the one
 they sent, as authoritative. The same applies to the HTTP/message API: the attachment `id` in a
 create or update response may differ from the request.
+
+The six child tables (contact mediums, identifications, related parties, characteristics,
+external references, tax exemptions) follow the same rule. A client-chosen child id that another
+party already uses used to fail with SQLSTATE 23505, mapped to ALREADY_EXISTS and HTTP 409, which
+told the caller the id exists. It is now regenerated silently, per table, before the rows are
+written (the rows are then sorted by their final ids, so the lock order is unchanged); the party's
+own ids are kept on update. The residual is the same as for attachments: a caller that sends an
+id and gets a different one back learns it was taken, and must treat the returned id as
+authoritative. A narrow race remains: if another party commits the same new id between the lookup
+and the insert, the loser still gets 23505 (409), and only then.

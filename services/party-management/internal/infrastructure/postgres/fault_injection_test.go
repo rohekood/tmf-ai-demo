@@ -148,6 +148,9 @@ func subResourceFaults() map[string]fault {
 	} {
 		faults[table+" delete"] = fault{op: "delete", table: table}
 		faults[table+" insert"] = fault{op: "create", table: table}
+		if table != "party_attachments" {
+			faults[table+" foreign id lookup"] = fault{op: "query", table: table}
+		}
 	}
 	return faults
 }
