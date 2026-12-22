@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at f451aecc. Mutations reproduced in a throwaway worktree (removed afterwards): removing the pool close fails TestRun_ClosesTheDatabasePool in shopping-cart and pocv (and only that test); removing the outbox await fails TestRun_WaitsForTheOutboxWorker in both; reverting the mocks to amqpconn.Dial fails TestDefaultDial_NamesTheBrokerConnection in mock-gis and mock-inventory. New tests -race -count=5 pass. qualification, shopping-cart, pocv -race -count=1 -p 2 100% (Testcontainers env in the same command); gofmt, vet, golangci-lint, check-modules-standalone, e2e TestE2ESuite pass; go.work.sum clean. pg_stat_activity probe is scoped to a unique per-test database (newDatabase in shopping-cart; a fresh container in pocv) and waits for backends > 0 before cancel, so it is neither cross-test nor vacuous. Outbox test orders on a started channel; the 300ms hold only matters for detecting the mutation. Close order correct on the normal path. Non-blocking findings filed in -followups-followups (pocv Run error-path hang, 300ms heuristic, duplicated test helper)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:09:46Z",
+    "verdict": "merge",
+    "notes": "Round 2 at 9337a73a. Trial-merged with origin/main 591a9478 (clean; no go.work.sum, no humanMergePaths): qualification, shopping-cart, pocv go test -race -count=1 -p 2 -cover all 100% (Testcontainers env in same command); gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok; board validator no violations. Read the diff. Pocv Run error-path hang is pre-existing: origin/main already awaits monitorDone in a defer registered before dialRabbit, and TestRun_RabbitDialFails timed Run at 20.03s (the ctx timeout) on both main's app.go and the PR's, so the PR does not introduce it; already filed in the -followups-followups task."
   }
 }
