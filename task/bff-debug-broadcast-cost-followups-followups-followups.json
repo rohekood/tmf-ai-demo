@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:41:21Z",
@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Stop now waits for consumers a concurrent Reconcile already detached and is still closing, via a per-detach done channel tracked in a set under the mutex.",
       "rationale": "Chose waiting over documenting the early return so shutdown never finishes before an old consumer stops. Rejected a WaitGroup: Add after a concurrent Wait at zero is a misuse and flagged by -race. Stop still does not wait for a start in flight. Test TestDebugSubscriber_StopWaitsForInFlightDetachClose is deterministic (no sleeps): the fake counts a close only after release, so Stop returning with the count at 1 proves it waited; replaces the test that asserted the early return."
+    },
+    {
+      "timestamp": "2026-12-22T04:56:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Added unexported test-only hook onWaitClosing called in Stop just before each wait; the test holds the in-flight close, waits for the hook, then asserts Stop has not returned (50ms negative window) before releasing. Also deferred the fin cleanup/close in stopDetached so a panicking dc.Stop cannot hang a waiting Stop.",
+      "rationale": "Releasing the close right after Stop started let the close finish before Stop read s.closing (56/200 detection). Hook alone still left the mutant passing 1/200, so the test also asserts Stop stays blocked while the close is held; a correct Stop can never return early so it cannot flake. Rejected a sleep before release (nondeterministic). Rejected leaving the panic path unguarded: the defer is cheap and keeps the wait robust."
     }
   ],
   "git": {

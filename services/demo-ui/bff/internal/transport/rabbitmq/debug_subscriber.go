@@ -35,6 +35,10 @@ type DebugSubscriber struct {
 	// closing holds one channel per detached consumer whose Stop has not yet
 	// returned; Stop waits for them so shutdown ends after every close.
 	closing map[chan struct{}]struct{}
+
+	// onWaitClosing, when set (tests only), is called by Stop just before it
+	// blocks on a detached consumer's close.
+	onWaitClosing func()
 }
 
 // NewDebugSubscriber builds a subscriber over client that broadcasts to b while
@@ -154,6 +158,9 @@ func (s *DebugSubscriber) Stop() {
 		s.stopDetached(dc, fin)
 	}
 	for _, c := range others {
+		if s.onWaitClosing != nil {
+			s.onWaitClosing()
+		}
 		<-c
 	}
 }
@@ -161,12 +168,15 @@ func (s *DebugSubscriber) Stop() {
 // stopDetached stops a consumer that is no longer reachable from s, with s.mu
 // released, then signals fin so a waiting Stop can return.
 func (s *DebugSubscriber) stopDetached(dc *DebugConsumer, fin chan struct{}) {
+	// Deferred so a panic in dc.Stop still releases a waiting Stop.
+	defer func() {
+		s.mu.Lock()
+		delete(s.closing, fin)
+		s.mu.Unlock()
+		close(fin)
+	}()
 	dc.Stop()
 	slog.Info("debug subscriber: debug consumer stopped")
-	s.mu.Lock()
-	delete(s.closing, fin)
-	s.mu.Unlock()
-	close(fin)
 }
 
 // detachLocked forgets the running consumer and returns it for the caller to

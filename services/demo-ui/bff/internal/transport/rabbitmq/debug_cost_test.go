@@ -558,8 +558,23 @@ func TestDebugSubscriber_StopWaitsForInFlightDetachClose(t *testing.T) {
 
 	s.Reconcile() // not held up by the in-flight close
 
+	waiting := make(chan struct{}, 1)
+	s.onWaitClosing = func() { waiting <- struct{}{} }
 	stopped := make(chan struct{})
 	go func() { s.Stop(); close(stopped) }()
+	// Hold the close until Stop is at its wait on it, then check Stop really
+	// stays blocked while the close is unfinished (it cannot return early when
+	// it waits, so this never flakes; without the wait it returns at once).
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not wait for the in-flight detach close")
+	}
+	select {
+	case <-stopped:
+		t.Fatal("Stop returned while a detached consumer's close was still in flight")
+	case <-time.After(50 * time.Millisecond):
+	}
 	close(slow.release)
 	<-stopped
 	// slowCloseChannel counts a close only after release, so a Stop that did
