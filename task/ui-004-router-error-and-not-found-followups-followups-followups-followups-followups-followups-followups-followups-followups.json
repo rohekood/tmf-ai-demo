@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups review",
-  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups (PR #449, https://github.com/rohekood/tmf-ai-demo/pull/449).",
+  "description": "Non-blocking findings from round 2 review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups (PR #449, https://github.com/rohekood/tmf-ai-demo/pull/449).",
   "status": "open",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
@@ -9,19 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "services/party-management/docs/ARCHITECTURE.md (restored from 44d22fe3) is design-phase text that has drifted from the code: 3.1 lists only create/update/delete (code also has cmd.party.patch, finalize_deletion, cancel_deletion, purge), 3.3 only query.party.get (also query.party.search), 3.2 omits evt.party.deletion_initiated, and 3.1 mentions evt.party.error, which no code emits. Update those sections and 'will consist of' wording to match handlers.go.",
-      "done": true
-    },
-    {
-      "step": "PartyFormPage.tsx has no validation for a new attachment with no url: the server then stores refType Internal with an empty refId (a row with no content or link). Require a url (or block save) for new attachments in the form, with a test.",
+      "step": "ARCHITECTURE.md 7.1 snippet shows 'id = ?'; the real SearchParties uses 'parties.id = ?' (qualified because of the joins). Align the snippet or mark it illustrative.",
       "done": false
     },
     {
-      "step": "PartyFormPage.tsx keeps form attachments as Partial<Attachment>[] and nonEmpty<T>() casts items as T[] through unknown[], so the Attachment/NewAttachment split is not enforced by the compiler for the form. Type the form state as (NewAttachment | Attachment)[] and drop the cast.",
-      "done": false
-    },
-    {
-      "step": "Editing an existing stored attachment (refType already set) and typing a url in the form: the server validates the url but ignores it because refType is non-empty (refId is only derived from url when refType is empty). Either hide the url input for stored attachments or make the server honour it; add a test.",
+      "step": "party-management: infrastructure/rabbitmq.Publisher (and GetChannel) is unused by production wiring (pkg/rabbitmq is used); remove it or document why it remains.",
       "done": false
     }
   ]
