@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook-followups review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/505).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/storage.unavailable.test.tsx, services/demo-ui/ui/src/auth/LocalAuthProvider.tsx, services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
   "depends_on": [
@@ -10,11 +10,38 @@
   "checklist": [
     {
       "step": "Guard the other unguarded Web Storage users the same way cart id is now guarded: auth/LocalAuthProvider.tsx (sessionStorage get at line 17, set at 38, remove at 61), api/client.ts (sessionStorage login-redirect throttle, lines 140 and 145), features/ordering/QualifyPage.tsx (sessionStorage QUALIFY_RESUME_KEY, lines 31, 47, 49, 76); decide per site whether a shared safe-storage helper or per-site try/catch fits, record it in decisions, and add tests that make storage throw",
-      "done": false
+      "done": true
     },
     {
       "step": "Document (comment or test) the accepted edge cases of the fallback: while memoryOnly, a `storage` event from another tab notifies subscribers but getCartId still returns the in-memory id; and after a successful write, a later throwing getItem can return a memory id that another tab has since changed",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "One shared helper, services/demo-ui/ui/src/lib/safeStorage.ts (safeSessionItem(key) -> get/set/remove), used by LocalAuthProvider, api/client.ts and QualifyPage.",
+      "rationale": "All three sites need the same fallback (in-memory copy, memoryOnly authority flag as in the cart id storage), so a helper avoids three divergent try/catch blocks. Placed in lib/ (not components/, which is a shared area and UI-only). Rejected: per-site try/catch (duplicated, easy to get the failed-remove-resurrects case wrong); a Storage wrapper object (the sites each touch one key)."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-site fallback is the helper's in-memory copy for the page lifetime: dev auth session stays usable in the tab (never persisted anywhere beyond sessionStorage, lost on reload, so no weaker than before); the 401 login-redirect throttle still works in memory so the redirect cannot loop within a page load; Qualify resume has no cross-reload resume without storage.",
+      "rationale": "A memory copy is strictly less persistent than sessionStorage, so it cannot weaken auth. Rejected: treating a throwing storage as 'no throttle' (could loop redirects) and as 'logged out' (dev login would be unusable)."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests break storage via src/test/brokenSessionStorage.ts (swap the window.sessionStorage property), not vi.spyOn on the Storage object.",
+      "rationale": "jsdom's Storage treats own-property assignment as a stored item, so spying on the instance (and on Storage.prototype for window.sessionStorage) does not make it throw; the new tests were verified to fail against the unguarded sites and the helper mutations (no try/catch fallback, no memoryOnly, no memory writes) are each killed."
+    },
+    {
+      "timestamp": "2026-12-22T22:13:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart fallback edge cases are documented in a storage.ts comment and pinned by two tests in storage.unavailable.test.tsx; behaviour unchanged.",
+      "rationale": "They only arise when storage is unusable, where cross-tab cart sharing cannot work anyway; changing them would need an authority model the review did not ask for."
     }
   ]
 }

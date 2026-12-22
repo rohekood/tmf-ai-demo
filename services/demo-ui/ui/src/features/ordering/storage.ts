@@ -13,6 +13,14 @@ const cartIdListeners = new Set<() => void>();
  * keep the id in this in-memory store, so the cart still works for the session (it is lost on reload).
  * `memoryOnly` is true while localStorage cannot be trusted as the source of truth (a write or remove
  * failed); a later successful write hands authority back to localStorage.
+ *
+ * Accepted edge cases (deliberately not "fixed": the fallback only exists for unusable storage, where a
+ * second tab cannot share a cart anyway; both are pinned by tests in storage.unavailable.test.tsx):
+ * - While `memoryOnly`, a `storage` event from another tab still notifies subscribers (subscribeCartId
+ *   cannot know the storage is untrusted), but getCartId keeps returning the in-memory id, so the
+ *   re-render sees no change.
+ * - After a successful write, `memoryOnly` is false and a later getItem that throws returns the memory
+ *   id from our last write, which can be stale if another tab changed the stored id in between.
  */
 let memoryCartId: string | undefined;
 let memoryOnly = false;

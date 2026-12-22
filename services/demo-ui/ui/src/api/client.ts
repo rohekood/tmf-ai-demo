@@ -1,5 +1,6 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { getRuntimeConfig } from '../config/runtime';
+import { safeSessionItem } from '../lib/safeStorage';
 
 // The API origin (API_URL); empty = same origin, proxied to the BFF by nginx.
 const baseURL = getRuntimeConfig().apiUrl || '';
@@ -117,7 +118,8 @@ export const holdRequestsUntilAuthReady = () => {
 };
 
 // ---- 401 handling -----------------------------------------------------------
-const LOGIN_REDIRECT_KEY = 'auth.401-login-redirect-at';
+// In-memory fallback keeps the throttle working when sessionStorage throws, so the redirect cannot loop.
+const loginRedirectAt = safeSessionItem('auth.401-login-redirect-at');
 // A login redirect that already happened this recently and still ended in a
 // 401 means the backend rejects the token: stop instead of looping.
 const LOGIN_REDIRECT_COOLDOWN_MS = 30_000;
@@ -137,12 +139,12 @@ const refreshToken = () => {
 
 const redirectToLogin = async () => {
     setAuthToken(null);
-    const last = Number(window.sessionStorage.getItem(LOGIN_REDIRECT_KEY) ?? 0);
+    const last = Number(loginRedirectAt.get() ?? 0);
     if (Date.now() - last < LOGIN_REDIRECT_COOLDOWN_MS) {
         console.error('Unauthorized after re-login; not redirecting again.');
         return;
     }
-    window.sessionStorage.setItem(LOGIN_REDIRECT_KEY, String(Date.now()));
+    loginRedirectAt.set(String(Date.now()));
     const { pathname, search, hash } = window.location;
     await bridge!.login(pathname + search + hash);
 };
