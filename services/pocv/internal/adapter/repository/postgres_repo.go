@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"tmf/pkg/audituser"
 	"tmf/services/pocv/internal/core/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -29,6 +30,17 @@ func DBFromContext(ctx context.Context) (*gorm.DB, bool) {
 }
 
 var terminalStatuses = []string{string(domain.SagaStatusCompleted), string(domain.SagaStatusFailed), string(domain.SagaStatusTimedOut)}
+
+// SystemUser is the audit identity of POCV's own workers (outbox relay, timeout monitor) and of
+// a message that carries no user (provider replies).
+var SystemUser = audituser.SystemUser("pocv")
+
+// SetAuditUser makes the audit trigger attribute every row change of tx to user. The setting is
+// transaction-local (set_config(..., true)): it only reaches writes made on tx, so it must run
+// on the transaction that does the writing.
+func SetAuditUser(tx *gorm.DB, user string) error {
+	return tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error
+}
 
 type SagaRepository struct {
 	db *gorm.DB
@@ -79,6 +91,9 @@ func (r *SagaRepository) Create(ctx context.Context, saga *domain.SagaInstance, 
 	outbox := toDAOOutbox(events)
 
 	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := SetAuditUser(tx, audituser.FromContext(ctx, SystemUser)); err != nil {
+			return err
+		}
 		if err := tx.Create(dao).Error; err != nil {
 			if isActiveCartViolation(err) {
 				return fmt.Errorf("%w: %w", domain.ErrActiveSagaExists, err)
@@ -131,6 +146,9 @@ func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, 
 	outbox := toDAOOutbox(events)
 
 	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := SetAuditUser(tx, audituser.FromContext(ctx, SystemUser)); err != nil {
+			return err
+		}
 		if err := tx.Save(dao).Error; err != nil {
 			return err
 		}

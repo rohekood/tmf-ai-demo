@@ -3,8 +3,21 @@ package repository
 import (
 	"context"
 
+	"tmf/pkg/audituser"
+
 	"gorm.io/gorm"
 )
+
+// SystemUser is the audit identity of the catalog's own workers (outbox relay) and of a
+// message that carries no user.
+var SystemUser = audituser.SystemUser("product-catalog-management")
+
+// SetAuditUser makes the audit trigger attribute every row change of tx to user. The setting
+// is transaction-local (set_config(..., true)): it only reaches writes made on tx, so it must
+// run on the transaction that does the writing.
+func SetAuditUser(tx *gorm.DB, user string) error {
+	return tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error
+}
 
 // TransactionKey is the key type for storing transaction in context
 type TransactionKey struct{}
@@ -27,11 +40,15 @@ func NewTransactionManager(db *gorm.DB) *GormTransactionManager {
 }
 
 // Run executes the given function within a transaction.
+// The acting user from ctx (the system user when absent) is set for the audit trigger first.
 // If the function returns an error, the transaction is rolled back.
 // If the function returns nil, the transaction is committed.
 // Run executes the given function within a transaction.
 func (tm *GormTransactionManager) Run(ctx context.Context, fn func(ctx context.Context) error) error {
 	return tm.db.Transaction(func(tx *gorm.DB) error {
+		if err := SetAuditUser(tx, audituser.FromContext(ctx, SystemUser)); err != nil {
+			return err
+		}
 		// Store the transaction in the context
 		txCtx := context.WithValue(ctx, TxKey, tx)
 		return fn(txCtx)

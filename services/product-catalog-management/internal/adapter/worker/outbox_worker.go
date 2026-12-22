@@ -144,6 +144,12 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 		}
 	}()
 
+	// The relay acts for the service, not for the users whose events it publishes.
+	if err := repository.SetAuditUser(tx, repository.SystemUser); err != nil {
+		slog.Error("error processing outbox batch", "error", err)
+		return
+	}
+
 	var events []repository.OutboxEventModel
 	err := tx.WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
