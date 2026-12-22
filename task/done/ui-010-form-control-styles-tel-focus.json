@@ -1,7 +1,7 @@
 {
   "title": "Style type=tel inputs and strengthen the input focus indicator",
   "description": "The global input rule lists text, email, number, search, password and url but not tel (index.css:347-357), so the Phone field on Complete your profile (CompleteProfilePage.tsx:94-99) renders as an unstyled white box on the dark theme: the first form a new customer sees (UX M4). Inputs also drop the outline and rely on a border colour plus a 3px soft glow (index.css:369-378), subtle compared with the 2px outline buttons get (:127-136) (UX M6; contrast not measured).\n\nSource: docs/analysis/UI_ISSUES.md (UI-010). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "skill": "ui-architecture-review",
@@ -70,11 +70,17 @@
       "rationale": "Added smoke helper checkInputFocus (Tab through controls, assert solid >=2px outline in the --primary-text colour and :focus-visible) and scenarios complete-profile, complete-profile-narrow (also compares Phone styling to Street), party-form-edit; party-form-new(+narrow) now run it. Screenshots before/after in the scratchpad ui010/{before,after}."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-010-form-control-styles-tel-focus",
     "pr_number": 495,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/495",
     "pushed_at": "2026-12-22T19:29:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T19:47:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/495",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review on head c5bd8abe: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1398), coverage-gate ui 100%, smoke on final head (46 scenarios pass, focused screenshots at 1280 and 390 looked at), CodeQL/checks green, 0 open code-scanning alerts. Ring contrast recomputed (6.31/5.51/4.42/6.05 on bg/surface/surface-3/input). DateInput.css removals are declaration-for-declaration identical to the shared rule. Ad-hoc scan of all 46 smoke scenarios found no ring clipped by an overflow container. Mutations (drop week selector, ring token --primary, offset 0, outline:none in DateInput.css) each fail exactly one test. Branch is 1 commit behind main, mergeStateStatus CLEAN. Non-blocking findings in ui-010-form-control-styles-tel-focus-followups."
   }
 }

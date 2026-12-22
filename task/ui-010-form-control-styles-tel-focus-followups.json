@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus review",
+  "description": "Non-blocking findings from the review of PR #495 (https://github.com/rohekood/tmf-ai-demo/pull/495) for task ui-010-form-control-styles-tel-focus.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus"
+  ],
+  "checklist": [
+    {
+      "step": "Give the page-local controls that still drop the outline a visible keyboard focus ring (shared token, 3:1): CategoryPicker.css .form-control (:106) and its second rule (:211), CustomerOnboardPage.css:28 (.input-group input), components/list/SearchBar.css:35, DebugFilters.css:70 (.search-input), DebugConsolePage.css:107; keep .layout-content:focus (Layout.css:158) as is. Add a test that no component CSS removes the outline of an input",
+      "done": false
+    },
+    {
+      "step": "Extend the smoke Tab-through (checkInputFocus) to the catalog edit forms, category picker, search bars, checkout radios and cart, so the focus ring and clipping are asserted beyond profile/party forms (the reviewer's ad-hoc clipping scan over all 46 scenarios found none)",
+      "done": false
+    },
+    {
+      "step": "Make the 'no :focus rule removes the outline' test scan every src/**/*.css (not only index.css) and simplify its regex ([^}]*outline:\\s*none[^}]* can backtrack quadratically on large rule bodies)",
+      "done": false
+    }
+  ]
+}
