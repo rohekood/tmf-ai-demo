@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-customer-enrichment-allocs review",
   "description": "Non-blocking findings from the review of PR #413 (https://github.com/rohekood/tmf-ai-demo/pull/413), parent task bff-customer-enrichment-allocs.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/http/customer_handlers.go",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:30:28Z",
@@ -51,5 +50,12 @@
     "pr_number": 418,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/418",
     "pushed_at": "2026-12-22T01:30:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T01:35:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/418",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fuzzed FuzzEnrichMatchesLegacy 71s/5.5M execs clean; extra 300k structure-aware hand-crafted cases (escaped partyId keys, surrogates, nested brackets in strings, number/object/array/null partyId, whitespace everywhere, duplicate keys, party error variants) all match the legacy map[string]any reference. BFF race tests green, 100% coverage; bench 36/11 allocs confirmed; gofmt/vet/golangci-lint clean; modules standalone OK. Scanner kept: ~80 lines, gated by json.Valid (no OOB possible), guarded by differential fuzz. No smoke (no UI surface; BFF JSON only)."
   }
 }
