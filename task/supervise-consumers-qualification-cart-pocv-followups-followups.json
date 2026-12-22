@@ -15,6 +15,18 @@
     {
       "step": "services/qualification amqpconn.DialNamed duplicates pkg/rabbitmq.DialNamed (same DialConfig + connection_name). Consider having pkg/rabbitmq expose a helper the narrowed amqpconn.Connection can wrap, so there is one implementation.",
       "done": false
+    },
+    {
+      "step": "pocv app.Run starts the outbox worker and timeout monitor before dialling RabbitMQ and waits for both in defers, but they stop only on ctx. On the early returns after they start (dialRabbit or Supervise failure) ctx is not cancelled, so Run blocks on <-monitorDone / <-outboxDone until the caller cancels (the monitor wait is already on main since #445; this PR adds the outbox wait). In production main passes a signal ctx, so a broker-connect failure would hang instead of exiting with the error; TestRun_RabbitDialFails hides it with a 20s ctx timeout. Derive a cancellable ctx in Run and cancel it before the waits, with a test that Run returns promptly with a background ctx.",
+      "done": false
+    },
+    {
+      "step": "TestRun_WaitsForTheOutboxWorker (shopping-cart, pocv) detects a missing await only because the worker holds 300ms after cancel; if the rest of shutdown took longer than that the mutation would pass. Make it order on channels instead, e.g. have the stub block on a release channel that the test closes only after observing Run still has not returned for a settle period, or hook a later defer (publisher/pool close) to assert the worker has stopped.",
+      "done": false
+    },
+    {
+      "step": "brokerConnectionNames and TestDefaultDial_NamesTheBrokerConnection are copied verbatim between mock-gis and mock-inventory main_test.go; share a helper in a test-support package or reuse the one in cmd/server/main_test.go.",
+      "done": false
     }
   ]
 }

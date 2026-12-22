@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from supervise-consumers-qualification-cart-pocv review",
   "description": "Non-blocking findings from the review of task supervise-consumers-qualification-cart-pocv (PR #445, https://github.com/rohekood/tmf-ai-demo/pull/445).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -62,18 +62,10 @@
     "pushed_at": "2026-12-22T06:50:40Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T07:05:00Z",
+    "reviewed_at": "2026-12-22T07:56:59Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/450",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision mutation (a): removing `defer func() { _ = sqlDB.Close() }()` from services/shopping-cart/cmd/server/main.go:77-79 leaves `go test -race -count=5 ./cmd/server/` green (190s), so the pool-close fix has no test that fails on revert; the 'too many clients' symptom does not reproduce here. Add a deterministic test: after run() returns against a Postgres container, assert pg_stat_activity shows no remaining connections for that database from the service (same for pocv app.Run), or a seam that asserts Close was called."
-      },
-      {
-        "summary": "pr-decision mutation (b): replacing `amqpconn.DialNamed(url, connectionName)` with `amqpconn.Dial(url)` in services/qualification/cmd/mock-gis/main.go and cmd/mock-inventory/main.go leaves `go test ./cmd/...` green: the mocks' tests replace the dial seam, so the names tmf-mock-gis / tmf-mock-inventory are never checked. Add a test per mock that calls the real default dial (saved before the seam is overridden) against the broker and asserts the connection name, e.g. via brokerConnectionNames as services/qualification/cmd/server/main_test.go:690 does."
-      }
-    ],
-    "notes": "Tests -race 100% for qualification, shopping-cart, pocv; shopping-cart cmd/server -count=5 -race passes; gofmt/vet/golangci-lint, check-modules-standalone, helm lint (3 mock charts), e2e TestE2ESuite pass. db.DB() verified non-nil for the postgres dialector (gorm v1.31.2). Docs match code (mock-billing exits immediately, gis/inventory pause 2s). Non-blocking findings filed in -followups-followups. OVERRIDE by pr-decision: both the pool-close and the connection-name wiring survive mutation, so the accept's claims (-count=5 passes) were not evidence the changes are pinned. Trial merge with main 86d71d4a otherwise passed: qualification/shopping-cart/pocv -race 100%, gofmt, check-modules-standalone. The outbox-worker-vs-closed-pool race is newly introduced by this PR but only logs at exit; acceptable as the filed follow-up."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at f451aecc. Mutations reproduced in a throwaway worktree (removed afterwards): removing the pool close fails TestRun_ClosesTheDatabasePool in shopping-cart and pocv (and only that test); removing the outbox await fails TestRun_WaitsForTheOutboxWorker in both; reverting the mocks to amqpconn.Dial fails TestDefaultDial_NamesTheBrokerConnection in mock-gis and mock-inventory. New tests -race -count=5 pass. qualification, shopping-cart, pocv -race -count=1 -p 2 100% (Testcontainers env in the same command); gofmt, vet, golangci-lint, check-modules-standalone, e2e TestE2ESuite pass; go.work.sum clean. pg_stat_activity probe is scoped to a unique per-test database (newDatabase in shopping-cart; a fresh container in pocv) and waits for backends > 0 before cancel, so it is neither cross-test nor vacuous. Outbox test orders on a started channel; the 300ms hold only matters for detecting the mutation. Close order correct on the normal path. Non-blocking findings filed in -followups-followups (pocv Run error-path hang, 300ms heuristic, duplicated test helper)."
+  }
 }
