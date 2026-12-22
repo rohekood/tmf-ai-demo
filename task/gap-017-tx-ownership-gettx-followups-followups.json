@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:58:06Z",
@@ -57,5 +57,11 @@
       "decision": "Nested use-case guard: documented in docs/architecture/POSTGRES_STANDARDS.md (no production nested Run; adding one is a deliberate decision, review rule). No lint or test added.",
       "rationale": "A source scan for nested Run calls would be brittle and a runtime guard would change the join semantics that are already tested per service."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-017-tx-ownership-gettx-followups-followups",
+    "pr_number": 482,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/482",
+    "pushed_at": "2026-12-22T16:09:19Z"
+  }
 }
