@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T18:41:40Z",
@@ -29,5 +29,11 @@
       "decision": "Queue cmd.payment.void with the release when the saga times out in PAYMENT or ORDER_CREATION (not INIT/INVENTORY); reuse voidLatePayment's payload and user header; the saga stays TIMED_OUT.",
       "rationale": "ORDER_CREATION: the authorisation is certain and no reply can trigger a void if Order Management is silent. PAYMENT: the authorize was issued and its reply may be lost or dead-lettered, in which case nothing else would ever void an existing authorisation. Traced against mock-billing's ledger: a void before the authorize is processed answers not_authorized (no-op) and the authorize that lands later produces a late payment-authorized reply on the TIMED_OUT saga, which voids it (#489); a void after the authorize answers voided; a late reply after a successful timeout void queues a second void answered already_voided. So the PAYMENT void is useful (lost reply) and never harmful. Rejected: ORDER_CREATION only (leaves the lost-reply authorisation at PAYMENT, and the extra void costs one idempotent message); voiding at INIT/INVENTORY too (no authorize was ever issued, pure noise). Rejected adding a separate helper: the payload is identical to the late-reply void. Test8 e2e now asserts voided at the timeout and already_voided for the late authorisation."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-void-payment-on-order-step-timeout",
+    "pr_number": 493,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/493",
+    "pushed_at": "2026-12-22T18:56:59Z"
+  }
 }
