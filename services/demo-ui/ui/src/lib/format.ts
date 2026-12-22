@@ -96,6 +96,6 @@ export function formatMoney(
     if (amount === null || amount === undefined || !Number.isFinite(amount)) return fallback;
     const code = (currency ?? '').trim();
     if (code === '') return plainNumberFormatter.format(amount);
-    const formatter = currencyFormatter(code.toUpperCase());
+    const formatter = currencyFormatter(code);
     return formatter ? formatter.format(amount) : `${plainNumberFormatter.format(amount)} ${code}`;
 }

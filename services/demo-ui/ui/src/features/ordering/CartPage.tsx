@@ -7,8 +7,8 @@ import { ErrorState } from '../../components/state/ErrorState';
 import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { CART_ID_KEY } from './storage';
-import './ordering.css';
 import { formatMoney } from '../../lib/format';
+import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 
 export default function CartPage() {

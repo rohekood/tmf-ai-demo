@@ -8,8 +8,8 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { CART_ID_KEY } from './storage';
-import './ordering.css';
 import { formatMoney } from '../../lib/format';
+import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { DetailSection } from '../../components/DetailSection/DetailSection';
 

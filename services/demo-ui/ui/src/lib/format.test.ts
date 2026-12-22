@@ -66,6 +66,8 @@ describe('formatMoney', () => {
 
     it('accepts a lower-case or padded currency code', () => {
         expect(plain(formatMoney(5, ' eur '))).toBe('5,00 €');
+        expect(plain(formatMoney(5, 'eur'))).toBe('5,00 €');
+        expect(plain(formatMoney(5, 'euro'))).toBe('5,00 euro');
     });
 
     it('formats another currency by its own symbol', () => {

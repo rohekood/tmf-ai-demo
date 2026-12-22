@@ -90,9 +90,15 @@
       "recorded_by": "task-worker",
       "decision": "MEASURED visible changes vs origin/main 20d0c777 (probe via the smoke mocks in a scratch worktree, removed afterwards; getBoundingClientRect and innerText; viewports 1280x800 and 390x800). TEXT before -> after: header `TMF Demo Dashboard` + `Managed via Golang BFF & RabbitMQ` -> `TMF Demo` (every page); document title `TMF Demo Dashboard` -> `TMF Demo`; offer card `49.95EUR` -> `49,95 €`, `1234.5EUR` -> `1234,50 €`; cart/checkout `49.95 EUR`, `29.95 EUR`, `79.9 EUR` -> `49,95 €`, `29,95 €`, `79,90 €`; offering detail `€49.95 / month` -> `49,95 € / month`; confirmation link `← Return to Dashboard` -> `Check availability for another address` (href `/` -> `/order/qualify`; new link measured 246x15 at x=647 (1280) and x=72 (390), one line; the main link was not measured, its text is one line in source). LAYOUT: header height 112 -> 91 at 1280 and 151 -> 94 at 390, so <main> starts 21px (1280) / 57px (390) higher and every page's content moves up by that much (document heights drop by the same, e.g. qualify 835 -> 814, party-form-new-narrow 2257 -> 2200). Cart total amount at 390: 69x78 (wrapped to two lines `79.9`/`EUR`) -> 100x39 (one line); cart line price at 390: 82 -> 68 wide (x 175 -> 189), at 1280 82 -> 68 (x 997 -> 1011); total at 1280 106 -> 100 wide. Offer card at 1280 unchanged 260x212 (price block 210x45 both); at 390 card 326x194 and price 276x45 both. No page becomes wider than the viewport (smoke asserts it). Debug-console times differ only by the clock.",
       "rationale": "Required by the task: every visible change recorded measured."
+    },
+    {
+      "timestamp": "2026-12-22T17:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: fixed stale src/lib/date.ts references in UI_ANALYSIS.md and REUSABLE_COMPONENTS.md (repo-wide grep finds no other lib/date reference outside done/); annotated UX_ANALYSIS L4 and UX-DESIGN-REVIEW #5 as resolved by UI-017 (header now a plain `TMF Demo` div, subtitle removed, prices via formatMoney). Moved formatMoney imports above the CSS import. Removed the redundant toUpperCase() in formatMoney.",
+      "rationale": "Intl accepts lower-case currency codes and the invalid-code echo must show the code as given, so upper-casing only added a pointless transformation; kept trim() (tested with ' eur '). Added tests for 'eur' (valid, formatted) and 'euro' (echoed as given). Rejected keeping toUpperCase with a test: no observable behaviour to pin."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/ui-017-copy-and-number-formatting",
     "pr_number": 485,
