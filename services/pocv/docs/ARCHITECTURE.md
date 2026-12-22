@@ -101,7 +101,7 @@ internal/
 | `cart_id` | UUID | Unique Index (Idempotency) |
 | `customer_id` | UUID | |
 | `current_step` | VARCHAR | e.g., "RESERVING_STOCK" |
-| `status` | VARCHAR | IN_PROGRESS, COMPLETED, FAILED |
+| `status` | VARCHAR | PENDING, IN_PROGRESS, COMPENSATING, COMPLETED, FAILED, TIMED_OUT |
 | `payload` | JSONB | Deep copy of the Cart |
 | `history` | JSONB | Audit log of events |
 | `created_at` | TIMESTAMP | |
@@ -129,10 +129,12 @@ Standard Outbox table for reliable messaging.
 
 ### 6.2 The "Stuck Saga" Problem
 If a downstream service accepts a command but crashes before sending a reply, the Saga hangs.
-*   **Solution**: `TimeoutMonitor` (Cron Job).
-*   **Logic**: Find Sagas in `IN_PROGRESS` not updated for > 5 mins.
-    *   If step is `RESERVING_STOCK`: Assume failed. Transition to `FAILED`.
-    *   If step is `AUTHORIZING_PAYMENT`: Assume unknown. Trigger `query.payment.status` OR Void transaction. Transition to `COMPENSATING`.
+*   **Solution**: `TimeoutMonitor` (`internal/usecase/timeout_monitor.go`), a background loop started and stopped with `app.Run` (it ticks until the app context is cancelled and `Run` waits for it).
+*   **Logic**: every tick it finds sagas in `PENDING` or `IN_PROGRESS` whose `updated_at` is older than the timeout (`SAGA_TIMEOUT`, default `5m`; tick interval `SAGA_TIMEOUT_INTERVAL`, default `30s`; the clock is injected). Each one is re-read under `SELECT ... FOR UPDATE` and, if still pending and stale, set to the terminal status `TIMED_OUT` in the same transaction that queues `cmd.inventory.resource.release` (reason `SagaTimedOut`) and `evt.order.saga.status.changed` (so the BFF/UI see it; `query.pocv.saga.get` returns the status).
+*   **Idempotent and replica-safe**: a second tick, or a second pocv replica, blocks on the row lock, then sees `TIMED_OUT` and does nothing, so compensation is queued once.
+*   **Late replies**: any reply for a `TIMED_OUT` saga is logged and ignored (`inLockedTx`); it cannot revive the saga. `TIMED_OUT` is terminal, so it frees the cart's active slot (migration 000008).
+*   **Not covered**: `COMPENSATING` sagas are not timed out (a lost `evt.inventory.resource.released` is a separate problem), and there is no payment void command yet, so an authorised payment is not voided.
+*   **Not covered**: an orphan order. A late `evt.order.management.created` leaves an order in Order Management while the saga is `TIMED_OUT`, the `orderId` is not recorded on the saga and the inventory is already released. It is logged at Error ("Late reply for timed-out saga; downstream side effect not compensated") with the `orderId` and needs a manual cancel until reconciliation lands (follow-up `gap-005-saga-timeout-monitor-followups`).
 
 ## 7. Technology Stack
 *   **Language**: Go 1.24+

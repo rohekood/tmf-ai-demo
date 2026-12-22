@@ -72,7 +72,7 @@ describe('ordering hooks', () => {
         expect(apiClient.post).toHaveBeenCalledTimes(3)
     })
 
-    it('saga status polls every 3s until COMPLETED or FAILED', async () => {
+    it('saga status polls every 3s until COMPLETED, FAILED or TIMED_OUT', async () => {
         vi.mocked(apiClient.get).mockResolvedValue({ data: { status: 'RUNNING' } })
         const { wrapper, queryClient } = createQueryWrapper()
         renderHook(() => api.useSagaStatus('sg'), { wrapper })
@@ -83,6 +83,7 @@ describe('ordering hooks', () => {
         expect(interval({ state: { data: { status: 'RUNNING' } } })).toBe(3000)
         expect(interval({ state: { data: { status: 'COMPLETED' } } })).toBe(false)
         expect(interval({ state: { data: { status: 'FAILED' } } })).toBe(false)
+        expect(interval({ state: { data: { status: 'TIMED_OUT' } } })).toBe(false)
     })
 
     it('retries saga status 404s (saga not created yet) longer than other errors', () => {

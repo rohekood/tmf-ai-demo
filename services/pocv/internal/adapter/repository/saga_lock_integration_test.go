@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,5 +153,81 @@ func TestStartSaga_RedeliveredAliasAfterTerminal(t *testing.T) {
 	}
 	if err := db.First(&SagaTable{}, "id = ?", aliasID).Error; err == nil {
 		t.Error("a saga row was created under the alias id")
+	}
+}
+
+// TestTimeoutMonitor_TwoReplicas_CompensateOnce runs two monitors (two pocv
+// replicas) against one database at the same time: every stale saga is timed out
+// and compensated exactly once, a late reply does not revive it, and the cart's
+// active slot is free again.
+func TestTimeoutMonitor_TwoReplicas_CompensateOnce(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+	uc := usecase.NewSagaUseCase(repo, nil)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	const sagas = 8
+	carts := map[string]string{}
+	for i := 0; i < sagas; i++ {
+		id := uuid.New().String()
+		carts[id] = uuid.New().String()
+		if err := db.Create(&SagaTable{ID: id, CartID: carts[id], CurrentStep: "PAYMENT", Status: "IN_PROGRESS", Payload: []byte(`{}`), CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clock := func() time.Time { return now }
+	var total atomic.Int64
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for replica := 0; replica < 2; replica++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m := usecase.NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock)
+			<-start
+			n, err := m.Tick(ctx)
+			if err != nil {
+				t.Errorf("tick: %v", err)
+			}
+			total.Add(int64(n))
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if total.Load() < sagas {
+		t.Fatalf("timed out %d sagas in total, want at least %d", total.Load(), sagas)
+	}
+
+	for id, cart := range carts {
+		var saga SagaTable
+		if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.Status != "TIMED_OUT" {
+			t.Fatalf("saga %s = %+v, %v; want TIMED_OUT", id, saga, err)
+		}
+		var releases int64
+		db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ?", "cmd.inventory.resource.release", id).Count(&releases)
+		var changes int64
+		db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ? AND payload->>'status' = 'TIMED_OUT'", "evt.order.saga.status.changed", id).Count(&changes)
+		if releases != 1 || changes != 1 {
+			t.Errorf("saga %s: release commands = %d, status events = %d; want 1 and 1", id, releases, changes)
+		}
+
+		// A late reply is ignored.
+		if err := uc.HandleOrderCreated(ctx, id, uuid.New().String()); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.Status != "TIMED_OUT" || saga.OrderID != nil {
+			t.Errorf("late reply changed saga %s: %+v, %v", id, saga, err)
+		}
+
+		// The cart is free for a new checkout.
+		fresh := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
+		if err := repo.Create(ctx, fresh, nil); err != nil {
+			t.Errorf("cart %s still blocked by the timed-out saga: %v", cart, err)
+		}
 	}
 }

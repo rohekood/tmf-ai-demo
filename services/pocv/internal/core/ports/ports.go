@@ -2,6 +2,8 @@ package ports
 
 import (
 	"context"
+	"time"
+
 	"tmf/services/pocv/internal/core/domain"
 )
 
@@ -30,6 +32,10 @@ type SagaRepository interface {
 	// so every repository call made with that context joins it.
 	InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	Update(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
+	// ListStalePendingIDs returns the ids of up to limit sagas whose status is one
+	// of statuses and whose updated_at is before cutoff, oldest first. It takes no
+	// lock: callers re-check each saga under GetForUpdate.
+	ListStalePendingIDs(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error)
 	// CreateAlias records aliasID as another id under which sagaID can be queried.
 	// It is idempotent.
 	CreateAlias(ctx context.Context, aliasID, sagaID string) error

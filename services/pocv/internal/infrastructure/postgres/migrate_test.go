@@ -121,6 +121,9 @@ func assertFullSchema(t *testing.T, db *sql.DB) {
 	if scalar(t, db, "SELECT indexname FROM pg_indexes WHERE indexname = 'uq_saga_instances_active_cart'") == "" {
 		t.Error("partial unique index uq_saga_instances_active_cart missing")
 	}
+	if def := scalar(t, db, "SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_saga_instances_active_cart'"); !strings.Contains(def, "TIMED_OUT") {
+		t.Errorf("active-cart index %q must treat TIMED_OUT as terminal", def)
+	}
 	if n := scalar(t, db, "SELECT count(*)::text FROM pg_constraint WHERE conname IN ('saga_instances_cart_id_key', 'uni_saga_instances_cart_id')"); n != "0" {
 		t.Error("legacy per-cart unique constraint still present")
 	}
@@ -446,7 +449,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006, 000007) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007, 000008) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -522,6 +525,24 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if n := scalar(t, db, userIDColumn); n != "1" {
 		t.Error("000007 up must restore user_id")
+	}
+
+	// 000008 makes TIMED_OUT terminal in the active-cart index; down restores the old
+	// predicate, and the up is idempotent over it.
+	const activeIndex = "SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_saga_instances_active_cart'"
+	if err := execMigrationFile(t, db, "000008_saga_timed_out_terminal.down.sql"); err != nil {
+		t.Fatalf("000008 down: %v", err)
+	}
+	if def := scalar(t, db, activeIndex); strings.Contains(def, "TIMED_OUT") || def == "" {
+		t.Errorf("000008 down must restore the old index, got %q", def)
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000008_saga_timed_out_terminal.up.sql"); err != nil {
+			t.Fatalf("000008 up (run %d): %v", i, err)
+		}
+	}
+	if def := scalar(t, db, activeIndex); !strings.Contains(def, "TIMED_OUT") {
+		t.Errorf("000008 up must make TIMED_OUT terminal, got %q", def)
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

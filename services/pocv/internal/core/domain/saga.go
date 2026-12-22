@@ -18,6 +18,9 @@ const (
 	SagaStatusCompleted    SagaStatus = "COMPLETED"
 	SagaStatusFailed       SagaStatus = "FAILED"
 	SagaStatusCompensating SagaStatus = "COMPENSATING"
+	// SagaStatusTimedOut is terminal: the saga stayed pending past the timeout, the
+	// TimeoutMonitor gave up on it and queued the compensation (see usecase.TimeoutMonitor).
+	SagaStatusTimedOut SagaStatus = "TIMED_OUT"
 )
 
 type SagaStep string
@@ -29,10 +32,21 @@ const (
 	StepOrderCreation SagaStep = "ORDER_CREATION"
 )
 
-// IsTerminal reports whether the saga has finished (completed or failed) and
-// no longer holds its cart. COMPENSATING is still in flight.
+// IsTerminal reports whether the saga has finished (completed, failed or timed
+// out) and no longer holds its cart. COMPENSATING is still in flight.
 func (s SagaStatus) IsTerminal() bool {
-	return s == SagaStatusCompleted || s == SagaStatusFailed
+	return s == SagaStatusCompleted || s == SagaStatusFailed || s == SagaStatusTimedOut
+}
+
+// PendingStatuses are the states the TimeoutMonitor watches: a saga waiting for a
+// provider reply. COMPENSATING is deliberately not one of them.
+func PendingStatuses() []SagaStatus {
+	return []SagaStatus{SagaStatusPending, SagaStatusInProgress}
+}
+
+// IsPending reports whether the saga is waiting for a provider reply.
+func (s SagaStatus) IsPending() bool {
+	return s == SagaStatusPending || s == SagaStatusInProgress
 }
 
 type SagaInstance struct {

@@ -56,6 +56,10 @@ describe('OrderStepTracker', () => {
         expect(marks('FAILED', 'ORDER_CREATION')).toEqual(['completed', 'completed', 'failed']);
     });
 
+    it('marks the step the saga was waiting on as failed when it TIMED_OUT', () => {
+        expect(marks('TIMED_OUT', 'PAYMENT')).toEqual(['completed', 'failed', 'pending']);
+    });
+
     it('shows the failing step as failed while COMPENSATING', () => {
         expect(marks('COMPENSATING', 'PAYMENT')).toEqual(['completed', 'failed', 'pending']);
     });

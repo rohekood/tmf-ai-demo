@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"tmf/services/pocv/internal/app"
 )
@@ -101,5 +102,39 @@ func TestMain_DoesNotExitOnSuccess(t *testing.T) {
 
 	if len(*codes) != 0 {
 		t.Fatalf("expected no exit, got %v", *codes)
+	}
+}
+
+func TestRun_SagaTimeoutFromEnvironment(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+
+	err := run(context.Background(), env(map[string]string{
+		"SAGA_TIMEOUT":          "90s",
+		"SAGA_TIMEOUT_INTERVAL": "5s",
+	}), logger)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.SagaTimeout != 90*time.Second || got.TimeoutInterval != 5*time.Second {
+		t.Fatalf("timeout env not applied: %+v", got)
+	}
+}
+
+func TestRun_RejectsInvalidSagaTimeout(t *testing.T) {
+	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
+	for _, e := range []map[string]string{
+		{"SAGA_TIMEOUT": "soon"},
+		{"SAGA_TIMEOUT": "-1m"},
+		{"SAGA_TIMEOUT_INTERVAL": "0s"},
+	} {
+		logger, buf := testLogger()
+		if err := run(context.Background(), env(e), logger); err == nil {
+			t.Fatalf("%v: expected an error", e)
+		}
+		if !strings.Contains(buf.String(), "want a positive duration") {
+			t.Fatalf("%v: missing log: %s", e, buf.String())
+		}
 	}
 }

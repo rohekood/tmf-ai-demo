@@ -25,10 +25,30 @@ func TestSagaStatus_IsTerminal(t *testing.T) {
 		SagaStatusCompensating: false,
 		SagaStatusCompleted:    true,
 		SagaStatusFailed:       true,
+		SagaStatusTimedOut:     true,
 	}
 	for st, want := range cases {
 		if got := st.IsTerminal(); got != want {
 			t.Errorf("%s.IsTerminal() = %v, want %v", st, got, want)
 		}
+	}
+}
+
+func TestSagaStatus_IsPending(t *testing.T) {
+	cases := map[SagaStatus]bool{
+		SagaStatusPending:      true,
+		SagaStatusInProgress:   true,
+		SagaStatusCompensating: false,
+		SagaStatusCompleted:    false,
+		SagaStatusFailed:       false,
+		SagaStatusTimedOut:     false,
+	}
+	for st, want := range cases {
+		if got := st.IsPending(); got != want {
+			t.Errorf("%s.IsPending() = %v, want %v", st, got, want)
+		}
+	}
+	if got := PendingStatuses(); len(got) != 2 || !got[0].IsPending() || !got[1].IsPending() {
+		t.Errorf("PendingStatuses() = %v, want the two pending states", got)
 	}
 }

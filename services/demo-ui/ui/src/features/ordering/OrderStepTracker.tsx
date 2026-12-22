@@ -20,7 +20,7 @@ const STEP_INDEX: Record<SagaStatusResponse['currentStep'], number> = {
 /**
  * Progress comes from POCV's (status, currentStep): steps before currentStep are
  * completed, currentStep is in progress, and the rest are pending. COMPLETED
- * completes every step. FAILED and COMPENSATING mark currentStep as the step that
+ * completes every step. FAILED, COMPENSATING and TIMED_OUT mark currentStep as the step that
  * failed (a declined payment leaves currentStep at PAYMENT through compensation).
  */
 function getStepStatus(
@@ -34,7 +34,7 @@ function getStepStatus(
     const at = STEP_INDEX[currentStep];
     if (index < at) return 'completed';
     if (index > at) return 'pending';
-    return sagaStatus === 'FAILED' || sagaStatus === 'COMPENSATING' ? 'failed' : 'current';
+    return sagaStatus === 'FAILED' || sagaStatus === 'COMPENSATING' || sagaStatus === 'TIMED_OUT' ? 'failed' : 'current';
 }
 
 interface Props {

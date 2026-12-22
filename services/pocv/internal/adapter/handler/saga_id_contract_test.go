@@ -57,6 +57,10 @@ func (r *memSagaRepo) GetForUpdate(ctx context.Context, id string) (*domain.Saga
 	return r.Get(ctx, id)
 }
 
+func (r *memSagaRepo) ListStalePendingIDs(context.Context, []domain.SagaStatus, time.Time, int) ([]string, error) {
+	return nil, nil
+}
+
 func (r *memSagaRepo) InTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
 func (r *memSagaRepo) Update(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {
@@ -215,15 +219,18 @@ func TestSagaStatusContract_CompletedSagaReturnsOrderID(t *testing.T) {
 	ctx := context.Background()
 
 	submit(t, uc, want["cartId"].(string), sagaID)
-	for name, step := range map[string]func() error{
-		"inventory reserved": func() error { return h.HandleInventoryReserved(ctx, []byte(`{"orderId":"`+sagaID+`"}`)) },
-		"payment authorized": func() error { return h.HandlePaymentAuthorized(ctx, []byte(`{"sagaId":"`+sagaID+`"}`)) },
-		"order created": func() error {
+	for _, st := range []struct {
+		name string
+		run  func() error
+	}{
+		{"inventory reserved", func() error { return h.HandleInventoryReserved(ctx, []byte(`{"orderId":"`+sagaID+`"}`)) }},
+		{"payment authorized", func() error { return h.HandlePaymentAuthorized(ctx, []byte(`{"sagaId":"`+sagaID+`"}`)) }},
+		{"order created", func() error {
 			return h.HandleOrderCreated(ctx, []byte(`{"sagaId":"`+sagaID+`","orderId":"`+orderID+`"}`))
-		},
+		}},
 	} {
-		if err := step(); err != nil {
-			t.Fatalf("%s: %v", name, err)
+		if err := st.run(); err != nil {
+			t.Fatalf("%s: %v", st.name, err)
 		}
 	}
 	// Timestamps are the only values the flow cannot fix.
