@@ -27,6 +27,7 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 
 	cfg := app.DefaultConfig()
 	cfg.DatabaseURL, cfg.RabbitMQURL = pgConnStr, rabbitURL(t)
+	cfg.HealthPort = "0" // a free port, never the default 8080
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)

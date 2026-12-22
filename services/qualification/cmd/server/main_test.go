@@ -332,6 +332,49 @@ func TestRun_WithRealInfrastructure(t *testing.T) {
 	}
 }
 
+// Two services started on the default (free) probe port must coexist: this is what lets the
+// packages' tests, which run concurrently, each start the real server.
+func TestRun_TwoInstancesCoexistOnFreeProbePorts(t *testing.T) {
+	f := &fakes{}
+	f.install(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "REDIS_ADDR": "127.0.0.1:1"})
+		go func() { errs <- run(ctx, getEnv) }()
+	}
+
+	// Both instances subscribe both of their consumers, so neither failed to bind its probes.
+	for {
+		f.mu.Lock()
+		n := 0
+		for _, c := range f.consumers {
+			if c != nil && c.subscribed.Load() > 0 {
+				n++
+			}
+		}
+		f.mu.Unlock()
+		if n == 4 {
+			break
+		}
+		select {
+		case err := <-errs:
+			t.Fatalf("an instance stopped early: %v", err)
+		case <-ctx.Done():
+			t.Fatal("both instances never became ready")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("run returned %v", err)
+		}
+	}
+}
+
 func TestRun_ContinuesWithoutRedis(t *testing.T) {
 	f := &fakes{}
 	f.install(t)
@@ -517,6 +560,7 @@ func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	codes := swapExit(t)
 	f := &fakes{pubErr: errBoom}
 	f.install(t)
+	t.Setenv("HTTP_PORT", "0")
 
 	main()
 
@@ -577,6 +621,7 @@ func TestMain_StopsOnSigterm(t *testing.T) {
 	f.install(t)
 	t.Setenv("POSTGRES_URL", newDB(t))
 	t.Setenv("REDIS_ADDR", "127.0.0.1:1")
+	t.Setenv("HTTP_PORT", "0") // a free port, never the default 8080
 
 	// Keep the test process alive whatever the timing of the signal: the
 	// guard is registered for the whole test and the signaller below always
