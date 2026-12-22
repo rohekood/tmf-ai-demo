@@ -87,6 +87,13 @@ const apiRoutes = {
     '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
     '/api/categories/cg-3': categoryTree[2],
     '/api/orders/saga/saga-1': saga,
+    '/api/cart/cart-1': {
+        id: 'cart-1', state: 'ACTIVE', totalPrice: 79.9, currency: 'EUR',
+        items: [
+            { id: 'ci-1', offeringId: 'off-1', name: 'Fibre 500', quantity: 1, price: 49.95, currency: 'EUR' },
+            { id: 'ci-2', offeringId: 'off-2', name: 'Static IP', quantity: 1, price: 29.95, currency: 'EUR' },
+        ],
+    },
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
 
@@ -138,6 +145,18 @@ async function checkDetailOutline(page, problems, sections) {
         const text = (await badge.textContent())?.trim() ?? '';
         if (!/^\d+ \w+/.test(text)) problems.push(`count badge without a meaning: "${text}"`);
     }
+}
+
+// Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
+// visible and the order summary shows each cart line and the total.
+async function checkCheckout(page, problems) {
+    const group = page.getByRole('group', { name: 'Payment method' });
+    if (await group.getByRole('radio').count() !== 2) problems.push('payment method group does not hold the two radios');
+    const note = page.getByRole('note');
+    if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
+    const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
+    for (const want of ['Fibre 500', 'Static IP', '79.9 EUR']) if (!summary.includes(want)) problems.push(`order summary lacks ${want}`);
+    await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
 }
 
 // ---- Scenarios -------------------------------------------------------------
@@ -235,6 +254,17 @@ const scenarios = [
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',
         check: (page, problems) => checkCustomersTable(page, problems, { narrow: false }) },
+    {
+        // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
+        // order summary lists the cart.
+        name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        check: (page, problems) => checkCheckout(page, problems),
+    },
+    {
+        name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkCheckout(page, problems),
+    },
     { name: 'customers-list-narrow', path: '/customers', expect: 'Zed Communications', viewport: { width: 390, height: 800 },
         check: (page, problems) => checkCustomersTable(page, problems, { narrow: true }) },
     {
