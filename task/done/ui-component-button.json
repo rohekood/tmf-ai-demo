@@ -1,7 +1,7 @@
 {
   "title": "Extract a shared Button over the .btn classes",
   "description": "className=\"btn...\" (prefix; `grep -rn --exclude=*.test.* --exclude=*.stories.* -e 'className=\"btn' src`) is hand-written in 111 lines / 47 files (index.css:237-328) with no component (the formerly unused design-system ButtonArea was deleted by ui-component-app-shell), and .btn-icon sits in PartyDetailPage.css:403 (REUSABLE_COMPONENTS.md D7). Recommendation: `<Button variant size loading? icon? />` (primary/secondary/ghost/success/danger/link) forwarding native button props, and move .btn-icon next to the other button styles. Decide in `decisions` whether to migrate all call sites in one PR or by feature; if split, create follow-up tasks chained after this one.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D7. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/Button, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -42,7 +42,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T13:42:31Z",
@@ -80,5 +79,12 @@
     "pr_number": 472,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/472",
     "pushed_at": "2026-12-22T13:43:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T13:53:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/472",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full run on head f6bca03f: lint, lint:classes, tsc -b, build, build-storybook, test:stories (96), full vitest (1289) pass; coverage-gate ui 100%; smoke 2x pass, screenshots compared with main (identical or improved; debug detail icon buttons were unstyled on main); every untyped old button had type=button, all 12 submit buttons kept; mutations (default type, loading disable, aria-busy, icon-danger class, danger tone) are caught by tests; ButtonLink stays an <a>. Non-blocking findings in ui-component-button-followups. Note: initial focus in ConfirmDialog is the Close button on main and PR alike."
   }
 }
