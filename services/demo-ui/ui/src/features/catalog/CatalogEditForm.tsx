@@ -9,6 +9,7 @@ import { DateInput } from '../../design-system/components/common/DateInput';
 import '../parties/PartyFormPage.css';
 import { ErrorState } from '../../components/state/ErrorState';
 import { saveErrorMessage } from '../../lib/saveError';
+import { FormField } from '../../components/form/FormField';
 
 interface CatalogEditFormProps {
     catalog?: Catalog;
@@ -94,8 +95,7 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                 <div className="card form-section">
                     <h2>Basic Information</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="name">Name</label>
+                        <FormField label="Name" htmlFor="name">
                             <input
                                 id="name"
                                 type="text"
@@ -104,9 +104,8 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                                 required
                                 placeholder="e.g., Enterprise Product Catalog"
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="status">Lifecycle Status</label>
+                        </FormField>
+                        <FormField label="Lifecycle Status" htmlFor="status">
                             <select
                                 id="status"
                                 value={lifecycleStatus}
@@ -117,10 +116,9 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                                 <option value="Retired">Retired</option>
                                 <option value="Suspended">Suspended</option>
                             </select>
-                        </div>
+                        </FormField>
                     </div>
-                    <div className="form-group mt-3">
-                        <label htmlFor="description">Description</label>
+                    <FormField label="Description" htmlFor="description" className="mt-3">
                         <textarea
                             id="description"
                             value={description}
@@ -128,28 +126,26 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                             rows={3}
                             placeholder="Describe the purpose of this catalog..."
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 <div className="card form-section">
                     <h2>Validity Period</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="startDate">Start Date</label>
+                        <FormField label="Start Date" htmlFor="startDate">
                             <DateInput
                                 id="startDate"
                                 value={startDate}
                                 onChange={(e) => setStartDate(e.target.value)}
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="endDate">End Date</label>
+                        </FormField>
+                        <FormField label="End Date" htmlFor="endDate">
                             <DateInput
                                 id="endDate"
                                 value={endDate}
                                 onChange={(e) => setEndDate(e.target.value)}
                             />
-                        </div>
+                        </FormField>
                     </div>
                 </div>
 

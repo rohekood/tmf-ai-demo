@@ -1,7 +1,7 @@
 {
   "title": "Extract a shared FormField (label, control, hint, error)",
   "description": "form-group appears in 110 lines / 15 files and form-field in 14 lines / 3 files (`.tsx` and `.css`; 101/14 and 12/2 in `.tsx`) for the same label+control pattern, defined in PartyFormPage.css:95 and index.css:340 respectively; PartyFormPage.tsx alone has 22 raw inputs (REUSABLE_COMPONENTS.md D7). Recommendation: `<FormField label htmlFor hint? error? required?>` plus optional thin TextInput/Select/Textarea, one CSS definition in the shared stylesheet.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D7. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/form, form pages in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -11,39 +11,60 @@
   "checklist": [
     {
       "step": "FormField created with label association and error/hint wired through aria-describedby",
-      "done": false
+      "done": true
     },
     {
       "step": "Forms migrated (PartyFormPage, CustomerOnboardPage, CustomerEditForm, CompleteProfilePage, catalog edit forms, AddressForm, LogInteractionModal, PaymentMethodsForm); .form-group/.form-field reduced to one definition",
-      "done": false
+      "done": true
     },
     {
       "step": "Existing form tests keep exact payload assertions (no weakening)",
-      "done": false
+      "done": true
     },
     {
       "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
-      "done": false
+      "done": true
     },
     {
       "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T13:18:36Z",
+      "recorded_by": "task-worker",
+      "decision": "FormField is label + exactly one control child; it clones the control to merge aria-describedby (hint/error ids '<htmlFor>-hint' / '-error') and set aria-invalid on error. The required marker is an aria-hidden ' *' span; required/aria-required stays on the control. Only .form-field exists now (.form-group removed); label, .input--fixed and .field-hint styling moved to index.css with design tokens.",
+      "rationale": "Rejected a render-prop/ids API (more call-site code) and a visible-text '*' (pollutes the accessible name). Rejected TextInput/Select/Textarea wrappers: they would add no behaviour over the native elements."
+    },
+    {
+      "timestamp": "2026-12-22T13:18:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Where a cell is not a label+single control it keeps a plain div: unlabelled placeholder-only inputs (onboard consents/accounts) use class form-field; row-action cells use the new form-grid__action; Party/Amount fields whose control is a custom picker or a wrapped input use form-field with a manual label. Labels that had no htmlFor (price, characteristic, consent fields) got ids so they are now associated.",
+      "rationale": "Keeps markup, payloads and tests identical; forcing FormField on a picker or wrapper would put aria attributes on the wrong element. Adding label associations is a pure accessibility gain. Adding aria-labels to placeholder-only inputs was rejected as out of scope."
+    },
+    {
+      "timestamp": "2026-12-22T13:18:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Also added a 640px single-column rule for .repeatable-item .form-grid and smoke scenarios for the form pages.",
+      "rationale": "The 390px smoke screenshot showed the 3-column repeatable rows squeezed to a few characters; one media query fixes it. Smoke scenarios assert every form control has a label and the attachment URL hint/error wiring."
     }
   ]
 }
