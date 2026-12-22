@@ -1,0 +1,64 @@
+{
+  "title": "Follow-ups from gap-005-void-payment-on-order-step-timeout review",
+  "description": "Non-blocking findings from the review of PR 493 (task gap-005-void-payment-on-order-step-timeout, https://github.com/rohekood/tmf-ai-demo/pull/493).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-005-void-payment-on-order-step-timeout"
+  ],
+  "checklist": [
+    {
+      "step": "Docs and the decision say the PAYMENT-timeout void is 'harmless'/'never harmful', but it is only recoverable, not self-sufficient: if the void is processed before the authorize (not_authorized; mock-billing keeps no tombstone, so the later authorize authorizes) the authorisation is voided only if the late evt.payment.transaction.authorized reply reaches pocv; if that reply is lost the payment stays authorised (no worse than before the PR). State this residual in ARCHITECTURE 6.2 / design/04 4.4 / billing.json. [Verified: ARCHITECTURE 6.2, design/04 4.4 and billing.json already state the residuals exactly (void before authorize -> not_authorized; later authorisation voided only if the late reply reaches pocv; reply lost -> stays authorised, no worse than before); the \"never harmful\" claim is gone. No edit needed.]",
+      "done": true
+    },
+    {
+      "step": "Document the ordering window: the void can only overtake an authorize that a different outbox replica claimed before the timeout committed and publishes after the void was claimed (one publish wide; a single worker, and any authorize claimed after the commit, is ordered or skipped by the stale guard). The late-reply path covers it, but the docs do not mention it. [Verified: already in ARCHITECTURE 6.2 and design/04 4.4 (other replica claimed the authorize before the timeout committed, publishes after the void; about one publish wide; single worker or later claim ordered/skipped by stale guard). Accurate; no edit needed.]",
+      "done": true
+    },
+    {
+      "step": "No integration/e2e coverage of the PAYMENT-step timeout void (only the unit table in timeout_monitor_test.go); Test8 covers ORDER_CREATION. Add an e2e or postgres-backed test with an authorize whose reply is withheld. [Done as a Postgres-backed test, TestTimeoutMonitor_PaymentTimeoutVoidIsQueuedAndPublishedAtomically in services/pocv/internal/adapter/worker/timeout_void_integration_test.go; mutation-checked (void append disabled -> fails).]",
+      "done": true
+    },
+    {
+      "step": "voidLatePayment is now also used by the TimeoutMonitor: rename (e.g. voidTimedOutPayment) and rewrap its doc comment in saga_lifecycle.go (one line is over-long), and the reason const compensationReasonLateReply is no longer only for late replies. [Renamed to voidTimedOutPayment / compensationReasonSagaTimedOut; doc comments rewrapped.]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T19:23:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 is a pure rename; the reason value stays \"SagaTimedOut\" on the wire.",
+      "rationale": "The value is part of the payload contract (billing.json, order-management.json) and equals the release's reason, so changing it would be a contract change; only the Go identifiers were renamed (voidTimedOutPayment, compensationReasonSagaTimedOut). Rejected renaming the value: no consumer benefit."
+    },
+    {
+      "timestamp": "2026-12-22T19:23:55Z",
+      "recorded_by": "task-worker",
+      "decision": "The PAYMENT-timeout void test is Postgres-backed in the worker package (real repository, TimeoutMonitor and OutboxWorker, recording publisher), not e2e.",
+      "rationale": "It proves the atomic queueing and that the stale guard skips the unpublished authorize deterministically without the e2e's wait for a real saga timeout; the mock-billing not_authorized/voided answers are already pinned by its own tests and Test8. Rejected e2e: a timeout in PAYMENT needs a withheld authorize reply, which costs minutes of runtime or new mock knobs."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-void-payment-on-order-step-timeout-followups",
+    "pr_number": 496,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/496",
+    "pushed_at": "2026-12-22T19:38:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T19:42:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/496",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: timeout_monitor.go:156 still hardcodes \"SagaTimedOut\" for the release while compensationReasonSagaTimedOut exists (tracked in gap-005-void-payment-on-order-step-timeout-followups-followups)."
+      }
+    ],
+    "notes": "Items 1-2 verified accurate against services/pocv/docs/ARCHITECTURE.md (Payment void at the timeout), docs/design/04 (Timeout void), docs/interfaces/billing.json. Rename is behaviour-neutral: reason value \"SagaTimedOut\" was already the const value for the late-reply path since #489 (git log -S), unchanged on the wire. New test passes; mutation checks: dropping the void append fails it (2 rows, no void), disabling the stale skip fails it (authorize PUBLISHED). gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL and checks green, 0 open code-scanning alerts on the merge ref. No visible surface (no wire change): smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T19:50:39Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase) and re-ran on the merged tree: gofmt, go vet and golangci-lint on all 9 modules clean; scripts/coverage-gate.sh go 100% on every module; check-modules-standalone ok; e2e TestE2ESuite ok. Own mutation: disabling the holdsPaymentAuthorization void append in timeout_monitor.go made TestTimeoutMonitor_PaymentTimeoutVoidIsQueuedAndPublishedAtomically fail (2 rows, no void); restored, test passes. Read the full diff: rename is behaviour-neutral, wire reason SagaTimedOut unchanged, docs match. The const doc 'same one the release carries' is true by value; using the const in the monitor stays as the filed follow-up."
+  }
+}
