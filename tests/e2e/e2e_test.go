@@ -83,6 +83,7 @@ func (s *E2ESuite) SetupSuite() {
 
 	// 4. Build Services
 	s.buildService("customer-management", "../../services/customer-management/cmd/server", "../../services/customer-management")
+	s.buildService("party-management", "../../services/party-management/cmd/server", "../../services/party-management")
 	s.buildService("product-catalog-management", "../../services/product-catalog-management/cmd/server", "../../services/product-catalog-management")
 	s.buildService("shopping-cart", "../../services/shopping-cart/cmd/server", "../../services/shopping-cart")
 	s.buildService("pocv", "../../services/pocv/cmd/server", "../../services/pocv")
@@ -93,6 +94,7 @@ func (s *E2ESuite) SetupSuite() {
 
 	// 5. Start Services
 	s.startService("customer-management", "customer", "starting customer management service")
+	s.startService("party-management", "party", "party management service is running")
 	s.startService("product-catalog-management", "catalog", "Product Catalog Management Service Started")
 	s.startService("mock-inventory", "", "Mock Inventory Started")
 	s.startService("mock-gis", "", "Mock GIS Started")
@@ -1019,4 +1021,113 @@ func (s *E2ESuite) Test7_QualificationSession_PriceConsistency() {
 	// 4. Verify prices match
 	s.InDelta(qualAmount, cartPrice, 0.01, "Cart price must match qualification session price")
 	fmt.Printf("✅ Price consistency verified: qual=%.2f, cart=%.2f\n", qualAmount, cartPrice)
+}
+
+// dbConn opens a connection to one of the databases the suite created.
+func (s *E2ESuite) dbConn(dbName string) *pgx.Conn {
+	host, err := s.pgContainer.Host(s.ctx)
+	s.Require().NoError(err)
+	port, err := s.pgContainer.MappedPort(s.ctx, "5432")
+	s.Require().NoError(err)
+	conn, err := pgx.Connect(s.ctx, fmt.Sprintf("postgres://postgres:postgres@%s:%s/%s?sslmode=disable", host, port.Port(), dbName))
+	s.Require().NoError(err)
+	return conn
+}
+
+// partyStatus returns the status of a party, or "" while it does not exist yet.
+func (s *E2ESuite) partyStatus(conn *pgx.Conn, partyID string) string {
+	var status string
+	err := conn.QueryRow(s.ctx, "SELECT status FROM parties WHERE id = $1", partyID).Scan(&status)
+	if err != nil {
+		return ""
+	}
+	return status
+}
+
+// awaitPartyStatus waits until the party reaches want.
+func (s *E2ESuite) awaitPartyStatus(conn *pgx.Conn, partyID, want string) {
+	s.Require().Eventually(func() bool { return s.partyStatus(conn, partyID) == want }, 60*time.Second, 200*time.Millisecond,
+		"party %s must reach status %s (is %q)", partyID, want, s.partyStatus(conn, partyID))
+}
+
+// runPartyDeletionSaga creates a party, optionally gives it an active customer, deletes it and
+// returns the routing key of the command customer-management sent back (finalize or cancel).
+// Hops: cmd.party.delete -> party outbox -> evt.party.deletion_initiated on tmf.events ->
+// customer-management consumer -> cmd.party.<finalize|cancel>_deletion on tmf.party -> party-management.
+func (s *E2ESuite) runPartyDeletionSaga(withActiveCustomer bool) (partyID, command, finalStatus string) {
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+
+	partyDB := s.dbConn("party")
+	defer func() { _ = partyDB.Close(s.ctx) }()
+
+	partyID = uuid.New().String()
+	// Observe the saga: the event party-management relays and the command customer-management answers.
+	initiated := s.bindQueue(ch, "tmf.events", "evt.party.deletion_initiated")
+	finalizes := s.bindQueue(ch, "tmf.party", "cmd.party.finalize_deletion")
+	cancels := s.bindQueue(ch, "tmf.party", "cmd.party.cancel_deletion")
+
+	// Party commands need an Authorization header (checked for presence only); the saga commands
+	// that follow carry none, by design (GAP-012).
+	send := func(routingKey, payload string) {
+		s.Require().NoError(ch.PublishWithContext(s.ctx, "tmf.party", routingKey, false, false, amqp.Publishing{
+			ContentType:   "application/json",
+			Body:          []byte(payload),
+			CorrelationId: uuid.New().String(),
+			Headers:       amqp.Table{rabbitmq.HeaderAuthorization: "Bearer e2e", "user": "e2e-user"},
+		}))
+	}
+	send("cmd.party.create", fmt.Sprintf(`{"@type":"Individual","id":%q,"givenName":"Saga","familyName":"Subject"}`, partyID))
+	s.awaitPartyStatus(partyDB, partyID, "Initialized")
+
+	if withActiveCustomer {
+		custDB := s.dbConn("customer")
+		defer func() { _ = custDB.Close(s.ctx) }()
+		_, err := custDB.Exec(s.ctx, `
+			INSERT INTO customers (id, name, status, party_id, party_type, created_at, updated_at)
+			VALUES ($1, 'Saga Customer', 'active', $2, 'Individual', NOW(), NOW())`, uuid.New().String(), partyID)
+		s.Require().NoError(err)
+	}
+
+	send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, partyID))
+
+	d := s.next(initiated, "evt.party.deletion_initiated")
+	s.Contains(string(d.Body), partyID)
+	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "an outbox-relayed event never carries a token")
+	if withActiveCustomer {
+		d = s.next(cancels, "cmd.party.cancel_deletion")
+	} else {
+		d = s.next(finalizes, "cmd.party.finalize_deletion")
+	}
+	s.Contains(string(d.Body), partyID)
+	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "the saga command carries no token either")
+	command = d.RoutingKey
+
+	if withActiveCustomer {
+		s.awaitPartyStatus(partyDB, partyID, "Active")
+	} else {
+		s.awaitPartyStatus(partyDB, partyID, "Deleted")
+	}
+	return partyID, command, s.partyStatus(partyDB, partyID)
+}
+
+// Test9: the party deletion saga across party-management and customer-management, both branches.
+func (s *E2ESuite) Test9_PartyDeletionSaga_Finalized() {
+	_, command, status := s.runPartyDeletionSaga(false)
+	s.Equal("cmd.party.finalize_deletion", command)
+	s.Equal("Deleted", status)
+}
+
+// Test10: the saga is cancelled when the party has an active customer. NOTE: it reaches the cancel
+// path only because party-management's delete pre-check (HasCustomers) fails open today, so the
+// saga starts and customer-management then refuses; the pre-check itself is NOT exercised here
+// (gap-033-party-delete-precheck-fail-closed).
+func (s *E2ESuite) Test10_PartyDeletionSaga_CancelledByActiveCustomer() {
+	_, command, status := s.runPartyDeletionSaga(true)
+	s.Equal("cmd.party.cancel_deletion", command)
+	s.Equal("Active", status)
 }

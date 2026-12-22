@@ -95,11 +95,19 @@ request-time messages (BFF commands and queries, RPC calls) that are not stored.
 the acting identity and correlation instead, as a JSON object in `headers` with only these keys:
 `user` (and, where the service has them, `X-User-ID` and `X-Correlation-ID`). The relay re-attaches
 exactly those keys when it publishes, and ignores any other stored key, in particular
-`Authorization`. A consumer of an outbox-relayed event, and any command a service sends in reaction
+`Authorization`. The shared publisher and RPC client (`pkg/rabbitmq`, `injectContextHeaders`) copy an
+`Authorization` into the headers only from the typed context key a handler sets from a live delivery;
+relay contexts never hold it, and the plain-string `authorization` context key is no longer read. A consumer of an outbox-relayed event, and any command a service sends in reaction
 to such an event, therefore must not require an `Authorization` header: it takes the user from
 `user` and, once backends validate tokens (gap-010-backend-scope-enforcement), authorises
 user-originated commands from the token they arrive with and saga-internal messages by the
-originating service, not by a replayed user token. The outbox row stores no claims or scopes either:
+originating service, not by a replayed user token. Until then these saga-internal messages rest on
+broker access control alone: party-management's `cmd.party.finalize_deletion` and
+`cmd.party.cancel_deletion` skip the `Authorization` check (`bearerRequired`), and
+customer-management's `evt.party.*` consumer no longer has one, so any publisher allowed to write to
+`tmf.party` or `tmf.events` can send them (as before, when any non-empty `Authorization` string was
+accepted). gap-010-backend-scope-enforcement should authorise them by origin (broker user or
+`app-id`) rather than skip them. The outbox row stores no claims or scopes either:
 unsigned claims copied into a row would be trusted without being verifiable. New outbox writers
 (pocv now does, see `services/pocv/docs/ARCHITECTURE.md` s.5.2; shopping-cart is to follow the same contract).
 

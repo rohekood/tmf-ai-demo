@@ -31,11 +31,13 @@ func injectContextHeaders(ctx context.Context) amqp.Table {
 	if val, ok := ctx.Value(ContextKeyUser).(string); ok {
 		headers[HeaderUser] = val
 	}
+	// The caller's bearer token is forwarded only when a handler put it into the context from a
+	// live delivery (customer-management stores the incoming Authorization under this key), so
+	// request-time RPCs and commands carry it on. No outbox relay sets it: relays build their
+	// context from the stored row, which holds the acting user only (GAP-012), so a token never
+	// goes out of a row. There is deliberately no plain-string "authorization" key: no service
+	// sets one, and a stored value must never become a header by that route.
 	if val, ok := ctx.Value(Key(HeaderAuthorization)).(string); ok {
-		headers[HeaderAuthorization] = val
-	}
-	// Fallback for services using string key "authorization"
-	if val, ok := ctx.Value("authorization").(string); ok {
 		headers[HeaderAuthorization] = val
 	}
 
