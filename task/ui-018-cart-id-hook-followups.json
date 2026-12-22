@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook (PR https://github.com/rohekood/tmf-ai-demo/pull/492).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook"
+  ],
+  "checklist": [
+    {
+      "step": "getCartId/setCartId/clearCartId call localStorage without try/catch (unchanged from before, throws if storage is disabled); decide whether to guard them",
+      "done": false
+    }
+  ]
+}
