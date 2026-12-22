@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: qualification comment now database/sql + lib/pq (matches go.mod and infrastructure/postgres); decision text corrected; all six copies list the five siblings with correct paths; net diff vs origin/main is only the six test files plus this task JSON. Gates on head 3fa266ad all green: gofmt, vet, golangci-lint (9 modules), coverage-gate.sh go 100% everywhere, check-modules-standalone, e2e TestE2ESuite, board validator. Gorm nested-struct mutation caught in both new services and restored. CI and CodeQL green, 0 open code-scanning alerts on refs/pull/503/merge, merge state CLEAN. No visible surface (test-only), smoke not applicable. One non-blocking nit tracked in follow-ups: qualification comment line exceeds the 100-column wrap."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T21:38:48Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase). Re-ran on merged tree: gofmt, vet, golangci-lint all 9 modules clean; coverage-gate.sh go 100% all modules; check-modules-standalone; e2e TestE2ESuite ok; board validator clean. Mutation: gorm tag added to qualification domain models.go made TestDomainHasNoPersistenceStructTags fail, restored. Skimmed full diff, sibling-copy notes accurate. Fixed the only follow-up item (rewrapped qualification comment to 100 cols) and removed its follow-up task file."
   }
 }

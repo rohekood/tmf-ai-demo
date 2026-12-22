@@ -17,8 +17,9 @@ import (
 )
 
 // forbiddenTagKeys are persistence struct-tag keys. A tag needs no import, so the dependency
-// guard cannot see it; persistence lives in internal/infrastructure/postgres (database/sql + lib/pq with hand-written
-// SQL, no GORM models today); a gorm/db/sql tag on a domain struct would signal a persistence model leaking in.
+// guard cannot see it; persistence lives in internal/infrastructure/postgres (database/sql +
+// lib/pq with hand-written SQL, no GORM models today); a gorm/db/sql tag on a domain struct
+// would signal a persistence model leaking in.
 // json tags stay allowed: the domain structs are also event payloads.
 //
 // The scan helper is deliberately duplicated per service (the same code lives in each service's
