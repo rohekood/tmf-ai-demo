@@ -65,7 +65,7 @@ func TestRetry(t *testing.T) {
 	t.Run("done channel aborts the wait", func(t *testing.T) {
 		done := make(chan struct{})
 		close(done)
-		n, err := Retry(context.Background(), done, RetryPolicy{MaxRetries: 3, Backoff: time.Hour}, func() error { return boom }, nil)
+		n, err := retryWithin(t, context.Background(), done, func() error { return boom })
 		assert.ErrorIs(t, err, ErrRetryAborted)
 		assert.ErrorIs(t, err, boom)
 		assert.Equal(t, 1, n)
@@ -74,9 +74,32 @@ func TestRetry(t *testing.T) {
 	t.Run("context end aborts the wait", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := Retry(ctx, nil, RetryPolicy{MaxRetries: 3, Backoff: time.Hour}, func() error { return boom }, nil)
+		n, err := retryWithin(t, ctx, nil, func() error { return boom })
 		assert.ErrorIs(t, err, ErrRetryAborted)
+		assert.Equal(t, 1, n)
 	})
+}
+
+// retryWithin runs Retry with a one-hour backoff and a bounded deadline: an abort that does not
+// happen at the first wait fails the test by assertion after a second instead of hanging it.
+func retryWithin(t *testing.T, ctx context.Context, done <-chan struct{}, fn func() error) (int, error) {
+	t.Helper()
+	type result struct {
+		n   int
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		n, err := Retry(ctx, done, RetryPolicy{MaxRetries: 3, Backoff: time.Hour}, fn, nil)
+		ch <- result{n, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.n, r.err
+	case <-time.After(time.Second):
+		require.FailNow(t, "Retry did not abort at the first wait")
+		return 0, nil
+	}
 }
 
 func TestDefaultRetryPolicy(t *testing.T) {

@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "pkg/rabbitmq/retry_test.go abort cases (lines ~68 and ~77) use a one-hour backoff: if the abort branch of Retry were removed the test would hang to the timeout instead of failing by assertion. Rework so a regression fails fast with a message (e.g. short backoff plus an overall deadline guard).",
-      "done": false
-    },
-    {
       "step": "Process note: PR #484 worker commits carry a wrong Co-Authored-By trailer (Sonnet 5.5, no Claude-Session); make sure task-worker uses the trailers from the attribution reminder.",
       "done": false
     }

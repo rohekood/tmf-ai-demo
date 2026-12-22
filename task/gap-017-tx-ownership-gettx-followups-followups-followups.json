@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T16:43:40Z",
@@ -42,6 +42,12 @@
       "recorded_by": "task-worker",
       "decision": "customer-management CheckParty treats only an error envelope with code NOT_FOUND as ErrPartyNotFound; any other envelope (INTERNAL, INVALID_INPUT, unknown code, no code such as missing Authorization) is a plain 'party lookup failed' error.",
       "rationale": "HandleOnboardCustomer classifies unknown errors as INTERNAL, which the BFF maps to a retryable 5xx, so a transient party-management failure is no longer shown to the user as 'the party was not found' (INVALID_INPUT). A new domain sentinel was not needed because the default classification already yields INTERNAL."
+    },
+    {
+      "timestamp": "2026-12-22T17:16:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard tests for 'no retry' use a 1ms backoff with a retry budget of 3 and assert exact attempt counts; pkg/rabbitmq abort tests keep a one-hour backoff but run Retry under a 1s deadline that fails by assertion.",
+      "rationale": "Mutations (markPermanent no-op, RPC zero-policy removed, done-case removed) now fail by assertion in milliseconds (attempts 4 != 1) or at 1.0s, not by test-binary timeout. Rejected: shortening the abort-test backoff, which would let a removed abort branch pass silently."
     }
   ],
   "git": {

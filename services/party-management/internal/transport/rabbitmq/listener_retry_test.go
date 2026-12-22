@@ -73,8 +73,8 @@ func TestListener_HandleCommand_PermanentErrorIsDeadLetteredWithoutRetry(t *test
 	repo.On("GetIndividual", testifymock.Anything, "p1").Return(nil, domain.ErrNotFound)
 	acker := &fakeAcker{}
 
-	// A one-hour backoff would hang the test if the error were retried.
-	l := &Listener{retry: rabbitmq.RetryPolicy{MaxRetries: 3, Backoff: time.Hour}}
+	// A retry budget of 3 with a short backoff: a wrongly retried error shows as extra attempts.
+	l := fastRetry(3)
 	l.handleCommand(context.Background(), &fakeReplyPublisher{}, h, finalizeDelivery(acker))
 
 	assert.Equal(t, []bool{false}, acker.nacks)
@@ -101,7 +101,7 @@ func TestListener_HandleCommand_NonInternalErrorsAreNotRetried(t *testing.T) {
 			h, repo, _ := setupHandlerWithMocks()
 			tt.setup(repo)
 			acker := &fakeAcker{}
-			l := &Listener{retry: rabbitmq.RetryPolicy{MaxRetries: 3, Backoff: time.Hour}}
+			l := fastRetry(3)
 
 			l.handleCommand(context.Background(), &fakeReplyPublisher{}, h, amqp.Delivery{
 				Acknowledger: acker, RoutingKey: CmdPartyDelete, Headers: tt.headers, Body: []byte(tt.body),
@@ -122,8 +122,8 @@ func TestListener_HandleCommand_RPCRequestIsAnsweredWithoutRetry(t *testing.T) {
 	d := finalizeDelivery(acker)
 	d.ReplyTo = "reply.q"
 
-	// A one-hour backoff would hang the test if a transient RPC error were retried before replying.
-	l := &Listener{retry: rabbitmq.RetryPolicy{MaxRetries: 3, Backoff: time.Hour}}
+	// A retry budget of 3 with a short backoff: retrying an RPC request shows as extra attempts.
+	l := fastRetry(3)
 	l.handleCommand(context.Background(), pub, h, d)
 
 	require.Len(t, pub.published, 1)
@@ -181,7 +181,7 @@ func TestListener_HandleEvent_RetryPolicy(t *testing.T) {
 	t.Run("malformed event is dead-lettered at once", func(t *testing.T) {
 		h, _, _ := setupHandlerWithMocks()
 		acker := &fakeAcker{}
-		l := &Listener{retry: rabbitmq.RetryPolicy{MaxRetries: 3, Backoff: time.Hour}}
+		l := fastRetry(3)
 
 		l.handleEvent(context.Background(), h, amqp.Delivery{Acknowledger: acker, RoutingKey: EvtCustomerCreated, Body: []byte(`{bad`)})
 
