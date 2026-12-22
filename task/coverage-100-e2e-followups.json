@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:22:00Z",
@@ -25,5 +25,11 @@
       "decision": "Added scripts/coverage-gate.test.sh (plain-shell fixture test, same pattern as check-dockerfile-go-version.test.sh) that copies the gate into a temp workspace; the gate itself needed no ROOT override.",
       "rationale": "Rejected adding an env override for ROOT (changes the production script only for testability); the gate already derives ROOT from its own location. The mode-only fixture uses a types-only package, since an empty func still yields a statement line."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-e2e-followups",
+    "pr_number": 432,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/432",
+    "pushed_at": "2026-12-22T03:23:00Z"
+  }
 }
