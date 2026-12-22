@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. qualification topology_test.go now tracked (git ls-files); anchored pattern still ignores built binary cmd/server/server (git check-ignore). All 8 topology tests pass; gofmt/vet/golangci-lint/standalone-modules clean; coverage-gate go 100% on every module; e2e TestE2ESuite ok; mutation of q.qual.rpc in qualification main.go is caught. CodeQL and Analyze checks pass. One non-blocking follow-up (guard asserting each seam has a topology test) tracked in consumer-topology-registry-replace-source-scan-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T10:45:23Z",
+    "verdict": "merge",
+    "notes": "Independently re-ran at head a9e29c48: gofmt, go vet, golangci-lint (0 issues, all modules), check-modules-standalone, coverage-gate go (100% every module), all 7 new topology tests plus TestEveryServiceConsumerGoesThroughARecordedSeam, board validator. Mutations (shopping-cart q.cart.commands renamed; product-catalog catalog_queries renamed) each fail the topology test. services/qualification/.gitignore is '/server'; root .gitignore '**/cmd/server/server' ignores only the binary, qualification topology_test.go is tracked and not ignored; git ls-files lists 8 topology tests. Skimmed full diff. CodeQL and Analyze pass, no open code-scanning alerts, mergeStateStatus CLEAN. Follow-up task exists for the non-blocking seam-test guard."
   }
 }
