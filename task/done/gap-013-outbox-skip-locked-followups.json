@@ -1,0 +1,79 @@
+{
+  "title": "Follow-ups from gap-013-outbox-skip-locked review",
+  "description": "Non-blocking findings from the review of PR #462 (task gap-013-outbox-skip-locked, https://github.com/rohekood/tmf-ai-demo/pull/462).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pocv, docs/analysis",
+  "depends_on": [
+    "gap-013-outbox-skip-locked"
+  ],
+  "checklist": [
+    {
+      "step": "pocv outbox worker: on shutdown (ctx cancelled) the rest of a claimed batch is published with the cancelled ctx, fails, and is saved FAILED, which is never polled again (same as main, but gap-013 decision text claims pocv stops the batch on cancel; only party/customer/cart/catalog do). Stop the batch on ctx.Err() like the others, with a test, and correct the decision wording",
+      "done": true
+    },
+    {
+      "step": "pocv: a FAILED outbox row is terminal (never retried) while the other four workers leave failed rows PENDING; decide whether to align (retry/backoff or dead-letter) and record the decision",
+      "done": true
+    },
+    {
+      "step": "docs/analysis/GAP_ANALYSIS.md GAP-013 (and CURRENT_STATE.md F8 rows) still say party has a TODO, catalog has a comment only and others are unclaimed; update to the post-#462 state (all five workers use FOR UPDATE SKIP LOCKED)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv outbox relay stops a claimed batch when ctx is cancelled: it checks ctx before each event, and a publish that fails while ctx is cancelled is not saved at all (no FAILED, no attempt burnt). The transaction still commits, so rows already published stay PUBLISHED and the unpublished rows keep PENDING (or FAILED with their retry time) and are claimed by the next worker run.",
+      "rationale": "Same as catalog/party/customer/cart. Rejected rolling the whole batch back on cancel: it would republish rows already delivered. Rejected saving the in-flight failure: the publish failed only because of the shutdown. Failing-first test on real Postgres (TestOutboxWorker_ShutdownMidBatchLeavesRestPending, TestOutboxWorker_ShutdownBetweenEventsStopsBatch); mutation: disabling both ctx checks fails both (publish calls 4 instead of 2, rows FAILED/PUBLISHED instead of PENDING). The earlier gap-013 decision wording about pocv stopping on cancel was already corrected by pr-decision; it is now true."
+    },
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv FAILED-row semantics aligned with catalog (the only other worker with a bounded policy): a failed publish is saved FAILED with attempts+1 and next_attempt_at = now + exponential backoff (5s doubling to a 5m cap), FAILED rows are polled when next_attempt_at has passed, and after 8 failures the row is DEAD (terminal, never polled) with a periodic ERROR log 'outbox has DEAD events' (dead_count). New migration 000010 adds attempts and next_attempt_at plus a partial index on the FAILED set; its down folds DEAD into FAILED and drops them.",
+      "rationale": "A terminal FAILED loses the message for good on any transient broker error, and the saga would only recover via the timeout monitor. Rejected: leaving failed rows PENDING like party/customer/cart (a poison row is polled and republished every 200ms forever, hot spin, and at the head of the oldest-first queue it can occupy the batch); rejected: keeping terminal FAILED (message loss). Bounded attempts plus backoff means a poison row parks itself (next_attempt_at in the future, the rows behind it are still claimed in the same batch: TestOutboxWorker_FailedEventRetriedWithBackoff) and ends DEAD after 8 attempts (TestOutboxWorker_DeadAfterMaxAttempts), visible through the log. party/customer/cart/qualification keep their own semantics (out of scope, and other work touches those services); the doc rows state the difference."
+    },
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Rows already FAILED in existing pocv databases when 000010 is applied are not touched: they get attempts 0 and no next_attempt_at, so the relay retries them once on its first poll.",
+      "rationale": "They were never delivered (terminal FAILED never published), so retrying matches at-least-once and the consumers are idempotent; rejected converting them to DEAD, which would keep the lost messages lost. Documented in pocv ARCHITECTURE.md and the migration comment."
+    },
+    {
+      "timestamp": "2026-12-22T15:57:05Z",
+      "recorded_by": "task-worker",
+      "decision": "GAP_ANALYSIS.md GAP-013 and CURRENT_STATE.md F8 (plus the stale per-service outbox notes, the TODO table and the 'Reliability' summary line) now describe six SKIP LOCKED workers, not five, with qualification's lease-based claim called out, and mark GAP-013 fixed.",
+      "rationale": "Checked each claim against code line numbers (party/customer outbox_repo.go:52/:47, cart :85, catalog :155, pocv :133, qualification :87) and against the failure semantics of each worker. The task text said five workers; qualification (#251) is the sixth."
+    },
+    {
+      "timestamp": "2026-12-22T16:21:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Stale-command guard in the pocv outbox relay (review round 1). Before publishing, in the claim transaction, a row whose topic is a step command (reserve/INVENTORY, authorize/PAYMENT, order.create/ORDER_CREATION) is checked against its saga (payload sagaId, read from saga_instances on the same tx). If the saga is not PENDING/IN_PROGRESS in the issuing step the row is saved with the new terminal status SKIPPED_STALE, logged at WARN and not published. Applies to all attempts including first ones and to replayed rows. Events and cmd.inventory.resource.release are never guarded; an unknown saga or an unparsable sagaId is published. No new column or migration change (sagaId is in every command payload, the issuing step follows from the topic); migration 000010 down also folds SKIPPED_STALE into FAILED.",
+      "rationale": "Backoff up to ~10 min and the pre-migration FAILED replay can outlast the 5 min saga timeout and gap-005 leaves late successes uncompensated, so a stale command leaks its side effect. First-attempt rows can be stale too (worker or broker down longer than the timeout; a stale payment authorize would not even be undone by the following inventory release), so the guard is not limited to attempts>0. Rejected: a new saga_id/step column (duplicates payload and topic, needs backfill of old rows); DEAD as the state (DEAD is reported as an alarm and its replay recipe would loop, SKIPPED_STALE is an expected outcome); skipping when the saga is unknown (no evidence, a lost message is worse); locking the saga row FOR SHARE (blocks the timeout monitor for the publish and adds lock-order risk, the remaining race is one publish wide). Tests on real Postgres with mutations: removing the guard, and dropping the step comparison, both fail."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-013-outbox-skip-locked-followups",
+    "pr_number": 481,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/481",
+    "pushed_at": "2026-12-22T16:08:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T16:41:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/481",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "severity": "non-blocking",
+        "summary": "Unit tests only prove the guard mapping for reserve/INVENTORY as a published case; mutating authorize->INVENTORY or order.create->PAYMENT survives the pocv worker tests (caught only by e2e TestE2ESuite Test1). Tracked in gap-013-outbox-skip-locked-followups-followups."
+      }
+    ],
+    "notes": "Head 63c32f76, mergeStateStatus CLEAN, all checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/481/merge. gofmt/vet/golangci-lint clean in all modules; scripts/coverage-gate.sh go fully run: 100% everywhere; check-modules-standalone ok; e2e TestE2ESuite 7/7 pass (saga happy path and payment-declined complete with the guard active). Guard mapping verified against saga_lifecycle.go: the step advances and the outbox row is written in the same tx (create: IN_PROGRESS/INVENTORY; payment authorized: step PAYMENT; order create: step ORDER_CREATION), so a legitimately outstanding command always matches; awaitingStep uses the same IsPending()+step predicate. The only compensation command is cmd.inventory.resource.release (payment declined, timeout, compensation retry), never guarded; no payment void/order cancel exists. Timeout monitor writes TIMED_OUT and the release row in one tx (repo.Update under GetForUpdate), so the guard sees committed consistent state; unlocked read race is one publish wide, acceptable. Unknown saga publish: no code path deletes saga_instances (saga_id FK/uuid), so only manual deletion; acceptable. Mutations: authorize->INVENTORY survived unit tests (non-blocking follow-up); order.create->PAYMENT failed e2e Test1 (hangs to timeout), so the mapping is proven end to end. DEAD-log test polls under a deadline. Migration 000010 up/down tested on populated rows incl. SKIPPED_STALE. Docs s.5.2 match code; DEAD replay recipe safe because the guard applies. No UI surface; smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T16:48:30Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirm. Merged origin/main (7 commits, none in pocv) into branch, no conflicts. Re-ran on merged tree: gofmt, go vet and golangci-lint on all 9 modules clean; scripts/coverage-gate.sh go fully run, 100% everywhere; check-modules-standalone ok; e2e TestE2ESuite passes; board validator clean. Read outbox_worker.go skipIfStale and saga_lifecycle.go: saga row and outbox row are written in the same tx (create: IN_PROGRESS/INVENTORY; payment authorized: PAYMENT; order create: ORDER_CREATION), so a legitimately outstanding step command always matches the guard (IsPending + issuing step, same predicate as awaitingStep) and cannot be wrongly skipped. Release and events are never guarded; the guard skips only on positive evidence (unknown saga or bad sagaId publishes). Remaining leak is a one-publish-wide race with an already-claimed row, acceptable. Own mutation: dropped the IsPending() condition in skipIfStale; worker tests failed (killed); restored. Reviewer's follow-up (unit tests for live-saga authorize/order.create) is tracked."
+  }
+}

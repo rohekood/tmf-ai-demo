@@ -101,7 +101,7 @@ Compliant and worth stating (verified): no service calls another over HTTP (`gre
 | GAP-010 | all backends | Only BFF validates JWT; no role/ownership checks | major | L | | none |
 | GAP-011 | bff | `/ws/events` unauthenticated, `CheckOrigin` true | major | S | | none |
 | GAP-012 | catalog, customer, party | Bearer tokens stored in outbox rows | major | M | | none |
-| GAP-013 | all outbox workers | No `SKIP LOCKED` | minor | M | | none |
+| GAP-013 | all outbox workers | No `SKIP LOCKED` (fixed in #462; pocv retry semantics aligned) | minor | M | | none |
 | GAP-014 | qualification | Event published without outbox | major | M | | none |
 | GAP-015 | pocv | `AutoMigrate`; SQL migrations and audit never run | major | M | | none |
 | GAP-016 | catalog, qualification, pocv | No `app.current_user` audit attribution | major | M | GAP-015 | none |
@@ -207,11 +207,12 @@ Each gap: **Area**, **Expected** (doc), **Actual** (code), **Impact**, **Severit
 - **Impact:** if that runtime bind is refused or the queue is recreated from gitops only, customer fetch and provisioning lookups fail. Declared topology and runtime topology disagree either way.
 - **Severity:** major (kept major because the runtime bind is unverified under `configure=""`; downgrade to minor only if it is confirmed against the live cluster). **Size:** S (one Binding in the gitops repo). **Depends:** none. **Status:** **unverified** at runtime (no cluster access).
 
-#### GAP-013 Outbox workers lack `SKIP LOCKED` (CS-F8)
+#### GAP-013 Outbox workers lack `SKIP LOCKED` (CS-F8) - fixed
 - **Expected:** `docs/design/04` s.5 and `docs/ANALYSIS.md` s.7.2 (at-least-once, idempotent), implying safe multi-replica operation.
-- **Actual:** `services/party-management/internal/infrastructure/postgres/outbox_repo.go:25` (`TODO: SKIP LOCKED`); catalog worker comment without implementation (`services/product-catalog-management/internal/adapter/worker/outbox_worker.go:52`, plain `Find`); customer, cart, pocv workers carried from CS s.8.
-- **Impact:** with more than one replica an event can be published twice. Every chart is `replicaCount: 1` today (`releases/charts/*/values.yaml:1`), so no current duplicate.
-- **Severity:** minor. **Size:** M (five workers). **Depends:** none. **Status:** verified for party and catalog; carried for the other three.
+- **Actual (after #462 and its follow-up):** all six outbox relays claim rows so replicas take disjoint ones. Party (`services/party-management/internal/infrastructure/postgres/outbox_repo.go:52`, `Relay`), customer-management (`.../customer-management/internal/infrastructure/postgres/outbox_repo.go:47`, `Relay`), shopping-cart (`services/shopping-cart/internal/adapter/worker/outbox_worker.go:85`), catalog (`services/product-catalog-management/internal/adapter/worker/outbox_worker.go:155`) and pocv (`services/pocv/internal/adapter/worker/outbox_worker.go:133`) select the batch with `FOR UPDATE SKIP LOCKED` in a transaction and save each publish result in it, so the row locks are held until the status is committed. Qualification (`services/qualification/internal/infrastructure/postgres/outbox_worker.go:87`, #251) uses `FOR UPDATE SKIP LOCKED` in a claim `UPDATE` that sets a lease (`IN_FLIGHT`) and publishes with no lock held. Each has a deterministic two-worker test (`*_claim_test.go`, `outbox_relay_test.go`, qualification `outbox_test.go:692`).
+- **Failure semantics still differ:** catalog and pocv retry a failed publish with exponential backoff (`attempts`, `next_attempt_at`) and mark the row `DEAD` after 8 failures, with a periodic `outbox has DEAD events` error log; party, customer and cart leave a failed row `PENDING` (polled again at once); qualification releases it to `PENDING`. pocv used to save a failed publish as terminal `FAILED`, which lost every message still unpublished when a shutdown cancelled the context mid-batch; migration 000010 and the worker now retry, and a cancelled context stops the batch with the rest left claimable.
+- **Impact:** none open. Every chart is still `replicaCount: 1` (`releases/charts/*/values.yaml:1`), so the multi-replica path is exercised by tests only.
+- **Severity:** minor. **Size:** M (five workers plus the pocv follow-up). **Depends:** none. **Status:** **fixed**, verified against the code.
 
 #### GAP-014 Qualification publishes without a transactional outbox
 - **Expected:** `docs/ARCHITECTURE.md` s.3.1, `docs/architecture/POSTGRES_STANDARDS.md` s.3 ("All state changes MUST be accompanied by an Outbox Event in the same transaction").
