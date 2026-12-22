@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review on head c5bd8abe: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1398), coverage-gate ui 100%, smoke on final head (46 scenarios pass, focused screenshots at 1280 and 390 looked at), CodeQL/checks green, 0 open code-scanning alerts. Ring contrast recomputed (6.31/5.51/4.42/6.05 on bg/surface/surface-3/input). DateInput.css removals are declaration-for-declaration identical to the shared rule. Ad-hoc scan of all 46 smoke scenarios found no ring clipped by an overflow container. Mutations (drop week selector, ring token --primary, offset 0, outline:none in DateInput.css) each fail exactly one test. Branch is 1 commit behind main, mergeStateStatus CLEAN. Non-blocking findings in ui-010-form-control-styles-tel-focus-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T19:53:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran on merged head (origin/main 19d4ab25 merged): lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1398), coverage-gate ui 100%, yarn smoke passes, board validator clean. Mutation: removing input[type=time] from the shared rule fails exactly the time selector test (restored). Independent comparison against a scratch main worktree (Chromium, party form and checkout, 1280/390): resting computed styles of date input, text input, select and radios identical; the only difference is the added 2px solid rgb(129,140,248) :focus-visible ring on keyboard-focused radios (previously outline none); ring visible and unclipped at 390 on checkout radios. Diff skimmed in full; decisions recorded; non-blocking items have followup task. Checks green, 0 code-scanning alerts."
   }
 }
