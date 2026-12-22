@@ -73,17 +73,17 @@
       {
         "summary": "Section 3.3 says search matches 'a case-insensitive substring over id, type, given name...'; the id comparison in SearchParties is an exact match (parties.id = ?), only type and the names are ILIKE substrings (party_repository.go:393).",
         "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": "3.3 filters paragraph"
+        "line": null
       },
       {
         "summary": "Section 3.1 Middleware bullet says 'every command' passes AuthMiddleware/JWTMiddleware; queries (query.party.get/search) go through the same chain (listener.go handleCommand), so a query without an Authorization header is rejected too. Also state that the missing-Authorization reply is {\"error\":\"missing Authorization header\"} with NO code (classifyError returns an empty code), unlike the {error, code} shape that sections 1.2 and 3.1 'Failure behaviour' describe.",
         "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": "3.1 Middleware bullet"
+        "line": null
       },
       {
         "summary": "Failure behaviour: the dead-letter route party.commands -> tmf.dlx -> party.dlq is only configured when AutoDeclareTopology is on (x-dead-letter-exchange is set only on auto-declare, listener.go); with it off the queue arguments are whatever was provisioned out-of-band. Qualify the claim in 2.2/3.1.",
         "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": "2.2 / 3.1"
+        "line": null
       }
     ],
     "notes": "Round 2. Diff since round-1 accepted head d028dddd is ARCHITECTURE.md plus task JSON only, so code and UI gates not rerun; gofmt -l clean; board validator clean. Verified correct against code: command/query/event tables, reply shapes, purge reply, nine search filters and camelCase spellings, outbox 500ms/50/oldest-first/no SKIP LOCKED/5s detached ctx, exchanges tmf.party/tmf.events/tmf.dlx(fanout), queues party.commands/party.events/party.dlq, ack/nack/ReplyTo behaviour, classifyError codes, TracingMiddleware commented out, set_config/unknown, 7.1 pattern. Remaining inaccuracies listed in comments."
