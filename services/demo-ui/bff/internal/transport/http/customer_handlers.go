@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -137,42 +138,105 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enrich with Party Name if possible
-	var customer map[string]any
-	if err := json.Unmarshal(responseBytes, &customer); err == nil {
-		if partyID, ok := customer["partyId"].(string); ok && partyID != "" {
-			partyPayload := map[string]string{"id": partyID}
-			partyBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, queryPartyGet, partyPayload, getHeaders(r))
-			if err == nil {
-				var party map[string]any
-				if err := json.Unmarshal(partyBytes, &party); err == nil && party["error"] == nil {
-					pType, _ := party["@type"].(string)
-					customer["partyType"] = pType
-
-					derivedName := ""
-					switch pType {
-					case "Individual":
-						givenName, _ := party["givenName"].(string)
-						familyName, _ := party["familyName"].(string)
-						derivedName = givenName + " " + familyName
-					case "Organization":
-						derivedName, _ = party["tradingName"].(string)
-					}
-					customer["partyName"] = derivedName
-
-					// Re-marshal
-					if enrichedBytes, err := json.Marshal(customer); err == nil {
-						responseBytes = enrichedBytes
-					}
-				}
-			} else {
-				slog.Warn("failed to fetch party for enrichment", "party_id", partyID, "error", err)
-			}
-		}
-	}
+	responseBytes = h.enrichCustomerWithParty(ctx, r, responseBytes)
 
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(responseBytes)
+}
+
+// lenientString decodes a JSON string and maps any other JSON value to "", so a
+// malformed party field degrades like a failed type assertion did.
+type lenientString string
+
+func (l *lenientString) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) != nil {
+		s = ""
+	}
+	*l = lenientString(s)
+	return nil
+}
+
+// enrichmentParty holds the only party fields enrichment reads.
+type enrichmentParty struct {
+	Error       json.RawMessage `json:"error"`
+	Type        lenientString   `json:"@type"`
+	GivenName   lenientString   `json:"givenName"`
+	FamilyName  lenientString   `json:"familyName"`
+	TradingName lenientString   `json:"tradingName"`
+}
+
+// name is the display name derived from the party type.
+func (p *enrichmentParty) name() string {
+	switch p.Type {
+	case "Individual":
+		return string(p.GivenName + " " + p.FamilyName)
+	case "Organization":
+		return string(p.TradingName)
+	}
+	return ""
+}
+
+// enrichCustomerWithParty adds partyType and partyName to the customer reply when the
+// customer has a partyId and the party can be fetched. Any failure returns the customer
+// reply unchanged. Untouched customer values stay raw (map[string]json.RawMessage), so
+// they are not re-parsed.
+func (h *Handler) enrichCustomerWithParty(ctx context.Context, r *http.Request, customerBytes []byte) []byte {
+	// Cheap typed probe first: replies without a usable partyId never build the raw map.
+	var probe struct {
+		PartyID lenientString `json:"partyId"`
+	}
+	if json.Unmarshal(customerBytes, &probe) != nil || probe.PartyID == "" {
+		return customerBytes
+	}
+	partyID := string(probe.PartyID)
+	partyBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, queryPartyGet, map[string]string{"id": partyID}, getHeaders(r))
+	if err != nil {
+		slog.Warn("failed to fetch party for enrichment", "party_id", partyID, "error", err)
+		return customerBytes
+	}
+	var party enrichmentParty
+	if json.Unmarshal(partyBytes, &party) != nil || (len(party.Error) > 0 && string(party.Error) != "null") {
+		return customerBytes
+	}
+	typ, name := party.Type, party.name()
+	if bytes.Contains(customerBytes, []byte(`"partyType"`)) || bytes.Contains(customerBytes, []byte(`"partyName"`)) {
+		return overwriteCustomerParty(customerBytes, typ, name)
+	}
+	return spliceCustomerParty(customerBytes, typ, name)
+}
+
+// spliceCustomerParty appends partyType and partyName to the customer object without
+// re-parsing it. The caller guarantees customerBytes is a non-empty JSON object (it has
+// a partyId) that has no partyType or partyName key yet.
+func spliceCustomerParty(customerBytes []byte, partyType lenientString, partyName string) []byte {
+	body := bytes.TrimRight(customerBytes, " \t\r\n")
+	body = body[:len(body)-1] // drop the closing brace
+	// Marshalling a string cannot fail.
+	typeJSON, _ := json.Marshal(string(partyType))
+	nameJSON, _ := json.Marshal(partyName)
+	out := make([]byte, 0, len(body)+len(typeJSON)+len(nameJSON)+32)
+	out = append(out, body...)
+	out = append(out, `,"partyType":`...)
+	out = append(out, typeJSON...)
+	out = append(out, `,"partyName":`...)
+	out = append(out, nameJSON...)
+	return append(out, '}')
+}
+
+// overwriteCustomerParty is the rare path for a customer that already carries a
+// partyType or partyName key: a plain splice would duplicate the key, so the object is
+// decoded into raw values (untouched values are not re-parsed), the two keys replaced
+// and the object re-encoded.
+func overwriteCustomerParty(customerBytes []byte, partyType lenientString, partyName string) []byte {
+	// The caller verified customerBytes is a JSON object, so this decode cannot fail.
+	var customer map[string]json.RawMessage
+	_ = json.Unmarshal(customerBytes, &customer)
+	customer["partyType"], _ = json.Marshal(string(partyType))
+	customer["partyName"], _ = json.Marshal(partyName)
+	// Cannot fail: every value is a decoded (so valid) RawMessage or a marshalled string.
+	enriched, _ := json.Marshal(customer)
+	return enriched
 }
 
 // CreateCustomer handles POST /api/customers

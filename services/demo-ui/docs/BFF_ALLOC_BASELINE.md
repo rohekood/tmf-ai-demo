@@ -45,7 +45,7 @@ Median of 5 runs (`-count=5`), AMD Ryzen 9 3900X, Go 1.26, GOMAXPROCS=24.
 |---|---:|---:|---:|
 | `BenchmarkListOfferings` (pass-through handler, 3-offering reply) | 9 | 688 | 7,299 |
 | `BenchmarkGetCustomerNoEnrichment` (customer without `partyId`) | 26 | 1,320 | 27,172 |
-| `BenchmarkGetCustomer` (enrichment: 2 RPCs, decode x2, re-marshal) | 102 | 4,535 | 64,999 |
+| `BenchmarkGetCustomer` (enrichment: 2 RPCs, decode x2, re-marshal; see "After" below for the optimised path) | 102 | 4,535 | 64,999 |
 | `BenchmarkCallRPC` (no broadcaster, real broker round trip) | 187 | 7,830 | 4,038,599 |
 | `BenchmarkCallRPCWithBroadcaster` | 249 | 10,040 | 4,399,164 |
 | `BenchmarkBroadcastRequest` (request-side debug cost only) | 28 | 1,131 | 19,271 |
@@ -83,6 +83,29 @@ allocs/op and B/op were stable across the 5 runs (B/op varies by a few bytes on 
 - The handler benchmarks reuse one request and a discarding `ResponseWriter`, so they measure the
   handler and not `httptest` setup.
 
+## After `bff-customer-enrichment-allocs`
+
+Same benchmarks (`-bench GetCustomer -benchmem -count=5`, broker-free command above), same host,
+measured immediately before and after the change on origin/main `d8866e6` (GetCustomer already
+uses `writeServiceReply`). allocs/op and B/op were identical across all 5 runs; ns/op is the
+median and only comparable within this pair of runs.
+
+| Benchmark | allocs/op before | allocs/op after | B/op before | B/op after | ns/op before | ns/op after |
+|---|---:|---:|---:|---:|---:|---:|
+| `BenchmarkGetCustomer` (enrichment) | 105 | 48 | 4,701 | 3,371 | 13,496 | 10,145 |
+| `BenchmarkGetCustomerNoEnrichment` | 29 | 14 | 1,488 | 1,016 | 3,582 | 2,626 |
+
+What changed: the party reply is decoded into a four-field struct (`@type`, `givenName`,
+`familyName`, `tradingName`, plus `error` for the envelope check) instead of a `map[string]any`,
+and the customer reply is no longer round-tripped through `map[string]any`. A typed probe reads
+only `partyId`; when enrichment applies, `partyType` and `partyName` are spliced onto the end of
+the original customer bytes. A customer that already carries a `partyType` or `partyName` key
+takes a rare fallback (`map[string]json.RawMessage`, keys replaced, re-encoded) so the key is not
+duplicated. Response JSON is semantically identical (key order of the spliced path: original
+order, then `partyType`, `partyName`); pinned by `TestGetCustomer_EnrichmentCharacterisation`.
+The remaining 48 allocs are mostly the fake-RPC/handler baseline (context timeout, header map,
+payload maps), the two JSON decodes and two string marshals.
+
 ## Reading the numbers (issue #148)
 
 - The `[]byte` return of `CallRPC` is not a cost centre: it is the amqp091 delivery body passed
@@ -90,6 +113,7 @@ allocs/op and B/op were stable across the 5 runs (B/op varies by a few bytes on 
 - A pass-through handler costs 9 allocs, about 0.7 KB.
 - The debug broadcast adds 62 allocs (+33% allocs, +2.2 KB, +28% B/op) to every RPC, for
   every request, whether or not a debug client is connected.
-- `GetCustomer` enrichment costs 76 more allocs and 3.2 KB than the same handler without it.
+- `GetCustomer` enrichment cost 76 more allocs and 3.2 KB than the same handler without it at the
+  baseline; after `bff-customer-enrichment-allocs` it costs 34 more allocs and 2.4 KB.
 - The remaining ~185 allocs of a `CallRPC` are marshal, uuid, header maps and amqp091 framing; no
   single large item to attack.
