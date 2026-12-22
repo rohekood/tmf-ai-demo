@@ -63,4 +63,22 @@ describe('OrderStepTracker', () => {
     it('shows the failing step as failed while COMPENSATING', () => {
         expect(marks('COMPENSATING', 'PAYMENT')).toEqual(['completed', 'failed', 'pending']);
     });
+
+    it('exposes each step state as text, not only colour', () => {
+        marks('IN_PROGRESS', 'PAYMENT');
+        expect(screen.getByText('Inventory: completed')).toBeInTheDocument();
+        expect(screen.getByText('Payment: in progress')).toBeInTheDocument();
+        expect(screen.getByText('Order Created: pending')).toBeInTheDocument();
+    });
+
+    it.each([
+        [undefined, undefined, 'Order received; waiting to start.'],
+        ['PENDING', 'INIT', 'Order received; waiting to start.'],
+        ['IN_PROGRESS', 'INVENTORY', 'Inventory step in progress.'],
+        ['FAILED', 'PAYMENT', 'Payment step failed.'],
+        ['COMPLETED', 'ORDER_CREATION', 'Order complete: all steps completed.'],
+    ] as const)('summarises %s/%s for the live region', (status, step, text) => {
+        render(<OrderStepTracker sagaStatus={status} currentStep={step} />);
+        expect(screen.getByTestId('step-live-region')).toHaveTextContent(text);
+    });
 });

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { ErrorState } from './ErrorState';
 import { errorMessage } from './variants';
 
@@ -51,6 +52,17 @@ describe('ErrorState', () => {
         const link = screen.getByRole('link', { name: 'Back' });
         expect(link).toBeInTheDocument();
         expect(screen.getByRole('alert')).not.toContainElement(link);
+    });
+
+    it('offers a Retry button outside the live region only when onRetry is given', async () => {
+        const onRetry = vi.fn();
+        const { rerender } = render(<ErrorState subject="x" error={new Error('boom')} onRetry={onRetry} />);
+        const button = screen.getByRole('button', { name: 'Retry' });
+        expect(screen.getByRole('alert')).not.toContainElement(button);
+        await userEvent.click(button);
+        expect(onRetry).toHaveBeenCalledTimes(1);
+        rerender(<ErrorState subject="x" error={new Error('boom')} />);
+        expect(screen.queryByRole('button')).toBeNull();
     });
 
     it('errorMessage treats a null error as not found', () => {

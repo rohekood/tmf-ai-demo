@@ -1,7 +1,7 @@
 {
   "title": "Cart and order-status pages: consistent error states with a way out, and a live status region",
   "description": "CartPage shows a bare `Failed to load cart.` (CartPage.tsx:32) and OrderStatusPage `Error fetching status.` (OrderStatusPage.tsx:26): no next step, not the shared ErrorState. ErrorState has no retry action (components/state/ErrorState.tsx:33-43; only QualifyPage.tsx:127-134 and the debug page have Retry). The status page has no aria-live region and the step tracker no accessible text (OrderStepTracker.tsx has no role/aria); the failed state shows the backend errorReason (OrderStatusPage.tsx:38-46). List pages are already on ErrorState (see UI_ISSUES UI-032) but still show raw `Request failed with status code 500` text (UX M1).\n\nSource: docs/analysis/UI_ISSUES.md (UI-011). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStepTracker.tsx, services/demo-ui/ui/src/components/state/ErrorState.tsx",
   "skill": "ui-architecture-review",
@@ -12,35 +12,35 @@
   "checklist": [
     {
       "step": "ErrorState gains an optional `onRetry` (button) rendered outside the live region; story and tests added",
-      "done": false
+      "done": true
     },
     {
       "step": "CartPage and OrderStatusPage use LoadingState/ErrorState with Retry and a link back (Cart / Check Availability)",
-      "done": false
+      "done": true
     },
     {
       "step": "Order status progress is announced (aria-live=polite region with the current step); tracker steps expose text, not only colour",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide whether Axios error text is mapped to friendly copy in errorMessage() (variants.ts:26-29) and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and implement clearing the stored cart id (CART_ID_KEY) when OrderStatusPage sees the saga COMPLETED (from ui-001 review of PR #284): POCV only allows one ACTIVE saga per cart (partial unique index, saga_lifecycle.go StartSaga aliases a repeat checkout), but after COMPLETED/FAILED a new saga for the same cart is accepted, so a user returning to Cart/Checkout can silently re-order a fulfilled cart. Keep the id on FAILED (Modify Cart link). Test it; record the decision",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -49,6 +49,25 @@
       "recorded_by": "task-worker",
       "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
       "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T10:29:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Axios error text is NOT mapped to friendly copy in errorMessage(); ErrorState keeps 'Failed to load <subject>: <message>' and instead gains a Retry button and a link out.",
+      "rationale": "The raw message carries the HTTP status that support/demo users need, mapping by status would be lossy and require rewriting the copy contract of every list/detail page and test for little gain; the UX harm (no next step) is addressed by Retry plus the recovery link. Rejected: mapping 5xx/Network Error to generic copy (hides diagnostics, widens blast radius across shared component)."
+    },
+    {
+      "timestamp": "2026-12-22T10:29:46Z",
+      "recorded_by": "task-worker",
+      "decision": "OrderStatusPage removes CART_ID_KEY from localStorage when the saga is COMPLETED, only if the stored id equals the saga's cartId; FAILED/TIMED_OUT keep it.",
+      "rationale": "Prevents silently re-ordering a fulfilled cart (POCV accepts a new saga after COMPLETED) while keeping Modify Cart working on failure. The equality guard avoids wiping a newer cart the user started in another tab. Rejected: clearing on redirect to confirmation (misses users who stay on the page) and clearing unconditionally."
+    },
+    {
+      "timestamp": "2026-12-22T10:29:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The step live region lives inside OrderStepTracker (sr-only p, aria-live=polite, aria-atomic) with a one-sentence summary; each step gets sr-only state text. No role=status on it.",
+      "rationale": "Keeps the page's existing single role=status (COMPENSATING) unambiguous; the tracker owns the step semantics. axe is not a project dependency, so no automated axe run was done; accessibility checked via role/aria assertions in unit tests and smoke."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { CART_ID_KEY } from './storage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OrderStatusPage from './OrderStatusPage';
 import * as api from './api';
@@ -24,6 +26,12 @@ vi.mock('react-router-dom', async () => {
 });
 
 describe('OrderStatusPage', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        mockNavigate.mockClear();
+        vi.mocked(useEventsWebSocket).mockReturnValue({ events: [], status: 'connecting', isConnected: false });
+    });
+
     it('renders loading state initially', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({
             data: undefined,
@@ -38,7 +46,7 @@ describe('OrderStatusPage', () => {
             </MemoryRouter>
         );
 
-        expect(screen.getByText('Loading...')).toBeInTheDocument();
+        expect(screen.getByText('Loading order status...')).toBeInTheDocument();
     });
 
     it('navigates to confirmation when completed', () => {
@@ -86,7 +94,7 @@ describe('OrderStatusPage', () => {
     });
 
     function renderPage(result: object) {
-        vi.mocked(api.useSagaStatus).mockReturnValue(result as unknown as ReturnType<typeof api.useSagaStatus>);
+        vi.mocked(api.useSagaStatus).mockReturnValue({ refetch: vi.fn(), ...result } as unknown as ReturnType<typeof api.useSagaStatus>);
         render(
             <MemoryRouter initialEntries={['/order/status/saga1']}>
                 <Routes>
@@ -99,18 +107,18 @@ describe('OrderStatusPage', () => {
     it('shows a waiting state while the saga is not registered yet (404 retry window)', () => {
         renderPage({ data: undefined, isLoading: true, error: null, failureReason: { response: { status: 404 } } });
         expect(screen.getByText('Waiting for order to be registered')).toBeInTheDocument();
-        expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
-        expect(screen.queryByText('Error fetching status.')).not.toBeInTheDocument();
+        expect(screen.queryByText('Loading order status...')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('keeps the plain loader for a first load that has not failed yet', () => {
         renderPage({ data: undefined, isLoading: true, error: null, failureReason: null });
-        expect(screen.getByText('Loading...')).toBeInTheDocument();
+        expect(screen.getByText('Loading order status...')).toBeInTheDocument();
     });
 
     it('keeps the plain loader while retrying a non-404 failure', () => {
         renderPage({ data: undefined, isLoading: true, error: null, failureReason: { response: { status: 500 } } });
-        expect(screen.getByText('Loading...')).toBeInTheDocument();
+        expect(screen.getByText('Loading order status...')).toBeInTheDocument();
     });
 
     it('shows the saga status as a badge and tracks progress', () => {
@@ -188,5 +196,39 @@ describe('OrderStatusPage', () => {
         vi.mocked(useEventsWebSocket).mockReturnValue({ events: own, status: 'live', isConnected: true });
         rerender(view());
         expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows an error state with Retry and a link back to the cart when the status fails to load', async () => {
+        const refetch = vi.fn();
+        renderPage({ data: undefined, isLoading: false, error: new Error('Network Error'), refetch });
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load order status: Network Error');
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(refetch).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('link', { name: 'Back to Cart' })).toHaveAttribute('href', '/order/cart');
+    });
+
+    it('clears the stored cart id once its saga is COMPLETED', () => {
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        renderPage({ data: { status: 'COMPLETED', cartId: 'cart-1', orderId: 'o1' }, isLoading: false, error: null });
+        expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+    });
+
+    it('keeps a newer stored cart id when an older saga completes', () => {
+        localStorage.setItem(CART_ID_KEY, 'cart-2');
+        renderPage({ data: { status: 'COMPLETED', cartId: 'cart-1', orderId: 'o1' }, isLoading: false, error: null });
+        expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-2');
+    });
+
+    it.each(['FAILED', 'TIMED_OUT', 'IN_PROGRESS'] as const)('keeps the stored cart id while the saga is %s', (status) => {
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        renderPage({ data: { status, cartId: 'cart-1', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-1');
+    });
+
+    it('announces the current step in a polite live region', () => {
+        renderPage({ data: { status: 'IN_PROGRESS', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        const region = screen.getByTestId('step-live-region');
+        expect(region).toHaveAttribute('aria-live', 'polite');
+        expect(region).toHaveTextContent('Payment step in progress.');
     });
 });

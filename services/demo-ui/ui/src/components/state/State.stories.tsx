@@ -26,6 +26,13 @@ export const ErrorPage: Story = {
         </ErrorState>
     ),
 };
+export const ErrorWithRetry: Story = {
+    render: () => (
+        <ErrorState subject="cart" error={new Error('Request failed with status code 500')} onRetry={() => undefined}>
+            <Link to="/order/qualify" className="btn-link">Check Availability</Link>
+        </ErrorState>
+    ),
+};
 export const NotFoundPage: Story = {
     render: () => (
         <ErrorState subject="catalog">

@@ -6,6 +6,8 @@ import './State.css';
 interface ErrorStateBaseProps {
     /** See `StateVariant`. */
     variant?: StateVariant;
+    /** Optional "Retry" button, shown above `children`; outside the live region. */
+    onRetry?: () => void;
     /** Optional recovery action, e.g. a "Back to ..." link. Rendered outside the live region. */
     children?: ReactNode;
 }
@@ -30,13 +32,18 @@ interface MessageErrorProps extends ErrorStateBaseProps {
 
 export type ErrorStateProps = LoadErrorProps | MessageErrorProps;
 
-export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', children }: ErrorStateProps) {
+export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children }: ErrorStateProps) {
     // A real failure is announced assertively; "not found" is informational.
     const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
         <div className={stateClassName('error', variant)}>
             {variant === 'page' && <AlertCircle size={48} className="state-error-icon" aria-hidden="true" />}
             <p role={role}>{message ?? errorMessage(subject, error, mapNotFound)}</p>
+            {onRetry && (
+                <button type="button" className="btn btn-primary" onClick={onRetry}>
+                    Retry
+                </button>
+            )}
             {children}
         </div>
     );

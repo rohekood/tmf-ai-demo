@@ -1,8 +1,9 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useRemoveCartItem } from './api';
-import { PageLoader } from '../../design-system/components/common/PageLoader';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
 import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { CART_ID_KEY } from './storage';
@@ -13,7 +14,7 @@ export default function CartPage() {
     const queryClient = useQueryClient();
     const cartId = localStorage.getItem(CART_ID_KEY) || undefined;
 
-    const { data: cart, isLoading, error } = useCart(cartId);
+    const { data: cart, isLoading, error, refetch } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
 
     const handleRemove = (id: string, itemId: string) => {
@@ -27,8 +28,16 @@ export default function CartPage() {
         );
     };
 
-    if (isLoading) return <PageLoader />;
-    if (error) return <div className="page"><div className="alert alert-danger">Failed to load cart.</div></div>;
+    if (isLoading) return <div className="page"><LoadingState subject="cart" /></div>;
+    if (error) {
+        return (
+            <div className="page page--narrow">
+                <ErrorState subject="cart" error={error} onRetry={() => void refetch()}>
+                    <Link to="/order/qualify" className="btn-link">Check Availability</Link>
+                </ErrorState>
+            </div>
+        );
+    }
 
     // Items only render once a cart has loaded, which requires a cartId: narrowing it here
     // lets the compiler enforce that for handleRemove.
