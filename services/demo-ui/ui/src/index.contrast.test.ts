@@ -115,6 +115,17 @@ describe('shared button styles live in index.css', () => {
         expect(offenders).toEqual([]);
     });
 
+    it('no page stylesheet defines a button variant class, so a variant looks the same on every route', () => {
+        // Page CSS loads with its route chunk and is global: an override of .btn-danger in one page's sheet
+        // changed every danger button once that route had been visited. The tree-row disclosure toggle
+        // (.btn-icon-toggle) is a different widget and stays page-local.
+        const variant = /\.btn-(?:primary|secondary|ghost|success|danger|link|outline[\w-]*|icon(?!-toggle)[\w-]*)(?![\w-])/;
+        const offenders = Object.entries(sheets)
+            .filter(([file, css]) => file !== 'index.css' && variant.test(css))
+            .map(([file]) => file);
+        expect(offenders).toEqual([]);
+    });
+
     it('the .btn-icon rules use colour tokens, not hard-coded colours', () => {
         const rules = [...indexCss.matchAll(/(?:^|\n)(\.btn-icon[^{]*)\{([^}]*)\}/g)];
         expect(rules.length).toBeGreaterThanOrEqual(4);

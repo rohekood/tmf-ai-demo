@@ -62,9 +62,11 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
         if (readOnly) return <div className="muted">No party selected</div>;
 
         return (
-            <div className="party-picker-empty">
+            <div>
                 <Button
                     variant="secondary"
+                    size="lg"
+                    block
                     onClick={() => setIsSelecting(true)}
                 >
                     <User size={18} />

@@ -35,6 +35,7 @@
   --primary-text: #818cf8;    /* brand colour as TEXT/links on dark surfaces: 5.5:1 on --surface, 4.4:1 on --surface-3 (--primary is 3.7:1) */
   --primary-text-hover: #a5b4fc; /* link hover: 8.2:1 on --surface */
   --primary-soft: rgba(99, 102, 241, 0.14);
+  --primary-border: rgba(99, 102, 241, 0.3);
   --accent-grad: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
 
   /* ---- Semantic ---- */
@@ -43,6 +44,7 @@
   --danger: #f43f5e;
   --danger-solid: #e11d48;    /* filled-button background: white text is 4.70:1 (--danger is 3.67:1) */
   --danger-soft: rgba(244, 63, 94, 0.12);
+  --danger-border: rgba(244, 63, 94, 0.3);
   --warning: #f59e0b;
   --warning-soft: rgba(245, 158, 11, 0.12);
   --info: #38bdf8;
@@ -338,7 +340,10 @@ button {
 .btn--sm { padding: 0.4rem 0.75rem; font-size: 0.8125rem; }
 .btn--lg { padding: 0.85rem 1.5rem; font-size: 1rem; }
 
-/* Icon-only button (Button variant="icon" / "icon-danger"): a 36px square, no border. */
+/*
+ * Icon-only buttons (Button variants "icon", "icon-danger", "icon-outline", "icon-outline-danger"):
+ * a 36px square, no border; the outline variants are a 32px square with a 1px border.
+ */
 .btn-icon {
   display: inline-flex;
   align-items: center;
@@ -364,6 +369,30 @@ button {
 
 .btn-icon--danger:hover:not(:disabled) {
   background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.btn-icon--outline {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--primary-border);
+  color: var(--primary-text);
+}
+
+.btn-icon--outline:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary-text);
+  color: var(--primary-text);
+}
+
+.btn-icon--outline-danger {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.btn-icon--outline-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
   color: var(--danger);
 }
 
