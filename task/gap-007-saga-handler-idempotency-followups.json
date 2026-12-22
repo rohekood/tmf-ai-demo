@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:50:36Z",
@@ -21,5 +21,11 @@
       "decision": "A payment-authorized reply for a COMPLETED saga logs Warn (was Error), matching order-created. A FAILED or COMPENSATING saga still logs Error for both authorized and order-created; a pending-saga authorized redelivery stays Warn. Rule: a reply is a benign Warn when the saga state proves it was already consumed (COMPLETED passed through both payment and order steps), and an Error only when its provider side effect is unaccounted for (FAILED/COMPENSATING).",
       "rationale": "A COMPLETED saga can only have got there by consuming the authorized reply, so a duplicate is plain at-least-once redelivery and paging at Error is noise. Rejected: Warn for all non-pending statuses (hides money taken for a dead FAILED/COMPENSATING order, the real anomaly); keeping Error (every duplicate after completion pages operators). Test TestSagaHandlers_IgnoredReplyLogLevel (table-driven) case 'payment authorized after COMPLETED' fails on main and passes now; design/04 s5 Guards updated."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-007-saga-handler-idempotency-followups",
+    "pr_number": 510,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/510",
+    "pushed_at": "2026-12-22T22:54:27Z"
+  }
 }
