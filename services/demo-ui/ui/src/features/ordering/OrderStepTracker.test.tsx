@@ -66,9 +66,18 @@ describe('OrderStepTracker', () => {
 
     it('exposes each step state as text, not only colour', () => {
         marks('IN_PROGRESS', 'PAYMENT');
-        expect(screen.getByText('Inventory: completed')).toBeInTheDocument();
-        expect(screen.getByText('Payment: in progress')).toBeInTheDocument();
-        expect(screen.getByText('Order Created: pending')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Inventory: completed' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Payment: in progress' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Order Created: pending' })).toBeInTheDocument();
+    });
+
+    it('exposes the in-progress state to assistive tech once (visible hint is aria-hidden)', () => {
+        marks('IN_PROGRESS', 'PAYMENT');
+        expect(screen.getByText('In progress...')).toHaveAttribute('aria-hidden', 'true');
+        const exposed = Array.from(document.querySelectorAll('.step *')).filter(
+            (el) => el.children.length === 0 && !el.closest('[aria-hidden="true"]') && /in progress/i.test(el.textContent ?? ''),
+        );
+        expect(exposed).toHaveLength(1);
     });
 
     it.each([

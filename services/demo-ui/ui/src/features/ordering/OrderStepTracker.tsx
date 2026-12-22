@@ -81,9 +81,14 @@ export default function OrderStepTracker({ sagaStatus, currentStep }: Props) {
                         <div className="spacer">
                             <h3 className={`step__label ${status === 'current' ? 'step__label--current' : ''}`}>
                                 {step.label}
+                                <span className="sr-only">{`: ${STATUS_TEXT[status]}`}</span>
                             </h3>
-                            {status === 'current' && <p className="step__hint">In progress...</p>}
-                            <span className="sr-only">{`${step.label}: ${STATUS_TEXT[status]}`}</span>
+                            {/* Visible-only hint: the sr-only status in the heading already conveys it. */}
+                            {status === 'current' && (
+                                <p className="step__hint" aria-hidden="true">
+                                    In progress...
+                                </p>
+                            )}
                         </div>
                     </div>
                 );

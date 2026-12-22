@@ -88,5 +88,5 @@
     ],
     "notes": "Coverage gate 100%, vitest 1197 pass, lint/lint:classes/tsc/build pass, CI + CodeQL pass, 0 open code-scanning alerts on refs/pull/459/merge. Smoke 8/8 ok; all new screenshots viewed (cart-error, order-status-error, order-status) and correct. Mutation checks (Retry noop in ErrorState/CartPage/OrderStatusPage, live-region text, aria-live removal, step sr text, cart-id clear removal, equality guard removal, clearing on FAILED/TIMED_OUT) each fail a test. Cart-id clearing is the task's own last checklist item (from ui-001 review), guarded by id equality, only on COMPLETED; consistent with ui-018 (which expects clears elsewhere). Non-blocking findings tracked in ui-011-ordering-feedback-states-followups. | pr-decision override: reviewer follow-up #1 (duplicate SR announcement) is a defect introduced by this PR (the sr-only step text is new), so it must be fixed before merge."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
