@@ -95,5 +95,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Diff since round-1 accept is only PartyFormPage.css .type-desc (color: var(--text-muted), comment now \"secondary text on the dark option backgrounds\", which is accurate: 5.7:1 on --surface-2) plus task JSON (follow-up item 1 dropped). Every comment the PR adds/changes recomputed from hex: primary-text 5.51 on --surface / 4.42 on --surface-3 / --primary 3.68; hover 8.24; danger-solid white 4.70 / --danger 3.67; primary-solid 4.96 (--primary 4.47); --text-faint 4.84 on --bg-app (pre-existing comment says ~4.9), 4.23 on --surface (4.2 stated); --border 1.36 (1.4), --border-strong 1.84 (1.8); ordering.css 4.2:1 outline correct. Gates pass: tsc -b, lint, lint:classes, coverage-gate ui 100%, build, yarn smoke. go.work.sum clean, no root yarn.lock. 3 non-blocking follow-ups tracked."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:34:27Z",
+    "verdict": "merge",
+    "notes": "Round 2. Trial-merged with origin/main (already up to date) in a throwaway worktree: yarn install --immutable, tsc -b, lint, lint:classes, coverage-gate ui 100%, build, yarn smoke all pass. Mutation --text-muted #64748b makes index.contrast.test.ts fail (7 tests). axe run: 0 violation nodes on party-detail and other pages. Diff has no go.work.sum, no humanMergePaths, no root yarn.lock. Board validator clean. Skimmed full diff."
   }
 }
