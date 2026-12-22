@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:06:48Z",
@@ -37,5 +37,11 @@
       "decision": "Detection query uses c.id::text = lower(ref_id); doc, tested constant and a seeded upper-case ref_id row in TestMigration000013_BackfillAndDown kept in sync.",
       "rationale": "uuid::text is always lower-case, so lower() on ref_id is the minimal fix. Rejected: casting ref_id to uuid (errors on non-UUID ref_id values) and only noting the limitation."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups-followups-followups",
+    "pr_number": 406,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/406",
+    "pushed_at": "2026-12-22T00:06:59Z"
+  }
 }
