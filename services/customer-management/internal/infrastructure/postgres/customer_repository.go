@@ -143,7 +143,7 @@ func (r *CustomerRepository) DeleteCustomer(ctx context.Context, id string) erro
 
 func (r *CustomerRepository) SearchCustomers(ctx context.Context, criteria map[string]any) ([]domain.Customer, error) {
 	var models []customerModel
-	query := r.db.WithContext(ctx).Preload("Accounts")
+	query := GetTx(ctx, r.db).Preload("Accounts")
 
 	for key, value := range criteria {
 		switch key {
