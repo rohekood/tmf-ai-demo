@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:48:23Z",
@@ -39,5 +39,11 @@
       "decision": "Existing stored rows are left untouched (no migration).",
       "rationale": "The UI now neutralises unsafe URLs at render, so legacy rows are harmless; rewriting user data was rejected as riskier than leaving it. Rows can be corrected through normal edits, which now validate."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups",
+    "pr_number": 412,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/412",
+    "pushed_at": "2026-12-22T00:48:40Z"
+  }
 }
