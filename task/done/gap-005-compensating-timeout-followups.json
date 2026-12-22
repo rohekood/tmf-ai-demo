@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-compensating-timeout review",
   "description": "Non-blocking findings from the review of gap-005-compensating-timeout (PR https://github.com/rohekood/tmf-ai-demo/pull/433).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:53:33Z",
@@ -47,5 +46,12 @@
     "pr_number": 435,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/435",
     "pushed_at": "2026-12-22T03:53:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:54:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/435",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs checked against timeout_monitor.go, saga_lifecycle.go, main.go/app.go (states, SAGA_TIMEOUT 5m, SAGA_TIMEOUT_INTERVAL 30s, SAGA_COMPENSATION_MAX_ATTEMPTS 3, CompensationRetry/CompensationTimedOut, Error vs Warn late replies, released handling): all correct. Postgres migration tests pass. Items 1, 2, 6 were already in main from #433 (verified). One cosmetic non-blocking finding tracked in gap-005-compensating-timeout-followups-followups."
   }
 }

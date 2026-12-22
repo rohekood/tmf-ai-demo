@@ -1,0 +1,11 @@
+{
+  "title": "Follow-ups from gap-005-compensating-timeout-followups review",
+  "description": "Non-blocking findings from the review of gap-005-compensating-timeout-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/435).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": ["gap-005-compensating-timeout-followups"],
+  "checklist": [
+    {"step": "docs/design/04_order_capture_saga.md section 4.3: the paragraph 'A provider that needs its own reservation id must add it...' sits after the 'Provider requirement (release idempotency)' paragraph with a stray leading space and no bold label, so it reads as a continuation of the idempotency requirement. Move it back under 'Reservation key' and remove the leading space", "done": false}
+  ]
+}
