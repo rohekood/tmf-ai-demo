@@ -152,6 +152,13 @@ Attachments are managed via the standard `cmd.catalog.offering.create` and `cmd.
       }
     ]
     ```
+- **Validation**: `url` must be empty or an absolute http(s) URL with a host, at most 2048
+  characters, without whitespace or control characters (`domain.ValidateAttachmentURL`); anything
+  else is a validation error (invalid input). Create validates every attachment. Update validates
+  attachments only when the request replaces them (`attachments` present), and only the new or
+  changed ones: an attachment byte-identical to a stored one (all fields equal) is an echo and is
+  not re-validated, so a legacy stored unsafe url does not block an edit that sends it back
+  unchanged. See [docs/interfaces/ATTACHMENTS.md](../../../docs/interfaces/ATTACHMENTS.md).
 
 #### Advanced Filtering
 Supported via `query.catalog.offering.list`.

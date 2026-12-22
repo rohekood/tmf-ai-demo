@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups (PR #444, https://github.com/rohekood/tmf-ai-demo/pull/444).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "The new party refType/refId rules (refType in {empty, Internal, S3}, refId <= 2048 chars, no whitespace/control chars, schemed refId must be safe http(s) or s3://), the 2048 url cap in both services and migration 000014 are a contract change but are documented nowhere (no mention in services/party-management/docs, product-catalog docs or docs/interfaces). Document them (party RELEASE_NOTES for 000014 and the rejected inputs, plus the API docs).",
-      "done": false
+      "done": true
     },
     {
       "step": "Legacy-data round trip: a catalog PATCH that echoes back the same stored legacy unsafe attachments counts as replacing (input.Attachments != nil) and is rejected 422, and the party edit form resends party.attachments (including server-supplied refType/refId) so legacy refIds with spaces or unknown refTypes would block any party edit. Decide whether to skip validation for attachments identical to the stored ones, and add a test.",
-      "done": false
+      "done": true
     },
     {
       "step": "Cosmetic: the doc comment of domain.ValidateAttachmentRef in party-management attachment_url.go has a broken line wrap ('is rejected). A bare'); reflow it.",
-      "done": false
+      "done": true
     },
     {
       "step": "UI claims.test.ts resolves the shared fixture from process.cwd() ('../../../testdata'), which only works when vitest runs from services/demo-ui/ui; resolve relative to import.meta.url instead.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T05:39:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Skip re-validation of attachments byte-identical to stored ones on update, in both services. Party: same id, name, mimeType, attachmentType, refType, refId, and no url and no content. Catalog: every field equal (struct equality). Anything else (changed field, missing/other id, extra url/content, new attachment) is validated in full.",
+      "rationale": "The UI edit form resends stored attachments, so legacy values would block every edit. Rejected: never validating on update (lets unsafe values in), matching by id alone (would let a stored id vouch for a changed url), and rewriting legacy rows in a migration (data change with no safe default). Contract documented in docs/interfaces/ATTACHMENTS.md, party release notes and architecture docs."
     }
   ]
 }

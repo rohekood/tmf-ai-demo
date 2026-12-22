@@ -3,6 +3,7 @@ package offering
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -87,6 +88,8 @@ func (uc *UpdateProductOfferingUseCase) Execute(ctx context.Context, input ports
 	if input.Prices != nil {
 		offering.ProductOfferingPrice = input.Prices
 	}
+	// The stored attachments, to tell an echoed attachment from a new or changed one.
+	storedAttachments := slices.Clone(offering.Attachments)
 	if input.Attachments != nil {
 		offering.Attachments = input.Attachments
 		for i := range offering.Attachments {
@@ -98,13 +101,14 @@ func (uc *UpdateProductOfferingUseCase) Execute(ctx context.Context, input ports
 
 	offering.LastUpdate = time.Now().UTC()
 
-	// Attachments are validated only when the request replaces them: an attachment stored
-	// before url validation existed must not block an unrelated update (e.g. a rename).
+	// Attachments are validated only when the request replaces them, and then only the new or
+	// changed ones: an attachment stored before url validation existed must not block an
+	// unrelated update (e.g. a rename) or a request that echoes it back unchanged.
 	if err := offering.ValidateFields(); err != nil {
 		return nil, err
 	}
 	if input.Attachments != nil {
-		if err := offering.ValidateAttachments(); err != nil {
+		if err := offering.ValidateChangedAttachments(storedAttachments); err != nil {
 			return nil, err
 		}
 	}
