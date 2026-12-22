@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "topologyTestCallsAssertConsumes matches only the literal identifier `topologytest`: an aliased import (tt \"tmf/pkg/rabbitmq/topologytest\") or dot import is a false failure. Resolve the import name from the file's imports (and handle dot import), and add test cases",
-      "done": false
-    },
-    {
       "step": "topologyTestCallsAssertConsumes counts an AssertConsumes call anywhere in the file, including a never-invoked func literal or a helper that no Test func calls. Require the call to sit inside a func Test* (or a closure inside one), and add test cases",
       "done": false
     }

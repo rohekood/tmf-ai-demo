@@ -19,7 +19,13 @@
       "timestamp": "2026-12-22T23:31:00Z",
       "recorded_by": "task-worker",
       "decision": "The guard checks that services/<seam dir>/topology_test.go exists on disk and (by AST) contains a call topologytest.AssertConsumes, for every recordedSeams entry; the failure names the package. It does not call git ls-files.",
-      "rationale": "A CI checkout contains only tracked files, so a gitignored or never-added topology test is absent there and fails the same assertion; presence + AST works in module-standalone runs and source archives with no git or .git dir. Rejected git ls-files: it needs git on PATH and a repo, and would fail or skip in standalone runs. Locally a gitignored file would still pass, which CI catches."
+      "rationale": "Presence + AST works in module-standalone runs and source archives with no git or .git dir, and fails on any checkout lacking the file: a fresh clone, harness/review worktrees, the coverage-gate run. It does NOT run in CI today: no workflow runs go test (the *-ci.yml workflows only build and push images; PR checks are CodeQL only); it will once ci-quality-gates adds Go tests to CI. (Corrected in rework round 1: an earlier version wrongly claimed CI catches a gitignored file.) Rejected git ls-files: it needs git on PATH and a repo, and would fail or skip in standalone runs."
+    },
+    {
+      "timestamp": "2026-12-22T23:52:37Z",
+      "recorded_by": "task-worker",
+      "decision": "topologyTestCallsAssertConsumes resolves the local name of the topologytest import from the file's imports (plain, aliased, dot) and requires the file to import it.",
+      "rationale": "Matching the literal identifier gave a false failure for an aliased import (review finding). Rejected type-checking the file: needs the whole module loaded, overkill for a file-level guard."
     }
   ],
   "git": {
