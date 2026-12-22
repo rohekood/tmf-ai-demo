@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups (PR #446, https://github.com/rohekood/tmf-ai-demo/pull/446).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T06:27:59Z",
@@ -55,5 +54,12 @@
     "pr_number": 449,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/449",
     "pushed_at": "2026-12-22T06:28:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T06:33:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/449",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: party-management tests -race 100% all packages, gofmt/vet/golangci-lint clean, check-modules-standalone ok, e2e TestE2ESuite ok; UI coverage gate 100%, lint, lint:classes, build, yarn smoke pass. ARCHITECTURE.md restore is exactly 44d22fe3 plus the Attachment validation section; the only commits touching it since 44d22fe3 are the clobber (9d81517c) and the #446 stray lines, so no real content was dropped. Non-blocking findings filed in ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups."
   }
 }
