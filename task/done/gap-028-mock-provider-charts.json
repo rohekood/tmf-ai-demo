@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "helm lint passes for all 12 charts; umbrella renders no mock resources by default and three Deployments with mocks enabled; helm dependency build clean with no Chart.lock drift. Distroless nonroot is uid 65532 and the mocks write nothing to disk, so the read-only root FS is safe. Chart conventions match qualification (labels, tag default, imagePullSecrets, tmf-secrets/RABBITMQ_URL). No Go changes, so coverage/Go checks unaffected. Visible surface: none (no HTTP, not rendered UI); kubeconform not installed, skipped. Follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T05:43:15Z",
+    "verdict": "merge",
+    "notes": "Read full diff; no go.work.sum, no humanMergePaths, no Go changes. Trial-merged on origin/main 3e5df0a in a throwaway worktree: helm lint 12 charts clean; helm dependency build offline ok with no Chart.lock drift; helm template renders 0 mock resources by default and 3 mock Deployments (RABBITMQ_URL from tmf-secrets) when enabled. tmf-platform 0.3.4->0.4.0: no other pin in this repo; tmf-gitops HelmRelease tmf-platform has no version pin, so Flux just repackages with mocks off (inert). Enabling before images are published is not a risk (off by default; follow-ups filed for CI publishing, tag/pullPolicy, RABBITMQ_AUTO_DECLARE). Board validator clean."
   }
 }
