@@ -82,5 +82,11 @@
       "rationale": "Forms and lists outside DetailSection also use .empty-text, so a global class avoids relying on whichever page stylesheet happened to be loaded. The section header divider line of the party cards was dropped to match the catalog cards."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-component-detail-section",
+    "pr_number": 474,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
+    "pushed_at": "2026-12-22T14:13:06Z"
+  }
 }
