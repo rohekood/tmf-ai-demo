@@ -55,5 +55,10 @@
       }
     ],
     "notes": "Lock order verified: every write path takes the parties row first (UPDATE parties / FOR UPDATE in DeleteParty), then attachment_contents, party_attachments (foreignAttachmentIDs lookup is a read before the writes, unchanged), then the six child tables in fixed order, ids ascending (sortedBy on a copy). Concurrency tests pass -race -count=20. 23505 -> ALREADY_EXISTS (party-management classifyError) -> BFF replyStatus 409 via writeServiceReply; status code overrides the handler fallback, so 409, not 500/502. Full suite -race 100% coverage, gofmt/vet/golangci-lint/standalone modules clean. Doc query, tested constant and upper-case seed row in sync. No visible surface, no smoke run. The oracle follow-up file did not exist; filed by reviewer."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:14:59Z",
+    "verdict": "merge",
+    "notes": "Read the full diff. Trial-merged with origin/main (already up to date) in a throwaway worktree: party-management go test -race -count=1 -p 2 -cover ./... all 100%; Concurrency tests -race -count=10 pass; gofmt -l empty; check-modules-standalone.sh clean; go.work.sum restored (not in diff); no humanMergePaths in diff; board validator clean. Lock order (parties, contents, attachments, six child tables, ids ascending on a copy) and lower(ref_id) query with upper-case seed row confirmed. Oracle follow-up filed by reviewer."
   }
 }
