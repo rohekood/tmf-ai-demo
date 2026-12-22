@@ -163,7 +163,7 @@ export default function CategoryPicker({
                 <div className="picker-dropdown">
                     <div className="picker-header">
                         <h3>Select Category</h3>
-                        <Button variant="icon" size="sm" onClick={() => setIsSelecting(false)} aria-label="Close category picker">
+                        <Button variant="icon" onClick={() => setIsSelecting(false)} aria-label="Close category picker">
                             <X size={16} aria-hidden="true" />
                         </Button>
                     </div>

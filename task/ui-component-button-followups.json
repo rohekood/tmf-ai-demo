@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups for ui-component-button",
   "description": "Non-blocking items left by ui-component-button: page stylesheets still override the global button classes (PartyDetailPage.css .btn-danger and .btn-link, CategoryEditPage.css .btn-link with hard-coded colours, CategoryPicker.css .btn-secondary, PartyFormPage.css .btn-primary.form-submit, ordering.css .offering-card .btn:disabled, PartyPicker.css .party-picker-empty .btn), so the same variant looks different depending on which route chunk loaded. CategoryListPage btn-outline*/btn-icon-toggle and the sidebar logout button are not Button variants.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/index.css, page stylesheets",
   "skill": "ui-architecture-review",
@@ -11,31 +11,80 @@
   "checklist": [
     {
       "step": "Fold each page-level override of .btn-danger/.btn-link/.btn-secondary/.btn-primary into index.css variants or Button props, with screenshots of every affected page",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and implement outline and toggle variants (or keep them page-local) for CategoryListPage and the sidebar logout button",
-      "done": false
+      "done": true
     },
     {
       "step": "ConfirmDialog initial focus: Radix focuses the header Close button (same on main), not the confirm button; decide whether a danger confirm should start on Cancel or Confirm and pin it with a ConfirmDialog test (none asserts initial focus today)",
-      "done": false
+      "done": true
     },
     {
       "step": "CategoryPicker passes size=\"sm\" to a variant=\"icon\" Button, which ignores size; drop the prop or make the types reject it",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke: add scenarios for the debug-console message detail (icon buttons) and CustomerEditForm (Revert, credit-profile toggle, icon-danger remove); neither is screenshotted today",
-      "done": false
+      "done": true
     },
     {
       "step": "Remove the now empty '/* Buttons */' heading left in PartyFormPage.css",
-      "done": false
+      "done": true
     },
     {
       "step": "Recorded visual unification (accepted): debug 'Clear Messages' and 'Modify Cart' link buttons are a few px smaller than on main; CustomerEditForm Revert is now secondary and the credit-profile 'Remove' toggle is solid danger (it had no CSS before)",
-      "done": false
+      "done": true
+    },
+    {
+      "step": "Route-level test that every lazy route shows the PageLoader while its chunk is pending (mutation-checked: replacing a LazyRoute in router.tsx with a fragment fails it)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Page-level overrides of .btn-danger/.btn-link/.btn-secondary/.btn-primary removed; index.css is the only definition. A guard test (index.contrast.test.ts) fails if any other stylesheet defines a button variant class. Measured visible differences (computed styles of every button on every smoke scenario, 1280 and 390, direct page load, main 16a99e46 vs this branch, hover states after 350ms settle; 443 button states identical, 113 different, all listed here). (1) PartyDetailPage.css .btn-danger leaked to every page importing it (PartyDetailPage, CustomerDetailPage incl. the Delete button on both): tinted rgba(239,68,68,.1) bg, #ef4444 text, 1px rgba(239,68,68,.2) border, radius 8px, padding 10px 16px, 14px/500, width 99.7px -> solid --danger-solid rgb(225,29,72) bg, white text, transparent border, radius 10px, padding 10px 17.6px, 15px/600, width 105.72px; hover now rgb(190,18,60) with white text (was the same tinted colours). (2) PartyDetailPage .btn-link padding .25rem .5rem and CategoryEditPage .btn-link (#6366f1, weight 500, hover #818cf8): 'Back to Categories' colour rgb(99,102,241) -> --primary-text rgb(129,140,248), weight 500 -> 600; party-detail 'View' links unchanged in the measurement. (3) CategoryPicker.css .btn-secondary leaked to every secondary button on pages that load it (OfferingEditForm measured): 'Add Attachment'/'Add Price' (sm) bg transparent -> rgb(30,41,59), text rgb(248,250,252) -> rgb(241,245,249), border rgb(42,54,80) -> rgb(58,73,107), radius 6px -> 10px, padding 6px 12px -> 6.4px 12px, height 30 -> 30.78px; 'Add to Category' (picker, md) 137.58x28 -> 162.55x37, font 13px -> 15px, padding 6px 12px -> 10px 17.6px, same colour/border/radius changes. (4) PartyFormPage.css .btn-primary.form-submit (#4f46e5, hover #4338ca) removed because --primary-solid #5a5dee already meets AA (4.96:1): Create Party, Save Changes and Create Offering bg rgb(79,70,229) -> rgb(90,93,238), hover rgb(67,56,202) -> --primary-hover rgb(79,70,229). The form-submit class stays on the buttons as an unstyled marker because PartyFormPage.a11y.test.tsx asserts it (existing assertions are kept). (5) PartyPicker empty-state button: .party-picker-empty .btn {width:100%; padding:.85rem} became size=lg + block: padding 13.6px -> 13.6px 24px, font 15px -> 16px, still full width. Not a difference: the confirm-dialog Delete radius 6px on main vs 10px here is the :focus-visible ring radius (--r-sm) because the scenario's 5 Tab presses ended on Delete on main and on Close here after the focus change; the rest of that button is identical. Kept page-local: .offering-card .btn:disabled in ordering.css (a scoped descendant rule for one card, deterministic regardless of loaded chunks, and not an override of a variant class).",
+      "rationale": "Each override was a global rule shipped in a route chunk, so a variant looked different depending on which pages had been loaded; rejected keeping the overrides as variants of their own (they were hard-coded colours duplicating tokens) and rejected scoping them (still per-page look). Rejected folding .offering-card .btn:disabled into index.css: that would restyle every disabled button app-wide."
+    },
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryListPage outline buttons became Button variants icon-outline and icon-outline-danger (index.css .btn-icon--outline*, 32px square, 1px border, new tokens --primary-border/--danger-border); the sidebar logout button is now Button variant=icon-danger. The tree-row disclosure toggle .btn-icon-toggle (24px) stays page-local. Measured differences vs main: outline View/Edit colour rgb(99,102,241) -> --primary-text rgb(129,140,248) (better contrast), radius 6px -> 10px, hover bg rgba(99,102,241,.1) -> .14, hover text rgb(165,180,252) -> rgb(129,140,248), hover border rgb(99,102,241) -> rgb(129,140,248); outline Delete colour rgb(239,68,68) -> --danger rgb(244,63,94), border rgba(239,68,68,.3) -> rgba(244,63,94,.3), radius 6px -> 10px, hover bg .1 -> .12 on rgb(244,63,94); the disabled Delete keeps 0.5 opacity (inline style replaced by .btn-icon:disabled); toggle hover colour #f8fafc -> --text rgb(241,245,249). Logout (every page): resting bg rgba(255,255,255,.08) -> transparent, radius 8px -> 10px, hover bg rgba(239,68,68,.2) -> rgba(244,63,94,.12) and text rgb(239,68,68) -> rgb(244,63,94); size 36px and icon colour unchanged. The narrow (390px) category row still clips the action buttons exactly as on main (same widths); not changed here.",
+      "rationale": "The outline buttons are the same widget as icon buttons with a border and the logout is an icon-danger button in all but its resting tile, so sharing the variants removes two more copies of hard-coded #ef4444/#6366f1. The toggle is a tree disclosure control (24px, aria-expanded semantics), not a button variant: a 36px icon button would change the tree row height. Rejected leaving the outline/logout page-local (hard-coded colours stay, third copy of the icon button)."
+    },
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "ConfirmDialog initial focus: Cancel for tone=danger, the confirm button for the default tone, via a new optional Modal prop initialFocusRef. Pinned by ConfirmDialog tests (Cancel focused for danger, Confirm for default; both fail when initialFocusRef is not passed, verified by mutation) and by the confirm-dialog smoke scenario.",
+      "rationale": "WAI-ARIA APG alertdialog guidance: initial focus on the least destructive action so a stray Enter/Space cannot delete. A non-destructive confirmation starts on its primary action. No repo doc pins this (searched docs/analysis and services/demo-ui/docs). Rejected focusing Cancel for every tone (slows the common safe confirm) and keeping Radix's default of the header Close button (no semantic meaning)."
+    },
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryPicker's size=\"sm\" on the icon Button was dropped rather than making the types reject size on icon variants.",
+      "rationale": "The types are a flat interface (ButtonProps extends ButtonStyleProps); a discriminated union would stop an interface extends, complicate Storybook controls, and break the existing Button test that deliberately passes size to an icon variant. The doc comment already says icon variants ignore size and block."
+    },
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Recorded visual unification from ui-component-button (accepted), measured with the smoke scenarios against the commit before #472 (fb2a4b49) vs main: debug 'Clear Messages' (sm, block) 215x37px, 15px, padding 10px 17.6px -> 215x28.78px, 13px, padding 6.4px 12px (the old btn-sm class had no CSS); 'Modify Cart' link 74.3x22.5px, weight 400 -> 74.3x15px, weight 600 (radius 0 -> 10px, still underlined, same colour); CustomerEditForm Revert was an unstyled btn-outline-danger (browser default rgb(239,239,239) bg, black text, 62.09x27px) -> secondary sm (rgb(30,41,59) bg, rgb(241,245,249) text, 1px rgb(58,73,107) border, 62.09x27.78px); credit-profile 'Remove Profile' was an unstyled btn-danger-outline (default grey, 134.91x30px) -> solid danger sm (rgb(225,29,72), white, 134.91x30.78px); the account remove icon-danger kept 36x36 and colour, radius 8px -> 10px.",
+      "rationale": "These were the accepted outcomes of the earlier task; measured here so the record is precise."
+    },
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "New smoke scenarios: category-list, category-edit, debug-console-detail (Copy/Close icon buttons 36x36), customer-edit (Revert, credit-profile toggle, icon-danger remove), each 1280px, plus -narrow (390px) for category-list, debug-console-detail and customer-edit; confirm-dialog also asserts initial focus on Cancel. Screenshots viewed at both widths, no console errors. Scenarios take an optional per-scenario routes override of the API mocks.",
+      "rationale": "Item asked for debug-console and CustomerEditForm; category-list added because its buttons changed."
+    },
+    {
+      "timestamp": "2026-12-22T15:46:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Router lazy-route test: router.test.tsx asserts for the first path of every lazy page that .page-loader (role=status) is inside main right after render, before the chunk resolves, then that the page replaces it. It sits before the routing tests and runs once per page component because lazy() stays resolved after its first load. Mutation check: replacing the PartyListPage LazyRoute with a fragment fails it.",
+      "rationale": "A resolved lazy() would not suspend again, so per-path tests after the routing tests would pass vacuously; rejected vi.resetModules (would load a second React)."
     }
   ]
 }

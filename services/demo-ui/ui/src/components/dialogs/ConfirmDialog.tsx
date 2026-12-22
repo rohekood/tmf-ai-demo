@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Modal } from './Modal';
 import { Button } from '../button/Button';
 
@@ -21,13 +21,19 @@ export function ConfirmDialog({
     open, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel',
     tone = 'default', busy = false, onConfirm, onCancel,
 }: ConfirmDialogProps) {
+    const cancelRef = useRef<HTMLButtonElement>(null);
+    const confirmRef = useRef<HTMLButtonElement>(null);
+    // WAI-ARIA APG (alertdialog): initial focus goes to the least destructive action, so an Enter or
+    // Space pressed right after the dialog opens cannot confirm a deletion. A non-destructive confirmation
+    // starts on its primary action instead.
+    const initialFocusRef = tone === 'danger' ? cancelRef : confirmRef;
     return (
-        <Modal open={open} onClose={onCancel} title={title} description={message} size="narrow">
+        <Modal open={open} onClose={onCancel} title={title} description={message} size="narrow" initialFocusRef={initialFocusRef}>
             <div className="modal-actions">
-                <Button variant="secondary" onClick={onCancel} disabled={busy}>
+                <Button ref={cancelRef} variant="secondary" onClick={onCancel} disabled={busy}>
                     {cancelLabel}
                 </Button>
-                <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={busy}>
+                <Button ref={confirmRef} variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={busy}>
                     {confirmLabel}
                 </Button>
             </div>

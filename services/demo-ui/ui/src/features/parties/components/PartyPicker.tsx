@@ -65,6 +65,8 @@ export default function PartyPicker({ value, onChange, readOnly = false, placeho
             <div className="party-picker-empty">
                 <Button
                     variant="secondary"
+                    size="lg"
+                    block
                     onClick={() => setIsSelecting(true)}
                 >
                     <User size={18} />

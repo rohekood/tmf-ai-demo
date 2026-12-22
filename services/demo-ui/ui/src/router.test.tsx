@@ -91,7 +91,28 @@ const cases: Array<[string, string]> = [
     ['/debug', 'DebugConsolePage'],
 ]
 
+const firstPathPerPage = cases.filter(([, page], i) => cases.findIndex(([, p]) => p === page) === i)
+
 describe('router', () => {
+    // Every page is lazy(): until its chunk has loaded the route must show the PageLoader (LazyRoute),
+    // not a blank shell. The first assertion runs right after render, before the import() resolves.
+    // A lazy() component stays resolved once loaded, so this must run BEFORE the routing tests below
+    // render the same pages, and once per page component (a second path to it would not suspend).
+    it.each(firstPathPerPage)('shows the PageLoader inside the shell while the chunk of %s is pending', async (path, page) => {
+        const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
+        render(
+            <QueryClientProvider client={new QueryClient()}>
+                <NotificationProvider><RouterProvider router={memory} /></NotificationProvider>
+            </QueryClientProvider>,
+        )
+        const main = screen.getByRole('main')
+        expect(main.querySelector('.page-loader')).not.toBeNull()
+        expect(within(main).getByRole('status')).toHaveTextContent('Loading...')
+        expect(screen.queryByTestId('page')).not.toBeInTheDocument()
+        expect(await screen.findByTestId('page')).toHaveTextContent(page)
+        expect(main.querySelector('.page-loader')).toBeNull()
+    })
+
     it.each(cases)('routes %s to %s', async (path, page) => {
         const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
         render(

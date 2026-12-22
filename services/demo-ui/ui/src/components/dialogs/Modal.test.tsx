@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
@@ -40,6 +40,20 @@ describe('Modal', () => {
         render(<Harness />);
         await userEvent.click(screen.getByRole('button', { name: 'Open it' }));
         expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+    });
+
+    it('focuses the Close button by default and the initialFocusRef element when one is given', () => {
+        const { unmount } = render(<Modal open onClose={() => {}} title="Plain"><input aria-label="First" /></Modal>);
+        expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+        unmount();
+        const ref = createRef<HTMLInputElement>();
+        render(<Modal open onClose={() => {}} title="Targeted" initialFocusRef={ref}><input ref={ref} aria-label="First" /></Modal>);
+        expect(screen.getByLabelText('First')).toHaveFocus();
+    });
+
+    it('falls back to the Close button when the initialFocusRef element is not mounted', () => {
+        render(<Modal open onClose={() => {}} title="Empty ref" initialFocusRef={{ current: null }}>x</Modal>);
+        expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     });
 
     it('traps Tab focus inside the dialog, in both directions', async () => {

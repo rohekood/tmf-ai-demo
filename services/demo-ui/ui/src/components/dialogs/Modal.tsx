@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import './Modal.css';
@@ -14,6 +14,11 @@ export interface ModalProps {
     children?: ReactNode;
     /** `narrow` suits a confirmation, `wide` a form. */
     size?: 'narrow' | 'wide';
+    /**
+     * Element inside the dialog to focus when it opens. Without it Radix focuses the first focusable
+     * element, which is the header Close button.
+     */
+    initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -24,7 +29,7 @@ export interface ModalProps {
  * restores focus to a <Dialog.Trigger>, and this Modal is opened by app state (a confirm promise,
  * a page flag) rather than a trigger, so the opener is remembered here.
  */
-export function Modal({ open, onClose, title, description, children, size = 'wide' }: ModalProps) {
+export function Modal({ open, onClose, title, description, children, size = 'wide', initialFocusRef }: ModalProps) {
     const openerRef = useRef<HTMLElement>(document.body);
     return (
         // Controlled and without a Trigger, Radix only ever reports a close request (Escape, backdrop, Close).
@@ -34,7 +39,14 @@ export function Modal({ open, onClose, title, description, children, size = 'wid
                 <Dialog.Content
                     className={`modal-content modal-content--${size}`}
                     // Runs before focus moves into the dialog, so activeElement is still the opener.
-                    onOpenAutoFocus={() => { openerRef.current = document.activeElement as HTMLElement; }}
+                    onOpenAutoFocus={(event) => {
+                        openerRef.current = document.activeElement as HTMLElement;
+                        const target = initialFocusRef?.current;
+                        if (target) {
+                            event.preventDefault(); // replace Radix's default (the Close button)
+                            target.focus();
+                        }
+                    }}
                     onCloseAutoFocus={(event) => {
                         event.preventDefault(); // Radix would focus a trigger, which there is none of
                         if (openerRef.current.isConnected) openerRef.current.focus();
