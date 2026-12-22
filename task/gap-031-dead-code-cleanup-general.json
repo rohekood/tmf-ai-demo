@@ -12,7 +12,7 @@
       "done": false
     },
     {
-      "step": "Dead items removed; tracked artefacts deleted and ignored in .gitignore (HandleUpdatePrice is left to gap-031-dead-code-cleanup)",
+      "step": "Dead items removed; tracked artefacts deleted (tests/e2e/test_output.log already removed and un-ignored by coverage-100-e2e, PR #430; antigravity_context.md remains) and ignored in .gitignore (HandleUpdatePrice is left to gap-031-dead-code-cleanup)",
       "done": false
     },
     {
