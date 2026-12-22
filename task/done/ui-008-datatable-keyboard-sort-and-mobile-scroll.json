@@ -93,5 +93,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. Round-2 blocker fixed: narrow smoke asserts scrollLeft=40 reads back >0 and overflow-x==='auto'; mutation overflow-x visible and hidden each fail smoke, restored passes. Earlier mutations (layout min-width, button, aria-sort, hidden Actions) still fail. All gates green: lint, lint:classes, tsc, build, test:stories 67, vitest 1203, coverage ui 100%, smoke, CodeQL, 0 open alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T11:24:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran at b9503a2d: lint, lint:classes, tsc/build, test:stories 67, vitest 1203, coverage-gate ui 100%, smoke (all scenarios ok; viewed 390px and 1280px customers screenshots, no page widening). Mutations: removing .layout-main min-width:0 fails smoke (page 631/651>390, no overflow/scroll); removing aria-sort fails the DataTable keyboard test. Both restored. Skimmed full diff; Layout.css change is benign. Board validator clean; CodeQL and all checks pass, 0 open alerts, merge state CLEAN."
   }
 }
