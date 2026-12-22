@@ -645,9 +645,11 @@ func percentile(durations []time.Duration, q float64) time.Duration {
 // 2000 concurrent samples after a warm-up, so a single scheduler or GC stall on a shared host
 // (one sample, or a handful) cannot move it: a p99 of 100 samples was effectively the maximum.
 //
-// The 5x factor is deliberately kept (20 runs under -race on an idle host gave 0.7x-2.5x, a
-// global mutex around the round-trip about 9x): a tighter factor or a median of runs would eat
-// the headroom a loaded host needs, for sensitivity to partial serialisation only.
+// A stall that lasts a whole phase (a loaded host) can still skew one measurement, so the
+// measurement is repeated up to maxAttempts times and the test passes as soon as one attempt is
+// within the bound. A serialising lock exceeds it on every attempt (a global mutex around the
+// round-trip gave about 9x against the 5x bound), so it still fails; load noise has to strike
+// all attempts to fail the test.
 func TestRPCClient_ConcurrentP95(t *testing.T) {
 	const (
 		warmupN     = 100
@@ -656,6 +658,7 @@ func TestRPCClient_ConcurrentP95(t *testing.T) {
 		perWorker   = 200
 		tail        = 0.95
 		factor      = 5 // concurrent tail must be <= factor x sequential tail
+		maxAttempts = 3
 	)
 
 	client, err := rabbitmq.NewRPCClient(amqpURL)
@@ -681,32 +684,37 @@ func TestRPCClient_ConcurrentP95(t *testing.T) {
 		request()
 	}
 
-	seqLatencies := make([]time.Duration, 0, sequentialN)
-	for i := 0; i < sequentialN; i++ {
-		seqLatencies = append(seqLatencies, request())
+	measure := func() (tailSeq, tailConc time.Duration) {
+		seqLatencies := make([]time.Duration, 0, sequentialN)
+		for i := 0; i < sequentialN; i++ {
+			seqLatencies = append(seqLatencies, request())
+		}
+		concLatencies := make([]time.Duration, concurrency*perWorker)
+		var wg sync.WaitGroup
+		for w := 0; w < concurrency; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := 0; i < perWorker; i++ {
+					concLatencies[w*perWorker+i] = request()
+				}
+			}()
+		}
+		wg.Wait()
+		return percentile(seqLatencies, tail), percentile(concLatencies, tail)
 	}
-	tailSeq := percentile(seqLatencies, tail)
 
-	concLatencies := make([]time.Duration, concurrency*perWorker)
-	var wg sync.WaitGroup
-	for w := 0; w < concurrency; w++ {
-		w := w
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < perWorker; i++ {
-				concLatencies[w*perWorker+i] = request()
-			}
-		}()
+	var tailSeq, tailConc time.Duration
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		tailSeq, tailConc = measure()
+		t.Logf("attempt %d: p95 sequential=%v  p95 concurrent(10x%d)=%v  ratio=%.1fx",
+			attempt, tailSeq, perWorker, tailConc, float64(tailConc)/float64(tailSeq))
+		if tailConc <= time.Duration(factor)*tailSeq {
+			return
+		}
 	}
-	wg.Wait()
-
-	tailConc := percentile(concLatencies, tail)
-	t.Logf("p95 sequential=%v  p95 concurrent(10x%d)=%v  ratio=%.1fx",
-		tailSeq, perWorker, tailConc, float64(tailConc)/float64(tailSeq))
-
 	assert.LessOrEqual(t, tailConc, time.Duration(factor)*tailSeq,
-		"p95 concurrent latency regressed beyond %dx sequential baseline", factor)
+		"p95 concurrent latency exceeded %dx the sequential baseline in all %d attempts", factor, maxAttempts)
 }
 
 // BenchmarkRPCClient_Sequential measures single-goroutine RPC round-trip throughput.

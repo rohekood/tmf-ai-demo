@@ -101,7 +101,7 @@ to such an event, therefore must not require an `Authorization` header: it takes
 user-originated commands from the token they arrive with and saga-internal messages by the
 originating service, not by a replayed user token. The outbox row stores no claims or scopes either:
 unsigned claims copied into a row would be trusted without being verifiable. New outbox writers
-(pocv, shopping-cart) follow the same contract.
+(pocv now does, see `services/pocv/docs/ARCHITECTURE.md` s.5.2; shopping-cart is to follow the same contract).
 
 ## 5. Error Handling in EDA
 ### 5.1 Dead Letter Queues (DLQ)
