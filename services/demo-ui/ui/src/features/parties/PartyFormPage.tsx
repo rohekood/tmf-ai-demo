@@ -726,9 +726,7 @@ export default function PartyFormPage() {
                                                 readOnly={stored}
                                                 aria-required={!stored}
                                                 aria-invalid={urlMissing}
-                                                aria-describedby={
-                                                    [urlMissing && `attachment-url-error-${index}`, stored && `attachment-url-hint-${index}`].filter(Boolean).join(' ') || undefined
-                                                }
+                                                aria-describedby={stored ? `attachment-url-hint-${index}` : urlMissing ? `attachment-url-error-${index}` : undefined}
                                                 onChange={(e) => {
                                                     const newAtts = [...form.attachments];
                                                     newAtts[index] = { ...att, url: e.target.value };
