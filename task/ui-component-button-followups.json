@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:46:12Z",
@@ -86,5 +86,11 @@
       "decision": "Router lazy-route test: router.test.tsx asserts for the first path of every lazy page that .page-loader (role=status) is inside main right after render, before the chunk resolves, then that the page replaces it. It sits before the routing tests and runs once per page component because lazy() stays resolved after its first load. Mutation check: replacing the PartyListPage LazyRoute with a fragment fails it.",
       "rationale": "A resolved lazy() would not suspend again, so per-path tests after the routing tests would pass vacuously; rejected vi.resetModules (would load a second React)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-button-followups",
+    "pr_number": 480,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/480",
+    "pushed_at": "2026-12-22T15:46:28Z"
+  }
 }
