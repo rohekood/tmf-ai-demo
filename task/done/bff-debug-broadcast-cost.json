@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests -race -count=1 -p 2 100% all BFF packages; -race -count=20 on http and rabbitmq packages pass; gofmt, vet, golangci-lint, check-modules-standalone clean; yarn smoke passed (stubbed UI; PR's compose smoke relied on for the live debug queue). Payload shape stays an object so MessageFeed (payload: Record<string,unknown>) is unaffected; UI does not depend on replay; /ws/debug auth/origin code untouched. Four non-blocking follow-ups filed in bff-debug-broadcast-cost-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T02:17:55Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 39d5bca with origin/main 01a0b95 in a throwaway worktree: BFF go test -race -count=1 -p 2 -cover ./... all packages 100%; gofmt -l empty; check-modules-standalone.sh clean; board validator no violations. Diff has no go.work.sum and no humanMergePaths. Read the full diff. Checked main's cmd/server/main.go: debugLost -> run() exit on debug consumer broker loss already existed (consumer always ran from startup); the PR only narrows the window to while a /ws/debug client is connected, so it is not a new regression. Decisions entries cover the replay-buffer change, consumer lifecycle, drop counter; follow-ups filed."
   }
 }
