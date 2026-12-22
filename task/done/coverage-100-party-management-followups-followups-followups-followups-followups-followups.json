@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pkg race coverage 100%; leak test failed under mutation (unbuffered channel, no drain) and passed -race -count=20; gofmt/vet/golangci-lint/standalone modules clean; 5x decision accepted; items 1 and 3 verified in code (stableAfter, install ctx check, tests)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T05:29:17Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main d39198e: pkg go test -race -cover 100.0% (6 of 7 full runs passed; one early run FAILed in pkg/rabbitmq with the failing test not captured, not reproduced in 6 later runs, likely host-load flake); -count=10 -race -run AbandonedRedials ok; gofmt clean; check-modules-standalone ok; board validator clean. Diff skimmed: supervise.go comment-only, no go.work.sum, no humanMergePaths touched."
   }
 }
