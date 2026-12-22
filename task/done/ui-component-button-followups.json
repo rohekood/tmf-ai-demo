@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups for ui-component-button",
   "description": "Non-blocking items left by ui-component-button: page stylesheets still override the global button classes (PartyDetailPage.css .btn-danger and .btn-link, CategoryEditPage.css .btn-link with hard-coded colours, CategoryPicker.css .btn-secondary, PartyFormPage.css .btn-primary.form-submit, ordering.css .offering-card .btn:disabled, PartyPicker.css .party-picker-empty .btn), so the same variant looks different depending on which route chunk loaded. CategoryListPage btn-outline*/btn-icon-toggle and the sidebar logout button are not Button variants.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/index.css, page stylesheets",
   "skill": "ui-architecture-review",
@@ -42,7 +42,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:46:12Z",
@@ -100,16 +99,10 @@
     "pushed_at": "2026-12-22T15:46:28Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T15:58:30Z",
+    "reviewed_at": "2026-12-22T16:07:44Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/480",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Stale test title: PartyFormPage.a11y.test.tsx 'marks the submit button and type descriptions for the local contrast fixes' describes the page-local .form-submit contrast override this PR deleted (and 'type descriptions' is not asserted). The test now only checks a vestigial marker class. Rename it, or drop the assertion together with className=\"form-submit\" (PartyFormPage.tsx, OfferingEditForm.tsx) by asserting through the role instead.",
-        "file": "services/demo-ui/ui/src/features/parties/PartyFormPage.a11y.test.tsx",
-        "line": 46
-      }
-    ],
-    "notes": "All gates pass at f390862b (lint, lint:classes, build, build-storybook, test:stories 105, vitest 1347, coverage-gate ui 100%, smoke 2x, PR checks green, 0 code-scanning alerts). Mutations killed: LazyRoute->fragment, ConfirmDialog initialFocusRef removed / tone inverted, page stylesheet defining .btn-danger. White on --primary-solid is 4.96:1, on --danger-solid 4.70:1, so no contrast regression. 390px category-list clipping is identical on main (pre-existing, filed as follow-up). Only blocker is the stale test title."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 re-review at 53f7735d. Stale test title fixed: test now finds Create Party by role and asserts type=submit and form=party-form; fails when either is removed (mutation-checked). No remaining form-submit/party-picker-empty references outside historical task JSON. Code diff since e9d32c81 is only the 3 className removals and the test rewrite. lint, lint:classes, tsc -b, build, vitest 1347/1347, coverage gate 100%, yarn smoke passed; CodeQL green, 0 open code-scanning alerts on refs/pull/480/merge. Party picker empty state is not captured by a smoke screenshot; verified no CSS rule targeted the removed classes (div wrapper only). Existing follow-up file kept."
   }
 }
