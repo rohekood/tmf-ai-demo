@@ -3,7 +3,7 @@ package http
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -103,7 +103,7 @@ func authenticateWS(r *http.Request, v auth.TokenValidator) (claims any, err err
 	defer cancel()
 	claims, err = v.ValidateToken(ctx, token)
 	if err != nil {
-		log.Printf("WebSocket token rejected: %v", err)
+		slog.Warn("WebSocket token rejected", "error", err)
 		return nil, errWSInvalidToken
 	}
 	return claims, nil
@@ -120,7 +120,7 @@ func closeAtExpiry(conn *websocket.Conn, claims any) (stop func() bool) {
 		return func() bool { return false }
 	}
 	t := time.AfterFunc(time.Until(exp), func() {
-		log.Printf("WebSocket closed: token expired")
+		slog.Info("WebSocket closed: token expired")
 		_ = conn.WriteControl(websocket.CloseMessage,
 			websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "token expired"),
 			time.Now().Add(time.Second))
@@ -146,7 +146,7 @@ func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientR
 	pingPeriod := eventsPingPeriod
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !up.CheckOrigin(r) {
-			log.Printf("WebSocket /ws/events rejected: origin %q not allowed", r.Header.Get("Origin"))
+			slog.Warn("WebSocket /ws/events rejected: origin not allowed", "origin", r.Header.Get("Origin"))
 			http.Error(w, "Forbidden: origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -160,7 +160,7 @@ func NewEventsHandler(v auth.TokenValidator, up *websocket.Upgrader, reg ClientR
 		}
 		conn, err := up.Upgrade(w, r, nil)
 		if err != nil {
-			log.Println("Upgrade error:", err)
+			slog.Error("WebSocket upgrade error", "error", err)
 			return
 		}
 		id := auth.SubjectFromClaims(claims)

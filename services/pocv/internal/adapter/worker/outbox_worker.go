@@ -3,7 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"time"
 
 	"tmf/pkg/rabbitmq"
@@ -74,7 +74,7 @@ func (w *OutboxWorker) publishEvent(ctx context.Context, evt *repository.OutboxE
 
 	now := time.Now().UTC()
 	if err != nil {
-		log.Printf("POCV: Failed to publish event %s: %v", evt.ID, err)
+		slog.Error("POCV: failed to publish outbox event", "event_id", evt.ID, "error", err)
 		evt.Status = repository.StatusFailed
 	} else {
 		evt.Status = repository.StatusPublished

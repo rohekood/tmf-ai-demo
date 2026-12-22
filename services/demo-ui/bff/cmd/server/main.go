@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"tmf/services/demo-ui/bff/internal/auth"
 	"tmf/services/demo-ui/bff/internal/config"
 	"tmf/services/demo-ui/bff/internal/events"
+	"tmf/services/demo-ui/bff/internal/logx"
 	httpTransport "tmf/services/demo-ui/bff/internal/transport/http"
 	"tmf/services/demo-ui/bff/internal/transport/rabbitmq"
 )
@@ -82,7 +82,7 @@ func newEventConsumer(url, exchange, queue string, opts ...rabbitmqpkg.ConsumerO
 // default, the dev-only local issuer when AUTH_ISSUER_MODE=local.
 func newAuthValidator(cfg *config.Config) (auth.TokenValidator, error) {
 	if cfg.AuthIssuerMode == config.IssuerModeLocal {
-		log.Printf("WARNING: trusting the local dev token issuer at %s (AUTH_ISSUER_MODE=local); never use outside local development", cfg.AuthIssuerURL)
+		slog.Warn("trusting the local dev token issuer (AUTH_ISSUER_MODE=local); never use outside local development", "issuer_url", cfg.AuthIssuerURL)
 		return auth.NewLocalValidator(cfg.AuthIssuerURL, cfg.Auth0Audience)
 	}
 	return auth.NewAuth0Validator(cfg.Auth0Domain, cfg.Auth0Audience)
@@ -90,7 +90,7 @@ func newAuthValidator(cfg *config.Config) (auth.TokenValidator, error) {
 
 // fatalf reports an unrecoverable startup/runtime error and exits; a variable so
 // tests can observe it instead of terminating the test binary.
-var fatalf = log.Fatalf
+var fatalf = logx.Fatalf
 
 func main() {
 	if err := run(); err != nil {
@@ -210,9 +210,9 @@ func run() error {
 	// it won't block the graceful shutdown handling below
 	listenAndServe, fatal := listenAndServeFunc, fatalf
 	go func() {
-		log.Printf("BFF Server listening on port %s", cfg.Port)
+		slog.Info("BFF Server listening", "port", cfg.Port)
 		if err := listenAndServe(srv); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			fatal("listen: %s\n", err)
+			fatal("listen: %s", err)
 		}
 	}()
 
@@ -234,7 +234,7 @@ func run() error {
 
 	// Restore default behavior on the interrupt signal and notify user of shutdown.
 	stop()
-	log.Println("shutting down gracefully, press Ctrl+C again to force")
+	slog.Info("shutting down gracefully, press Ctrl+C again to force")
 
 	// End the debug subscription and release its AMQP channel before the
 	// connection closes (rpcClient.Close is deferred in run).
@@ -250,7 +250,7 @@ func run() error {
 		return errors.Join(brokerLost, fmt.Errorf("server forced to shutdown: %w", err))
 	}
 
-	log.Println("Server exiting")
+	slog.Info("Server exiting")
 	return brokerLost
 }
 

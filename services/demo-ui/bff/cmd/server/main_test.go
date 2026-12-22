@@ -1,12 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/auth0/go-jwt-middleware/v2/validator"
-	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -237,14 +237,24 @@ func TestMain_ReportsRunError(t *testing.T) {
 }
 
 func TestNewAuthValidator(t *testing.T) {
-	log.SetOutput(io.Discard)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	if _, err := newAuthValidator(&config.Config{Auth0Domain: "t.auth0.com", Auth0Audience: "aud"}); err != nil {
 		t.Fatalf("auth0 validator: %v", err)
 	}
+	if buf.Len() != 0 {
+		t.Errorf("the Auth0 validator must not warn: %s", buf.String())
+	}
 	if _, err := newAuthValidator(&config.Config{AuthIssuerMode: config.IssuerModeLocal, AuthIssuerURL: "http://issuer:9000/", Auth0Audience: "aud"}); err != nil {
 		t.Fatalf("local validator: %v", err)
+	}
+	for _, want := range []string{`"level":"WARN"`, `"issuer_url":"http://issuer:9000/"`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("local issuer warning missing %s: %s", want, buf.String())
+		}
 	}
 }
 
