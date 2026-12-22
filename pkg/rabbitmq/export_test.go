@@ -119,3 +119,20 @@ func (s *Supervisor) Cancel() { s.cancel() }
 func PublishWithHeaders(ctx context.Context, p Publisher, exchange, key string, headers amqp.Table) error {
 	return p.(*rabbitPublisher).publishConfirmed(ctx, exchange, key, false, amqp.Publishing{Headers: headers, Body: []byte("x")})
 }
+
+// SetConfirmWaiter replaces the confirm wait of a Publisher built by this package.
+func SetConfirmWaiter(p Publisher, w func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error)) {
+	p.(*rabbitPublisher).waitConfirm = w
+}
+
+// PublisherPending returns how many mandatory publishes the current channel still tracks as
+// awaiting an outcome, and how many unclaimed returns it holds.
+func PublisherPending(p Publisher) (pending, got int) {
+	rp := p.(*rabbitPublisher)
+	rp.mu.Lock()
+	pc := rp.ch
+	rp.mu.Unlock()
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	return len(pc.pending), len(pc.got)
+}

@@ -24,7 +24,6 @@ func NewRabbitMQHandler(uc ports.SagaUseCase, pub rabbitmq.Publisher) *RabbitMQH
 // Dispatcher
 func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) error {
 	routingKey, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string)
-	// slog.Debug("POCV: dispatching event", "routing_key", routingKey)
 
 	switch routingKey {
 	case rabbitmq.CmdOrderCheckoutSubmit:

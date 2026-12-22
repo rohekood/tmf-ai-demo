@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -55,10 +57,18 @@ func TestMain_Runs(t *testing.T) {
 	old := fatalf
 	t.Cleanup(func() { fatalf = old })
 
+	prevLog := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prevLog) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+
 	var got string
 	fatalf = func(f string, a ...any) { got = fmt.Sprintf(f, a...) }
 	t.Setenv("ISSUER_URL", "")
 	main()
+	// GENERAL_STANDARDS s.4: main installs a JSON default logger.
+	if _, ok := slog.Default().Handler().(*slog.JSONHandler); !ok {
+		t.Errorf("default slog handler = %T, want *slog.JSONHandler", slog.Default().Handler())
+	}
 	if !strings.Contains(got, "devissuer") {
 		t.Errorf("fatalf = %q", got)
 	}

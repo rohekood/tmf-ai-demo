@@ -93,6 +93,7 @@ func newAuthValidator(cfg *config.Config) (auth.TokenValidator, error) {
 var fatalf = logx.Fatalf
 
 func main() {
+	logx.Init(os.Stdout)
 	if err := run(); err != nil {
 		fatalf("%v", err)
 	}

@@ -437,3 +437,33 @@ func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
 	require.ErrorIs(t, bErr, context.DeadlineExceeded)
 	require.Error(t, <-aDone)
 }
+
+// A mandatory publish that ends without a confirm must be forgotten by the channel's return
+// bookkeeping (abandon calls pubChannel.finish): otherwise its MessageId stays pending forever,
+// and the broker's late basic.return for it would be stored in "got" and never claimed, a leak
+// that grows with every confirm timeout. The caller's own context ends the publish here, so the
+// channel is kept and the bookkeeping is observable on it.
+func TestPublisher_AbandonedMandatoryPublishIsForgotten(t *testing.T) {
+	pub, err := rabbitmq.NewPublisher(amqpURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	ctx, cancel := context.WithCancel(rabbitmq.WithMandatory(context.Background()))
+	defer cancel()
+	rabbitmq.SetConfirmWaiter(pub, func(context.Context, *amqp.DeferredConfirmation) (bool, error) {
+		pending, _ := rabbitmq.PublisherPending(pub)
+		assert.Equal(t, 1, pending, "the mandatory publish is tracked while it awaits its confirm")
+		cancel()
+		return false, context.Canceled
+	})
+	before := rabbitmq.PublisherChannel(pub)
+
+	err = pub.Publish(ctx, uniq("ex.any"), "k", "x")
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "no publisher confirm")
+	assert.Same(t, before, rabbitmq.PublisherChannel(pub), "a caller cancellation keeps the channel")
+	pending, got := rabbitmq.PublisherPending(pub)
+	assert.Zero(t, pending, "the abandoned publish's MessageId is no longer pending")
+	assert.Zero(t, got)
+}

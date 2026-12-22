@@ -2,6 +2,7 @@ package logx
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
@@ -26,5 +27,22 @@ func TestFatalfLogsErrorAndExits1(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("log %q missing %s", out, want)
 		}
+	}
+}
+
+func TestInitInstallsJSONDefault(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	var buf bytes.Buffer
+
+	Init(&buf)
+	slog.Info("hello", "k", "v")
+
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatalf("default logger output is not JSON: %q: %v", buf.String(), err)
+	}
+	if rec["msg"] != "hello" || rec["k"] != "v" || rec["level"] != "INFO" {
+		t.Errorf("record = %v", rec)
 	}
 }
