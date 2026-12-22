@@ -2,12 +2,7 @@ package domain_test
 
 import (
 	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -54,36 +49,4 @@ func TestDomainPackageHasNoInfrastructureDependencies(t *testing.T) {
 			assert.NotContains(t, dep, banned, "domain must not depend on %s", dep)
 		}
 	}
-}
-
-// The struct types are discovered by parsing the domain sources (this package
-// and every subpackage), so new types are covered without editing this test.
-func TestDomainHasNoGormTags(t *testing.T) {
-	fset := token.NewFileSet()
-	structs := 0
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			st, ok := n.(*ast.StructType)
-			if !ok {
-				return true
-			}
-			structs++
-			for _, f := range st.Fields.List {
-				if f.Tag != nil {
-					assert.NotContains(t, f.Tag.Value, "gorm:", "%s: gorm tag on %v", fset.Position(f.Pos()), f.Names)
-				}
-			}
-			return true
-		})
-		return nil
-	})
-	require.NoError(t, err)
-	assert.NotZero(t, structs, "no struct types found; the walk is broken")
 }

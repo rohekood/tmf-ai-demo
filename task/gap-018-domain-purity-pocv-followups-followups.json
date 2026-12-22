@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-pocv-followups review",
   "description": "Non-blocking findings from the review of PR #498 (https://github.com/rohekood/tmf-ai-demo/pull/498), parent task gap-018-domain-purity-pocv-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv",
   "depends_on": [
@@ -10,7 +10,22 @@
   "checklist": [
     {
       "step": "Add the persistence struct-tag scan (go/parser, gorm/db/sql keys, self-tests) to the domain purity tests of services/customer-management/internal/domain, services/party-management/internal/domain and the shopping-cart domain dependency check, mirroring services/pocv/internal/core/domain/purity_test.go",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T20:19:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Duplicate the small tag-scan helper in each service's domain tests (persistence_tags_test.go) instead of sharing it from pkg/.",
+      "rationale": "Modules must stay standalone (scripts/check-modules-standalone.sh); a test helper in pkg/ would add a dependency edge from every service to pkg for ~40 lines. Rejected: shared pkg helper."
+    },
+    {
+      "timestamp": "2026-12-22T20:19:32Z",
+      "recorded_by": "task-worker",
+      "decision": "No domain struct in customer-management, party-management or shopping-cart carried a gorm/db/sql tag, so the check is applied unscoped with nothing moved to adapters.",
+      "rationale": "Ran the scan against current domains first: it passed. Shopping-cart's older gorm-only substring test (TestDomainHasNoGormTags) was replaced by the shared-form scan, which is stricter (gorm/db/sql, proper tag parsing) and keeps the recursive walk over subpackages."
     }
   ]
 }
