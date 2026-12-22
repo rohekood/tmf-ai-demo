@@ -54,6 +54,10 @@ const org = {
     id: 'p-2', '@type': 'Organization', status: 'Active',
     tradingName: 'Analytical Engines Ltd', isLegalEntity: true, organizationType: 'LLC',
 };
+const partyWithAttachment = {
+    ...party, id: 'p-3',
+    attachments: [{ id: 'at-1', ownerId: 'p-3', name: 'Passport scan', mimeType: 'application/pdf', attachmentType: 'Document', refType: 'S3', refId: 'https://example.com/stored.pdf' }],
+};
 const catalogs = [
     { id: 'cat-1', name: 'Broadband Catalog', description: 'Fixed broadband offerings', lifecycleStatus: 'Active', lastUpdate: '2026-01-15T10:00:00Z', validFor: { startDateTime: '2026-01-01T00:00:00Z' } },
     { id: 'cat-2', name: 'Mobile Catalog', description: 'Mobile plans', lifecycleStatus: 'In design', lastUpdate: '2026-02-01T10:00:00Z', validFor: { startDateTime: '2026-02-01T00:00:00Z' } },
@@ -70,6 +74,8 @@ const apiRoutes = {
     '/api/parties': [party, org],
     '/api/parties/p-1': party,
     '/api/parties/p-2': org,
+    '/api/parties/p-3': partyWithAttachment,
+    '/api/categories': [],
     '/api/catalogs': catalogs,
     '/api/customers': customers,
     '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
@@ -104,6 +110,14 @@ async function checkCustomersTable(page, problems, { narrow }) {
     if (!(await page.getByRole('columnheader', { name: 'Actions' }).count())) problems.push('action header has no accessible name');
 }
 
+// Every visible text control on a form page has an accessible name (its label is associated).
+async function checkFormFields(page, problems) {
+    const unnamed = await page.evaluate(() => [...globalThis.document.querySelectorAll('main input:not([type=checkbox]):not([type=radio]), main select, main textarea')]
+        .filter((el) => el.offsetParent !== null && !el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('placeholder'))
+        .map((el) => el.outerHTML.slice(0, 80)));
+    for (const u of unnamed) problems.push(`form control without a label: ${u}`);
+}
+
 // ---- Scenarios -------------------------------------------------------------
 // `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
 const scenarios = [
@@ -111,6 +125,33 @@ const scenarios = [
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
     { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com' },
+    { name: 'party-form-new', path: '/parties/new', expect: 'Personal Information',
+        check: (page, problems) => checkFormFields(page, problems) },
+    { name: 'party-form-new-narrow', path: '/parties/new', expect: 'Personal Information', viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkFormFields(page, problems) },
+    {
+        // A stored attachment's url is read-only and its hint is linked to it; a new attachment without a
+        // url shows an alert linked to the field.
+        name: 'party-form-attachments-narrow', path: '/parties/p-3/edit', expect: 'Save Changes', viewport: { width: 390, height: 800 },
+        async check(page, problems, requests, shot) {
+            const url = page.getByLabel('URL', { exact: true });
+            const hint = page.locator('.field-hint');
+            if (await url.getAttribute('aria-describedby') !== await hint.getAttribute('id')) problems.push('stored url is not described by its hint');
+            await page.getByRole('button', { name: /Add Attachment/i }).click();
+            await page.getByRole('button', { name: 'Save Changes' }).click();
+            const alert = page.getByRole('alert');
+            await alert.waitFor({ timeout: 5_000 });
+            const invalid = page.getByLabel('URL *');
+            if (await invalid.getAttribute('aria-describedby') !== await alert.getAttribute('id')) problems.push('new url is not described by its error');
+            if (await invalid.getAttribute('aria-invalid') !== 'true') problems.push('new url is not aria-invalid');
+            await shot('party-form-attachments-error');
+            await checkFormFields(page, problems);
+        },
+    },
+    { name: 'customer-onboard', path: '/customers/new', expect: 'Customer Details',
+        check: (page, problems) => checkFormFields(page, problems) },
+    { name: 'catalog-form-new-narrow', path: '/catalog/catalogs/new', expect: 'Lifecycle Status', viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkFormFields(page, problems) },
     { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1',
         // Progress is announced in a polite live region and each step carries text, not only colour.
         async check(page, problems) {

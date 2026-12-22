@@ -21,6 +21,7 @@ import type {
 import RelatedPartiesForm from './components/RelatedPartiesForm';
 import PaymentMethodsForm from './components/PaymentMethodsForm';
 import MarketSegmentsForm from './components/MarketSegmentsForm';
+import { FormField } from '../../components/form/FormField';
 
 export default function CustomerOnboardPage() {
     const navigate = useNavigate();
@@ -153,8 +154,7 @@ export default function CustomerOnboardPage() {
                 {/* Customer Details */}
                 <div className="card form-section">
                     <h3>Customer Details</h3>
-                    <div className="form-group">
-                        <label htmlFor="customerName">Customer Name</label>
+                    <FormField label="Customer Name" htmlFor="customerName">
                         <input
                             id="customerName"
                             type="text"
@@ -163,7 +163,7 @@ export default function CustomerOnboardPage() {
                             placeholder="e.g. John Doe or Acme Corp"
                             required
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 {/* Privacy Consents */}
@@ -178,7 +178,7 @@ export default function CustomerOnboardPage() {
                         <div className="items-list">
                             {privacyConsents.map((consent, index) => (
                                 <div key={index} className="item-row">
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={consent.consentType}
@@ -223,24 +223,22 @@ export default function CustomerOnboardPage() {
 
                     {creditProfile && (
                         <div className="form-grid">
-                            <div className="form-group">
-                                <label htmlFor="creditScore">Credit Score</label>
+                            <FormField label="Credit Score" htmlFor="creditScore">
                                 <input
                                     id="creditScore"
                                     type="number"
                                     value={creditProfile.creditScore || ''}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, creditScore: parseInt(e.target.value) || 0 })}
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="riskScore">Risk Score</label>
+                            </FormField>
+                            <FormField label="Risk Score" htmlFor="riskScore">
                                 <input
                                     id="riskScore"
                                     type="number"
                                     value={creditProfile.creditRiskScore || ''}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, creditRiskScore: parseInt(e.target.value) || 0 })}
                                 />
-                            </div>
+                            </FormField>
                         </div>
                     )}
                 </div>
@@ -257,7 +255,7 @@ export default function CustomerOnboardPage() {
                         <div className="items-list">
                             {accounts.map((account, index) => (
                                 <div key={index} className="item-row">
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.name}
@@ -269,7 +267,7 @@ export default function CustomerOnboardPage() {
                                             placeholder="Account Name"
                                         />
                                     </div>
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.accountType}
@@ -281,7 +279,7 @@ export default function CustomerOnboardPage() {
                                             placeholder="Type"
                                         />
                                     </div>
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.billFormat}
@@ -293,7 +291,7 @@ export default function CustomerOnboardPage() {
                                             placeholder="Bill Format"
                                         />
                                     </div>
-                                    <div className="form-group">
+                                    <div className="form-field">
                                         <input
                                             type="text"
                                             value={account.billingCycle}

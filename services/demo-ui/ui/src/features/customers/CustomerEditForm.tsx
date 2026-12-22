@@ -10,6 +10,7 @@ import PartyPicker from '../parties/components/PartyPicker';
 import RelatedPartiesForm from './components/RelatedPartiesForm';
 import { getPartyDisplayName } from '../parties/types';
 import { DateInput } from '../../design-system/components/common/DateInput';
+import { FormField } from '../../components/form/FormField';
 import '../parties/PartyFormPage.css';
 
 interface CustomerEditFormProps {
@@ -166,8 +167,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                 <div className="card form-section">
                     <h3>Basic Information</h3>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="name">Customer Name</label>
+                        <FormField label="Customer Name" htmlFor="name">
                             <input
                                 id="name"
                                 type="text"
@@ -175,9 +175,8 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                 onChange={(e) => setName(e.target.value)}
                                 required
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="status">Status</label>
+                        </FormField>
+                        <FormField label="Status" htmlFor="status">
                             <select
                                 id="status"
                                 value={status}
@@ -188,7 +187,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                 <option value="suspended">Suspended</option>
                                 <option value="inactive">Inactive</option>
                             </select>
-                        </div>
+                        </FormField>
                     </div>
                 </div>
 
@@ -208,32 +207,29 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
 
                     {creditProfile && (
                         <div className="form-grid">
-                            <div className="form-group">
-                                <label htmlFor="credit-risk">Credit Risk Score</label>
+                            <FormField label="Credit Risk Score" htmlFor="credit-risk">
                                 <input
                                     id="credit-risk"
                                     type="number"
                                     value={creditProfile.creditRiskScore || 0}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, creditRiskScore: parseInt(e.target.value) || 0 })}
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="credit-score">Credit Score</label>
+                            </FormField>
+                            <FormField label="Credit Score" htmlFor="credit-score">
                                 <input
                                     id="credit-score"
                                     type="number"
                                     value={creditProfile.creditScore || 0}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, creditScore: parseInt(e.target.value) || 0 })}
                                 />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="credit-valid-from">Valid From</label>
+                            </FormField>
+                            <FormField label="Valid From" htmlFor="credit-valid-from">
                                 <DateInput
                                     id="credit-valid-from"
                                     value={creditProfile.validForStart?.split('T')[0] || ''}
                                     onChange={(e) => setCreditProfile({ ...creditProfile, validForStart: e.target.value })}
                                 />
-                            </div>
+                            </FormField>
                         </div>
                     )}
                 </div>
@@ -255,8 +251,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                             {accounts.map((account, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr) auto', gap: '1rem' }}>
-                                        <div className="form-group">
-                                            <label htmlFor={`acc-name-${index}`}>Account Name</label>
+                                        <FormField label="Account Name" htmlFor={`acc-name-${index}`}>
                                             <input
                                                 id={`acc-name-${index}`}
                                                 type="text"
@@ -268,9 +263,8 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                                 }}
                                                 required
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`acc-type-${index}`}>Type</label>
+                                        </FormField>
+                                        <FormField label="Type" htmlFor={`acc-type-${index}`}>
                                             <input
                                                 id={`acc-type-${index}`}
                                                 type="text"
@@ -282,9 +276,8 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                                 }}
                                                 placeholder="e.g. Savings, Checking"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label htmlFor={`acc-status-${index}`}>Status</label>
+                                        </FormField>
+                                        <FormField label="Status" htmlFor={`acc-status-${index}`}>
                                             <select
                                                 id={`acc-status-${index}`}
                                                 value={account.accountStatus}
@@ -298,8 +291,8 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                                 <option value="inactive">Inactive</option>
                                                 <option value="suspended">Suspended</option>
                                             </select>
-                                        </div>
-                                        <div className="form-group form-group--action">
+                                        </FormField>
+                                        <div className="form-grid__action">
                                             <button type="button" className="btn-icon btn-icon--danger" onClick={() => removeAccount(index)} aria-label={`Remove account ${index + 1}`}>
                                                 <Trash2 size={16} />
                                             </button>
@@ -330,9 +323,9 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                             {privacyConsents.map((consent, index) => (
                                 <div key={index} className="repeatable-item">
                                     <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr) auto', gap: '1rem' }}>
-                                        <div className="form-group">
-                                            <label>Consent Type</label>
+                                        <FormField label="Consent Type" htmlFor={`consent-type-${index}`}>
                                             <input
+                                                id={`consent-type-${index}`}
                                                 type="text"
                                                 value={consent.consentType || ''}
                                                 onChange={(e) => {
@@ -342,10 +335,10 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                                 }}
                                                 placeholder="e.g., Marketing, Analytics"
                                             />
-                                        </div>
-                                        <div className="form-group">
-                                            <label>Status</label>
+                                        </FormField>
+                                        <FormField label="Status" htmlFor={`consent-status-${index}`}>
                                             <select
+                                                id={`consent-status-${index}`}
                                                 value={consent.status || 'pending'}
                                                 onChange={(e) => {
                                                     const updated = [...privacyConsents];
@@ -357,8 +350,8 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                                 <option value="given">Given</option>
                                                 <option value="revoked">Revoked</option>
                                             </select>
-                                        </div>
-                                        <div className="form-group form-group--action">
+                                        </FormField>
+                                        <div className="form-grid__action">
                                             <button
                                                 type="button"
                                                 className="btn-icon btn-icon--danger"

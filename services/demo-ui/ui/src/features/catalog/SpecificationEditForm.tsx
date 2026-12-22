@@ -8,6 +8,7 @@ import { useCreateSpecification, useUpdateSpecification } from './api';
 import type { ProductSpecification, LifecycleStatus, ProductSpecCharacteristic, CreateProductSpecificationPayload } from './types';
 import CharacteristicEditor from './components/CharacteristicEditor';
 import { DateInput } from '../../design-system/components/common/DateInput';
+import { FormField } from '../../components/form/FormField';
 import '../parties/PartyFormPage.css';
 
 interface SpecificationEditFormProps {
@@ -94,8 +95,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                 <div className="card form-section">
                     <h2>Basic Information</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="name">Name</label>
+                        <FormField label="Name" htmlFor="name">
                             <input
                                 id="name"
                                 type="text"
@@ -104,9 +104,8 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                                 required
                                 placeholder="e.g., iPhone 15 Pro Max"
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="productNumber">Product Number (SKU)</label>
+                        </FormField>
+                        <FormField label="Product Number (SKU)" htmlFor="productNumber">
                             <input
                                 id="productNumber"
                                 type="text"
@@ -115,9 +114,8 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                                 required
                                 placeholder="e.g., AAPL-I15PM-256-BLK"
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="status">Lifecycle Status</label>
+                        </FormField>
+                        <FormField label="Lifecycle Status" htmlFor="status">
                             <select
                                 id="status"
                                 value={lifecycleStatus}
@@ -128,8 +126,8 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                                 <option value="Retired">Retired</option>
                                 <option value="Suspended">Suspended</option>
                             </select>
-                        </div>
-                        <div className="form-group" style={{ display: 'flex', alignItems: 'center', marginTop: '1.5rem' }}>
+                        </FormField>
+                        <div className="form-field" style={{ display: 'flex', alignItems: 'center', marginTop: '1.5rem' }}>
                             <label className="checkbox-label">
                                 <input
                                     type="checkbox"
@@ -140,8 +138,7 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                             </label>
                         </div>
                     </div>
-                    <div className="form-group mt-3">
-                        <label htmlFor="description">Description</label>
+                    <FormField label="Description" htmlFor="description" className="mt-3">
                         <textarea
                             id="description"
                             value={description}
@@ -149,28 +146,26 @@ export default function SpecificationEditForm({ specification, isNew }: Specific
                             rows={3}
                             placeholder="Detailed description of the product specification..."
                         />
-                    </div>
+                    </FormField>
                 </div>
 
                 <div className="card form-section">
                     <h2>Validity Period</h2>
                     <div className="form-grid">
-                        <div className="form-group">
-                            <label htmlFor="startDate">Start Date</label>
+                        <FormField label="Start Date" htmlFor="startDate">
                             <DateInput
                                 id="startDate"
                                 value={startDate}
                                 onChange={(e) => setStartDate(e.target.value)}
                             />
-                        </div>
-                        <div className="form-group">
-                            <label htmlFor="endDate">End Date</label>
+                        </FormField>
+                        <FormField label="End Date" htmlFor="endDate">
                             <DateInput
                                 id="endDate"
                                 value={endDate}
                                 onChange={(e) => setEndDate(e.target.value)}
                             />
-                        </div>
+                        </FormField>
                     </div>
                 </div>
 

@@ -23,7 +23,7 @@ describe('DateInput', () => {
     it('does not render a label wrapper when no label is given', () => {
         const { container } = render(<DateInput aria-label="bare" />);
         expect(container.querySelector('label')).toBeNull();
-        expect(container.querySelector('.form-group')).toBeNull();
+        expect(container.querySelector('.form-field')).toBeNull();
     });
 
     it('forwards value and change events', () => {

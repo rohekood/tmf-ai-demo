@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProductSpecCharacteristic } from '../types';
+import { FormField } from '../../../components/form/FormField';
 
 interface CharacteristicEditorProps {
     characteristics: Record<string, ProductSpecCharacteristic>;
@@ -51,17 +52,16 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                     {Object.entries(characteristics).map(([name, char], index) => (
                         <div key={name} className="repeatable-item">
                             <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr 120px auto', gap: '1rem' }}>
-                                <div className="form-group">
-                                    <label>Name</label>
+                                <FormField label="Name" htmlFor={`characteristic-name-${index}`}>
                                     <input
+                                        id={`characteristic-name-${index}`}
                                         type="text"
                                         value={char.name}
                                         onChange={(e) => handleChange(name, { ...char, name: e.target.value })}
                                         required
                                     />
-                                </div>
-                                <div className="form-group">
-                                    <label htmlFor={`characteristic-type-${index}`}>Value Type</label>
+                                </FormField>
+                                <FormField label="Value Type" htmlFor={`characteristic-type-${index}`}>
                                     <select
                                         id={`characteristic-type-${index}`}
                                         value={char.valueType}
@@ -71,8 +71,8 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                         <option value="number">Number</option>
                                         <option value="boolean">Boolean</option>
                                     </select>
-                                </div>
-                                <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                                </FormField>
+                                <div className="form-field" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                                     <label className="checkbox-label">
                                         <input
                                             type="checkbox"
@@ -82,7 +82,7 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                         <span>Configurable</span>
                                     </label>
                                 </div>
-                                <div className="form-group form-group--action">
+                                <div className="form-grid__action">
                                     <button
                                         type="button"
                                         className="btn-icon btn-icon--danger"
@@ -93,15 +93,15 @@ export default function CharacteristicEditor({ characteristics, onChange }: Char
                                     </button>
                                 </div>
                             </div>
-                            <div className="form-group mt-2">
-                                <label>Description (Optional)</label>
+                            <FormField label="Description (Optional)" htmlFor={`characteristic-description-${index}`} className="mt-2">
                                 <input
+                                    id={`characteristic-description-${index}`}
                                     type="text"
                                     value={char.description || ''}
                                     placeholder="Briefly describe this characteristic..."
                                     onChange={(e) => handleChange(name, { ...char, description: e.target.value })}
                                 />
-                            </div>
+                            </FormField>
                         </div>
                     ))}
                 </div>

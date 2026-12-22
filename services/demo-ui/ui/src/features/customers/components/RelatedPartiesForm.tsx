@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import type { RelatedParty } from '../types';
 import PartyPicker from '../../parties/components/PartyPicker';
 import { getPartyDisplayName } from '../../parties/types';
+import { FormField } from '../../../components/form/FormField';
 
 interface RelatedPartiesFormProps {
     items: Partial<RelatedParty>[];
@@ -40,7 +41,7 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                     {items.map((item, index) => (
                         <div key={index} className="repeatable-item">
                             <div className="form-grid">
-                                <div className="form-group form-group--full">
+                                <div className="form-field form-field--full">
                                     <label>Party</label>
                                     <PartyPicker
                                         value={item.relatedPartyId ? {
@@ -64,8 +65,7 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                                     />
                                 </div>
 
-                                <div className="form-group">
-                                    <label htmlFor={`rp-role-${index}`}>Role</label>
+                                <FormField label="Role" htmlFor={`rp-role-${index}`}>
                                     <input
                                         id={`rp-role-${index}`}
                                         type="text"
@@ -74,9 +74,9 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                                         placeholder="e.g. Parent, Partner"
                                         required
                                     />
-                                </div>
+                                </FormField>
 
-                                <div className="form-group form-group--action">
+                                <div className="form-grid__action">
                                     <button
                                         type="button"
                                         className="btn-icon btn-icon--danger"

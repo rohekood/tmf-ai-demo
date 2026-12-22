@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
+import { FormField } from '../form/FormField';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConfirmProvider } from './ConfirmProvider';
@@ -18,8 +19,8 @@ export const ModalWithForm: Story = {
     render: () => (
         <Modal open onClose={() => {}} title="Log Interaction">
             <form className="form-grid">
-                <div className="form-group"><label htmlFor="s-type">Type</label><input id="s-type" /></div>
-                <div className="form-group"><label htmlFor="s-ch">Channel</label><input id="s-ch" /></div>
+                <FormField label="Type" htmlFor="s-type"><input id="s-type" /></FormField>
+                <FormField label="Channel" htmlFor="s-ch"><input id="s-ch" /></FormField>
             </form>
             <div className="modal-actions">
                 <button type="button" className="btn btn-secondary">Cancel</button>
