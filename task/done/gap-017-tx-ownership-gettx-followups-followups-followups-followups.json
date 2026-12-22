@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #484 (gap-017-tx-ownership-gettx-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management, services/customer-management, docs/architecture",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T18:20:37Z",
@@ -31,5 +30,12 @@
     "pr_number": 491,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/491",
     "pushed_at": "2026-12-22T18:34:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T18:42:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/491",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test + task JSON only. mergeStateStatus CLEAN. gofmt/vet/golangci-lint (9 modules), check-modules-standalone, coverage-gate (100%), package tests -count=5 -race and 20x on retry tests pass; CI incl. CodeQL green, 0 open code-scanning alerts. Mutations: markPermanent non-permanent for non-INTERNAL fails unauthenticated and not-found in 0.30s each by assertion; JSON classification removal in IsPermanent alone passes (masked by classifyError, as the worker's decision notes) and fails malformed-payload and malformed-event only combined with the first, 0.30s each. No wall-clock races can pass wrongly (1h backoff). No non-blocking findings."
   }
 }
