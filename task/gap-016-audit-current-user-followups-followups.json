@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:54:22Z",
@@ -25,5 +25,11 @@
       "decision": "Scanner taints locals by name per function (assign, var, fixed point) and flags any write-method selector on a bare handle, called or not; e2e Test13 drives catalog create/update/delete over catalog_events and asserts rows plus audit.logged_actions user_name.",
       "rationale": "Rejected a real dataflow engine (asked to keep it simple): helpers returning/receiving a bare handle, struct fields and multi-value calls stay invisible and are listed in the scanner comment; the runtime WriteTx test is the backstop. Rejected tainting *gorm.DB parameters since WriteTx handles are legitimately passed to helpers."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups",
+    "pr_number": 512,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/512",
+    "pushed_at": "2026-12-22T23:11:29Z"
+  }
 }
