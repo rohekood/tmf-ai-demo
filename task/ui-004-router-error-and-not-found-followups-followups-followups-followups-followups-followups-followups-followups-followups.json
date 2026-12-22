@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "ARCHITECTURE.md 7.1 snippet shows 'id = ?'; the real SearchParties uses 'parties.id = ?' (qualified because of the joins). Align the snippet or mark it illustrative.",
-      "done": false
+      "done": true
     },
     {
       "step": "party-management: infrastructure/rabbitmq.Publisher (and GetChannel) is unused by production wiring (pkg/rabbitmq is used); remove it or document why it remains.",

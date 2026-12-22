@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "party ARCHITECTURE.md: the stray lines were the remnant of a file clobbered in 9d81517c; restored the full original document from 44d22fe3 and kept the Attachment validation section.",
       "rationale": "Removing only the stray lines would have left the doc without its Overview and core content; the history held the real text."
+    },
+    {
+      "timestamp": "2026-12-22T06:40:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2 fixes applied to party ARCHITECTURE.md: duplicate section 6 removed; publisher documented as pkg/rabbitmq NewNamedPublisher; search id match exact; middleware covers queries and the missing-Authorization reply has no code; dead-lettering qualified on AutoDeclareTopology; 7.1 snippet uses parties.id. Unused infrastructure Publisher left in place.",
+      "rationale": "Removing the unused Publisher is code removal, out of scope for a docs task; it stays as an open follow-up."
     }
   ],
   "git": {
@@ -88,5 +94,5 @@
     ],
     "notes": "Round 2. Diff since round-1 accepted head d028dddd is ARCHITECTURE.md plus task JSON only, so code and UI gates not rerun; gofmt -l clean; board validator clean. Verified correct against code: command/query/event tables, reply shapes, purge reply, nine search filters and camelCase spellings, outbox 500ms/50/oldest-first/no SKIP LOCKED/5s detached ctx, exchanges tmf.party/tmf.events/tmf.dlx(fanout), queues party.commands/party.events/party.dlq, ack/nack/ReplyTo behaviour, classifyError codes, TracingMiddleware commented out, set_config/unknown, 7.1 pattern. Remaining inaccuracies listed in comments."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
