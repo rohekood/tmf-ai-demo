@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 (head 09cf968). pr-decision fixes verified: (1) ARCHITECTURE.md 6.2 Not covered bullet (may leave inventory reserved, identical to clean FAILED, only Error log tells, release by sagaId by hand, idempotency a provider requirement); (2) cartId and userId added to the CompensationTimedOut Error log and asserted in TestTimeoutMonitor_CompensatingResendsThenFails. Round-1 diff touches nothing else of substance (Tick comment reflow, followup ticks). Followups task still valid (3 of 6 open items remain). pocv go test -race -count=1 -p 2 100% in every package; gofmt empty; vet, golangci-lint 0 issues; check-modules-standalone ok. No smoke: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:51:37Z",
+    "verdict": "merge",
+    "notes": "Round 2. Verified both round-1 fixes: services/pocv/docs/ARCHITECTURE.md 'Not covered' bullet for CompensationTimedOut FAILED (may leave inventory reserved, manual release by sagaId, idempotency a provider requirement); Error log now carries sagaId, cartId, userId, asserted in TestTimeoutMonitor_CompensatingResendsThenFails. Read round-2 diff (docs, timeout_monitor.go, test only). Trial-merged with origin/main 0d7ac0c in a throwaway worktree: pocv go test -race -count=1 -p 2 -cover 100% in every package; e2e TestE2ESuite ok; gofmt -l empty for pocv; check-modules-standalone ok; board validator no violations. Diff has no go.work.sum and no humanMergePaths; go.work.sum touched by the test run was restored."
   }
 }
