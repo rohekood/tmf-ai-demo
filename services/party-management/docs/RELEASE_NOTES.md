@@ -7,7 +7,7 @@ Newest first. Images are tagged `party-management-vX.Y.Z`.
 Contract change (security hardening of attachment links). See
 [docs/interfaces/ATTACHMENTS.md](../../../docs/interfaces/ATTACHMENTS.md) for the shared contract.
 
-### Rejected inputs (create, update and patch of Individual and Organization)
+### Rejected inputs (create and update of Individual and Organization)
 
 Each attachment is validated before anything is persisted or published; a violation fails the
 command with `ErrInvalidAttachmentURL` or `ErrInvalidAttachmentRef` (reported to the caller as an

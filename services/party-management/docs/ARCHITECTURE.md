@@ -6,7 +6,7 @@
 
 ## Attachment validation
 
-Attachments on `cmd.party.create`, `cmd.party.update` and `cmd.party.patch` are validated by
+Attachments on `cmd.party.create` and `cmd.party.update` only are validated by
 `domain.ValidateAttachmentURL` and `domain.ValidateAttachmentRef` before persistence: `url` must
 be empty or an absolute http(s) URL; `refType` must be empty, `Internal` or `S3`; `refId` is at
 most 2048 characters (column `party_attachments.ref_id`, migration 000014), without whitespace or
