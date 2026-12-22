@@ -1,7 +1,7 @@
 {
   "title": "Customer-facing copy, price and date formatting",
   "description": "The shell header always reads `TMF Demo Dashboard / Managed via Golang BFF & RabbitMQ` (Layout.tsx:51-52), an implementation detail; prices render as `29.9 EUR` (OfferingCard.tsx:15-18, CartPage.tsx:64, CheckoutPage.tsx:84,89) with no currency formatting while OfferingDetailPage.tsx:21 already uses Intl.NumberFormat; the confirmation page links `Return to Dashboard` which for a customer is the parties admin list (OrderConfirmationPage.tsx:19); dates use a fixed `et-EE` locale (MessageFeed.tsx:40, lib/date.ts) (UX L4, UI_ANALYSIS section E).\n\nSource: docs/analysis/UI_ISSUES.md (UI-017). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/lib/format.ts, services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
   "skill": "ui-architecture-review",
@@ -107,8 +107,15 @@
   "review": {
     "reviewed_at": "2026-12-22T17:24:28Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/485",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review at 0c0fac6b (mergeStateStatus CLEAN, main 1 commit ahead, no conflict). Previous blocking finding fixed: docs now name src/lib/format.ts and the described behaviour (dates and money, fixed et-EE, formatMoney) matches format.ts; grep for lib/date and DATE_LOCALE finds only historical task-JSON text. UX_ANALYSIS L4 and UX-DESIGN-REVIEW #5 annotations match Layout (plain TMF Demo div, no subtitle). Diff since 4642fef6 is docs, import move, toUpperCase removal (+eur/euro tests), task JSON only. Full gate re-run on this head: lint, lint:classes, tsc -b, build, vitest 147 files / 1361 tests, coverage-gate ui 100%, smoke passed (no visible change), gh pr checks all green, 0 open code-scanning alerts. Non-blocking: REUSABLE_COMPONENTS.md still lists OfferingDetailPage Intl.NumberFormat as ad hoc (tracked in follow-ups)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Cart page at 390px: the 'Proceed to Checkout' button is clipped at the right edge of the card (smoke/screenshots/cart-narrow.png: button spans x=169-357, card content ends x=333, right rounded corners cut off). Cause: .card-footer.row-between is a non-wrapping flex row; the total `79,90 €` now stays on one line (100px, previously wrapped to 69px as `79.9`/`EUR`), so 100+12+188=300px exceeds the 278px content width. Introduced by this PR (the review's own measurement shows the total widening 69->100) and not caught: checkCart asserts only text. Fix (e.g. flex-wrap on the footer, or let the button shrink/stack at narrow widths, without hiding content) and add a smoke assertion that the button's bounding box lies inside its card at 390.",
+        "file": "services/demo-ui/ui/src/features/ordering/CartPage.tsx",
+        "line": 90
+      }
+    ],
+    "notes": "Re-review at 0c0fac6b (mergeStateStatus CLEAN, main 1 commit ahead, no conflict). Previous blocking finding fixed: docs now name src/lib/format.ts and the described behaviour (dates and money, fixed et-EE, formatMoney) matches format.ts; grep for lib/date and DATE_LOCALE finds only historical task-JSON text. UX_ANALYSIS L4 and UX-DESIGN-REVIEW #5 annotations match Layout (plain TMF Demo div, no subtitle). Diff since 4642fef6 is docs, import move, toUpperCase removal (+eur/euro tests), task JSON only. Full gate re-run on this head: lint, lint:classes, tsc -b, build, vitest 147 files / 1361 tests, coverage-gate ui 100%, smoke passed (no visible change), gh pr checks all green, 0 open code-scanning alerts. Non-blocking: REUSABLE_COMPONENTS.md still lists OfferingDetailPage Intl.NumberFormat as ad hoc (tracked in follow-ups). | pr-decision override 2026-12-22T17:29:08Z: independent re-run passed (lint, lint:classes, tsc -b, build, build-storybook, test:stories 105, vitest 1361, coverage-gate ui 100%, smoke passed) but looking at the cart-narrow screenshot shows the checkout button clipped at 390px, a layout regression from the unwrapped money total. Other screens (cart/checkout/offering-detail/confirmation/qualify at 1280 and 390) are correct. Also fixed REUSABLE_COMPONENTS.md wording and removed that item from the followups task."
+  },
+  "stage": "needs_work"
 }

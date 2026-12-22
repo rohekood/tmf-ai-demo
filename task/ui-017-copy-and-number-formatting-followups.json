@@ -15,10 +15,6 @@
     {
       "step": "MessageFeed.tsx still formats its time with an inline toLocaleTimeString(APP_LOCALE, ...) instead of a helper in lib/format.ts; add formatTime there so all display formatting goes through one module",
       "done": false
-    },
-    {
-      "step": "docs/analysis/REUSABLE_COMPONENTS.md (~L175) still lists OfferingDetailPage Intl.NumberFormat as an ad hoc price formatter; it now goes through formatMoney/formatPrice in lib/format.ts, so update the sentence",
-      "done": false
     }
   ]
 }
