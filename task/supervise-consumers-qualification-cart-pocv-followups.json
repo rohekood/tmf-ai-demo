@@ -23,6 +23,10 @@
     {
       "step": "Cross-test hygiene: the qualification, shopping-cart and pocv integration tests that create databases or brokers should be checked together for fixed names (newDatabase callers) so -count>1 runs stay repeatable.",
       "done": true
+    },
+    {
+      "step": "shopping-cart cmd/server run() never closes its gorm/sql pool on return (the process exits, so only tests see it); running the whole package with -count=5 -race exhausts Postgres max_connections ('too many clients already', SQLSTATE 53300) in TestRun_ConsumerFailures and later tests. Close the pool in run() (defer sqlDB.Close()) so the package is repeatable at -count>1; -count=2 passes today.",
+      "done": false
     }
   ]
 }

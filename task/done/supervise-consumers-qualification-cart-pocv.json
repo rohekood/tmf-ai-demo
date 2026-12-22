@@ -1,7 +1,7 @@
 {
   "title": "Supervise broker connections for the NewConsumer-based services (qualification, shopping-cart, pocv)",
   "description": "Split from coverage-100-party-management-followups-followups-followups-followups: that task fixed the never-redial / never-resubscribe bug in party-management, customer-management and product-catalog-management using pkg/rabbitmq's Supervisor (supervise.go). qualification (q.qual.command, q.qual.rpc), shopping-cart (q.cart.commands, q.cart.catalog.sync, q.cart.rpc.v2) and pocv (q.pocv.saga, q.pocv.rpc) create their consumers with rabbitmq.NewConsumer, which dials a private connection whose delivery loop ends silently when the broker drops it; the process stays up with no consumer. Their publishers (rabbitmq.NewPublisher) and RPC clients already redial. qualification's mock-gis and mock-inventory (amqpconn.Dial once) and pocv's mock-billing have the same pattern.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:19:30Z",
@@ -53,16 +52,10 @@
     "pushed_at": "2026-12-22T05:19:27Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T05:46:30Z",
+    "reviewed_at": "2026-12-22T06:26:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/445",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss is not repeatable: it calls newDatabase(t, \"reconnect_e2e\"), which CREATEs a fixed-name database on the package-shared Postgres and never drops it, so `go test -count=5 -race -run Resume` fails on iterations 2-5 with 'database \"reconnect_e2e\" already exists (SQLSTATE 42P04)'. Use a unique name per call (e.g. derived from uuid or t.Name()+counter) or drop the database in t.Cleanup.",
-        "file": "services/shopping-cart/cmd/server/main_test.go",
-        "line": 416
-      }
-    ],
-    "notes": "Full run on the PR head: qualification, shopping-cart and pocv `go test -race -count=1 -p 2 -coverprofile ./...` all 100.0%; reconnect tests -count=5 -race pass for qualification server, pocv app and pocv mock-billing, fail only for shopping-cart (finding above); gofmt, vet, golangci-lint (3 services), check-modules-standalone, pkg TestDefinitions, e2e TestE2ESuite pass; go.work.sum untouched. Compose smoke (project smk445, no container_name, no host binds, shared lock held and released): order qualify -> cart add -> checkout -> order.management.created reached COMPLETED before and after `docker restart` of rabbitmq; after the restart q.qual.command/rpc, q.cart.commands/catalog.sync/rpc.v2, q.pocv.saga/rpc, q.mock.billing all have 1 consumer, qualification/shopping-cart/pocv/mock-billing have RestartCount 0, one saga per cart (no double processing), connections carry the new names; mock-gis and mock-inventory exited 1 and compose restarted them (they crash-looped about 36 times in ~14s while the broker was down, then recovered). Helm: no chart deploys the mocks (compose-only, gap-028-mock-provider-charts pending), so exit 1 is moot today; under a k8s Deployment it would be restarted with CrashLoopBackOff, which is fine. Non-blocking findings are in supervise-consumers-qualification-cart-pocv-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 on head 2a4fd97. Round 1 finding fixed: newDatabase now builds a unique name (prefix_counter_unixnano) and drops it in cleanup with DROP DATABASE IF EXISTS ... WITH (FORCE) (registered after the admin-pool close, so it runs first under LIFO cleanup); shopping-cart ResumesConsuming/Migration/Audit tests pass -count=5 -race, and the whole shopping-cart cmd/server package passes -count=2. Mock pause: sleep(failPause=2s) sits only in the error branch of main before osExit(1); normal shutdown is unaffected; tests assert sleep-before-exit and 2s. Diff since round 1 is only those changes plus task JSON. qualification, shopping-cart, pocv: go test -race -count=1 -p 2 -coverprofile ./... all 100.0%; gofmt, vet, golangci-lint (0 issues, including pocv), check-modules-standalone, e2e TestE2ESuite pass; go.work.sum clean. No startup wiring changed so no new compose smoke. Non-blocking findings in supervise-consumers-qualification-cart-pocv-followups."
   }
 }
