@@ -65,9 +65,7 @@ func (w *OutboxWorker) processEvent(ctx context.Context, event domain.OutboxEven
 			if user, ok := headers["user"]; ok {
 				publishCtx = context.WithValue(publishCtx, rabbitmq.ContextKeyUser, user)
 			}
-			if auth, ok := headers["Authorization"]; ok {
-				publishCtx = context.WithValue(publishCtx, rabbitmq.Key("Authorization"), auth)
-			}
+			// A stored Authorization (a row from before GAP-012) is deliberately not replayed.
 		} else {
 			slog.Warn("Failed to unmarshal headers for event", "id", event.ID, "error", err)
 		}

@@ -821,7 +821,8 @@ func TestIntegration_HeaderPropagation(t *testing.T) {
 	select {
 	case msg := <-msgs:
 		assert.Equal(t, "test-user", msg.Headers["user"])
-		assert.Equal(t, "Bearer test-token", msg.Headers["Authorization"])
+		// GAP-012: the identity travels with the event, the caller's bearer token does not.
+		assert.NotContains(t, msg.Headers, "Authorization")
 	case <-time.After(2 * time.Second):
 		t.Fatal("Timeout waiting for event")
 	}

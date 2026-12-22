@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,6 +31,16 @@ func storedHeaders(t *testing.T, ev repository.OutboxEventModel) map[string]stri
 	return h
 }
 
+// assertNoBearerStored fails when the whole outbox row (headers and payload), as stored, holds
+// the token or any Authorization key (GAP-012: user JWTs must not sit at rest in outbox_events).
+func assertNoBearerStored(t *testing.T, ev repository.OutboxEventModel, token string) {
+	t.Helper()
+	var raw string
+	require.NoError(t, sharedDB.Raw("SELECT row_to_json(e)::text FROM outbox_events e WHERE id = ?", ev.ID).Scan(&raw).Error)
+	assert.NotContains(t, raw, token)
+	assert.NotContains(t, strings.ToLower(raw), "authorization")
+}
+
 func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 	pub := publisher.NewOutboxPublisher(sharedDB)
 	event := domain.CatalogDeletedEvent{ID: "hdr-1"}
@@ -40,7 +51,8 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 
 		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
 
-		assert.Equal(t, map[string]string{"user": "alice", "Authorization": "Bearer typed"}, storedHeaders(t, lastEvent(t)))
+		assert.Equal(t, map[string]string{"user": "alice"}, storedHeaders(t, lastEvent(t)))
+		assertNoBearerStored(t, lastEvent(t), "Bearer typed")
 	})
 
 	t.Run("plain string context keys", func(t *testing.T) {
@@ -49,7 +61,17 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 
 		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
 
-		assert.Equal(t, map[string]string{"user": "bob", "Authorization": "Bearer plain"}, storedHeaders(t, lastEvent(t)))
+		assert.Equal(t, map[string]string{"user": "bob"}, storedHeaders(t, lastEvent(t)))
+		assertNoBearerStored(t, lastEvent(t), "Bearer plain")
+	})
+
+	t.Run("a bearer token alone is never stored", func(t *testing.T) {
+		ctx := context.WithValue(context.Background(), domain.AuthContextKey, "Bearer secret-jwt")
+
+		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+
+		assert.Empty(t, storedHeaders(t, lastEvent(t)))
+		assertNoBearerStored(t, lastEvent(t), "Bearer secret-jwt")
 	})
 
 	t.Run("no identity yields empty headers", func(t *testing.T) {

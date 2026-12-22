@@ -48,6 +48,7 @@ To solve the "dual-write" problem (writing to DB and publishing to Broker atomic
 3.  **Outbox Record**: Insert an event record into the `outbox_events` table within the **same** transaction.
 4.  **Commit**: Commit the transaction. If this fails, neither the entity nor the event is persisted.
 5.  **Async Publication**: A background `OutboxWorker` polls the `outbox_events` table for "PENDING" events, publishes them to RabbitMQ, and marks them as "PUBLISHED".
+6.  **Headers and tokens (GAP-012)**: the row stores the acting user only (`headers` = `{"user": ...}`). The caller's `Authorization` bearer token is never persisted, and the worker would not replay a stored one. Migration `000008` strips `Authorization` from every existing row (all statuses). It is not reversible: the stripped tokens are gone. Copies of the table in backups or WAL archives still hold the tokens until those expire or are purged; the tokens themselves are short-lived.
 
 #### Delivery guarantees
 

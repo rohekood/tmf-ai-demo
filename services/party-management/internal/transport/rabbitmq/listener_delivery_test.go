@@ -181,3 +181,34 @@ func TestListener_GetHandler_Purge(t *testing.T) {
 	assert.True(t, valid)
 	assert.NotNil(t, handler)
 }
+
+// GAP-012: the outbox no longer stores the user's bearer token, so the saga commands that
+// customer-management sends in reaction to a party event (finalize/cancel deletion) arrive with
+// identity headers but no Authorization. They must still be handled; user commands still need one.
+func TestListener_HandleCommand_SagaCommandsDoNotRequireABearerToken(t *testing.T) {
+	for _, key := range []string{CmdPartyFinalizeDeletion, CmdPartyCancelDeletion} {
+		t.Run(key, func(t *testing.T) {
+			h, repo, _ := setupHandlerWithMocks()
+			repo.On("GetParty", testifymock.Anything, "p-1").Return(&domain.Party{
+				ID: "p-1", Type: domain.PartyTypeIndividual, Status: "Active",
+			}, nil)
+			acker := &fakeAcker{}
+
+			(&Listener{}).handleCommand(context.Background(), &fakeReplyPublisher{}, h, amqp.Delivery{
+				Acknowledger: acker, RoutingKey: key, Headers: amqp.Table{"user": "u-1"}, Body: []byte(`{"id":"p-1"}`),
+			})
+
+			assert.Equal(t, 1, acker.acks)
+			assert.Empty(t, acker.nacks)
+			repo.AssertCalled(t, "GetParty", testifymock.Anything, "p-1")
+		})
+	}
+}
+
+func TestBearerRequired(t *testing.T) {
+	assert.False(t, bearerRequired(CmdPartyFinalizeDeletion))
+	assert.False(t, bearerRequired(CmdPartyCancelDeletion))
+	for _, key := range []string{CmdPartyCreate, CmdPartyUpdate, CmdPartyPatch, CmdPartyDelete, CmdPartyPurge, QueryPartyGet, QueryPartySearch} {
+		assert.True(t, bearerRequired(key), key)
+	}
+}

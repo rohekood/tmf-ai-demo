@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
@@ -57,8 +58,13 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 	var headers map[string]string
 	err = json.Unmarshal(latest.Headers, &headers)
 	require.NoError(t, err)
-	assert.Equal(t, "user-123", headers["user"])
-	assert.Equal(t, "Bearer token", headers["Authorization"])
+	assert.Equal(t, map[string]string{"user": "user-123"}, headers)
+
+	// GAP-012: the bearer token is never persisted, in any column of the row.
+	var raw string
+	require.NoError(t, sharedDB.Raw("SELECT row_to_json(e)::text FROM outbox_events e WHERE id = ?", latest.ID).Scan(&raw).Error)
+	assert.NotContains(t, raw, "Bearer token")
+	assert.NotContains(t, strings.ToLower(raw), "authorization")
 }
 
 func TestOutboxPublisher_Publish_UnmarshalablePayload(t *testing.T) {

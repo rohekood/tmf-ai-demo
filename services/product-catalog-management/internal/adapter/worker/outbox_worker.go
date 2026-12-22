@@ -178,9 +178,7 @@ func (w *OutboxWorker) processEvent(ctx context.Context, tx *gorm.DB, event *rep
 			if user, ok := headers["user"]; ok {
 				publishCtx = context.WithValue(publishCtx, domain.UserContextKey, user)
 			}
-			if auth, ok := headers["Authorization"]; ok {
-				publishCtx = context.WithValue(publishCtx, domain.AuthContextKey, auth)
-			}
+			// A stored Authorization (a row from before GAP-012) is deliberately not replayed.
 		} else {
 			slog.Warn("failed to unmarshal outbox event headers", "event_id", event.ID, "error", err)
 		}

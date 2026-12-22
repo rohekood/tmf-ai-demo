@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 	"time"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
 	"github.com/google/uuid"
@@ -90,6 +91,17 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 	require.NoError(t, repo.Save(ctx, eventHeaders))
 
 	worker.processEvents(ctx)
+
+	// The stored user reaches the broker; a stored Authorization (a row from before GAP-012) never does.
+	var published []context.Context
+	for _, c := range mockPub.Calls {
+		if c.Arguments.String(2) == "test.worker.headers" {
+			published = append(published, c.Arguments.Get(0).(context.Context))
+		}
+	}
+	require.Len(t, published, 1)
+	assert.Equal(t, "u1", published[0].Value(rabbitmq.ContextKeyUser))
+	assert.Nil(t, published[0].Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)))
 
 	var updatedHeaders outboxEventModel
 	err = sharedDB.First(&updatedHeaders, "id = ?", eventHeaders.ID).Error

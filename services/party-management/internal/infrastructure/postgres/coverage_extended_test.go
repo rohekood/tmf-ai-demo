@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 	"time"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/domain"
 
 	"github.com/google/uuid"
@@ -683,8 +684,10 @@ func TestOutboxWorker_ProcessEvent_WithHeaders(t *testing.T) {
 	worker := NewOutboxWorker(outboxRepo, pub)
 	worker.processBatch(ctx)
 
-	// Verify headers were propagated
-	assert.NotNil(t, capturedCtx)
+	// The stored user is propagated; a stored Authorization (a row from before GAP-012) is not.
+	require.NotNil(t, capturedCtx)
+	assert.Equal(t, "worker-user", capturedCtx.Value(rabbitmq.ContextKeyUser))
+	assert.Nil(t, capturedCtx.Value(rabbitmq.Key("Authorization")))
 }
 
 func TestOutboxWorker_ProcessEvent_PublishError(t *testing.T) {
