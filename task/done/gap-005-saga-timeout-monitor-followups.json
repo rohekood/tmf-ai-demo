@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-saga-timeout-monitor review",
   "description": "Non-blocking findings from the review of gap-005-saga-timeout-monitor (PR #428, https://github.com/rohekood/tmf-ai-demo/pull/428).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/demo-ui",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:04:36Z",
@@ -69,5 +68,12 @@
     "pr_number": 431,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/431",
     "pushed_at": "2026-12-22T03:09:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:14:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/431",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pocv go test -race 100% all packages; gofmt/vet/golangci-lint clean; check-modules-standalone ok; UI coverage gate 100%, lint and lint:classes clean; yarn smoke 3/3 pass. Mutation checks: widening the status list or dropping the status predicate makes the EXPLAIN test fail (asserts the index name and no Seq Scan, with seqscan off); removing TIMED_OUT from refetchInterval makes the new smoke scenario fail. Non-blocking findings filed on gap-005-saga-timeout-monitor-followups-followups."
   }
 }

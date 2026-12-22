@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-005-saga-timeout-monitor-followups review",
+  "description": "Non-blocking findings from the review of gap-005-saga-timeout-monitor-followups (PR #431).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, services/demo-ui",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor-followups"
+  ],
+  "checklist": [
+    {
+      "step": "OrderStatusPage FAILED alert is only covered by badge/step assertions: assert its title text and Modify Cart link in OrderStatusPage.test.tsx now that it shares TerminalAlert with TIMED_OUT; consider role=\"alert\" for FAILED too (a11y consistency, currently only TIMED_OUT announces)",
+      "done": false
+    },
+    {
+      "step": "smoke order-status-timed-out hard-codes the 3s poll interval (waitForTimeout 3500); export the interval as a constant from services/demo-ui/ui/src/features/ordering/api.ts or comment the coupling so a change to the interval does not silently weaken the no-poll check",
+      "done": false
+    }
+  ]
+}
