@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "BFF go test -race 100% all packages, gofmt/vet/golangci-lint clean, check-modules-standalone ok; UI coverage gate 100%, lint, lint:classes, build ok. All UI catalog consumers go through saveErrorMessage (reads JSON error). Trial merge-tree against PR #411 branch is clean. Screenshots show the 409 reason toast. Non-blocking observations (not filed): Warn for expected 4xx replies (404/409) may be noisy, Info would do; the logged service message is structured (slog escapes newlines), so no log injection."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T01:17:52Z",
+    "verdict": "merge",
+    "notes": "Trial merge with origin/main (already up to date) in a throwaway worktree: BFF go test -race -count=1 -p 2 -cover ./... 100% in every package; gofmt -l empty; check-modules-standalone ok; coverage-gate.sh ui 100%; yarn build ok. Diff read in full; no go.work.sum, no humanMergePaths touched. Every writeServiceReply caller updated with an op; catalog 400s JSON via writeBadRequest (tested); PartyDetailPage 409 tests present. Reviewer's non-blocking note (Warn for expected 4xx such as a GET 404 is log noise) filed as follow-up task bff-service-reply-log-level."
   }
 }
