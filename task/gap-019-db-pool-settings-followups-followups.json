@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-019-db-pool-settings-followups review",
   "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/488).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/*/cmd, services/pocv/internal/app",
   "depends_on": [
@@ -10,7 +10,28 @@
   "checklist": [
     {
       "step": "Four services (customer, party, catalog, cart) carry an identical bindDB helper and a copy of the notSQLPool error-path test; consider moving the open-and-bound step into pkg/dbpool (e.g. dbpool.OpenGorm) so there is one implementation and one test",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T18:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added dbpool.OpenGorm(dialector, getenv, ...gorm.Option) to pkg/dbpool itself (no gormpool subpackage); the four services call it and their bindDB helpers and duplicated notSQLPool tests are deleted.",
+      "rationale": "pkg is one module, so a subpackage would add the same go.mod requirement. The cost is gorm.io/gorm v1.31.2 (the version every service already uses) plus its indirect jinzhu/inflection, jinzhu/now, x/text in pkg/go.mod/go.sum only; service go.mod files and go.work.sum are unchanged, and check-modules-standalone passes. Rejected: the subpackage (no benefit) and a gorm-free interface-only helper (cannot call gorm.Open)."
+    },
+    {
+      "timestamp": "2026-12-22T18:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv keeps its own openDB; it does not use dbpool.OpenGorm.",
+      "rationale": "OpenGorm reads the environment and returns only *gorm.DB; pocv applies a programmatic Config (zero Config means defaults, whereas Sanitize would turn a zero MaxIdleConns into 0 idle), returns the *sql.DB for Close and wraps errors with its own messages. Switching would change behaviour."
+    },
+    {
+      "timestamp": "2026-12-22T18:56:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No per-service thin startup tests remain; the shared pkg/dbpool OpenGorm tests (success, open error, ErrInvalidDB) are the single proof.",
+      "rationale": "Each service's dialDB is a one-line call to OpenGorm with a real postgres dialector, so a service-level test could only re-test the shared function; the dialector is not injectable there without reintroducing a helper."
     }
   ]
 }

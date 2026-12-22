@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"tmf/pkg/dbpool"
 )
 
@@ -227,5 +229,54 @@ func TestConfigureGormDBError(t *testing.T) {
 	err := dbpool.ConfigureGorm(fakeGorm{err: boom}, env(nil))
 	if !errors.Is(err, boom) {
 		t.Fatalf("ConfigureGorm error = %v, want it to wrap %v", err, boom)
+	}
+}
+
+// stubDialector lets gorm.Open run without a database: Initialize installs the given pool.
+type stubDialector struct {
+	gorm.Dialector
+	pool gorm.ConnPool
+	err  error
+}
+
+func (d stubDialector) Initialize(db *gorm.DB) error {
+	db.ConnPool = d.pool
+	return d.err
+}
+
+// notSQLPool is a gorm.ConnPool that is not a *sql.DB: gorm opens on it but db.DB() reports
+// gorm.ErrInvalidDB.
+type notSQLPool struct{ gorm.ConnPool }
+
+func TestOpenGorm_BoundsPoolAndAppliesOptions(t *testing.T) {
+	sqlDB := openDB(t)
+	db, err := dbpool.OpenGorm(stubDialector{pool: sqlDB}, env(map[string]string{"DB_MAX_OPEN_CONNS": "13"}),
+		&gorm.Config{TranslateError: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sqlDB.Stats().MaxOpenConnections; got != 13 {
+		t.Fatalf("MaxOpenConnections = %d, want 13", got)
+	}
+	if !db.Config.TranslateError {
+		t.Fatal("gorm options were not applied")
+	}
+}
+
+func TestOpenGorm_OpenError(t *testing.T) {
+	boom := errors.New("boom")
+	db, err := dbpool.OpenGorm(stubDialector{pool: openDB(t), err: boom}, env(nil))
+	if !errors.Is(err, boom) || db != nil {
+		t.Fatalf("OpenGorm = %v, %v, want nil handle and %v", db, err, boom)
+	}
+}
+
+func TestOpenGorm_FailsWhenPoolCannotBeBounded(t *testing.T) {
+	db, err := dbpool.OpenGorm(stubDialector{pool: notSQLPool{}}, env(nil))
+	if !errors.Is(err, gorm.ErrInvalidDB) {
+		t.Fatalf("OpenGorm error = %v, want gorm.ErrInvalidDB", err)
+	}
+	if db != nil {
+		t.Fatal("OpenGorm must not return a handle whose pool is unbounded")
 	}
 }

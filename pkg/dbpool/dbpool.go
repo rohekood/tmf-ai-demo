@@ -26,6 +26,8 @@ import (
 	"log/slog"
 	"strconv"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // Environment variable names, shared by every service.
@@ -141,6 +143,21 @@ func ConfigureGorm(g SQLDBProvider, getenv func(string) string) error {
 	}
 	Configure(db, getenv)
 	return nil
+}
+
+// OpenGorm opens a GORM handle through dialector (with the given gorm options applied to a
+// default gorm.Config) and bounds its pool from the environment. It is the one open-and-bound
+// step every GORM service uses: an open error is returned as is, and if the handle has no
+// *sql.DB to bound (gorm.ErrInvalidDB) it fails, never returning a handle whose pool is unbounded.
+func OpenGorm(dialector gorm.Dialector, getenv func(string) string, opts ...gorm.Option) (*gorm.DB, error) {
+	db, err := gorm.Open(dialector, append([]gorm.Option{&gorm.Config{}}, opts...)...)
+	if err != nil {
+		return nil, err
+	}
+	if err := ConfigureGorm(db, getenv); err != nil {
+		return nil, err
+	}
+	return db, nil
 }
 
 func intVar(getenv func(string) string, name string, def int) int {
