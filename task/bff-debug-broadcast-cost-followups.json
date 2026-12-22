@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:22:56Z",
@@ -45,5 +45,11 @@
       "decision": "Reconcile no longer holds its mutex across the broker start: a 'starting' flag marks an in-flight start, concurrent Reconciles return at once, and the starter re-reads the wanted state after the start returns (stopping the consumer if a client left or Stop ran). Stop does not wait for a slow start.",
       "rationale": "Releasing the lock removes the shutdown stall without changing the start signature. Rejected: a ctx/timeout around start (start has no ctx; abandoning it in a goroutine would leak the consumer). Covered by tests for Stop during a slow start, a client leaving during start, and a -race stress test."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-debug-broadcast-cost-followups",
+    "pr_number": 427,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/427",
+    "pushed_at": "2026-12-22T02:23:05Z"
+  }
 }
