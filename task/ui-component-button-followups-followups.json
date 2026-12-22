@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "Leftover unstyled marker classes: form-submit (PartyFormPage, OfferingEditForm; asserted by PartyFormPage.a11y.test) and party-picker-empty (PartyPicker) carry no CSS any more. Drop them and have the tests use roles/names instead",
-      "done": false
-    },
-    {
       "step": "Smoke only checks that focus lands on Cancel; consider also asserting the default-tone ConfirmDialog (Confirm focused) and that Enter immediately after opening a danger dialog does not delete",
       "done": false
     }

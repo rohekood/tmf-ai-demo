@@ -42,7 +42,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:46:12Z",
@@ -85,6 +85,12 @@
       "recorded_by": "task-worker",
       "decision": "Router lazy-route test: router.test.tsx asserts for the first path of every lazy page that .page-loader (role=status) is inside main right after render, before the chunk resolves, then that the page replaces it. It sits before the routing tests and runs once per page component because lazy() stays resolved after its first load. Mutation check: replacing the PartyListPage LazyRoute with a fragment fails it.",
       "rationale": "A resolved lazy() would not suspend again, so per-path tests after the routing tests would pass vacuously; rejected vi.resetModules (would load a second React)."
+    },
+    {
+      "timestamp": "2026-12-22T15:59:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: dropped the unstyled marker classes form-submit (PartyFormPage, OfferingEditForm) and party-picker-empty (PartyPicker), superseding the earlier decision to keep form-submit as a marker. PartyFormPage.a11y.test now asserts the submit button by role/name plus type=submit and form=party-form, with an accurate title.",
+      "rationale": "The classes carried no CSS after this PR; keeping them only to satisfy a test left a stale, misleading assertion. Rejected: just renaming the test, which would keep dead markup."
     }
   ],
   "git": {

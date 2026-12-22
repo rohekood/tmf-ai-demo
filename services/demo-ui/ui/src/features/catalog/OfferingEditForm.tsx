@@ -87,7 +87,6 @@ export default function OfferingEditForm({ offering, isNew }: OfferingEditFormPr
                 actions={
                     <Button
                         variant="primary"
-                        className="form-submit"
                         type="submit"
                         form="offering-form"
                         disabled={isPending}
