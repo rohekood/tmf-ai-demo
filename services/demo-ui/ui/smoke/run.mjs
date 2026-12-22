@@ -14,12 +14,12 @@
 // Screenshots go to smoke/screenshots/ (git-ignored). Exit code is non-zero on any failure,
 // console error, or unmocked request.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { findChromium } from './chromium.mjs';
 
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(uiDir, 'smoke', 'screenshots');
@@ -89,36 +89,6 @@ function authSeed() {
         [`@@auth0spajs@@::${CLIENT_ID}::${AUDIENCE}::${SCOPE}`]: tokenEntry,
         [`@@auth0spajs@@::${CLIENT_ID}::@@user@@`]: userEntry,
     };
-}
-
-// Playwright's browser cache: PLAYWRIGHT_BROWSERS_PATH, else the platform default.
-function playwrightCacheDir() {
-    if (process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0') return process.env.PLAYWRIGHT_BROWSERS_PATH;
-    if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'ms-playwright');
-    if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'ms-playwright');
-    return join(homedir(), '.cache', 'ms-playwright');
-}
-
-function findChromium() {
-    if (process.env.SMOKE_CHROMIUM_PATH) return process.env.SMOKE_CHROMIUM_PATH;
-    // The Playwright build the installed package expects may not be the one on disk (the
-    // devcontainer has chromium_headless_shell-1260): use the newest headless shell present in
-    // the Playwright cache, else fall back to Playwright's own resolution.
-    const root = playwrightCacheDir();
-    if (existsSync(root)) {
-        const build = (d) => Number(d.slice('chromium_headless_shell-'.length));
-        const dirs = readdirSync(root)
-            .filter((d) => d.startsWith('chromium_headless_shell-') && Number.isFinite(build(d)))
-            .sort((x, y) => build(y) - build(x));
-        for (const d of dirs) {
-            const sub = readdirSync(join(root, d)).find((e) => e.startsWith('chrome-headless-shell-'));
-            if (!sub) continue;
-            const p = join(root, d, sub, process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell');
-            if (existsSync(p)) return p;
-        }
-    }
-    const own = chromium.executablePath();
-    return existsSync(own) ? own : undefined;
 }
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -196,7 +166,7 @@ async function main() {
 
     const server = process.env.SMOKE_BASE_URL ? null : await startVite();
     const baseURL = process.env.SMOKE_BASE_URL || server.url;
-    const executablePath = findChromium();
+    const executablePath = findChromium(['SMOKE_CHROMIUM_PATH']);
     console.log(`smoke: ${baseURL}, browser: ${executablePath ?? '(playwright default)'}`);
 
     const failures = [];
