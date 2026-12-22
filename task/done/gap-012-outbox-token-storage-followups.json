@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-012-outbox-token-storage review",
   "description": "Non-blocking findings from the review of PR #465 (task gap-012-outbox-token-storage).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/customer-management, services/party-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T19:46:00Z",
@@ -53,31 +52,10 @@
     "pushed_at": "2026-12-22T20:00:59Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T20:06:23Z",
+    "reviewed_at": "2026-12-22T20:14:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/497",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Comment is now false (introduced by this PR): the plain \"authorization\" key is no longer read by the publisher. The line still sets it and the test now proves nothing about it (the row writer never read it). Drop the plain-key line (or turn it into an explicit negative with an accurate comment) in pocv outbox_headers_test.go.",
-        "file": "services/pocv/internal/app/outbox_headers_test.go",
-        "line": 106
-      },
-      {
-        "summary": "Same stale 'the string key the publisher also reads' comment and now-meaningless plain-key setup in TestStartSaga_RowsHoldUserAndCorrelationNeverAuthorization; fix comment or remove the line.",
-        "file": "services/pocv/internal/usecase/saga_lifecycle_test.go",
-        "line": 1366
-      },
-      {
-        "summary": "Same stale comment and no-op plain-key setup in TestSave_NeverStoresAuthorization (its doc comment also says 'under any of the keys the publisher reads'); fix or remove.",
-        "file": "services/shopping-cart/internal/adapter/repository/outbox_headers_test.go",
-        "line": 59
-      },
-      {
-        "summary": "Related wording: 'legacy callers use plain string keys' for the plain \"Authorization\" key no longer holds for pkg/rabbitmq; make the sub-test comment accurate (it only proves the row never stores it).",
-        "file": "services/product-catalog-management/internal/adapter/publisher/outbox_publisher_headers_test.go",
-        "line": 60
-      }
-    ],
-    "notes": "Gates green: gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite twice (45s each, Test9/Test10 ~1s, polled with Eventually, no sleeps), CodeQL green, 0 open alerts, mergeStateStatus CLEAN. No non-test caller sets a plain authorization key (grep of all modules incl. bff, demo-ui, cart, pocv, qualification); BFF forwards the token via explicit RPC headers (customer_handlers.go), not the ctx key, so the drop does not affect it. Docs match code (bearerRequired, JWTMiddleware presence-only, outbox_events.headers jsonb in all three services). Pre-existing party delete pre-check bug verified and filed as gap-033-party-delete-precheck-fail-closed. Only blocking issue: the stale comments above."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at head 6c97c946. All four round-1 blockers fixed: plain \"authorization\" ctx lines removed from pocv outbox_headers_test.go, saga_lifecycle_test.go and shopping-cart outbox_headers_test.go (negative is pinned in pkg/rabbitmq/context_test.go:69; remaining assertions still prove the row and relayed message hold user/correlation and no Authorization/token via the typed key); shopping-cart doc comment accurate; catalog publisher test comments accurate (publisher.go reads ctx.Value(\"user\")); Test10 doc comment states the fail-open pre-check caveat (gap-033). No stale mentions remain by grep. Gates green: gofmt, vet, golangci-lint (all modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite (Test9/Test10 pass), CodeQL green, 0 open alerts, mergeStateStatus CLEAN. No new non-blocking findings (pre-existing pre-check gap already tracked as gap-033)."
   }
 }
