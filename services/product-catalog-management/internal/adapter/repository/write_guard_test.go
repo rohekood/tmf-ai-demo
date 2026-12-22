@@ -66,6 +66,9 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 	renamed := "renamed"
 	cat.Name, cg.Name, sp.Name, off.Name = renamed, renamed, renamed, renamed
 
+	var outboxBefore int64
+	require.NoError(t, db.Table("outbox_events").Count(&outboxBefore).Error)
+
 	writes := map[string]func() error{
 		"catalog create":  func() error { return catRepo.Create(ctx, &domain.Catalog{ID: "bare-new", Name: "x"}) },
 		"catalog update":  func() error { return catRepo.Update(ctx, cat) },
@@ -96,7 +99,7 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 		assert.Zero(t, n, table+": no write may have reached the table")
 	}
 	require.NoError(t, db.Table("outbox_events").Count(&n).Error)
-	assert.Zero(t, n, "no outbox event may have been stored")
+	assert.Equal(t, outboxBefore, n, "no outbox event may have been stored")
 }
 
 // bareWrites parses Go source and reports every write (Create, Save, Update(s), Delete, Exec ...)
@@ -149,41 +152,48 @@ func bareWrites(t *testing.T, filename, src string) []string {
 		}
 	}
 
-	fromGetTx := map[string]bool{}
-	ast.Inspect(file, func(n ast.Node) bool {
-		if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
-			for i, rhs := range as.Rhs {
-				if id, ok := as.Lhs[i].(*ast.Ident); ok && isGetTx(root(rhs)) {
-					fromGetTx[id.Name] = true
+	var found []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		// Variables are matched by name within one function, so a read method's `q := GetTx(...)`
+		// does not taint a write method's own variable of the same name.
+		fromGetTx := map[string]bool{}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
+				for i, rhs := range as.Rhs {
+					if id, ok := as.Lhs[i].(*ast.Ident); ok && isGetTx(root(rhs)) {
+						fromGetTx[id.Name] = true
+					}
 				}
 			}
-		}
-		return true
-	})
-
-	var found []string
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
 			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !writeMethods[sel.Sel.Name] {
+		})
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || !writeMethods[sel.Sel.Name] {
+				return true
+			}
+			r := root(sel.X)
+			bare := isGetTx(r)
+			if s, ok := r.(*ast.SelectorExpr); ok && s.Sel.Name == "db" {
+				bare = true
+			}
+			if id, ok := r.(*ast.Ident); ok && fromGetTx[id.Name] {
+				bare = true
+			}
+			if bare {
+				found = append(found, fset.Position(call.Pos()).String()+": "+sel.Sel.Name)
+			}
 			return true
-		}
-		r := root(sel.X)
-		bare := isGetTx(r)
-		if s, ok := r.(*ast.SelectorExpr); ok && s.Sel.Name == "db" {
-			bare = true
-		}
-		if id, ok := r.(*ast.Ident); ok && fromGetTx[id.Name] {
-			bare = true
-		}
-		if bare {
-			found = append(found, fset.Position(call.Pos()).String()+": "+sel.Sel.Name)
-		}
-		return true
-	})
+		})
+	}
 	return found
 }
 
@@ -209,6 +219,10 @@ func f(ctx context.Context) {
 	q.Find(&ms)
 	r.db.Transaction(fn)
 	fn()
+}
+func g(ctx context.Context) {
+	q, _ := WriteTx(ctx)
+	q.Create(m)
 }`
 	assert.Empty(t, bareWrites(t, "allowed.go", allowed))
 }
