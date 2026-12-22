@@ -217,6 +217,17 @@ func (s *E2ESuite) publish(ch *amqp.Channel, exchange, routingKey, payload strin
 	s.Require().NoError(err)
 }
 
+// publishAsUser publishes a command carrying the originating user's X-User-ID, as the BFF does.
+func (s *E2ESuite) publishAsUser(ch *amqp.Channel, exchange, routingKey, payload, userID string) {
+	err := ch.PublishWithContext(s.ctx, exchange, routingKey, false, false, amqp.Publishing{
+		ContentType:   "application/json",
+		Body:          []byte(payload),
+		CorrelationId: uuid.New().String(),
+		Headers:       amqp.Table{rabbitmq.HeaderUserID: userID},
+	})
+	s.Require().NoError(err)
+}
+
 // Helper to snoop all messages
 func (s *E2ESuite) startSnoop(ch *amqp.Channel, exchange string) {
 	q, _ := ch.QueueDeclare("", false, true, true, false, nil)
@@ -346,12 +357,15 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	_ = ch.QueueBind(qQual.Name, "evt.qual.checked", "ex.domain.market", false, nil)
 	msgsQual, _ := ch.Consume(qQual.Name, "", true, false, false, false, nil)
 
-	s.publish(ch, "ex.domain.market", "cmd.qual.eligibility.check",
-		`{"address": {"street": "Main St", "city": "Berlin"}, "categoryFilter": ["Internet"]}`)
+	// The command carries the originating user; the outbox-relayed evt.qual.checked must too,
+	// or the BFF /ws/events hub cannot route it to that user.
+	s.publishAsUser(ch, "ex.domain.market", "cmd.qual.eligibility.check",
+		`{"address": {"street": "Main St", "city": "Berlin"}, "categoryFilter": ["Internet"]}`, "auth0|e2e-user")
 
 	select {
 	case d := <-msgsQual:
 		s.Contains(string(d.Body), "Qualified")
+		s.Equal("auth0|e2e-user", d.Headers[rabbitmq.HeaderUserID], "evt.qual.checked must carry the originating X-User-ID")
 	case <-time.After(60 * time.Second):
 		s.Fail("Timeout waiting for qualification")
 	}

@@ -32,6 +32,11 @@ func (p *OutboxPublisher) saveEvent(ctx context.Context, routingKey string, payl
 	if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok {
 		headers["user"] = user
 	}
+	// The consumer stores a received X-User-ID under ContextKeyUserID; persist it so the
+	// relayed event carries the originating user to the BFF /ws/events hub.
+	if uid, ok := ctx.Value(rabbitmq.ContextKeyUserID).(string); ok && uid != "" {
+		headers[rabbitmq.HeaderUserID] = uid
+	}
 	if auth, ok := ctx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)).(string); ok {
 		headers["Authorization"] = auth
 	}

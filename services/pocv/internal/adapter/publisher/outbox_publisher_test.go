@@ -154,6 +154,24 @@ func TestOutboxPublisher_PublishEvents(t *testing.T) {
 		}
 	})
 
+	t.Run("UserIDPersisted", func(t *testing.T) {
+		uctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "u-42")
+		if err := pub.PublishOrderCreated(uctx, domain.OrderCreatedEvent{OrderID: "order-uid"}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var dbEvt repository.OutboxEventModel
+		if err := db.Order("created_at desc").First(&dbEvt).Error; err != nil {
+			t.Fatalf("failed to find created outbox event: %v", err)
+		}
+		headers := map[string]string{}
+		if err := json.Unmarshal(dbEvt.Headers, &headers); err != nil {
+			t.Fatalf("failed to unmarshal headers: %v", err)
+		}
+		if headers[rabbitmq.HeaderUserID] != "u-42" {
+			t.Fatalf("expected X-User-ID to be persisted, got %q", headers[rabbitmq.HeaderUserID])
+		}
+	})
+
 	t.Run("NoHeaders", func(t *testing.T) {
 		err := pub.PublishOrderCompleted(context.Background(), domain.OrderCompletedEvent{OrderID: "order-7"})
 		if err != nil {

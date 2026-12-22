@@ -322,6 +322,7 @@ type pubCall struct {
 	exchange, routingKey string
 	body                 json.RawMessage
 	correlation, user    any
+	userID               any
 	authorization        any
 }
 
@@ -342,6 +343,7 @@ func (f *fakePublisher) Publish(ctx context.Context, exchange, routingKey string
 		exchange: exchange, routingKey: routingKey, body: raw,
 		correlation:   ctx.Value(rabbitmq.ContextKeyCorrelationID),
 		user:          ctx.Value(rabbitmq.ContextKeyUser),
+		userID:        ctx.Value(rabbitmq.ContextKeyUserID),
 		authorization: ctx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)),
 	})
 	return nil
@@ -399,7 +401,7 @@ func TestOutboxWorker(t *testing.T) {
 	t.Run("publishes pending rows and marks them PUBLISHED", func(t *testing.T) {
 		reset()
 		e := newEvent("evt.qual.checked")
-		e.Headers = json.RawMessage(`{"X-Correlation-ID":"corr-1","user":"alice","Authorization":"Bearer leaked"}`)
+		e.Headers = json.RawMessage(`{"X-Correlation-ID":"corr-1","user":"alice","X-User-ID":"u-42","Authorization":"Bearer leaked"}`)
 		require.NoError(t, repo.SaveResult(ctx, nil, e))
 
 		pub := &fakePublisher{}
@@ -413,6 +415,7 @@ func TestOutboxWorker(t *testing.T) {
 		assert.JSONEq(t, `{"status":"Qualified"}`, string(calls[0].body))
 		assert.Equal(t, "corr-1", calls[0].correlation)
 		assert.Equal(t, "alice", calls[0].user)
+		assert.Equal(t, "u-42", calls[0].userID)
 		assert.Nil(t, calls[0].authorization, "Authorization is never replayed from the outbox")
 		assert.Equal(t, domain.OutboxStatusPublished, status(e.ID))
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1 AND processed_at IS NOT NULL`, e.ID))

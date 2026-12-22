@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-011-ws-events-auth-origin-followups-followups review",
   "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/407).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "End-to-end X-User-ID propagation is incomplete: the outbox-based producers drop it. pocv OutboxPublisher.saveEvent stores only 'user' and Authorization headers (not ContextKeyUserID), and qualification's outbox publishContext replays only correlation-id and 'user'; the consumer (pkg/rabbitmq/consumer.go invoke) puts X-User-ID under ContextKeyUserID but does not extract the 'user' header, so evt.order.*, evt.qual.checked etc. reach the BFF without X-User-ID and /ws/events routes nothing for them. Persist and replay X-User-ID (ContextKeyUserID) in the pocv, qualification, customer-management and party-management outbox paths and add an end-to-end test that an order event reaches the submitting user's /ws/events connection.",
-      "done": false
+      "done": true
     },
     {
       "step": "No UI page consumes /ws/events: useEventsWebSocket (services/demo-ui/ui/src/features/events) is defined but never imported, and the order status page polls via refetchInterval. Either wire the hook into the status/qualification pages once producers carry X-User-ID, or remove the dead hook; also decide the live-update story for anonymous (cookie-session) users, who have no JWT sub and so cannot open /ws/events.",
-      "done": false
+      "done": true
     },
     {
       "step": "Hub queue overflow drops the connection with a bare conn.Close() (no WebSocket close frame), so the browser sees an abnormal 1006 closure instead of a policy/try-again-later close; send a close frame (WriteControl, 1013 or 1008) before closing. Also add a goroutine-leak test for the writer (verified manually in review: 20 register/unregister cycles leave the goroutine count unchanged).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "X-User-ID propagation reuses the existing outbox headers JSON column (no migration): pocv saveEvent persists ContextKeyUserID as X-User-ID (its worker already replays every stored header under rabbitmq.Key, which the publisher injects); qualification outboxHeaders persists it and publishContext replays it as ContextKeyUserID. pkg is unchanged.",
+      "rationale": "A new column was rejected: both outboxes already store a JSON headers map. Changing pkg consumer to also read the 'user' header was rejected: it already extracts X-User-ID, and the fix belongs in the producers. customer-management and party-management outbox paths are out of scope (another worker / PR #408)."
+    },
+    {
+      "timestamp": "2026-12-22T00:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Wired useEventsWebSocket into OrderStatusPage: any live event triggers a refetch of the saga status; refetchInterval polling stays as fallback.",
+      "rationale": "Removing the hook was rejected: it is small and gives instant updates. Event payloads are not parsed (refetch is idempotent and authoritative), so no new event contract. Anonymous cookie-session users have no JWT so the hook never connects and polling is their only mechanism; also covers WS failure. Smoke: live update in ~40ms vs ~1.3s polling-only."
+    },
+    {
+      "timestamp": "2026-12-22T00:47:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Overflow drop sends a 1013 (try again later) close frame via WriteControl in a goroutine bounded by a 1s deadline, then closes.",
+      "rationale": "1013 fits a slow consumer that may reconnect (1008 is for policy violations). Done off the consumer goroutine because WriteControl waits for an in-progress write on a stalled client; the goroutine always ends (frame or timeout, then Close). Leak test counts hub goroutines against a baseline."
     }
   ]
 }

@@ -3,9 +3,15 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OrderStatusPage from './OrderStatusPage';
 import * as api from './api';
+import { useEventsWebSocket } from '../events/useEventsWebSocket';
+import type { LiveEvent } from '../events/useEventsWebSocket';
 
 vi.mock('./api', () => ({
     useSagaStatus: vi.fn(),
+}));
+
+vi.mock('../events/useEventsWebSocket', () => ({
+    useEventsWebSocket: vi.fn(() => ({ events: [], status: 'connecting', isConnected: false })),
 }));
 
 const mockNavigate = vi.fn();
@@ -115,5 +121,29 @@ describe('OrderStatusPage', () => {
         renderPage({ data: { status: 'COMPENSATING', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByText('COMPENSATING')).toHaveClass('badge-warning');
         expect(screen.getByText(/rolling back/i)).toBeInTheDocument();
+    });
+
+    it('refetches the saga status when a live event arrives, and not before', () => {
+        const refetch = vi.fn();
+        vi.mocked(api.useSagaStatus).mockReturnValue({
+            data: { status: 'PROCESSING' },
+            isLoading: false,
+            refetch,
+        } as unknown as ReturnType<typeof api.useSagaStatus>);
+        const view = () => (
+            <MemoryRouter initialEntries={['/order/status/saga1']}>
+                <Routes>
+                    <Route path="/order/status/:sagaId" element={<OrderStatusPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+
+        const { rerender } = render(view());
+        expect(refetch).not.toHaveBeenCalled();
+
+        const events: LiveEvent[] = [{ orderId: 'o1' }];
+        vi.mocked(useEventsWebSocket).mockReturnValue({ events, status: 'live', isConnected: true });
+        rerender(view());
+        expect(refetch).toHaveBeenCalledTimes(1);
     });
 });

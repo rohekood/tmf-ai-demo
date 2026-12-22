@@ -256,7 +256,7 @@ func (w *OutboxWorker) publish(ctx context.Context, e domain.OutboxEvent) error 
 }
 
 // publishContext rebuilds the propagation context from stored headers. Only
-// the correlation ID and user are honoured: the Authorization header is never
+// the correlation ID, user and X-User-ID are honoured: the Authorization header is never
 // stored nor replayed.
 func publishContext(ctx context.Context, raw json.RawMessage) context.Context {
 	var headers map[string]string
@@ -268,6 +268,9 @@ func publishContext(ctx context.Context, raw json.RawMessage) context.Context {
 	}
 	if v := headers[rabbitmq.HeaderUser]; v != "" {
 		ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, v)
+	}
+	if v := headers[rabbitmq.HeaderUserID]; v != "" {
+		ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, v)
 	}
 	return ctx
 }

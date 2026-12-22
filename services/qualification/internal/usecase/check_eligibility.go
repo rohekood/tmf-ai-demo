@@ -289,6 +289,9 @@ func outboxHeaders(ctx context.Context, correlationID string) json.RawMessage {
 	if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok && user != "" {
 		headers[rabbitmq.HeaderUser] = user
 	}
+	if uid, ok := ctx.Value(rabbitmq.ContextKeyUserID).(string); ok && uid != "" {
+		headers[rabbitmq.HeaderUserID] = uid
+	}
 	// Marshalling a map[string]string cannot fail.
 	b, _ := json.Marshal(headers)
 	return b
