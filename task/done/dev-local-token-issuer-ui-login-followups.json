@@ -60,5 +60,10 @@
       }
     ],
     "notes": "Ran in worktree: BFF go test -race -count=1 -p 2 -coverprofile ./... with testcontainers env: all 8 packages 100.0%; gofmt empty; vet, golangci-lint 0 issues; check-modules-standalone.sh passes and leaves go.work.sum unchanged (EXIT trap restores it; the dirtying seen earlier came from go test/vet/lint). Spot-checks: internal/transport/http -race -count=20 ok; cmd/server TestRun_ServesAuthRouting|TestRun_ShutdownError -race -count=50 ok. CORS change verified: Vary: Origin added before the origin match, covers preflight (OPTIONS), disallowed origins, and mux errors since cors wraps the mux; test covers no-origin/allowed/disallowed x GET/OPTIONS plus the no-AllowedOrigins case. No visible UI surface changed; the ws smoke evidence is the worker's compose run, not rerun. docker ps: none of my containers left."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:09:46Z",
+    "verdict": "merge",
+    "notes": "Read full diff (devissuer cors Vary: Origin + test, board tidy, follow-up task covers the 404/405/400 test gap and go.work.sum dirtying; no go.work.sum, no humanMergePaths). Trial-merged 05989b5 with origin/main b0e84c1 in a throwaway worktree: BFF go test -race -count=1 -p 2 -cover ./... all 8 packages 100.0% (TESTCONTAINERS env set), gofmt -l empty, scripts/check-modules-standalone.sh passes, board validator clean (283 files). go.work.sum dirtied by go test was restored; worktree removed."
   }
 }
