@@ -26,14 +26,14 @@
     },
     {
       "step": "smoke/run.mjs: restore a default-cache scan for chromium_headless_shell-* as final fallback so plain `yarn smoke` works with no env (blocking, review of #421)",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke/run.mjs: exit 143 on SIGTERM, register signal handlers before startVite, close the browser on signal (non-blocking)",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:50:19Z",

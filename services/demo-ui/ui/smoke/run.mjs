@@ -16,6 +16,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -90,15 +91,25 @@ function authSeed() {
     };
 }
 
+// Playwright's browser cache: PLAYWRIGHT_BROWSERS_PATH, else the platform default.
+function playwrightCacheDir() {
+    if (process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0') return process.env.PLAYWRIGHT_BROWSERS_PATH;
+    if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'ms-playwright');
+    if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'ms-playwright');
+    return join(homedir(), '.cache', 'ms-playwright');
+}
+
 function findChromium() {
     if (process.env.SMOKE_CHROMIUM_PATH) return process.env.SMOKE_CHROMIUM_PATH;
     // The Playwright build the installed package expects may not be the one on disk (the
-    // devcontainer has chromium_headless_shell-1260): use any headless shell that is present
-    // under PLAYWRIGHT_BROWSERS_PATH, else fall back to Playwright's own resolution (which
-    // knows every platform's layout and cache location).
-    const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
-    if (root && existsSync(root)) {
-        const dirs = readdirSync(root).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse();
+    // devcontainer has chromium_headless_shell-1260): use the newest headless shell present in
+    // the Playwright cache, else fall back to Playwright's own resolution.
+    const root = playwrightCacheDir();
+    if (existsSync(root)) {
+        const build = (d) => Number(d.slice('chromium_headless_shell-'.length));
+        const dirs = readdirSync(root)
+            .filter((d) => d.startsWith('chromium_headless_shell-') && Number.isFinite(build(d)))
+            .sort((x, y) => build(y) - build(x));
         for (const d of dirs) {
             const sub = readdirSync(join(root, d)).find((e) => e.startsWith('chrome-headless-shell-'));
             if (!sub) continue;
@@ -116,22 +127,26 @@ const freePort = () => new Promise((resolve, reject) => {
     s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
+let viteChild = null;
+const stopVite = () => { if (viteChild && viteChild.exitCode === null) viteChild.kill('SIGTERM'); };
+
 async function startVite() {
     const port = await freePort();
     const vite = join(uiDir, 'node_modules', 'vite', 'bin', 'vite.js');
     const child = spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
         cwd: uiDir, stdio: ['ignore', 'pipe', 'pipe'],
     });
+    viteChild = child;
     let log = '';
     child.stdout.on('data', (d) => { log += d; });
     child.stderr.on('data', (d) => { log += d; });
     const url = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 100; i++) {
         if (child.exitCode !== null) throw new Error(`vite exited early:\n${log}`);
-        try { if ((await fetch(url)).ok) return { url, stop: () => { if (child.exitCode === null) child.kill('SIGTERM'); } }; } catch { /* not up yet */ }
+        try { if ((await fetch(url)).ok) return { url }; } catch { /* not up yet */ }
         await new Promise((r) => setTimeout(r, 200));
     }
-    child.kill('SIGTERM');
+    stopVite();
     throw new Error(`vite did not start:\n${log}`);
 }
 
@@ -162,7 +177,20 @@ async function newContext(browser, baseURL, problems) {
 }
 
 // ---- Main ------------------------------------------------------------------
+let browser;
+let exitCode = null; // set by a signal handler; main()'s error path must not race its exit
+
 async function main() {
+    // Ctrl-C / CI cancel: the finally below does not run on a signal, so stop vite and the
+    // browser here. Registered first so a signal during vite/browser startup is covered too.
+    for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+        process.on(sig, () => {
+            exitCode = code;
+            stopVite();
+            Promise.resolve(browser?.close()).catch(() => {}).finally(() => process.exit(code));
+        });
+    }
+
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });
 
@@ -171,13 +199,7 @@ async function main() {
     const executablePath = findChromium();
     console.log(`smoke: ${baseURL}, browser: ${executablePath ?? '(playwright default)'}`);
 
-    // Ctrl-C / CI cancel: the finally below does not run on a signal, so stop vite here.
-    for (const sig of ['SIGINT', 'SIGTERM']) {
-        process.on(sig, () => { server?.stop(); process.exit(130); });
-    }
-
     const failures = [];
-    let browser;
     try {
         browser = await chromium.launch({ executablePath });
         for (const s of scenarios) {
@@ -201,11 +223,11 @@ async function main() {
         }
     } finally {
         await browser?.close();
-        server?.stop();
+        stopVite();
     }
     console.log(`screenshots: ${outDir}`);
     if (failures.length) { console.error(`smoke failed (${failures.length} problem(s))`); process.exit(1); }
     console.log('smoke passed');
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => { if (exitCode !== null) return; console.error(e); process.exit(1); });
