@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups (PR #444, https://github.com/rohekood/tmf-ai-demo/pull/444).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The new party refType/refId rules (refType in {empty, Internal, S3}, refId <= 2048 chars, no whitespace/control chars, schemed refId must be safe http(s) or s3://), the 2048 url cap in both services and migration 000014 are a contract change but are documented nowhere (no mention in services/party-management/docs, product-catalog docs or docs/interfaces). Document them (party RELEASE_NOTES for 000014 and the rejected inputs, plus the API docs).",
+      "done": false
+    },
+    {
+      "step": "Legacy-data round trip: a catalog PATCH that echoes back the same stored legacy unsafe attachments counts as replacing (input.Attachments != nil) and is rejected 422, and the party edit form resends party.attachments (including server-supplied refType/refId) so legacy refIds with spaces or unknown refTypes would block any party edit. Decide whether to skip validation for attachments identical to the stored ones, and add a test.",
+      "done": false
+    },
+    {
+      "step": "Cosmetic: the doc comment of domain.ValidateAttachmentRef in party-management attachment_url.go has a broken line wrap ('is rejected). A bare'); reflow it.",
+      "done": false
+    },
+    {
+      "step": "UI claims.test.ts resolves the shared fixture from process.cwd() ('../../../testdata'), which only works when vitest runs from services/demo-ui/ui; resolve relative to import.meta.url instead.",
+      "done": false
+    }
+  ]
+}

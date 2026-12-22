@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups (PR #412, https://github.com/rohekood/tmf-ai-demo/pull/412).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:17:09Z",
@@ -67,5 +66,12 @@
     "pr_number": 444,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/444",
     "pushed_at": "2026-12-22T05:17:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T05:23:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/444",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Party and catalog go test -race -count=1 -p 2 all packages 100%; gofmt, vet, golangci-lint (9 modules) clean; check-modules-standalone passes (it only builds, and the fixture is read by tests only, so a root testdata path does not break it); e2e TestE2ESuite ok; UI coverage gate 100%, lint, lint:classes, build, yarn smoke ok (party-detail screenshot viewed: renders, 0 attachments, so no unsafe-link edge shown there; edge cases covered by the shared fixture). Mutation: flipped fixture case 'https' to invalid, party domain, catalog domain and claims.test.ts all failed; reverted. Data compat: no seed, e2e, mock or demo-ui code sends refType/refId other than Internal/S3 (UI types do not even carry them). Migration 000014 is next free, plain ALTER TYPE widening, down refuses on overlong rows. Catalog update: input.Attachments != nil counts as replacing, so a PATCH echoing the same legacy unsafe attachments is rejected 422 (consistent with the decision, noted as follow-up). Findings filed as follow-ups. docker ps: 4 containers appeared after my runs (rabbitmq/postgres up seconds), started by other agents' worktrees, none attributable to mine."
   }
 }
