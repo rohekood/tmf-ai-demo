@@ -50,3 +50,14 @@ func TestValidateAttachmentURL_SharedCases(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateChangedAttachments(t *testing.T) {
+	legacy := Attachment{ID: "a", Name: "old", URL: "javascript:alert(1)"}
+	o := &ProductOffering{Attachments: []Attachment{legacy}}
+
+	assert.NoError(t, o.ValidateChangedAttachments([]Attachment{legacy}), "identical to a stored attachment")
+	assert.Error(t, o.ValidateChangedAttachments(nil), "no stored attachment")
+	assert.Error(t, o.ValidateAttachments())
+	assert.Error(t, o.ValidateChangedAttachments([]Attachment{{ID: "a", Name: "old", URL: "javascript:alert(2)"}}), "differs from the stored one")
+	assert.Error(t, o.ValidateChangedAttachments([]Attachment{{ID: "a", Name: "other", URL: legacy.URL}}), "differs by one field")
+}

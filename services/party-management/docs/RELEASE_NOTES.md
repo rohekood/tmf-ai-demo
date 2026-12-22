@@ -2,6 +2,42 @@
 
 Newest first. Images are tagged `party-management-vX.Y.Z`.
 
+## Attachment reference validation and ref_id length (migration 000014)
+
+Contract change (security hardening of attachment links). See
+[docs/interfaces/ATTACHMENTS.md](../../../docs/interfaces/ATTACHMENTS.md) for the shared contract.
+
+### Rejected inputs (create and update of Individual and Organization)
+
+Each attachment is validated before anything is persisted or published; a violation fails the
+command with `ErrInvalidAttachmentURL` or `ErrInvalidAttachmentRef` (reported to the caller as an
+invalid-input error):
+
+- `url`: empty, or an absolute `http`/`https` URL with a host, at most 2048 characters, without
+  whitespace or control characters. `javascript:`, `data:`, `vbscript:`, `mailto:`, relative values
+  and an empty host (`https:///x`) are rejected.
+- `refType`: empty (defaulted by the service), `Internal` or `S3`. Any other value is rejected.
+- `refId`: at most 2048 characters, without whitespace or control characters. When it has a URI
+  scheme it must be a safe `http(s)` URL or an `s3://bucket[/key]` reference (`refType: S3` with a
+  `javascript:` refId is rejected). A bare object key or UUID has no scheme and passes.
+
+### Migration 000014
+
+`party_attachments.ref_id` is widened from `VARCHAR(255)` to `VARCHAR(2048)` so a stored url
+(refType `S3` keeps the url in `ref_id`) fits the new cap. Widening a VARCHAR is metadata-only in
+PostgreSQL: no table rewrite, no downtime. The down migration narrows it back to `VARCHAR(255)` (it fails if a longer
+value is stored; shorten or delete those rows first).
+
+### Echoed attachments on update
+
+An update validates only new or changed attachments. An attachment that is byte-identical to a
+stored one (same `id`, `name`, `mimeType`, `attachmentType`, `refType`, `refId`; no `url`, no
+`content`) is an echo and is not validated again, so the UI edit form, which resends the stored
+attachments, is not blocked by a legacy value (for example a `refId` with a space, or an unknown
+`refType`, stored before these rules). Any difference, a missing `id` or an extra `url`/`content`
+makes the attachment new or changed and it is validated in full. Existing legacy rows are not
+rewritten by the migration.
+
 ## Attachment content ownership (migration 000013), first shipped in party-management-v0.7.0
 
 Security fix: attachment bytes (`attachment_contents`) are now owned by a party

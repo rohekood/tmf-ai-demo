@@ -53,9 +53,9 @@ func ValidateAttachmentURL(raw string) error {
 // ValidateAttachmentRef checks the polymorphic reference of an attachment: refType is empty
 // (defaulted by the handler), "Internal" or "S3"; refId is at most MaxAttachmentURLLength
 // characters without whitespace or control characters, and when it carries a URI scheme it
-// must be a safe http(s) URL or an s3:// object reference (so refType S3 with a javascript: refId is
-// rejected). A bare
-// object key or UUID has no scheme and passes. Violations yield ErrInvalidAttachmentRef.
+// must be a safe http(s) URL or an s3:// object reference (so refType S3 with a javascript:
+// refId is rejected). A bare object key or UUID has no scheme and passes. Violations yield
+// ErrInvalidAttachmentRef.
 func ValidateAttachmentRef(refType, refID string) error {
 	switch refType {
 	case "", AttachmentRefInternal, AttachmentRefS3:
