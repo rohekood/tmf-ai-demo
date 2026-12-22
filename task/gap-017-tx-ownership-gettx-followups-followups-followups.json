@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T16:43:40Z",
@@ -49,5 +49,23 @@
     "pr_number": 484,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/484",
     "pushed_at": "2026-12-22T16:58:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T17:08:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/484",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Guard tests for 'permanent errors / RPC requests are not retried' use Backoff: time.Hour and only fail by hanging until the go test timeout when mutated (verified: markPermanent made a no-op, and the RPC zero-policy removed, both end in 'panic: test timed out'). A timeout is not an assertion guard. Use a short backoff (e.g. 1ms, as fastRetry does) and assert the attempt count / ack / nack / reply outcome so the mutation fails quickly with a message.",
+        "file": "services/party-management/internal/transport/rabbitmq/listener_retry_test.go",
+        "line": 69
+      },
+      {
+        "summary": "Same hang-on-1h-backoff pattern in TestListener_HandleCommand_NonInternalErrorsAreNotRetried and TestListener_HandleCommand_RPCRequestIsAnsweredWithoutRetry (and the event-side equivalents in TestListener_HandleEvent_RetryPolicy where applicable): switch to a 1ms backoff with count assertions.",
+        "file": "services/party-management/internal/transport/rabbitmq/listener_retry_test.go",
+        "line": 116
+      }
+    ],
+    "notes": "Everything else verified: gofmt/vet/golangci-lint clean on all modules, coverage-gate 100% all modules, check-modules-standalone ok, e2e TestE2ESuite ok, CodeQL green, 0 open code-scanning alerts for refs/pull/484/merge, mergeStateStatus CLEAN. Consumer.process refactor onto pkg/rabbitmq.Retry is behaviour-identical (same attempt count, delay maxRetries/backoff<<attempt, Permanent short-circuit, abort on done leaves unacked, ack on success, nack no-requeue otherwise; Retry uses context.Background so only done aborts) and no consumer test changed. party.events auto-declare args match definitions.json and gitops queues.yaml exactly. CheckParty/HandleOnboardCustomer INTERNAL -> BFF 502 -> CompleteProfilePage 'temporarily unavailable' message confirmed. Handlers run in tm.Run transactions so retries do not repeat partial side effects. Mutations M3 (abort nacks) and event-policy removal are caught by assertion quickly; M1/M2 only by timeout (blocking). Non-blocking: worker commits carry 'Co-Authored-By: Claude Sonnet 5.5' instead of the required Opus 5.5 trailer plus Claude-Session; history cannot be rewritten, so the merger must put the correct trailers in the squash commit body."
   }
 }
