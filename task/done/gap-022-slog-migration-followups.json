@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-022-slog-migration review",
   "description": "Non-blocking findings from the review of PR #460 (https://github.com/rohekood/tmf-ai-demo/pull/460), parent task gap-022-slog-migration.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff, pkg/rabbitmq",
   "depends_on": [
@@ -29,7 +29,6 @@
       "note": "TestPublisher_AbandonedMandatoryPublishIsForgotten; mutation-checked: removing the abandon call makes it fail (pending stays 1)"
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T14:44:41Z",
@@ -55,5 +54,12 @@
     "pr_number": 476,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/476",
     "pushed_at": "2026-12-22T14:59:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T15:09:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/476",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean on all modules; coverage gate 100% twice; check-modules-standalone ok; e2e ok; abandon test passes -race -count=50 and fails when abandon removed; logx.Init removal fails both BFF main tests; BFF binaries emit JSON (std log also routed through the JSON handler by slog.SetDefault); waitConfirm seam pre-exists, no production change; no open code-scanning alerts."
   }
 }
