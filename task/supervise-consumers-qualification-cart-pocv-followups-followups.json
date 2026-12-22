@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T08:23:46Z",
@@ -55,5 +55,11 @@
       "decision": "Shared broker-connection-name helpers live in services/qualification/internal/testsupport as error-returning functions (ConnectionNames, AwaitConnectionName) with their own httptest tests.",
       "rationale": "A non-test package is counted by the 100% coverage gate, so t.Fatal-based helpers would leave uncovered statements; error-returning functions are fully testable. The brokerConnectionNames copy in pocv app_test.go is left (different module, cannot import qualification internal)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv-followups-followups",
+    "pr_number": 456,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/456",
+    "pushed_at": "2026-12-22T08:24:04Z"
+  }
 }
