@@ -1,7 +1,7 @@
 {
   "title": "Replace the TestDefinitionsMatchConsumerTopology source scan with a registry or runtime check",
   "description": "Split from coverage-100-party-management-followups-followups-followups-followups-followups (item 5 of the PR #426 review). pkg/rabbitmq TestDefinitionsMatchConsumerTopology parses service sources for literal queue names, which forced product-catalog's setup func to repeat literals at each newConsumerFunc call. Replace the scan with a mechanism that lets call sites use helpers. pkg cannot import service packages, so this needs per-service checks (each service exports its consumed queues and asserts them against scripts/rabbitmq/definitions.json) or a recording consumer constructor, and it touches pocv and demo-ui BFF, hence a separate task.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Design the registry or recording-constructor check, covering every service that consumes through pkg/rabbitmq (including pocv and the demo-ui BFF)",
-      "done": false
+      "done": true
     },
     {
       "step": "Remove consumerQueuesInSource and its scanner tests and the literal-repeat comment in product-catalog's setup func; keep the definitions.json DLX/durability assertions",
-      "done": false
+      "done": true
     },
     {
       "step": "Checks and 100% coverage pass for pkg and every touched module",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T08:24:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Replace the source scan with a recording constructor, pkg/rabbitmq/topologytest.Recorder, used by a per-service test at the seam each service already has (newConsumerFunc, newConsumer, or a new newConsumerFunc + newRPCConsumer func in customer-management). The test runs the service's real setup (run/app.Run/newRPCConsumer), so queues are recorded from the real constructor calls; topologytest.AssertConsumes(t, rec, want...) then compares them with the expected list and asserts each against scripts/rabbitmq/definitions.json (present, durable, x-dead-letter-exchange=<q>.dlx as the only argument, durable fanout .dlx, .dlq, binding).",
+      "rationale": "pkg cannot import services. Rejected a package-level exported registry list per service: it is a second list that can drift from the real call sites (an added consumer is not in it unless someone remembers). A recorder cannot drift because the call itself is what registers; a consumer added without updating the test's expected list fails the exact-set comparison, and one missing from definitions.json fails the definitions check. Rejected a global hook inside pkg's newConsumer: service tests replace the constructor with fakes, so it would not fire."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep a small guard, TestEveryServiceConsumerGoesThroughARecordedSeam (topologytest), that fails when any service source file outside the seven known seam files references rabbitmq.NewConsumer(WithConnection), or a file references it more than once.",
+      "rationale": "The recorder only sees calls made through the swapped seam; this closes the gap of a consumer built directly around it. It reads no queue names and follows no data flow (it counts selector references), so it is far smaller than the removed scanner and does not constrain how call sites are written. Rejected a golangci forbidigo rule: the repo has no golangci config and adding one changes every module's lint."
+    },
+    {
+      "timestamp": "2026-12-22T08:24:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Extracted customer-management's inline consumer closure in main() into newRPCConsumer backed by a package var newConsumerFunc, and gave product-catalog's setup a local consume helper; removed the 'literal queue names' comments (product-catalog, qualification, shopping-cart) and the pocv comment naming the allowlist. Qualification/shopping-cart/pocv main/app files got comment-only edits; their topology tests are new files.",
+      "rationale": "customer-management had no seam, so its queue could not be recorded. The comment-only edits keep conflicts with the concurrent pocv/shopping-cart/qualification PR trivial; new test files avoid touching app_test.go/export_test.go."
     }
   ]
 }

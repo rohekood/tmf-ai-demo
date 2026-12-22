@@ -196,8 +196,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			}
 		}
 
-		// Literal queue names at each newConsumerFunc call: pkg/rabbitmq's
-		// TestDefinitionsMatchConsumerTopology scans for them.
 		commandConsumer, err := newConsumerFunc(conn, "ex.domain.market", "q.qual.command", rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create command Consumer: %w", err)

@@ -126,8 +126,7 @@ func Run(ctx context.Context, cfg Config) error {
 			}
 		}
 
-		// The saga consumer's queue is cfg.QueueName ("q.pocv.saga" by default; the topology
-		// guard in pkg/rabbitmq allowlists this call), the RPC queue a literal.
+		// The saga consumer's queue is cfg.QueueName ("q.pocv.saga" by default).
 		consumer, err := newConsumer(conn, cfg.Exchange, cfg.QueueName, rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer: %w", err)
