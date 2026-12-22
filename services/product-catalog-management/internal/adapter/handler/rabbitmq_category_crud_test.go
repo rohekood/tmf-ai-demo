@@ -29,9 +29,9 @@ func TestRabbitMQHandler_Category_CRUD(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := category.NewCreateCategory(repo, pub, &repository.NoOpTransactionManager{})
-	updateUC := category.NewUpdateCategoryUseCase(repo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := category.NewDeleteCategoryUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := category.NewCreateCategory(repo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := category.NewUpdateCategoryUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := category.NewDeleteCategoryUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := category.NewGetCategory(repo)
 	listUC := category.NewListCategories(repo)
 
@@ -44,14 +44,12 @@ func TestRabbitMQHandler_Category_CRUD(t *testing.T) {
 	)
 	bindTestHandler(t, h)
 
-	ctx := t.Context()
-
 	ch, err := rabbitConn.Channel()
 	require.NoError(t, err)
 	defer func() { _ = ch.Close() }()
 
 	cat := &domain.Category{Name: "Seed Category", IsRoot: true}
-	err = repo.Create(ctx, cat)
+	err = seed(t, func(ctx context.Context) error { return repo.Create(ctx, cat) })
 	require.NoError(t, err)
 
 	updateMsg := map[string]any{"id": cat.ID, "name": "Updated Category"}
@@ -116,9 +114,9 @@ func TestRabbitMQHandler_Category_Errors(t *testing.T) {
 	_ = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 
-	createUC := category.NewCreateCategory(repo, pub, &repository.NoOpTransactionManager{})
-	updateUC := category.NewUpdateCategoryUseCase(repo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := category.NewDeleteCategoryUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := category.NewCreateCategory(repo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := category.NewUpdateCategoryUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := category.NewDeleteCategoryUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := category.NewGetCategory(repo)
 	listUC := category.NewListCategories(repo)
 

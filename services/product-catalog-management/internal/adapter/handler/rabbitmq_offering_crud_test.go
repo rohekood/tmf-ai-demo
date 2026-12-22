@@ -30,9 +30,9 @@ func TestRabbitMQHandler_Offering_CRUD(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := offering.NewCreateProductOffering(repo, specRepo, pub, &repository.NoOpTransactionManager{})
-	updateUC := offering.NewUpdateProductOfferingUseCase(repo, specRepo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := offering.NewDeleteProductOfferingUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := offering.NewCreateProductOffering(repo, specRepo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := offering.NewUpdateProductOfferingUseCase(repo, specRepo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := offering.NewDeleteProductOfferingUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := offering.NewGetProductOffering(repo, specRepo, repository.NewCategoryRepo(sharedDB))
 	listUC := offering.NewListProductOfferings(repo)
 
@@ -54,7 +54,7 @@ func TestRabbitMQHandler_Offering_CRUD(t *testing.T) {
 	defer func() { _ = ch.Close() }()
 
 	off := &domain.ProductOffering{Name: "Seed Offering", LifecycleStatus: "Active", IsSellable: true}
-	err = repo.Create(context.Background(), off)
+	err = seed(t, func(ctx context.Context) error { return repo.Create(ctx, off) })
 	require.NoError(t, err)
 
 	updateMsg := map[string]any{"id": off.ID, "name": "Updated Offering"}
@@ -118,9 +118,9 @@ func TestRabbitMQHandler_Offering_Errors(t *testing.T) {
 	_ = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 
-	createUC := offering.NewCreateProductOffering(repo, specRepo, pub, &repository.NoOpTransactionManager{})
-	updateUC := offering.NewUpdateProductOfferingUseCase(repo, specRepo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := offering.NewDeleteProductOfferingUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := offering.NewCreateProductOffering(repo, specRepo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := offering.NewUpdateProductOfferingUseCase(repo, specRepo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := offering.NewDeleteProductOfferingUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := offering.NewGetProductOffering(repo, specRepo, repository.NewCategoryRepo(sharedDB))
 	listUC := offering.NewListProductOfferings(repo)
 

@@ -25,7 +25,7 @@ func TestRabbitMQHandler_Reply(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := catalog.NewCreateCatalog(repo, pub, repository.NewTransactionManager(sharedDB))
 	listUC := catalog.NewListCatalogs(repo)
 
 	h := handler.NewRabbitMQHandler(

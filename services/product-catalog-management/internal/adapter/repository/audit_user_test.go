@@ -101,8 +101,9 @@ func TestTransactionManager_Run_UserDoesNotLeakAcrossPooledConnections(t *testin
 	require.NoError(t, tm.Run(alice, func(ctx context.Context) error {
 		return repository.NewCatalogRepo(db).Create(ctx, newCatalog("inside"))
 	}))
-	// Outside any transaction nobody set a user, so the trigger falls back to the DB role.
-	require.NoError(t, repository.NewCatalogRepo(db).Create(context.Background(), newCatalog("outside")))
+	// A write on the bare connection (what a repository write outside Run would be, were it
+	// allowed) has no user set, so the trigger falls back to the DB role.
+	require.NoError(t, db.Create(repository.FromDomainCatalog(newCatalog("outside"))).Error)
 
 	assert.Equal(t, []string{"alice", "postgres"}, auditUsers(t, db, "catalogs", "I"))
 }

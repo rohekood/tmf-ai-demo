@@ -1,0 +1,24 @@
+{
+  "title": "Guard audited-table writes to happen only under the transaction manager in customer, pocv and qualification (and party)",
+  "description": "Follow-up of gap-016-audit-current-user-followups, which added repository.WriteTx (ErrNoTransaction without a context transaction) to product-catalog-management so a write outside TransactionManager.Run cannot be audited with no user. The other services still fall back to the bare connection for writes: pocv GetTx, qualification GetTx (DBTX), customer GetTx (which also sets the user only when UserContextKey is present), party GetTx (its repository's withUser sets the user itself). Apply the same guard where each service's write path allows it, with tests that fail on revert.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
+  "depends_on": [
+    "gap-016-audit-current-user-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Per service, route every write to an audited table through a helper that errors without a context transaction (or, for party, document why withUser already guarantees it), keeping reads and system workers (explicit RunAs/system user) working",
+      "done": false
+    },
+    {
+      "step": "Per service, add a test that drives each write method on a bare context and a source scan like catalog's write_guard_test.go; mutation-check both",
+      "done": false
+    },
+    {
+      "step": "Update docs/architecture/POSTGRES_STANDARDS.md s.2 accordingly",
+      "done": false
+    }
+  ]
+}

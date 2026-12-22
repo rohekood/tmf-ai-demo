@@ -18,89 +18,89 @@ func TestOutboxPublisher_Events(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		action     func() error
+		action     func(ctx context.Context) error
 		routingKey string
 	}{
 		{
 			name: "PublishCatalogCreated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishCatalogCreated(ctx, domain.CatalogCreatedEvent{Catalog: &domain.Catalog{ID: "cat1"}})
 			},
 			routingKey: "evt.catalog.catalog.created",
 		},
 		{
 			name: "PublishCategoryCreated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishCategoryCreated(ctx, domain.CategoryCreatedEvent{Category: &domain.Category{ID: "cat1"}})
 			},
 			routingKey: "evt.catalog.category.created",
 		},
 		{
 			name: "PublishProductSpecificationCreated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishProductSpecificationCreated(ctx, domain.ProductSpecificationCreatedEvent{ProductSpecification: &domain.ProductSpecification{ID: "spec1"}})
 			},
 			routingKey: "evt.catalog.specification.created",
 		},
 		{
 			name: "PublishProductOfferingCreated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishProductOfferingCreated(ctx, domain.ProductOfferingCreatedEvent{ProductOffering: &domain.ProductOffering{ID: "off1"}})
 			},
 			routingKey: "evt.catalog.offering.created",
 		},
 		{
 			name: "PublishCatalogUpdated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishCatalogUpdated(ctx, domain.CatalogUpdatedEvent{Catalog: &domain.Catalog{ID: "cat1"}})
 			},
 			routingKey: "evt.catalog.catalog.updated",
 		},
 		{
 			name: "PublishCatalogDeleted",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishCatalogDeleted(ctx, domain.CatalogDeletedEvent{ID: "cat1"})
 			},
 			routingKey: "evt.catalog.catalog.deleted",
 		},
 		{
 			name: "PublishCategoryUpdated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishCategoryUpdated(ctx, domain.CategoryUpdatedEvent{Category: &domain.Category{ID: "cat1"}})
 			},
 			routingKey: "evt.catalog.category.updated",
 		},
 		{
 			name: "PublishCategoryDeleted",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishCategoryDeleted(ctx, domain.CategoryDeletedEvent{ID: "cat1"})
 			},
 			routingKey: "evt.catalog.category.deleted",
 		},
 		{
 			name: "PublishProductSpecificationUpdated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishProductSpecificationUpdated(ctx, domain.ProductSpecificationUpdatedEvent{ProductSpecification: &domain.ProductSpecification{ID: "spec1"}})
 			},
 			routingKey: "evt.catalog.specification.updated",
 		},
 		{
 			name: "PublishProductSpecificationDeleted",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishProductSpecificationDeleted(ctx, domain.ProductSpecificationDeletedEvent{ID: "spec1"})
 			},
 			routingKey: "evt.catalog.specification.deleted",
 		},
 		{
 			name: "PublishProductOfferingUpdated",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishProductOfferingUpdated(ctx, domain.ProductOfferingUpdatedEvent{ProductOffering: &domain.ProductOffering{ID: "off1"}})
 			},
 			routingKey: "evt.catalog.offering.updated",
 		},
 		{
 			name: "PublishProductOfferingDeleted",
-			action: func() error {
+			action: func(ctx context.Context) error {
 				return pub.PublishProductOfferingDeleted(ctx, domain.ProductOfferingDeletedEvent{ID: "off1"})
 			},
 			routingKey: "evt.catalog.offering.deleted",
@@ -113,7 +113,7 @@ func TestOutboxPublisher_Events(t *testing.T) {
 			var initialCount int64
 			sharedDB.Model(&repository.OutboxEventModel{}).Count(&initialCount)
 
-			err := tc.action()
+			err := inTx(ctx, tc.action)
 			assert.NoError(t, err)
 
 			var finalCount int64
@@ -143,7 +143,7 @@ func TestOutboxPublisher_OfferingPayloadMatchesContractFixture(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(fixture, &event))
 
 	pub := publisher.NewOutboxPublisher(sharedDB)
-	assert.NoError(t, pub.PublishProductOfferingCreated(context.Background(), event))
+	assert.NoError(t, inTx(context.Background(), func(ctx context.Context) error { return pub.PublishProductOfferingCreated(ctx, event) }))
 
 	var ev repository.OutboxEventModel
 	sharedDB.Order("created_at desc").First(&ev)

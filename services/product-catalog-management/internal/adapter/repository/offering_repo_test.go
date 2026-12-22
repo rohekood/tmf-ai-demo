@@ -1,7 +1,6 @@
 package repository_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -16,7 +15,7 @@ func TestOfferingRepository_CRUD(t *testing.T) {
 	db := setupTestDB(t)
 	repo := repository.NewProductOfferingRepo(db)
 	specRepo := repository.NewProductSpecificationRepo(db)
-	ctx := context.Background()
+	ctx := txCtx(t, db)
 
 	// Need a spec first? GORM AutoMigrate doesn't strictly enforce FK unless defined in tag, but good practice.
 	specID := uuid.New().String()

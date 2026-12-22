@@ -45,7 +45,10 @@ func (p *OutboxPublisher) saveEvent(ctx context.Context, routingKey string, even
 		Status:     repository.StatusPending,
 	}
 
-	tx := repository.GetTx(ctx, p.db)
+	tx, err := repository.WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	return tx.Create(outboxEvent).Error
 }
 

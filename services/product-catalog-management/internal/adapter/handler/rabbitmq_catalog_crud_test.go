@@ -29,9 +29,9 @@ func TestRabbitMQHandler_Catalog_CRUD(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
-	updateUC := catalog.NewUpdateCatalogUseCase(repo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := catalog.NewDeleteCatalogUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := catalog.NewCreateCatalog(repo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := catalog.NewUpdateCatalogUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := catalog.NewDeleteCatalogUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := catalog.NewGetCatalog(repo)
 	listUC := catalog.NewListCatalogs(repo)
 
@@ -44,14 +44,12 @@ func TestRabbitMQHandler_Catalog_CRUD(t *testing.T) {
 	)
 	bindTestHandler(t, h)
 
-	ctx := t.Context()
-
 	ch, err := rabbitConn.Channel()
 	require.NoError(t, err)
 	defer func() { _ = ch.Close() }()
 
 	cat := &domain.Catalog{Name: "Seed Catalog"}
-	err = repo.Create(ctx, cat)
+	err = seed(t, func(ctx context.Context) error { return repo.Create(ctx, cat) })
 	require.NoError(t, err)
 
 	updateMsg := map[string]any{"id": cat.ID, "name": "Updated Catalog"}
@@ -116,9 +114,9 @@ func TestRabbitMQHandler_Catalog_Errors(t *testing.T) {
 	_ = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 
-	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
-	updateUC := catalog.NewUpdateCatalogUseCase(repo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := catalog.NewDeleteCatalogUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := catalog.NewCreateCatalog(repo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := catalog.NewUpdateCatalogUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := catalog.NewDeleteCatalogUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := catalog.NewGetCatalog(repo)
 	listUC := catalog.NewListCatalogs(repo)
 
