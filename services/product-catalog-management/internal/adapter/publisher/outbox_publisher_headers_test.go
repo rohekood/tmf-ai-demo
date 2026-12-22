@@ -107,3 +107,17 @@ func TestOutboxPublisher_UnserializableEventIsRejectedAndNothingStored(t *testin
 	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&count).Error)
 	assert.Zero(t, count)
 }
+
+// GAP-016: an outbox event is an audited write, so it is refused outside TransactionManager.Run
+// (no transaction in the context) and stores nothing.
+func TestOutboxPublisher_RefusesAContextWithoutATransaction(t *testing.T) {
+	pub := publisher.NewOutboxPublisher(sharedDB)
+	var before, after int64
+	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&before).Error)
+
+	err := pub.PublishCatalogDeleted(context.Background(), domain.CatalogDeletedEvent{ID: "bare"})
+
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&after).Error)
+	assert.Equal(t, before, after)
+}
