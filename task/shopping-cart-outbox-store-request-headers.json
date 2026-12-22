@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:36:12Z",
@@ -31,5 +31,11 @@
       "rationale": "Follows gap-012 and docs/design/01 s.4.2 exactly. Rejected: storing Authorization or claims (replayable at rest, unverifiable); adding headers to domain.OutboxEvent and building them in each use case (Save is the single writer and the task asks for ctx in Save, so one place cannot be forgotten); relaying every stored key (an old or injected Authorization would be replayed). The task's premise about OutboxEventModel.Headers gorm:\"-\" was pocv's; cart's OutboxTable simply had no headers column. #462 SKIP LOCKED claim and created_at ordering are untouched."
     }
   ],
-  "questions": []
+  "questions": [],
+  "git": {
+    "branch": "task/shopping-cart-outbox-store-request-headers",
+    "pr_number": 468,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/468",
+    "pushed_at": "2026-12-22T12:50:20Z"
+  }
 }
