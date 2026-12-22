@@ -231,3 +231,128 @@ func TestTimeoutMonitor_TwoReplicas_CompensateOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestTimeoutMonitor_TwoReplicas_CompensatingResendOncePerTick runs two monitors
+// against one database at the same time over COMPENSATING sagas: each saga with
+// attempts left gets exactly one release re-send per tick (attempts bumped,
+// updated_at moved so a second tick at the same time does nothing), and each
+// saga at the limit becomes FAILED with exactly one status event, freeing its
+// cart. A late released reply after FAILED is ignored.
+func TestTimeoutMonitor_TwoReplicas_CompensatingResendOncePerTick(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+	uc := usecase.NewSagaUseCase(repo, nil)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	const limit = 3
+
+	resend, exhausted := map[string]string{}, map[string]string{}
+	for i := 0; i < 8; i++ {
+		id, cart := uuid.New().String(), uuid.New().String()
+		attempts, set := 1, resend
+		if i%2 == 1 {
+			attempts, set = limit, exhausted
+		}
+		set[id] = cart
+		if err := db.Create(&SagaTable{ID: id, CartID: cart, CurrentStep: "PAYMENT", Status: "COMPENSATING", CompensationAttempts: attempts, Payload: []byte(`{}`), CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tick := func(at time.Time) int64 {
+		clock := func() time.Time { return at }
+		var total atomic.Int64
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for replica := 0; replica < 2; replica++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				m := usecase.NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock, usecase.WithCompensationMaxAttempts(limit))
+				<-start
+				n, err := m.Tick(ctx)
+				if err != nil {
+					t.Errorf("tick: %v", err)
+				}
+				total.Add(int64(n))
+			}()
+		}
+		close(start)
+		wg.Wait()
+		return total.Load()
+	}
+	count := func(topic, id, status string) int64 {
+		var n int64
+		q := db.Model(&OutboxTable{}).Where("topic = ? AND payload->>'sagaId' = ?", topic, id)
+		if status != "" {
+			q = q.Where("payload->>'status' = ?", status)
+		}
+		q.Count(&n)
+		return n
+	}
+
+	if got := tick(now); got != 8 {
+		t.Fatalf("first tick acted on %d sagas, want exactly 8 (one per saga)", got)
+	}
+	// The same instant again: every saga was just touched, so nothing is stale.
+	if got := tick(now); got != 0 {
+		t.Fatalf("second tick at the same time acted on %d sagas, want 0", got)
+	}
+
+	for id := range resend {
+		var saga SagaTable
+		if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.Status != "COMPENSATING" || saga.CompensationAttempts != 2 || !saga.UpdatedAt.After(now.Add(-time.Minute)) {
+			t.Fatalf("saga %s = %+v, %v; want COMPENSATING, attempts 2, updated_at bumped", id, saga, err)
+		}
+		if n := count("cmd.inventory.resource.release", id, ""); n != 1 {
+			t.Errorf("saga %s: release re-sends = %d, want exactly 1", id, n)
+		}
+		if n := count("evt.order.saga.status.changed", id, ""); n != 0 {
+			t.Errorf("saga %s: status events = %d, want none while retrying", id, n)
+		}
+	}
+	for id, cart := range exhausted {
+		var saga SagaTable
+		if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.Status != "FAILED" {
+			t.Fatalf("saga %s = %+v, %v; want FAILED", id, saga, err)
+		}
+		if n := count("cmd.inventory.resource.release", id, ""); n != 0 {
+			t.Errorf("saga %s: release commands = %d, want none once the limit is reached", id, n)
+		}
+		if n := count("evt.order.saga.status.changed", id, "FAILED"); n != 1 {
+			t.Errorf("saga %s: FAILED status events = %d, want 1", id, n)
+		}
+		// A late released reply after FAILED is ignored.
+		if err := uc.HandleInventoryReleased(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if n := count("evt.order.saga.status.changed", id, ""); n != 1 {
+			t.Errorf("saga %s: late reply produced a status event (%d total)", id, n)
+		}
+		fresh := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
+		if err := repo.Create(ctx, fresh, nil); err != nil {
+			t.Errorf("cart %s still blocked by the failed saga: %v", cart, err)
+		}
+	}
+
+	// After another full timeout (the stored updated_at ages by 6 minutes; the repository
+	// stamps updated_at itself, so the clock is not moved) the re-send happens again.
+	if err := db.Exec("UPDATE saga_instances SET updated_at = updated_at - interval '6 minutes' WHERE status = 'COMPENSATING'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := tick(time.Now().UTC()); got != int64(len(resend)) {
+		t.Fatalf("third tick acted on %d sagas, want %d", got, len(resend))
+	}
+	for id := range resend {
+		var saga SagaTable
+		if err := db.First(&saga, "id = ?", id).Error; err != nil || saga.Status != "COMPENSATING" || saga.CompensationAttempts != 3 {
+			t.Fatalf("saga %s = %+v, %v; want attempts 3", id, saga, err)
+		}
+		if n := count("cmd.inventory.resource.release", id, ""); n != 2 {
+			t.Errorf("saga %s: release re-sends = %d, want 2", id, n)
+		}
+	}
+}

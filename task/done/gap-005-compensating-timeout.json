@@ -1,0 +1,80 @@
+{
+  "title": "Time out COMPENSATING sagas (lost evt.inventory.resource.released)",
+  "description": "Split from gap-005-saga-timeout-monitor-followups. TimeoutMonitor only handles PENDING and IN_PROGRESS sagas; a COMPENSATING saga whose evt.inventory.resource.released is lost stays COMPENSATING forever and keeps holding the cart's active-saga slot. Design: add a compensation_attempts counter (migration 000009, default 0) and let the monitor also list stale COMPENSATING sagas (extend the partial index idx_saga_instances_pending_updated predicate to include COMPENSATING, keep the EXPLAIN test green). Under SELECT ... FOR UPDATE, while attempts < SAGA_COMPENSATION_MAX_ATTEMPTS (default 3) re-queue cmd.inventory.resource.release (idempotent for the provider) and bump attempts and updated_at in the same transaction; at the limit set the terminal status FAILED (reason CompensationTimedOut, logged at Error for an operator) and publish evt.order.saga.status.changed so the cart slot is freed. Reuse the monitor's timeout and interval settings. Release is idempotent so a late released reply after FAILED is ignored like any late reply.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000009: compensation_attempts column; extend the stale-pending partial index to COMPENSATING (idempotent, with down)",
+      "done": true
+    },
+    {
+      "step": "TimeoutMonitor re-sends the release up to N attempts then marks FAILED, replica-safe under row lock; SAGA_COMPENSATION_MAX_ATTEMPTS config",
+      "done": true
+    },
+    {
+      "step": "Tests at 100% coverage incl. the EXPLAIN index guard; update services/pocv/docs/ARCHITECTURE.md section 6.2",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T03:28:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Env name SAGA_COMPENSATION_MAX_ATTEMPTS (a positive integer, parsed in cmd/server like SAGA_TIMEOUT; invalid or non-positive values are rejected at startup), default 3 (usecase.DefaultCompensationMaxAttempts), wired through app.Config.CompensationMaxAttempts and a WithCompensationMaxAttempts option on NewTimeoutMonitor.",
+      "rationale": "Matches the task design and the SAGA_TIMEOUT naming. Rejected: silently ignoring bad values (the existing durations fail fast) and changing the NewTimeoutMonitor signature (an option keeps its 14 call sites)."
+    },
+    {
+      "timestamp": "2026-12-22T03:28:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The attempts counter counts re-sends only; the initial release sent on entering COMPENSATING is not counted. At attempts >= max the saga is FAILED, so a lost reply ends FAILED after the initial send plus 3 re-sends (about 4 x SAGA_TIMEOUT).",
+      "rationale": "'Re-sent up to N times' reads most naturally as N retries; counting the initial send would give only N-1 retries. Rejected: counting the first send, which would make the default 3 mean two retries."
+    },
+    {
+      "timestamp": "2026-12-22T03:28:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry timing: every re-send bumps updated_at (and attempts) in the same transaction as the outbox command, so the next attempt waits a full SAGA_TIMEOUT; reuses SAGA_TIMEOUT and SAGA_TIMEOUT_INTERVAL, no separate backoff setting.",
+      "rationale": "Task design says to reuse the monitor's settings. Rejected: exponential backoff (more config, no demand, and the provider release is idempotent so a fixed spacing is safe)."
+    },
+    {
+      "timestamp": "2026-12-22T03:28:15Z",
+      "recorded_by": "task-worker",
+      "decision": "A late evt.inventory.resource.released after FAILED needs no code: handleInventoryReleased already returns without change for any status but COMPENSATING, and inLockedTx ignores TIMED_OUT. A released reply while still COMPENSATING (even after some re-sends) completes the saga as FAILED as before. Covered by the real-Postgres test.",
+      "rationale": "Release is idempotent and FAILED is terminal, so ignoring is correct and emits no second status event. Rejected: a log/Warn special case, which would add noise for a harmless reply."
+    },
+    {
+      "timestamp": "2026-12-22T03:28:15Z",
+      "recorded_by": "task-worker",
+      "decision": "The monitor lists all three statuses in one query (domain.MonitoredStatuses = PENDING, IN_PROGRESS, COMPENSATING) so it matches the single partial-index predicate in migration 000009; the Tick return value now counts every saga acted on (timed out, re-sent or failed). The UI already handles FAILED (OrderStatusPage TerminalAlert, StatusBadge, OrderStepTracker, polling stops), so no demo-ui change.",
+      "rationale": "One index serves one query; a second index for COMPENSATING would double write cost. Rejected: a separate ListStale call per status family."
+    },
+    {
+      "timestamp": "2026-12-22T03:28:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-sent release payload carries reason CompensationRetry and the attempt number; FAILED is logged at Error with reason CompensationTimedOut and the attempt count, no outbox event other than the status change.",
+      "rationale": "The provider ignores unknown payload fields, and the operator-facing signal is the Error log as specified. Rejected: a new event topic for an alert (out of scope)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-compensating-timeout",
+    "pr_number": 433,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/433",
+    "pushed_at": "2026-12-22T03:29:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:47:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/433",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 (head 09cf968). pr-decision fixes verified: (1) ARCHITECTURE.md 6.2 Not covered bullet (may leave inventory reserved, identical to clean FAILED, only Error log tells, release by sagaId by hand, idempotency a provider requirement); (2) cartId and userId added to the CompensationTimedOut Error log and asserted in TestTimeoutMonitor_CompensatingResendsThenFails. Round-1 diff touches nothing else of substance (Tick comment reflow, followup ticks). Followups task still valid (3 of 6 open items remain). pocv go test -race -count=1 -p 2 100% in every package; gofmt empty; vet, golangci-lint 0 issues; check-modules-standalone ok. No smoke: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:51:37Z",
+    "verdict": "merge",
+    "notes": "Round 2. Verified both round-1 fixes: services/pocv/docs/ARCHITECTURE.md 'Not covered' bullet for CompensationTimedOut FAILED (may leave inventory reserved, manual release by sagaId, idempotency a provider requirement); Error log now carries sagaId, cartId, userId, asserted in TestTimeoutMonitor_CompensatingResendsThenFails. Read round-2 diff (docs, timeout_monitor.go, test only). Trial-merged with origin/main 0d7ac0c in a throwaway worktree: pocv go test -race -count=1 -p 2 -cover 100% in every package; e2e TestE2ESuite ok; gofmt -l empty for pocv; check-modules-standalone ok; board validator no violations. Diff has no go.work.sum and no humanMergePaths; go.work.sum touched by the test run was restored."
+  }
+}

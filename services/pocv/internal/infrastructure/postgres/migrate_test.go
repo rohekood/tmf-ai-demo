@@ -449,7 +449,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006, 000007, 000008) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007, 000008, 000009) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -543,6 +543,32 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if def := scalar(t, db, activeIndex); !strings.Contains(def, "TIMED_OUT") {
 		t.Errorf("000008 up must make TIMED_OUT terminal, got %q", def)
+	}
+
+	// 000009 adds compensation_attempts and widens the stale-saga index to
+	// COMPENSATING; down narrows and drops, and the up is idempotent over both.
+	const attemptsColumn = `SELECT count(*)::text FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'saga_instances' AND column_name = 'compensation_attempts'`
+	const staleIndex = "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_saga_instances_pending_updated'"
+	if err := execMigrationFile(t, db, "000009_saga_compensation_attempts.down.sql"); err != nil {
+		t.Fatalf("000009 down: %v", err)
+	}
+	if n := scalar(t, db, attemptsColumn); n != "0" {
+		t.Error("000009 down must drop compensation_attempts")
+	}
+	if def := scalar(t, db, staleIndex); strings.Contains(def, "COMPENSATING") || def == "" {
+		t.Errorf("000009 down must restore the narrow stale index, got %q", def)
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000009_saga_compensation_attempts.up.sql"); err != nil {
+			t.Fatalf("000009 up (run %d): %v", i, err)
+		}
+	}
+	if n := scalar(t, db, attemptsColumn); n != "1" {
+		t.Error("000009 up must restore compensation_attempts")
+	}
+	if def := scalar(t, db, staleIndex); !strings.Contains(def, "COMPENSATING") {
+		t.Errorf("000009 up must cover COMPENSATING, got %q", def)
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

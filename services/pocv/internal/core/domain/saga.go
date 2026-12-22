@@ -38,10 +38,17 @@ func (s SagaStatus) IsTerminal() bool {
 	return s == SagaStatusCompleted || s == SagaStatusFailed || s == SagaStatusTimedOut
 }
 
-// PendingStatuses are the states the TimeoutMonitor watches: a saga waiting for a
-// provider reply. COMPENSATING is deliberately not one of them.
+// PendingStatuses are the states in which a saga waits for a provider reply to a
+// forward step.
 func PendingStatuses() []SagaStatus {
 	return []SagaStatus{SagaStatusPending, SagaStatusInProgress}
+}
+
+// MonitoredStatuses are the states the TimeoutMonitor watches: the pending ones
+// plus COMPENSATING (waiting for the inventory release confirmation). They match
+// the predicate of idx_saga_instances_pending_updated (migration 000009).
+func MonitoredStatuses() []SagaStatus {
+	return append(PendingStatuses(), SagaStatusCompensating)
 }
 
 // IsPending reports whether the saga is waiting for a provider reply.
@@ -65,8 +72,11 @@ type SagaInstance struct {
 	Status      SagaStatus      `gorm:"not null" json:"status"`
 	Payload     json.RawMessage `gorm:"type:jsonb" json:"payload"`
 	History     json.RawMessage `gorm:"type:jsonb" json:"history"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
+	// CompensationAttempts counts the release re-sends of the TimeoutMonitor for
+	// a COMPENSATING saga (the first send is not counted).
+	CompensationAttempts int       `gorm:"type:integer;not null;default:0" json:"-"`
+	CreatedAt            time.Time `json:"createdAt"`
+	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
 func (SagaInstance) TableName() string {

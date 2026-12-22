@@ -503,7 +503,7 @@ func TestSagaRepository_UserAndHeadersRoundTrip(t *testing.T) {
 
 // TestListStalePendingIDs_UsesPartialIndex guards the monitor's query against
 // predicate/query drift: it must be answerable from the partial index
-// idx_saga_instances_pending_updated (migration 000008), not a table scan.
+// idx_saga_instances_pending_updated (migration 000009, which added COMPENSATING to its predicate), not a table scan.
 // The statement is the production one (stalePendingQuery, built in DryRun mode).
 // Most rows are terminal so the partial index is the cheap path; enable_seqscan
 // is also turned off (SET LOCAL) so the plan does not depend on planner cost
@@ -515,7 +515,7 @@ func TestListStalePendingIDs_UsesPartialIndex(t *testing.T) {
 	}
 	if err := db.Exec(`INSERT INTO saga_instances (id, cart_id, current_step, status, payload, history, created_at, updated_at)
 		SELECT gen_random_uuid(), gen_random_uuid(), 'INVENTORY',
-		       CASE WHEN g % 100 = 0 THEN 'IN_PROGRESS' ELSE 'COMPLETED' END,
+		       CASE WHEN g % 100 = 0 THEN 'IN_PROGRESS' WHEN g % 100 = 1 THEN 'COMPENSATING' ELSE 'COMPLETED' END,
 		       '{}', '[]', now() - interval '1 day', now() - interval '1 day'
 		FROM generate_series(1, 5000) g`).Error; err != nil {
 		t.Fatalf("seed: %v", err)
@@ -524,8 +524,9 @@ func TestListStalePendingIDs_UsesPartialIndex(t *testing.T) {
 		t.Fatalf("analyze: %v", err)
 	}
 
-	pending := []domain.SagaStatus{domain.SagaStatusPending, domain.SagaStatusInProgress}
-	stmt := stalePendingQuery(db.Session(&gorm.Session{DryRun: true}), pending, time.Now().UTC(), 100).
+	// The statuses the monitor really passes: they must equal the index predicate,
+	// else the planner cannot use the partial index.
+	stmt := stalePendingQuery(db.Session(&gorm.Session{DryRun: true}), domain.MonitoredStatuses(), time.Now().UTC(), 100).
 		Pluck("id", &[]string{}).Statement
 	sql, vars := stmt.SQL.String(), stmt.Vars
 
@@ -545,5 +546,10 @@ func TestListStalePendingIDs_UsesPartialIndex(t *testing.T) {
 	}
 	if strings.Contains(out, "Seq Scan") {
 		t.Errorf("ListStalePendingIDs scans the table:\n%s", out)
+	}
+	// The predicate must cover COMPENSATING (migration 000009).
+	var def string
+	if err := db.Raw("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_saga_instances_pending_updated'").Scan(&def).Error; err != nil || !strings.Contains(def, "COMPENSATING") {
+		t.Errorf("index predicate %q (%v) must include COMPENSATING", def, err)
 	}
 }

@@ -17,6 +17,9 @@ const (
 	DefaultSagaTimeout = 5 * time.Minute
 	// DefaultTimeoutInterval is how often the monitor looks for stale sagas.
 	DefaultTimeoutInterval = 30 * time.Second
+	// DefaultCompensationMaxAttempts is how many times the monitor re-sends the
+	// inventory release of a COMPENSATING saga before it marks the saga FAILED.
+	DefaultCompensationMaxAttempts = 3
 
 	// timeoutBatch bounds the sagas handled per tick; the rest wait for the next.
 	timeoutBatch = 100
@@ -25,6 +28,12 @@ const (
 // TimeoutMonitor moves sagas that have waited for a provider reply for longer
 // than the timeout to TIMED_OUT and queues their compensation, so a lost reply
 // no longer leaves a saga (and its cart) stuck forever.
+//
+// A COMPENSATING saga whose release confirmation (evt.inventory.resource.released)
+// never arrives is handled the same way, except that the release is re-sent: each
+// timeout bumps compensation_attempts and updated_at (so the next attempt waits a
+// full timeout again) until maxAttempts re-sends were made, then the saga is
+// marked FAILED, which frees the cart's active slot.
 //
 // It is safe to run on several replicas and to tick repeatedly: each saga is
 // re-read under SELECT ... FOR UPDATE and only transitioned while it is still
@@ -35,18 +44,38 @@ type TimeoutMonitor struct {
 	timeout  time.Duration
 	interval time.Duration
 	now      func() time.Time
+
+	maxAttempts int
+}
+
+// TimeoutOption customises a TimeoutMonitor.
+type TimeoutOption func(*TimeoutMonitor)
+
+// WithCompensationMaxAttempts sets how many times the release of a COMPENSATING
+// saga is re-sent before the saga is marked FAILED; non-positive values keep
+// DefaultCompensationMaxAttempts.
+func WithCompensationMaxAttempts(n int) TimeoutOption {
+	return func(m *TimeoutMonitor) {
+		if n > 0 {
+			m.maxAttempts = n
+		}
+	}
 }
 
 // NewTimeoutMonitor builds a monitor. now is the injected clock (time.Now in
 // production); non-positive durations fall back to the defaults.
-func NewTimeoutMonitor(repo ports.SagaRepository, timeout, interval time.Duration, now func() time.Time) *TimeoutMonitor {
+func NewTimeoutMonitor(repo ports.SagaRepository, timeout, interval time.Duration, now func() time.Time, opts ...TimeoutOption) *TimeoutMonitor {
 	if timeout <= 0 {
 		timeout = DefaultSagaTimeout
 	}
 	if interval <= 0 {
 		interval = DefaultTimeoutInterval
 	}
-	return &TimeoutMonitor{repo: repo, timeout: timeout, interval: interval, now: now}
+	m := &TimeoutMonitor{repo: repo, timeout: timeout, interval: interval, now: now, maxAttempts: DefaultCompensationMaxAttempts}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
 }
 
 // Run ticks every interval until ctx is cancelled.
@@ -61,18 +90,19 @@ func (m *TimeoutMonitor) Run(ctx context.Context) {
 			if n, err := m.Tick(ctx); err != nil {
 				slog.ErrorContext(ctx, "Saga timeout tick failed", "error", err)
 			} else if n > 0 {
-				slog.InfoContext(ctx, "Sagas timed out", "count", n)
+				slog.InfoContext(ctx, "Stale sagas handled", "count", n)
 			}
 		}
 	}
 }
 
-// Tick times out every pending saga older than the timeout and returns how many
-// this call transitioned. A saga that fails is logged and skipped, the first
-// error is returned after the rest were tried.
+// Tick handles every pending or COMPENSATING saga older than the timeout (times
+// it out, re-sends its release or fails it) and returns how many this call acted
+// on. A saga that fails is logged and skipped, the first error is returned after
+// the rest were tried.
 func (m *TimeoutMonitor) Tick(ctx context.Context) (int, error) {
 	cutoff := m.now().Add(-m.timeout)
-	ids, err := m.repo.ListStalePendingIDs(ctx, domain.PendingStatuses(), cutoff, timeoutBatch)
+	ids, err := m.repo.ListStalePendingIDs(ctx, domain.MonitoredStatuses(), cutoff, timeoutBatch)
 	if err != nil {
 		return 0, err
 	}
@@ -94,14 +124,24 @@ func (m *TimeoutMonitor) Tick(ctx context.Context) (int, error) {
 	return timedOut, firstErr
 }
 
-// timeOut transitions one saga under a row lock, re-checking that it is still
-// pending and stale (a reply or another replica may have got there first).
+// timeOut handles one saga under a row lock, re-checking that it is still
+// monitored and stale (a reply or another replica may have got there first).
 func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Time) (bool, error) {
 	done := false
 	err := m.repo.InTx(ctx, func(ctx context.Context) error {
 		saga, err := m.repo.GetForUpdate(ctx, id)
-		if err != nil || saga == nil || !saga.Status.IsPending() || !saga.UpdatedAt.Before(cutoff) {
+		if err != nil || saga == nil || !saga.UpdatedAt.Before(cutoff) {
 			return err
+		}
+		if saga.Status == domain.SagaStatusCompensating {
+			if err := m.compensationTimeout(ctx, saga); err != nil {
+				return err
+			}
+			done = true
+			return nil
+		}
+		if !saga.Status.IsPending() {
+			return nil
 		}
 
 		saga.Status = domain.SagaStatusTimedOut
@@ -124,4 +164,29 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 		return nil
 	})
 	return done, err
+}
+
+// compensationTimeout handles a COMPENSATING saga whose release confirmation did
+// not arrive within the timeout (saga is locked and stale). While fewer than
+// maxAttempts re-sends were made it queues cmd.inventory.resource.release again
+// (idempotent for the provider) and bumps compensation_attempts and updated_at in
+// the same transaction, so the next attempt waits a full timeout. At the limit the
+// saga is marked FAILED and a status event published so the cart slot is freed
+// and the UI shows it.
+func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.SagaInstance) error {
+	saga.UpdatedAt = m.now().UTC()
+	if saga.CompensationAttempts >= m.maxAttempts {
+		saga.Status = domain.SagaStatusFailed
+		slog.ErrorContext(ctx, "Compensation timed out; saga failed, inventory release unconfirmed",
+			"sagaId", saga.ID, "cartId", saga.CartID, "userId", saga.UserID,
+			"reason", "CompensationTimedOut", "attempts", saga.CompensationAttempts)
+		return m.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
+	}
+	saga.CompensationAttempts++
+	cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "CompensationRetry", "attempt": saga.CompensationAttempts})
+	slog.WarnContext(ctx, "Release confirmation missing; re-sending release",
+		"sagaId", saga.ID, "attempt", saga.CompensationAttempts, "maxAttempts", m.maxAttempts)
+	return m.repo.Update(ctx, saga, []domain.OutboxEvent{
+		newOutboxEvent(rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
+	})
 }

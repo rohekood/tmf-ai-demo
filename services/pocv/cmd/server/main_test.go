@@ -122,6 +122,31 @@ func TestRun_SagaTimeoutFromEnvironment(t *testing.T) {
 	}
 }
 
+func TestRun_CompensationMaxAttempts(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+	if err := run(context.Background(), env(nil), logger); err != nil || got.CompensationMaxAttempts != 3 {
+		t.Fatalf("default = %d, %v; want 3", got.CompensationMaxAttempts, err)
+	}
+	if err := run(context.Background(), env(map[string]string{"SAGA_COMPENSATION_MAX_ATTEMPTS": "5"}), logger); err != nil || got.CompensationMaxAttempts != 5 {
+		t.Fatalf("env = %d, %v; want 5", got.CompensationMaxAttempts, err)
+	}
+}
+
+func TestRun_RejectsInvalidCompensationMaxAttempts(t *testing.T) {
+	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
+	for _, v := range []string{"many", "0", "-2"} {
+		logger, buf := testLogger()
+		if err := run(context.Background(), env(map[string]string{"SAGA_COMPENSATION_MAX_ATTEMPTS": v}), logger); err == nil {
+			t.Fatalf("%q: expected an error", v)
+		}
+		if !strings.Contains(buf.String(), "want a positive integer") {
+			t.Fatalf("%q: missing log: %s", v, buf.String())
+		}
+	}
+}
+
 func TestRun_RejectsInvalidSagaTimeout(t *testing.T) {
 	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
 	for _, e := range []map[string]string{

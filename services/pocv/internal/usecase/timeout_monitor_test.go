@@ -70,7 +70,6 @@ func TestTimeoutMonitor_TimesOutStaleSagaAndQueuesCompensation(t *testing.T) {
 		saga("stale-pending", domain.SagaStatusPending, domain.StepInit, t0.Add(-10*time.Minute)),
 		saga("fresh", domain.SagaStatusInProgress, domain.StepInventory, t0.Add(-4*time.Minute)),
 		saga("done", domain.SagaStatusCompleted, domain.StepOrderCreation, t0.Add(-time.Hour)),
-		saga("compensating", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Hour)),
 	)
 	m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now)
 
@@ -85,7 +84,7 @@ func TestTimeoutMonitor_TimesOutStaleSagaAndQueuesCompensation(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]domain.SagaStatus{
-		"fresh": domain.SagaStatusInProgress, "done": domain.SagaStatusCompleted, "compensating": domain.SagaStatusCompensating,
+		"fresh": domain.SagaStatusInProgress, "done": domain.SagaStatusCompleted,
 	} {
 		if repo.sagas[id].Status != want {
 			t.Errorf("%s status = %s, want untouched %s", id, repo.sagas[id].Status, want)
@@ -144,6 +143,7 @@ func TestTimeoutMonitor_RechecksUnderLock(t *testing.T) {
 	clock := &fakeClock{now: t0}
 	for name, current := range map[string]*domain.SagaInstance{
 		"already timed out": saga("s", domain.SagaStatusTimedOut, domain.StepInventory, t0),
+		"finished long ago": saga("s", domain.SagaStatusFailed, domain.StepInventory, t0.Add(-time.Hour)),
 		"reply moved it on": saga("s", domain.SagaStatusInProgress, domain.StepPayment, t0.Add(-time.Minute)),
 		"gone":              nil,
 	} {
@@ -177,15 +177,21 @@ func TestTimeoutMonitor_ListUsesCutoffAndPendingStatuses(t *testing.T) {
 	if _, err := m.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !gotCutoff.Equal(t0.Add(-2*time.Minute)) || len(gotStatuses) != 2 {
+	if !gotCutoff.Equal(t0.Add(-2*time.Minute)) || len(gotStatuses) != 3 {
 		t.Errorf("cutoff = %v, statuses = %v", gotCutoff, gotStatuses)
 	}
 }
 
 func TestNewTimeoutMonitor_Defaults(t *testing.T) {
 	m := NewTimeoutMonitor(nil, 0, -1, time.Now)
-	if m.timeout != DefaultSagaTimeout || m.interval != DefaultTimeoutInterval {
-		t.Errorf("defaults = %v / %v", m.timeout, m.interval)
+	if m.timeout != DefaultSagaTimeout || m.interval != DefaultTimeoutInterval || m.maxAttempts != 3 {
+		t.Errorf("defaults = %v / %v / %d", m.timeout, m.interval, m.maxAttempts)
+	}
+	if got := NewTimeoutMonitor(nil, 0, 0, time.Now, WithCompensationMaxAttempts(0)).maxAttempts; got != DefaultCompensationMaxAttempts {
+		t.Errorf("non-positive max attempts = %d, want the default", got)
+	}
+	if got := NewTimeoutMonitor(nil, 0, 0, time.Now, WithCompensationMaxAttempts(7)).maxAttempts; got != 7 {
+		t.Errorf("max attempts = %d, want 7", got)
 	}
 	if DefaultSagaTimeout != 5*time.Minute {
 		t.Errorf("default timeout = %v, want 5m", DefaultSagaTimeout)
@@ -276,4 +282,112 @@ func TestTimeoutMonitor_Run(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("monitor did not stop with its context")
 	}
+}
+
+// A COMPENSATING saga whose release confirmation is lost has the release
+// re-sent once per timeout (each attempt bumps updated_at, so the next waits a
+// full timeout), and after the limit it is FAILED with a status event.
+func TestTimeoutMonitor_CompensatingResendsThenFails(t *testing.T) {
+	clock := &fakeClock{now: t0}
+	repo := newStateRepo(saga("s", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Hour)))
+	m := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now, WithCompensationMaxAttempts(2))
+	ctx := context.Background()
+	logs := captureLogs(t)
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		before := len(repo.events)
+		if n, err := m.Tick(ctx); n != 1 || err != nil {
+			t.Fatalf("attempt %d: Tick = %d, %v; want 1, nil", attempt, n, err)
+		}
+		got := repo.sagas["s"]
+		if got.Status != domain.SagaStatusCompensating || got.CompensationAttempts != attempt || !got.UpdatedAt.Equal(clock.now) {
+			t.Fatalf("attempt %d: saga = %s attempts %d updated %v", attempt, got.Status, got.CompensationAttempts, got.UpdatedAt)
+		}
+		if len(repo.events) != before+1 || repo.events[before].Topic != rabbitmq.CmdInventoryResourceRelease {
+			t.Fatalf("attempt %d: want exactly one release command, got %+v", attempt, repo.events[before:])
+		}
+		if userHeader(t, repo.events[before]) != "u1" {
+			t.Error("re-sent release lacks the saga's user")
+		}
+		var body map[string]any
+		_ = json.Unmarshal(repo.events[before].Payload, &body)
+		if body["sagaId"] != "s" || body["reason"] != "CompensationRetry" || body["attempt"] != float64(attempt) {
+			t.Errorf("release payload = %v", body)
+		}
+
+		// Not stale yet: the next tick, still inside the timeout, leaves it alone.
+		clock.now = clock.now.Add(4 * time.Minute)
+		if n, _ := m.Tick(ctx); n != 0 {
+			t.Fatalf("attempt %d: tick inside the timeout acted on %d sagas", attempt, n)
+		}
+		clock.now = clock.now.Add(2 * time.Minute)
+	}
+
+	before := len(repo.events)
+	if n, err := m.Tick(ctx); n != 1 || err != nil {
+		t.Fatalf("final Tick = %d, %v; want 1, nil", n, err)
+	}
+	if got := repo.sagas["s"]; got.Status != domain.SagaStatusFailed || got.CompensationAttempts != 2 {
+		t.Fatalf("saga = %s attempts %d, want FAILED after 2 re-sends", got.Status, got.CompensationAttempts)
+	}
+	ev := repo.events[before:]
+	if len(ev) != 1 || ev[0].Topic != rabbitmq.EvtOrderSagaStatusChanged {
+		t.Fatalf("want one status event, got %+v", ev)
+	}
+	var body map[string]any
+	_ = json.Unmarshal(ev[0].Payload, &body)
+	if body["status"] != "FAILED" || body["sagaId"] != "s" {
+		t.Errorf("status event = %v", body)
+	}
+
+	// The Error log carries what an operator needs to release by hand.
+	var found bool
+	for _, rec := range logs() {
+		if rec["level"] == "ERROR" && rec["reason"] == "CompensationTimedOut" {
+			found = true
+			if rec["sagaId"] != "s" || rec["cartId"] != "c-s" || rec["userId"] != "u1" {
+				t.Errorf("error log = %v, want sagaId s, cartId c-s, userId u1", rec)
+			}
+		}
+	}
+	if !found {
+		t.Error("no CompensationTimedOut Error log")
+	}
+
+	// FAILED is terminal: later ticks do nothing.
+	clock.now = clock.now.Add(time.Hour)
+	if n, _ := m.Tick(ctx); n != 0 || len(repo.events) != before+1 {
+		t.Errorf("tick after FAILED acted on %d sagas / %d new events", n, len(repo.events)-before-1)
+	}
+}
+
+// A released reply that arrives while the monitor retries completes the saga;
+// one that arrives after FAILED is ignored (HandleInventoryReleased is a no-op
+// for any status but COMPENSATING), see saga_lifecycle_test.
+func TestTimeoutMonitor_CompensatingRechecksUnderLockAndSurfacesErrors(t *testing.T) {
+	clock := &fakeClock{now: t0}
+	boom := errors.New("boom")
+
+	t.Run("fresh compensating saga is left alone", func(t *testing.T) {
+		repo := newStateRepo(saga("s", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Minute)))
+		repo.listStale = func(context.Context, []domain.SagaStatus, time.Time, int) ([]string, error) {
+			return []string{"s"}, nil
+		}
+		if n, err := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now).Tick(context.Background()); n != 0 || err != nil || len(repo.events) != 0 {
+			t.Fatalf("Tick = %d, %v, events %d", n, err, len(repo.events))
+		}
+	})
+
+	t.Run("update fails for a re-send and for the final failure", func(t *testing.T) {
+		for _, attempts := range []int{0, 3} {
+			s := saga("s", domain.SagaStatusCompensating, domain.StepPayment, t0.Add(-time.Hour))
+			s.CompensationAttempts = attempts
+			repo := newStateRepo(s)
+			repo.update = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return boom }
+			n, err := NewTimeoutMonitor(repo, 5*time.Minute, time.Second, clock.Now).Tick(context.Background())
+			if !errors.Is(err, boom) || n != 0 {
+				t.Fatalf("attempts %d: Tick = %d, %v; want 0, boom", attempts, n, err)
+			}
+		}
+	})
 }
