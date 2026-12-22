@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups review",
   "description": "Non-blocking findings from the review of PR 509 (task gap-016-audit-current-user-followups, https://github.com/rohekood/tmf-ai-demo/pull/509).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:54:22Z",
@@ -33,16 +32,10 @@
     "pushed_at": "2026-12-22T23:11:29Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T23:17:58Z",
+    "reviewed_at": "2026-12-22T23:24:27Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/512",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The bareWrites doc comment is inaccurate about shadowing. It lists 'a variable shadowed by name' as something the scan cannot see (a false negative), but taint is by name and never cleared, so the real effect is a FALSE POSITIVE: `q := r.db; q.First(&m); q, _ = WriteTx(ctx); q.Create(m)` (and `q := r.db` in one block with `q, _ := WriteTx(ctx)` in another) is reported as a bare write although the write is on a WriteTx handle (verified with a probe fixture). Shadowing never hides a bad write, it can only over-report. Fix the comment to say a name once tainted stays tainted for the whole function (conservative; rename the variable), and ideally add a fixture pinning that behaviour.",
-        "file": "services/product-catalog-management/internal/adapter/repository/write_guard_test.go",
-        "line": 109
-      }
-    ],
-    "notes": "Checked and fine: gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate (all 100%), e2e TestE2ESuite twice green (Test13 0.06s/0.10s), CodeQL and all checks pass, no open code-scanning alerts, mergeStateStatus CLEAN, not behind main. Scanner on real repo code has no false positives; r.db.Model/First are not write methods. Mutations on real catalog_repo.go: alias chain (tx := r.db; h := tx; h.Create) and var tx = r.db; del := tx.Delete both fail TestRepositoriesAndPublisherNeverWriteOnTheBareConnection; replacing WriteTx with r.db in Create fails e2e Test13 (audit user 'postgres' instead of the command user). Test13 uses the existing next() with a 60s timeout, no sleeps, scoped by row id, deletes its own row, order independent. No tests/e2e README exists. Non-blocking findings are in the follow-up task."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 0a5e2317). Probed every bareWrites comment claim with a scratch fixture (removed afterwards): helper-returned handle, handle passed as argument, struct field and struct literal, slice, map, channel, multi-value call (a, b := f(r.db)) and reflection are all missed (0 findings) as documented; reassignment to WriteTx and inner-block shadowing are flagged (false positives) as documented, and a bad write in an inner shadow block is still flagged, so shadowing cannot hide a write. Only imprecision: 'interface' - `var w Writer = r.db; w.Create(m)` is flagged, so only interface handles not derived from GetTx/db in the function are missed (tracked in follow-up). New overReports fixture asserts exactly 2. Gates: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate.sh go passed 100% on all gated modules; check-modules-standalone ok; e2e TestE2ESuite ok; gh pr checks 512 and CodeQL pass; 0 open code-scanning alerts for refs/pull/512/merge; mergeStateStatus CLEAN. Non-blocking finding added to gap-016-audit-current-user-followups-followups-followups."
   }
 }
