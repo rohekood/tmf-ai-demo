@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T06:27:59Z",
@@ -49,5 +49,11 @@
       "decision": "party ARCHITECTURE.md: the stray lines were the remnant of a file clobbered in 9d81517c; restored the full original document from 44d22fe3 and kept the Attachment validation section.",
       "rationale": "Removing only the stray lines would have left the doc without its Overview and core content; the history held the real text."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 449,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/449",
+    "pushed_at": "2026-12-22T06:28:14Z"
+  }
 }
