@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:14:25Z",
@@ -35,16 +35,16 @@
     "pushed_at": "2026-12-22T21:43:20Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T21:39:46Z",
+    "reviewed_at": "2026-12-22T21:48:46Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "The consumed event evt.party.deletion_initiated is added as a row to the 3.2 'Events (Outputs)' published-events table, which is inaccurate (customer-management consumes it; it publishes cmd.party.cancel_deletion / cmd.party.finalize_deletion in answer). The doc has no consumed-events section. Move the rule description out of the published-events table (e.g. a short 'Consumed events' subsection or a paragraph under 3.2) and keep the table to events the service publishes.",
+        "summary": "New section 3.3 'Events (Inputs)' says the party events come from the `tmf.party` event exchange, but listener.go binds the events queue (customer.events) to EventExchange = \"tmf.events\" (constants.go:5); `tmf.party` is the party COMMAND exchange the service publishes cancel/finalize to. Change to `tmf.events`.",
         "file": "services/customer-management/docs/ARCHITECTURE.md",
-        "line": 73
+        "line": 76
       }
     ],
-    "notes": "Everything else verified: gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, CI/CodeQL green, 0 code-scanning alerts, mergeStateStatus CLEAN (1 commit behind main). Tests locate fixture via package-relative path and FAIL (require.NoError) if missing. Both tests derive expectations from the JSON; unlisted status counts as blocking in both services. Mutations caught: dropping Suspended in party checker, flipping a blocksPartyDeletion flag, adding a domain status, flipping the unlisted flag. README accurate."
+    "notes": "Round 2. Verified OK: 3.2 now lists only published events; 3.3 lists exactly the three bindings (updated, deleted, deletion_initiated) with behaviour matching handlers.go; RPC queues stay in 3.4; no stale references to the old 3.3 of this doc (other 3.3 hits are other services' own docs); helper customerStatusConstValues + test (mutation dropping the lit.Kind check fails the test; non-literal, implicit, parse error, other consts ignored covered); deleted follow-ups file leaves board valid (validator: 343 files, no violations); gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite pass; CI/CodeQL green, 0 code-scanning alerts. Only the exchange name is blocking."
   }
 }
