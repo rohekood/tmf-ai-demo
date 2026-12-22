@@ -1,7 +1,7 @@
 {
   "title": "Add health endpoints and Kubernetes probes to BFF, catalog, qualification, cart and POCV",
   "description": "Major (operability, analyst recommendation: no doc requires it; customer and party already set the pattern). /health exists only in customer-management and party-management; charts with probes: customer, party, demo-ui only (releases/charts/*/templates/deployment.yaml). BFF, catalog, qualification, cart and pocv have no health handler, so Kubernetes cannot detect a hung consumer or a lost RabbitMQ connection and rollouts proceed on process start only. Source: docs/analysis/GAP_ANALYSIS.md GAP-020. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff, services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts",
   "skill": "service-architecture-review",
@@ -81,11 +81,17 @@
       "rationale": "A real broker connection loss is the only honest check of the supervisor-state wiring."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-020-health-endpoints-probes",
     "pr_number": 473,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/473",
     "pushed_at": "2026-12-22T14:02:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T14:16:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/473",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed on a scratch merge with main (clean). gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate go (100%), e2e TestE2ESuite, helm lint and template (probes on/off, four charts) pass; CodeQL green, 0 alerts. Opt-in probes accepted (image tags come from gitops image policy; BFF precedent), gitops enable task added on tmf-gitops board. Non-blocking: hung consumer undetected by liveness, 4 copies pending gap-045, tests using fixed port 8080, surviving mutations (IsClosed, ping timeout); all in gap-020-health-endpoints-probes-followups."
   }
 }
