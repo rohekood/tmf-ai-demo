@@ -67,11 +67,24 @@
       "rationale": "Recorded for the reviewer. Smoke gained checkout and checkout-narrow scenarios (mocked cart) asserting the group, the note, the summary text and the heading outline."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/ui-012-checkout-review-details",
     "pr_number": 483,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/483",
     "pushed_at": "2026-12-22T16:20:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T16:33:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/483",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Recorded visible changes (decision 4) are inaccurate: heading font-weight is not unchanged. Measured on main (scratch worktree, same checkout smoke scenario) the card h2 is 20px/600; on the PR it is 16px/700 (DetailSection title inherits the global h2 weight 700, .section-title set 600). Record it (16px/700, was 20px/600), and also the other measured shifts: line-height 24px -> 19.2px, so content starts 5px higher; Order Summary card 262 -> 257px tall; Payment card 143 -> 222px tall at 1280 and 143 -> 242px at 390; note sits 8px (form gap) under the radios; radio pitch 30 -> 35px.",
+        "file": "task/ui-012-checkout-review-details.json",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else verified: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1348), coverage gate 100%, smoke 2x green, no page overflow at 390, notice text accurate (tok_visa_demo sent for both methods), headings h1>h2 sequential and router.headings passes, checkout payload assertions untouched, PR checks green, 0 open code-scanning alerts. Mutations (fieldset->div, radio value, role=note removed) each fail the new test. Fix: update decision 4 with the measured figures (or restore 600 weight in CSS if not intended) and re-request review. Follow-ups filed in ui-012-checkout-review-details-followups."
   }
 }
