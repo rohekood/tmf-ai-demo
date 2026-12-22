@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "coverage gate 100%, lint, lint:classes, build, test:stories (63 pass), smoke (env vars unset, exit 0) all pass. chromium.d.mts resolves (probe typecheck sees string|undefined); eslint covers smoke/*.mjs via **/*.mjs block. Note: vitest.stories.config.ts is in no tsconfig include so tsc -b never checks it (pre-existing)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T02:13:37Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 14fbf2f in throwaway worktree (already up to date). Re-ran coverage-gate ui (100%), yarn build, yarn test:stories (63 pass), yarn smoke with PLAYWRIGHT_BROWSERS_PATH and SMOKE_CHROMIUM_PATH unset (exit 0, browser found in default cache). Read full diff: shared findChromium preserves prior lookup order for both callers. No go.work.sum, no humanMergePaths touched."
   }
 }
