@@ -59,321 +59,321 @@ export const router = createBrowserRouter([
             {
                 errorElement: <RouteErrorBoundary />,
                 children: [
-            // Landing redirect: authenticated -> dashboard, anonymous -> Check Availability
-            {
-                index: true,
-                element: <IndexRedirect />,
-            },
-            // --- Public (anonymous-accessible): Check Availability only ---
-            {
-                path: 'order/qualify',
-                element: (
-                    <Suspense fallback={<PageLoader />}>
-                        <QualifyPage />
-                    </Suspense>
-                ),
-            },
-            // --- Protected: everything else requires authentication ---
-            {
-                element: <RequireAuth />,
-                children: [
-                    // Provisioning form: authenticated but NOT behind the
-                    // provisioning gate (otherwise it would redirect to itself).
+                    // Landing redirect: authenticated -> dashboard, anonymous -> Check Availability
                     {
-                        path: 'complete-profile',
+                        index: true,
+                        element: <IndexRedirect />,
+                    },
+                    // --- Public (anonymous-accessible): Check Availability only ---
+                    {
+                        path: 'order/qualify',
                         element: (
                             <Suspense fallback={<PageLoader />}>
-                                <CompleteProfilePage />
+                                <QualifyPage />
                             </Suspense>
                         ),
                     },
-                    // Everything else also requires a provisioned customer.
+                    // --- Protected: everything else requires authentication ---
                     {
-                        element: <ProvisioningGate />,
+                        element: <RequireAuth />,
                         children: [
-                    // Party routes
-                    {
-                        path: 'parties',
-                        children: [
+                            // Provisioning form: authenticated but NOT behind the
+                            // provisioning gate (otherwise it would redirect to itself).
                             {
-                                index: true,
+                                path: 'complete-profile',
                                 element: (
                                     <Suspense fallback={<PageLoader />}>
-                                        <PartyListPage />
+                                        <CompleteProfilePage />
                                     </Suspense>
                                 ),
                             },
+                            // Everything else also requires a provisioned customer.
                             {
-                                path: 'new',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyFormPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyDetailPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id/edit',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <PartyFormPage />
-                                    </Suspense>
-                                ),
-                            },
-                        ],
-                    },
-                    // Customer routes
-                    {
-                        path: 'customers',
-                        children: [
-                            {
-                                index: true,
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerListPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'new',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerOnboardPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerDetailPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: ':id/edit',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CustomerEditPage />
-                                    </Suspense>
-                                ),
-                            },
-                        ],
-                    },
-                    // Catalog routes
-                    {
-                        path: 'catalog',
-                        children: [
-                            {
-                                path: 'catalogs',
+                                element: <ProvisioningGate />,
                                 children: [
+                                    // Party routes
                                     {
-                                        index: true,
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogListPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'parties',
+                                        children: [
+                                            {
+                                                index: true,
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <PartyListPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: 'new',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <PartyFormPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <PartyDetailPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id/edit',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <PartyFormPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                        ],
                                     },
+                                    // Customer routes
                                     {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogEditPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'customers',
+                                        children: [
+                                            {
+                                                index: true,
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <CustomerListPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: 'new',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <CustomerOnboardPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <CustomerDetailPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: ':id/edit',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <CustomerEditPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                        ],
                                     },
+                                    // Catalog routes
                                     {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogDetailPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'catalog',
+                                        children: [
+                                            {
+                                                path: 'catalogs',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CatalogListPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CatalogEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CatalogDetailPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CatalogEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                ]
+                                            },
+                                            {
+                                                path: 'categories',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CategoryListPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CategoryEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CategoryDetailPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <CategoryEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                ],
+                                            },
+                                            {
+                                                path: 'specifications',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <SpecificationListPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <SpecificationEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <SpecificationDetailPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <SpecificationEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                ],
+                                            },
+                                            {
+                                                path: 'offerings',
+                                                children: [
+                                                    {
+                                                        index: true,
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <OfferingListPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: 'new',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <OfferingEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <OfferingDetailPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                    {
+                                                        path: ':id/edit',
+                                                        element: (
+                                                            <Suspense fallback={<PageLoader />}>
+                                                                <OfferingEditPage />
+                                                            </Suspense>
+                                                        ),
+                                                    },
+                                                ],
+                                            },
+                                        ],
                                     },
+                                    // Protected ordering routes (cart, checkout, status, confirmation)
                                     {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CatalogEditPage />
-                                            </Suspense>
-                                        ),
+                                        path: 'order',
+                                        children: [
+                                            {
+                                                path: 'cart',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <CartPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: 'checkout',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <CheckoutPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: 'status/:sagaId',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <OrderStatusPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                            {
+                                                path: 'confirmation/:orderId',
+                                                element: (
+                                                    <Suspense fallback={<PageLoader />}>
+                                                        <OrderConfirmationPage />
+                                                    </Suspense>
+                                                ),
+                                            },
+                                        ],
                                     },
-                                ]
-                            },
-                            {
-                                path: 'categories',
-                                children: [
+                                    // Debug route
                                     {
-                                        index: true,
+                                        path: 'debug',
                                         element: (
                                             <Suspense fallback={<PageLoader />}>
-                                                <CategoryListPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryDetailPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <CategoryEditPage />
+                                                <DebugConsolePage />
                                             </Suspense>
                                         ),
                                     },
                                 ],
                             },
-                            {
-                                path: 'specifications',
-                                children: [
-                                    {
-                                        index: true,
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationListPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationDetailPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <SpecificationEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                ],
-                            },
-                            {
-                                path: 'offerings',
-                                children: [
-                                    {
-                                        index: true,
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingListPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: 'new',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingDetailPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                    {
-                                        path: ':id/edit',
-                                        element: (
-                                            <Suspense fallback={<PageLoader />}>
-                                                <OfferingEditPage />
-                                            </Suspense>
-                                        ),
-                                    },
-                                ],
-                            },
                         ],
                     },
-                    // Protected ordering routes (cart, checkout, status, confirmation)
-                    {
-                        path: 'order',
-                        children: [
-                            {
-                                path: 'cart',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CartPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'checkout',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <CheckoutPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'status/:sagaId',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <OrderStatusPage />
-                                    </Suspense>
-                                ),
-                            },
-                            {
-                                path: 'confirmation/:orderId',
-                                element: (
-                                    <Suspense fallback={<PageLoader />}>
-                                        <OrderConfirmationPage />
-                                    </Suspense>
-                                ),
-                            },
-                        ],
-                    },
-                    // Debug route
-                    {
-                        path: 'debug',
-                        element: (
-                            <Suspense fallback={<PageLoader />}>
-                                <DebugConsolePage />
-                            </Suspense>
-                        ),
-                    },
-                        ],
-                    },
-                ],
-            },
-            // Unknown URL: public, so anonymous visitors see the 404 rather than a login redirect.
-            { path: '*', element: <NotFoundPage /> },
+                    // Unknown URL: public, so anonymous visitors see the 404 rather than a login redirect.
+                    { path: '*', element: <NotFoundPage /> },
                 ],
             },
         ],
