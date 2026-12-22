@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 on head 2a4fd97. Round 1 finding fixed: newDatabase now builds a unique name (prefix_counter_unixnano) and drops it in cleanup with DROP DATABASE IF EXISTS ... WITH (FORCE) (registered after the admin-pool close, so it runs first under LIFO cleanup); shopping-cart ResumesConsuming/Migration/Audit tests pass -count=5 -race, and the whole shopping-cart cmd/server package passes -count=2. Mock pause: sleep(failPause=2s) sits only in the error branch of main before osExit(1); normal shutdown is unaffected; tests assert sleep-before-exit and 2s. Diff since round 1 is only those changes plus task JSON. qualification, shopping-cart, pocv: go test -race -count=1 -p 2 -coverprofile ./... all 100.0%; gofmt, vet, golangci-lint (0 issues, including pocv), check-modules-standalone, e2e TestE2ESuite pass; go.work.sum clean. No startup wiring changed so no new compose smoke. Non-blocking findings in supervise-consumers-qualification-cart-pocv-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T06:37:21Z",
+    "verdict": "merge",
+    "notes": "Trial-merged daa69169 onto origin/main bad3c5cb (clean, no conflicts). Re-ran go test -race -count=1 -p 2 -cover ./... for qualification, shopping-cart, pocv: all packages 100.0%. pkg TestDefinitions topology scanner, check-modules-standalone, e2e TestE2ESuite pass; gofmt clean; board validator clean. Mutation: making shopping-cart setup a no-op after first call made TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss fail; reverted. Diff has no go.work.sum and no humanMergePaths. Read the diff; mock-gis/inventory 2s pause compatible with fail-fast charts."
   }
 }
