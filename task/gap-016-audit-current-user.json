@@ -47,5 +47,11 @@
       "rationale": "set_config(..., true) is transaction-local; a separate pooled connection would not reach the write. Rejected: adding audit triggers on those outbox tables (out of scope, POSTGRES_STANDARDS s.5 says outbox_events usually is not audited). POCV SQLite tests get a registered set_config stand-in (mattn/go-sqlite3 becomes a direct test dependency) instead of a dialect branch in production code."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-016-audit-current-user",
+    "pr_number": 471,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/471",
+    "pushed_at": "2026-12-22T13:27:48Z"
+  }
 }
