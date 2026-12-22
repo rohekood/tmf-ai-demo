@@ -365,7 +365,7 @@ func BenchmarkPublisher_Publish(b *testing.B) {
 func TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld(t *testing.T) {
 	pub, err := rabbitmq.NewPublisher(amqpURL)
 	require.NoError(t, err)
-	defer func() { _ = pub.Close() }()
+	t.Cleanup(func() { _ = pub.Close() }) // runs after the release cleanup below (LIFO)
 
 	ex, q := uniq("ex.overlap"), uniq("q.overlap")
 	_, ch := rawChannel(t)
@@ -374,12 +374,14 @@ func TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld(t *testing.T) {
 	var calls atomic.Int32
 	held := make(chan struct{})
 	release := make(chan struct{})
-	rabbitmq.SetConfirmWaiter(pub, func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) {
+	var releaseOnce sync.Once
+	releaseA := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseA) // every failure path frees A
+	rabbitmq.WrapConfirmWaiter(pub, func(context.Context) {
 		if calls.Add(1) == 1 { // publish A
 			close(held)
 			<-release
 		}
-		return dc.WaitContext(ctx)
 	})
 
 	aDone := make(chan error, 1)
@@ -396,7 +398,6 @@ func TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld(t *testing.T) {
 	case err := <-bDone:
 		require.NoError(t, err, "B must be confirmed while A's confirm is held")
 	case <-time.After(10 * time.Second):
-		close(release) // let A and B finish before failing
 		t.Fatal("publish B did not complete while publish A's confirm was held: publishes are serialised")
 	}
 
@@ -405,6 +406,34 @@ func TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld(t *testing.T) {
 		t.Fatalf("A returned while its confirm was held: %v", err)
 	default:
 	}
-	close(release)
+	releaseA()
 	require.NoError(t, <-aDone)
+}
+
+// Same property, through the real confirm wait: with the broker's confirms frozen, publish A sits
+// in the default waiter until its built-in bound, and publish B (short deadline) must give up on
+// its own deadline while A is still waiting. A lock held across the default waiter would keep B
+// queued behind A, so A would return first.
+func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
+	sp := newStallProxy(t)
+	pub, err := rabbitmq.NewPublisher(sp.url(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pub.Close() })
+	rabbitmq.SetConfirmTimeout(pub, 4*time.Second)
+
+	sp.stall.Store(true)
+	aDone := make(chan error, 1)
+	go func() { aDone <- pub.Publish(context.Background(), "", "k", "a") }()
+	time.Sleep(500 * time.Millisecond) // let A reach its confirm wait
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	bErr := pub.Publish(ctx, "", "k", "b")
+	select {
+	case err := <-aDone:
+		t.Fatalf("A returned (%v) before B gave up: B was queued behind A's confirm wait", err)
+	default:
+	}
+	require.ErrorIs(t, bErr, context.DeadlineExceeded)
+	require.Error(t, <-aDone)
 }

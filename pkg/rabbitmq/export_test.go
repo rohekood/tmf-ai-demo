@@ -82,10 +82,16 @@ func PublisherChannel(p Publisher) *amqp.Channel {
 // SetConfirmTimeout shortens the built-in confirm bound of a Publisher built by this package.
 func SetConfirmTimeout(p Publisher, d time.Duration) { p.(*rabbitPublisher).confirmTimeout = d }
 
-// SetConfirmWaiter replaces the confirm wait of a Publisher built by this package, so a test can
-// hold one publish's confirm open while others proceed.
-func SetConfirmWaiter(p Publisher, w func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error)) {
-	p.(*rabbitPublisher).waitConfirm = w
+// WrapConfirmWaiter runs before ahead of every confirm wait of a Publisher built by this package,
+// then calls through to the publisher's existing waiter, so a test can hold one publish's confirm
+// open while others proceed and still exercise the real wait.
+func WrapConfirmWaiter(p Publisher, before func(ctx context.Context)) {
+	rp := p.(*rabbitPublisher)
+	next := rp.waitConfirm
+	rp.waitConfirm = func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) {
+		before(ctx)
+		return next(ctx, dc)
+	}
 }
 
 // FillInflight occupies every in-flight slot and returns a func that frees them.
