@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups (PR #446, https://github.com/rohekood/tmf-ai-demo/pull/446).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/",
+  "depends_on": [
+    "ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Docs say attachments are validated on cmd.party.patch (party ARCHITECTURE.md 'Attachment validation', RELEASE_NOTES 'create, update and patch'), but HandlePatchParty carries no attachments and never calls validateAttachments. Correct the docs (or the code if patch is meant to carry attachments).",
+      "done": false
+    },
+    {
+      "step": "demo-ui party Attachment type (url, type) does not match what party-management returns/accepts (attachmentType, refType, refId; no url). The echo rule works only because the edit form passes server objects through untouched; align the TS type and the add-attachment form (it sends url+type, so a new attachment's attachmentType is empty) and add a test that an unmodified existing attachment is sent back without url.",
+      "done": false
+    },
+    {
+      "step": "Add an e2e or handler-level test of the full party edit round trip (GET then PUT of the returned body with a legacy refId) so the echo contract against the real response shape is pinned, not only DTO-built fixtures.",
+      "done": false
+    }
+  ]
+}
