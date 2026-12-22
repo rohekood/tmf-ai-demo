@@ -672,3 +672,36 @@ func TestDefinitionsMatchConsumerTopology(t *testing.T) {
 		}
 	}
 }
+
+// TestDefinitionsBindBFFEventsToDomainExchanges pins that the BFF /ws/events queue
+// receives the events the domain services publish: the BFF consumes q.bff.events,
+// which was bound to catalog_events only, so evt.order.saga.status.changed (pocv,
+// ex.domain.order) and evt.qual.checked (qualification, ex.domain.market) never
+// reached any user's WebSocket.
+func TestDefinitionsBindBFFEventsToDomainExchanges(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defs struct {
+		Bindings []struct {
+			Source, Destination string
+			DestinationType     string `json:"destination_type"`
+			Key                 string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	if err := json.Unmarshal(raw, &defs); err != nil {
+		t.Fatal(err)
+	}
+	for _, ex := range []string{"catalog_events", "ex.domain.order", "ex.domain.market"} {
+		found := false
+		for _, b := range defs.Bindings {
+			if b.Source == ex && b.Destination == "q.bff.events" && b.DestinationType == "queue" && b.Key == "evt.#" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("q.bff.events must be bound to %s with evt.#", ex)
+		}
+	}
+}

@@ -88,6 +88,7 @@ func TestSagaRepository_Create(t *testing.T) {
 		ID:          "saga-2",
 		CartID:      "cart-2",
 		CustomerID:  &customerID,
+		UserID:      "auth0|u2",
 		CurrentStep: domain.StepInventory,
 		Status:      domain.SagaStatusInProgress,
 		Payload:     []byte(`{}`),
@@ -101,6 +102,7 @@ func TestSagaRepository_Create(t *testing.T) {
 			ID:        "evt-1",
 			Topic:     "test",
 			Payload:   []byte(`{}`),
+			Headers:   []byte(`{"X-User-ID":"auth0|u2"}`),
 			Status:    "PENDING",
 			CreatedAt: time.Now(),
 		},
@@ -121,6 +123,16 @@ func TestSagaRepository_Create(t *testing.T) {
 	var dbOutbox OutboxTable
 	if err := db.First(&dbOutbox, "id = ?", "evt-1").Error; err != nil {
 		t.Fatalf("failed to find created outbox event: %v", err)
+	}
+	// Round trip: the originating user and the event headers survive the store.
+	if dbSaga.UserID != "auth0|u2" {
+		t.Errorf("saga user id = %q, want auth0|u2", dbSaga.UserID)
+	}
+	if got, err := repo.Get(ctx, "saga-2"); err != nil || got == nil || got.UserID != "auth0|u2" {
+		t.Errorf("Get must return the saga user, got %+v, %v", got, err)
+	}
+	if string(dbOutbox.Headers) != `{"X-User-ID":"auth0|u2"}` {
+		t.Errorf("outbox headers = %q, want X-User-ID persisted", dbOutbox.Headers)
 	}
 }
 

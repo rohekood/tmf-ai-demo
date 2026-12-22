@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:47:59Z",
@@ -40,6 +40,30 @@
       "recorded_by": "task-worker",
       "decision": "Overflow drop sends a 1013 (try again later) close frame via WriteControl in a goroutine bounded by a 1s deadline, then closes.",
       "rationale": "1013 fits a slow consumer that may reconnect (1008 is for policy violations). Done off the consumer goroutine because WriteControl waits for an in-progress write on a stalled client; the goroutine always ends (frame or timeout, then Close). Leak test counts hub goroutines against a baseline."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The originating user is stored on the saga in a new saga_instances.user_id column (migration 000007, TEXT NOT NULL DEFAULT ''), set from ContextKeyUserID in StartSaga. Every outbox event the saga writes (commands and status events) gets Headers {\"X-User-ID\": <saga.UserID>}; reply-triggered steps use the stored user since provider replies carry none. toDAOOutbox now persists Headers; the worker already replays stored headers. SagaInstance.UserID is json:\"-\" so the saga RPC reply contract is unchanged.",
+      "rationale": "A column rejected alternatives: putting the user in the saga Payload JSON (mixes cart data with identity, and the payload is forwarded to Order Management), or having providers echo X-User-ID (needs changes in every provider and mock). TEXT because an Auth0 sub is not a uuid. Idempotent ADD COLUMN IF NOT EXISTS like the other migrations; sagas started before it have '' and simply get no header."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga publishes evt.order.saga.status.changed (pkg/rabbitmq.EvtOrderSagaStatusChanged) through the same outbox on every transition (start, inventory reserved/failed, payment authorized/declined, inventory released, order created), payload {sagaId, cartId, status, currentStep, orderId (once completed)}, header X-User-ID. Idempotent no-op branches emit nothing.",
+      "rationale": "No saga status event existed and pocv's evt.order.created/completed/failed were dead. A new name under evt.order.* was chosen over reviving evt.order.created/completed/failed (those are per-outcome and have no step/saga semantics). The UI ignores the payload and refetches, so the contract is minimal but includes sagaId so a later filter by the page's saga (follow-up) works."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Added bindings of q.bff.events to ex.domain.order and ex.domain.market (evt.#) in scripts/rabbitmq/definitions.json, with a guard test in pkg/rabbitmq. The production Flux Binding objects live in tmf-gitops and are NOT changed here.",
+      "rationale": "The BFF event consumer is created on exchange catalog_events and q.bff.events was bound to it only, so no saga or qualification event could reach /ws/events at all. The queue-level binding was chosen over exchange-to-exchange bindings (one hop, same effect, matches the existing style). A tmf-gitops follow-up is needed for production."
+    },
+    {
+      "timestamp": "2026-12-22T01:04:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the dead OutboxPublisher (adapter/publisher), its test and the unused ports.EventPublisher interface. repository.NewOutboxEvent and the domain Order*Event types are left in place.",
+      "rationale": "Nothing constructed OutboxPublisher; keeping it was the source of the misdirected fix. NewOutboxEvent has its own test and the domain types carry no statements; removing them is unrelated cleanup."
     }
   ],
   "git": {

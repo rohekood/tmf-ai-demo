@@ -22,4 +22,8 @@ const (
 	EvtInventoryResourceFailed      = "evt.inventory.resource.failed"
 	EvtInventoryResourceReleased    = "evt.inventory.resource.released"
 	EvtOrderManagementCreated       = "evt.order.management.created"
+	// EvtOrderSagaStatusChanged is published by the checkout saga (pocv) on every
+	// status or step transition, carrying the originating X-User-ID so the BFF
+	// /ws/events hub can forward it to that user.
+	EvtOrderSagaStatusChanged = "evt.order.saga.status.changed"
 )

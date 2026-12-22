@@ -61,22 +61,25 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 	}
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
-	events := []domain.OutboxEvent{{
-		ID:        uuid.New().String(),
-		Topic:     rabbitmq.CmdInventoryResourceReserve,
-		Payload:   cmdJSON,
-		Status:    "PENDING",
-		CreatedAt: time.Now().UTC(),
-	}}
+	// The originating user (set by the BFF as X-User-ID) is remembered on the
+	// saga: provider replies carry none, yet every later command and status
+	// event must still reach that user.
+	userID, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
 
 	saga := &domain.SagaInstance{
 		ID:          sagaID,
 		CartID:      cartID,
+		UserID:      userID,
 		Status:      domain.SagaStatusInProgress,
 		CurrentStep: domain.StepInventory,
 		Payload:     cartJSON,
 		CreatedAt:   time.Now().UTC(),
 		UpdatedAt:   time.Now().UTC(),
+	}
+
+	events := []domain.OutboxEvent{
+		newOutboxEvent(rabbitmq.CmdInventoryResourceReserve, cmdJSON, userID),
+		statusEvent(saga),
 	}
 
 	if err := u.repo.Create(ctx, saga, events); err != nil {
@@ -144,13 +147,10 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 	}
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
-	events := []domain.OutboxEvent{{
-		ID:        uuid.New().String(),
-		Topic:     rabbitmq.CmdPaymentTransactionAuthorize,
-		Payload:   cmdJSON,
-		Status:    "PENDING",
-		CreatedAt: time.Now(),
-	}}
+	events := []domain.OutboxEvent{
+		newOutboxEvent(rabbitmq.CmdPaymentTransactionAuthorize, cmdJSON, saga.UserID),
+		statusEvent(saga),
+	}
 
 	return u.repo.Update(ctx, saga, events)
 }
@@ -165,7 +165,7 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 	saga.UpdatedAt = time.Now().UTC()
 
 	// No compensation needed for Inventory Fail (nothing reserved)
-	return u.repo.Update(ctx, saga, nil)
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
 }
 
 func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string) error {
@@ -192,13 +192,10 @@ func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.
 	}
 	cart["sagaId"] = saga.ID
 	orderJSON, _ := json.Marshal(cart)
-	events := []domain.OutboxEvent{{
-		ID:        uuid.New().String(),
-		Topic:     rabbitmq.CmdOrderManagementCreate,
-		Payload:   orderJSON,
-		Status:    "PENDING",
-		CreatedAt: time.Now().UTC(),
-	}}
+	events := []domain.OutboxEvent{
+		newOutboxEvent(rabbitmq.CmdOrderManagementCreate, orderJSON, saga.UserID),
+		statusEvent(saga),
+	}
 
 	return u.repo.Update(ctx, saga, events)
 }
@@ -219,13 +216,10 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 	}
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
-	events := []domain.OutboxEvent{{
-		ID:        uuid.New().String(),
-		Topic:     rabbitmq.CmdInventoryResourceRelease,
-		Payload:   cmdJSON,
-		Status:    "PENDING",
-		CreatedAt: time.Now(),
-	}}
+	events := []domain.OutboxEvent{
+		newOutboxEvent(rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
+		statusEvent(saga),
+	}
 
 	return u.repo.Update(ctx, saga, events)
 }
@@ -245,7 +239,7 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
-	return u.repo.Update(ctx, saga, nil)
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
 }
 
 // HandleOrderCreated completes the saga with the order Order Management created
@@ -262,7 +256,7 @@ func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaI
 	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
 
-	return u.repo.Update(ctx, saga, nil)
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
 }
 
 func (u *sagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error) {
@@ -271,4 +265,40 @@ func (u *sagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInsta
 		return saga, err
 	}
 	return u.repo.GetByAlias(ctx, id)
+}
+
+// newOutboxEvent builds a pending outbox event. The originating user, when
+// known, is stored as the X-User-ID header; the outbox worker replays stored
+// headers, so the published message carries the user to the next service.
+func newOutboxEvent(topic string, payload []byte, userID string) domain.OutboxEvent {
+	e := domain.OutboxEvent{
+		ID:        uuid.New().String(),
+		Topic:     topic,
+		Payload:   payload,
+		Status:    "PENDING",
+		CreatedAt: time.Now().UTC(),
+	}
+	if userID != "" {
+		// Marshalling a map[string]string cannot fail.
+		e.Headers, _ = json.Marshal(map[string]string{rabbitmq.HeaderUserID: userID})
+	}
+	return e
+}
+
+// statusEvent is the evt.order.saga.status.changed event for the saga's current
+// state, stamped with the saga's user. The BFF binds the order exchange's evt.#
+// and forwards it to that user's /ws/events connection (sagaId lets the UI pick
+// its own order out).
+func statusEvent(saga *domain.SagaInstance) domain.OutboxEvent {
+	payload := map[string]any{
+		"sagaId":      saga.ID,
+		"cartId":      saga.CartID,
+		"status":      saga.Status,
+		"currentStep": saga.CurrentStep,
+	}
+	if saga.OrderID != nil {
+		payload["orderId"] = *saga.OrderID
+	}
+	body, _ := json.Marshal(payload)
+	return newOutboxEvent(rabbitmq.EvtOrderSagaStatusChanged, body, saga.UserID)
 }

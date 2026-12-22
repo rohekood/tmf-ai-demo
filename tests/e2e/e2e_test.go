@@ -391,7 +391,13 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	_ = ch.QueueBind(qOrder.Name, "cmd.order.management.create", "ex.domain.order", false, nil)
 	msgsOrder, _ := ch.Consume(qOrder.Name, "", true, false, false, false, nil)
 
-	s.publish(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID))
+	// The saga's status events (what the BFF /ws/events hub forwards to the user).
+	qStatus, _ := ch.QueueDeclare("", false, true, true, false, nil)
+	_ = ch.QueueBind(qStatus.Name, rabbitmq.EvtOrderSagaStatusChanged, "ex.domain.order", false, nil)
+	msgsStatus, _ := ch.Consume(qStatus.Name, "", true, false, false, false, nil)
+
+	// The BFF submits the checkout on behalf of the authenticated user.
+	s.publishAsUser(ch, "ex.domain.order", "cmd.order.checkout.submit", fmt.Sprintf(`{"cartId": "%s"}`, cartID), "auth0|e2e-user")
 
 	var orderCmd []byte
 
@@ -403,6 +409,9 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 	case d := <-msgsOrder:
 		// Success!
 		s.Contains(string(d.Body), cartID)
+		// Reached through two provider replies (inventory, payment), which carry no user:
+		// the saga must still stamp the user it stored when it started.
+		s.Equal("auth0|e2e-user", d.Headers[rabbitmq.HeaderUserID], "cmd.order.management.create must carry the originating X-User-ID")
 		orderCmd = d.Body
 	case <-time.After(60 * time.Second):
 		s.Fail("Timeout waiting for order creation")
@@ -423,6 +432,32 @@ func (s *E2ESuite) Test1_HappyPath_FiberOrder() {
 		status, gotOrderID := s.sagaForCart(cartID)
 		return status == "COMPLETED" && gotOrderID == orderID
 	}, 30*time.Second, 500*time.Millisecond, "saga must end COMPLETED with the order id Order Management reported")
+
+	// 5. Every status transition was published with the user and the saga id; the last one
+	// (triggered by the reply above, which carried no user) reports COMPLETED and the order.
+	seen := map[string]bool{}
+	deadline := time.After(30 * time.Second)
+	for !seen["COMPLETED"] {
+		select {
+		case d := <-msgsStatus:
+			var st struct {
+				SagaID  string `json:"sagaId"`
+				Status  string `json:"status"`
+				OrderID string `json:"orderId"`
+			}
+			s.Require().NoError(json.Unmarshal(d.Body, &st))
+			s.Equal(cmd.SagaID, st.SagaID)
+			s.Equal("auth0|e2e-user", d.Headers[rabbitmq.HeaderUserID], "saga status event must carry the originating X-User-ID")
+			seen[st.Status] = true
+			if st.Status == "COMPLETED" {
+				s.Equal(orderID, st.OrderID)
+			}
+		case <-deadline:
+			s.Fail("Timeout waiting for the COMPLETED saga status event", "seen %v", seen)
+			return
+		}
+	}
+	s.True(seen["IN_PROGRESS"], "the saga's start must be published too")
 }
 
 // sagaForCart returns the status and order id of the newest saga of a cart in the pocv database

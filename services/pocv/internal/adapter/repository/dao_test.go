@@ -31,6 +31,7 @@ func TestToDomainSaga(t *testing.T) {
 		ID:          "saga-1",
 		CartID:      "cart-1",
 		CustomerID:  &customerID,
+		UserID:      "auth0|u1",
 		CurrentStep: "INVENTORY",
 		Status:      "IN_PROGRESS",
 		Payload:     []byte(`{"key":"value"}`),
@@ -43,6 +44,9 @@ func TestToDomainSaga(t *testing.T) {
 
 	if domainSaga.ID != dao.ID {
 		t.Errorf("expected ID %s, got %s", dao.ID, domainSaga.ID)
+	}
+	if domainSaga.UserID != "auth0|u1" {
+		t.Errorf("expected UserID auth0|u1, got %q", domainSaga.UserID)
 	}
 	if domainSaga.CartID != dao.CartID {
 		t.Errorf("expected CartID %s, got %s", dao.CartID, domainSaga.CartID)
@@ -82,6 +86,7 @@ func TestToDAOSaga(t *testing.T) {
 		ID:          "saga-1",
 		CartID:      "cart-1",
 		CustomerID:  &customerID,
+		UserID:      "auth0|u1",
 		CurrentStep: domain.StepInventory,
 		Status:      domain.SagaStatusInProgress,
 		Payload:     []byte(`{"key":"value"}`),
@@ -94,6 +99,9 @@ func TestToDAOSaga(t *testing.T) {
 
 	if dao.ID != domainSaga.ID {
 		t.Errorf("expected ID %s, got %s", domainSaga.ID, dao.ID)
+	}
+	if dao.UserID != "auth0|u1" {
+		t.Errorf("expected UserID auth0|u1, got %q", dao.UserID)
 	}
 	if dao.CartID != domainSaga.CartID {
 		t.Errorf("expected CartID %s, got %s", domainSaga.CartID, dao.CartID)
@@ -131,6 +139,7 @@ func TestToDAOOutbox(t *testing.T) {
 			ID:        "evt-1",
 			Topic:     "test.topic",
 			Payload:   []byte(`{}`),
+			Headers:   []byte(`{"X-User-ID":"auth0|u1"}`),
 			Status:    "PENDING",
 			CreatedAt: now,
 		},
@@ -151,6 +160,12 @@ func TestToDAOOutbox(t *testing.T) {
 
 	if daos[0].ID != events[0].ID || daos[0].Topic != events[0].Topic || daos[0].Status != events[0].Status {
 		t.Errorf("event 0 mismatch")
+	}
+	if string(daos[0].Headers) != `{"X-User-ID":"auth0|u1"}` {
+		t.Errorf("headers must be persisted, got %q", daos[0].Headers)
+	}
+	if daos[1].Headers != nil {
+		t.Errorf("event without headers must stay without, got %q", daos[1].Headers)
 	}
 	if daos[1].ID != events[1].ID || daos[1].Topic != events[1].Topic || daos[1].Status != events[1].Status {
 		t.Errorf("event 1 mismatch")

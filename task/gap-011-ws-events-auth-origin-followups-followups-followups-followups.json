@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "Saga steps triggered by reply events (inventory, payment, order management) lack X-User-ID; persist the originating user on the saga instance (or reply echo) so later status events reach the user's /ws/events.",
+      "step": "tmf-gitops: add Binding objects q.bff.events <- ex.domain.order and ex.domain.market (routing key evt.#), mirroring scripts/rabbitmq/definitions.json; until then production /ws/events receives no saga or qualification events.",
       "done": false
     }
   ]

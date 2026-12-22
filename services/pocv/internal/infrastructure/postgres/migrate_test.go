@@ -108,6 +108,10 @@ func assertFullSchema(t *testing.T, db *sql.DB) {
 		WHERE table_schema = 'public' AND table_name = 'saga_instances' AND column_name = 'order_id'`); got != "uuid/YES" {
 		t.Errorf("saga_instances.order_id = %q, want a nullable uuid column", got)
 	}
+	if got := scalar(t, db, `SELECT data_type || '/' || is_nullable FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'saga_instances' AND column_name = 'user_id'`); got != "text/NO" {
+		t.Errorf("saga_instances.user_id = %q, want a NOT NULL text column", got)
+	}
 	if scalar(t, db, "SELECT to_regclass('audit.logged_actions')::text") == "" {
 		t.Error("audit.logged_actions missing")
 	}
@@ -442,7 +446,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -500,6 +504,24 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if n := scalar(t, db, orderIDColumn); n != "1" {
 		t.Error("000006 up must restore order_id")
+	}
+
+	// 000007 adds saga_instances.user_id; same down/up round trip.
+	const userIDColumn = `SELECT count(*)::text FROM information_schema.columns
+		WHERE table_name = 'saga_instances' AND column_name = 'user_id'`
+	if err := execMigrationFile(t, db, "000007_saga_user_id.down.sql"); err != nil {
+		t.Fatalf("000007 down: %v", err)
+	}
+	if n := scalar(t, db, userIDColumn); n != "0" {
+		t.Error("000007 down must drop user_id")
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000007_saga_user_id.up.sql"); err != nil {
+			t.Fatalf("000007 up (run %d): %v", i, err)
+		}
+	}
+	if n := scalar(t, db, userIDColumn); n != "1" {
+		t.Error("000007 up must restore user_id")
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {
