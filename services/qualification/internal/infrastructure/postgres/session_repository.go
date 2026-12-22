@@ -31,22 +31,13 @@ func NewSessionRepository(db *sql.DB) ports.SessionRepository {
 	return &sessionRepository{db: db}
 }
 
-// Create stores a new qualification session and returns its ID. Like every write it joins the
-// transaction in ctx (the use case runs it in TxManager.Run, which sets the audit user).
-func (r *sessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	if _, err := insertSession(ctx, GetTx(ctx, r.db), session, false); err != nil {
-		return "", err
-	}
-	return session.ID, nil
-}
-
 // CreateIfAbsent stores the session unless one with its ID exists, which means an earlier
 // attempt already committed it (and the outbox event written with it) and only the ack was
 // lost: inserted is false, provided it really is the same request. A session ID that exists
 // with a different customer or address is domain.ErrSessionConflict.
 func (r *sessionRepository) CreateIfAbsent(ctx context.Context, session *domain.QualificationSession) (bool, error) {
 	db := GetTx(ctx, r.db)
-	inserted, err := insertSession(ctx, db, session, true)
+	inserted, err := insertSession(ctx, db, session)
 	if err != nil || inserted {
 		return inserted, err
 	}
@@ -83,9 +74,8 @@ func verifySameRequest(ctx context.Context, tx DBTX, session *domain.Qualificati
 	return nil
 }
 
-// insertSession stores the session. With skipExisting, a duplicate ID is not an
-// error and inserted is false.
-func insertSession(ctx context.Context, db DBTX, session *domain.QualificationSession, skipExisting bool) (inserted bool, err error) {
+// insertSession stores the session; a duplicate ID is not an error, inserted is then false.
+func insertSession(ctx context.Context, db DBTX, session *domain.QualificationSession) (inserted bool, err error) {
 	// Generate ID if not provided
 	if session.ID == "" {
 		session.ID = uuid.New().String()
@@ -110,10 +100,8 @@ func insertSession(ctx context.Context, db DBTX, session *domain.QualificationSe
 		INSERT INTO qualification_sessions (
 			id, customer_id, address, qualified_offers, status, created_at, expires_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (id) DO NOTHING
 	`
-	if skipExisting {
-		query += " ON CONFLICT (id) DO NOTHING"
-	}
 
 	res, err := db.ExecContext(ctx, query,
 		session.ID,
@@ -176,59 +164,6 @@ func (r *sessionRepository) Get(ctx context.Context, sessionID string) (*domain.
 	}
 
 	return &session, nil
-}
-
-// Update updates an existing qualification session
-func (r *sessionRepository) Update(ctx context.Context, session *domain.QualificationSession) error {
-	// Address holds only strings, so marshalling cannot fail.
-	addressJSON, _ := json.Marshal(session.Address)
-
-	offersJSON, err := json.Marshal(session.QualifiedOffers)
-	if err != nil {
-		return fmt.Errorf("failed to marshal qualified offers: %w", err)
-	}
-
-	query := `
-		UPDATE qualification_sessions
-		SET customer_id = $2, address = $3, qualified_offers = $4, status = $5, expires_at = $6
-		WHERE id = $1
-	`
-
-	result, err := GetTx(ctx, r.db).ExecContext(ctx, query,
-		session.ID,
-		nullableCustomerID(session.CustomerID),
-		addressJSON,
-		offersJSON,
-		session.Status,
-		session.ExpiresAt,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to update session: %w", err)
-	}
-
-	// lib/pq's RowsAffected never returns an error.
-	rowsAffected, _ := result.RowsAffected()
-	if rowsAffected == 0 {
-		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, session.ID)
-	}
-	return nil
-}
-
-// Delete removes a qualification session
-func (r *sessionRepository) Delete(ctx context.Context, sessionID string) error {
-	query := `DELETE FROM qualification_sessions WHERE id = $1`
-
-	result, err := GetTx(ctx, r.db).ExecContext(ctx, query, sessionID)
-	if err != nil {
-		return fmt.Errorf("failed to delete session: %w", err)
-	}
-
-	// lib/pq's RowsAffected never returns an error.
-	rowsAffected, _ := result.RowsAffected()
-	if rowsAffected == 0 {
-		return fmt.Errorf("%w: %s", domain.ErrSessionNotFound, sessionID)
-	}
-	return nil
 }
 
 // FindExpired returns all sessions that have expired

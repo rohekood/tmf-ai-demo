@@ -56,20 +56,13 @@ func TestSessionRepositoryAuditsTheActingUser(t *testing.T) {
 	db.SetMaxOpenConns(5)
 	auditOutbox(t, db)
 
-	t.Run("Create, Update and Delete", func(t *testing.T) {
+	t.Run("Create", func(t *testing.T) {
 		resetAudit(t, db)
-		s := newSession()
 		require.NoError(t, runTx(db, asUser("alice"), func(ctx context.Context) error {
-			_, err := repo.Create(ctx, s)
+			_, err := repo.CreateIfAbsent(ctx, newSession())
 			return err
 		}))
-		s.Status = "Expired"
-		require.NoError(t, runTx(db, asUser("bob"), func(ctx context.Context) error { return repo.Update(ctx, s) }))
-		require.NoError(t, runTx(db, asUser("carol"), func(ctx context.Context) error { return repo.Delete(ctx, s.ID) }))
-
 		assert.Equal(t, []string{"alice"}, auditUsers(t, db, "qualification_sessions", "I"))
-		assert.Equal(t, []string{"bob"}, auditUsers(t, db, "qualification_sessions", "U"))
-		assert.Equal(t, []string{"carol"}, auditUsers(t, db, "qualification_sessions", "D"))
 	})
 
 	t.Run("SaveResult audits the session and the outbox event", func(t *testing.T) {
@@ -82,7 +75,7 @@ func TestSessionRepositoryAuditsTheActingUser(t *testing.T) {
 	t.Run("a message without a user is attributed to the system user", func(t *testing.T) {
 		resetAudit(t, db)
 		require.NoError(t, runTx(db, context.Background(), func(ctx context.Context) error {
-			_, err := repo.Create(ctx, newSession())
+			_, err := repo.CreateIfAbsent(ctx, newSession())
 			return err
 		}))
 		assert.Equal(t, []string{"system.qualification"}, auditUsers(t, db, "qualification_sessions", "I"))
@@ -92,7 +85,7 @@ func TestSessionRepositoryAuditsTheActingUser(t *testing.T) {
 	t.Run("the user is transaction-local and never leaks to the pooled connection", func(t *testing.T) {
 		resetAudit(t, db)
 		require.NoError(t, runTx(db, asUser("alice"), func(ctx context.Context) error {
-			_, err := repo.Create(ctx, newSession())
+			_, err := repo.CreateIfAbsent(ctx, newSession())
 			return err
 		}))
 		// A write that bypasses the repository runs on a pooled connection with no user set.
@@ -154,7 +147,7 @@ func TestTxManagerRunAsAndNestedRun(t *testing.T) {
 	t.Run("RunAs overrides the context user", func(t *testing.T) {
 		resetAudit(t, db)
 		require.NoError(t, tm.RunAs(asUser("alice"), postgres.SystemUser, func(ctx context.Context) error {
-			_, err := repo.Create(ctx, newSession())
+			_, err := repo.CreateIfAbsent(ctx, newSession())
 			return err
 		}))
 		assert.Equal(t, []string{"system.qualification"}, auditUsers(t, db, "qualification_sessions", "I"))
@@ -165,7 +158,7 @@ func TestTxManagerRunAsAndNestedRun(t *testing.T) {
 		boom := errors.New("boom")
 		require.NoError(t, tm.Run(asUser("carol"), func(ctx context.Context) error {
 			assert.ErrorIs(t, tm.Run(ctx, func(context.Context) error { return boom }), boom)
-			_, err := repo.Create(ctx, newSession())
+			_, err := repo.CreateIfAbsent(ctx, newSession())
 			return err
 		}))
 		assert.Equal(t, []string{"carol"}, auditUsers(t, db, "qualification_sessions", "I"))
@@ -181,7 +174,7 @@ func TestComposedRepositoryCallsAreAtomic(t *testing.T) {
 
 	s := newSession()
 	err := runTx(db, context.Background(), func(ctx context.Context) error {
-		if _, err := sessions.Create(ctx, s); err != nil {
+		if _, err := sessions.CreateIfAbsent(ctx, s); err != nil {
 			return err
 		}
 		if err := outbox.Add(ctx, newEvent("evt.qual.checked")); err != nil {
@@ -196,12 +189,4 @@ func TestComposedRepositoryCallsAreAtomic(t *testing.T) {
 	require.NoError(t, saveResult(db, context.Background(), s, newEvent("evt.qual.checked")))
 	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM qualification_sessions`))
 	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events`))
-}
-
-func TestDeleteReportsAStatementFailure(t *testing.T) {
-	db, _ := startPG(t)
-	_, err := db.Exec(`DROP TABLE qualification_sessions CASCADE`)
-	require.NoError(t, err)
-	err = postgres.NewSessionRepository(db).Delete(context.Background(), "x")
-	assert.ErrorContains(t, err, "failed to delete session")
 }

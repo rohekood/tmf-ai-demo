@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx review",
   "description": "Non-blocking findings from the review of PR #475 (gap-017-tx-ownership-gettx).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pocv, services/qualification",
   "depends_on": [
@@ -10,15 +10,48 @@
   "checklist": [
     {
       "step": "qualification SessionRepository Create/Update/Delete have no production caller and, now that the repository no longer sets app.current_user, would write unattributed if called outside TxManager.Run: remove the unused methods or have them fail without a transaction in ctx",
-      "done": false
+      "done": true
     },
     {
       "step": "qualification TestComposedRepositoryCallsAreAtomic composes the two repository calls by hand; add a use-case level atomicity test (CheckEligibility.store failing on the outbox insert leaves no session) against Postgres, as pocv has",
-      "done": false
+      "done": true
     },
     {
       "step": "catalog, party and customer transaction managers ignore a transaction already in ctx (tm.db.Transaction), so a nested Run opens a second independent transaction on another connection; make them join like POCV/qualification RunAs, then restore the 'Run joins' sentence in POSTGRES_STANDARDS s.2",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T15:33:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed qualification SessionRepository Create, Update and Delete (interface, implementation, handler mock) instead of making them fail without a transaction; insertSession now always uses ON CONFLICT DO NOTHING.",
+      "rationale": "They had no production caller (only CreateIfAbsent, Get, FindExpired are used). Rejected: a transaction-required guard, which keeps dead code and needs an exported way to detect a tx. Tests that needed a plain insert use CreateIfAbsent; the audit U/D subtests and Update/Delete error tests were dropped with the methods."
+    },
+    {
+      "timestamp": "2026-12-22T15:33:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Added TestCheckEligibilityIsAtomicOnPostgres: CheckEligibility.Execute with the real TxManager and session repository against Postgres and an outbox whose Add fails leaves no session; a control run with the real outbox commits session and event.",
+      "rationale": "Mutation-checked: replacing the TxManager by a pass-through (no transaction) makes both subtests fail. Placed in the postgres_test package (it owns the Postgres fixture); fakes stand in for GIS, inventory, catalog and pricing."
+    },
+    {
+      "timestamp": "2026-12-22T15:33:21Z",
+      "recorded_by": "task-worker",
+      "decision": "catalog Run, customer RunInTransaction and party Run join a transaction already in ctx (non-nil *gorm.DB under their own key): fn(ctx) runs on it, no savepoint, no second set_config; catalog and customer therefore keep the outer audit user, party's manager sets none (withUser does).",
+      "rationale": "Same semantics as POCV and qualification RunAs. Rejected: savepoints (a swallowed inner failure would revert the audit setting). Tests per service (real Postgres) assert one pg_backend_pid across nested Run, visibility of outer uncommitted writes, inner error rolls the outer back, a failed inner statement (SELECT 1/0) aborts the outer even when the caller swallows it, and a nil tx in ctx is not joined; catalog and customer also assert current_setting('app.current_user') in the nested Run; party also runs Create/Get/Update/GetOrganization/GetIndividual-not-found inside a nested Run (reads open a savepoint on the joined tx, withUser reuses it, audit user alice). Mutation check: restoring the three old managers fails the join tests in all three services (same-connection and swallowed-failure subtests)."
+    },
+    {
+      "timestamp": "2026-12-22T15:33:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Pool safety (#469): no Run body uses a second connection after the change.",
+      "rationale": "Scripted scan of every non-test Run/RunAs/RunInTransaction callback in catalog, customer, party and qualification: none refers to the outer ctx (party uses txCtx), so all statements take the context transaction via GetTx. A nested Run no longer calls tm.db.Transaction."
+    },
+    {
+      "timestamp": "2026-12-22T15:33:21Z",
+      "recorded_by": "task-worker",
+      "decision": "POSTGRES_STANDARDS s.2: replaced only the 'Nested Run' sentence; claims verified against code: join branch catalog transaction_manager.go:52-53, customer tx_manager.go:23-24, party transaction_manager.go:32-33, POCV transaction_manager.go:72-73 (RunAs, Run delegates at :60-61), qualification tx_manager.go:56-57 (RunAs, Run :44-45); each returns fn(ctx) before any .Transaction call (no second connection, no savepoint) and before set_config (catalog :56 after :52-54, customer :28 after :23-25, POCV/qualification set after the join return), so the outer audit user stays; party's manager sets none, withUser (party_repository.go:697-722) reuses the ctx tx at :712-715; party GetIndividual/GetOrganization still savepoint at :83 and :171 (unchanged sentence, now tested nested); error or failed statement aborts the unit of work: join tests.",
+      "rationale": "Every sentence touched was checked against the cited lines; untouched sentences of s.2 and s.5 were left as #475 wrote them (s.5 already lists the audit user per service, still accurate)."
     }
   ]
 }
