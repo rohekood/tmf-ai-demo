@@ -1,7 +1,7 @@
 {
   "title": "Time out COMPENSATING sagas (lost evt.inventory.resource.released)",
   "description": "Split from gap-005-saga-timeout-monitor-followups. TimeoutMonitor only handles PENDING and IN_PROGRESS sagas; a COMPENSATING saga whose evt.inventory.resource.released is lost stays COMPENSATING forever and keeps holding the cart's active-saga slot. Design: add a compensation_attempts counter (migration 000009, default 0) and let the monitor also list stale COMPENSATING sagas (extend the partial index idx_saga_instances_pending_updated predicate to include COMPENSATING, keep the EXPLAIN test green). Under SELECT ... FOR UPDATE, while attempts < SAGA_COMPENSATION_MAX_ATTEMPTS (default 3) re-queue cmd.inventory.resource.release (idempotent for the provider) and bump attempts and updated_at in the same transaction; at the limit set the terminal status FAILED (reason CompensationTimedOut, logged at Error for an operator) and publish evt.order.saga.status.changed so the cart slot is freed. Reuse the monitor's timeout and interval settings. Release is idempotent so a late released reply after FAILED is ignored like any late reply.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -66,17 +66,10 @@
     "pushed_at": "2026-12-22T03:29:48Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T03:35:13Z",
+    "reviewed_at": "2026-12-22T03:47:20Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/433",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: ARCHITECTURE.md 6.2 says only that FAILED/CompensationTimedOut is logged 'since the inventory release is unconfirmed'; it never says inventory may stay held, that the status is indistinguishable from a clean FAILED, or what the operator does. Same standard as #428 (uncompensated side effect must be findable and documented, cf. the orphan-order bullet saying 'needs a manual cancel'). Fix 1 (docs/ARCHITECTURE.md 6.2, services/pocv/docs): add after the COMPENSATING bullet a bullet: 'Not covered: a FAILED saga reached through CompensationTimedOut may leave the inventory reserved. The release was sent 1+3 times but never confirmed, and the saga status is the same FAILED as a clean compensation, so only the Error log (reason CompensationTimedOut, sagaId, cartId) tells them apart. The reservation reference is the sagaId: an operator must release the reservation by sagaId in Inventory by hand. Release idempotency is a provider requirement.' Fix 2 (timeout_monitor.go compensationTimeout): add cartId (and userId) to the Error log fields and keep the test asserting it. Both are cheap; remaining follow-ups (design/04 6, interface doc, migration note, reflow) stay in the followups task.",
-        "file": "services/pocv/docs/ARCHITECTURE.md",
-        "line": null
-      }
-    ],
-    "notes": "pocv go test -race -p 2 100% in every package; TwoReplicas tests pass -count=5; gofmt/vet/golangci-lint clean; check-modules-standalone ok; e2e TestE2ESuite ok. No smoke run: no UI/HTTP/contract change (existing release command re-sent). Six non-blocking findings filed in gap-005-compensating-timeout-followups. OVERRIDDEN by pr-decision: trial merge with origin/main 0d7ac0c was green (pocv 100% -race, e2e, gofmt, standalone modules), but the 6.2 wording and the missing cartId are fixed in this PR rather than deferred."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 (head 09cf968). pr-decision fixes verified: (1) ARCHITECTURE.md 6.2 Not covered bullet (may leave inventory reserved, identical to clean FAILED, only Error log tells, release by sagaId by hand, idempotency a provider requirement); (2) cartId and userId added to the CompensationTimedOut Error log and asserted in TestTimeoutMonitor_CompensatingResendsThenFails. Round-1 diff touches nothing else of substance (Tick comment reflow, followup ticks). Followups task still valid (3 of 6 open items remain). pocv go test -race -count=1 -p 2 100% in every package; gofmt empty; vet, golangci-lint 0 issues; check-modules-standalone ok. No smoke: no visible surface."
+  }
 }
