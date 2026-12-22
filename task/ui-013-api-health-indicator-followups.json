@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from ui-013-api-health-indicator review",
+  "description": "Non-blocking findings from the review of PR #513 (task ui-013-api-health-indicator).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx, services/demo-ui/ui/src/hooks/useApiHealth.ts",
+  "depends_on": [
+    "ui-013-api-health-indicator"
+  ],
+  "checklist": [
+    {
+      "step": "Document the new public /readyz nginx route (and that the UI image now exposes BFF readiness: body is only 'ok' or 'broker connection not ready') in services/demo-ui/ui/README.md and services/demo-ui/docs/BFF_RUNBOOK.md; neither mentions it.",
+      "done": false
+    },
+    {
+      "step": "Dev UX: vite.config.ts has no proxy, so `yarn dev` without VITE_API_URL probes the SPA fallback and reports 'API offline' permanently. Add a /readyz (and /api) dev proxy or document that VITE_API_URL must be set.",
+      "done": false
+    },
+    {
+      "step": "Against a BFF image older than PR #402 (probes opt-in in the bff chart) /readyz answers 404 and the sidebar shows 'API offline' permanently although the API works; note it in the bff/demo-ui chart values comments or runbook.",
+      "done": false
+    },
+    {
+      "step": "Smoke api-status-online/offline screenshots are taken while the Parties page still shows 'Loading...' (the scenario only waits for the status text); wait for the page content too so the screenshots show a realistic state.",
+      "done": false
+    },
+    {
+      "step": "Add a check (test or script) that nginx.conf keeps `location = /readyz` ahead of the SPA fallback and proxies to the BFF; nothing automated covers it today (only the Playwright mock).",
+      "done": false
+    }
+  ]
+}

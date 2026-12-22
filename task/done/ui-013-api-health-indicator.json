@@ -1,7 +1,7 @@
 {
   "title": "Replace the hard-coded \"API online\" indicator with a real health check",
   "description": "Sidebar.tsx:173-180 always renders a green dot, role=status, title \"API connection online\" and `API online`, with no health query behind it (UI_ANALYSIS F8, UX L1); it misleads during outages. The BFF has no health handler yet (grep `health` in services/demo-ui/bff finds none), so this depends on gap-020-health-endpoints-probes. Requested by task ui-component-app-shell-followups.\n\nSource: docs/analysis/UI_ISSUES.md (UI-013). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx, services/demo-ui/ui/src/hooks/useApiHealth.ts",
   "skill": "ui-architecture-review",
@@ -69,11 +69,17 @@
       "rationale": "Keeps the presentational states storyable without a QueryClient or network. Rejected: wrapping every legacy test in a QueryClientProvider (churn, and they do not test the status)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-013-api-health-indicator",
     "pr_number": 513,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/513",
     "pushed_at": "2026-12-22T23:27:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:34:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/513",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 70df3277. lint, lint:classes, tsc -b, build, build-storybook, test:stories (109), full vitest (1442), coverage-gate ui 100%, yarn smoke (incl. api-status-online/offline) all pass; gh pr checks green, 0 open code-scanning alerts, mergeStateStatus CLEAN (1 commit behind main). /readyz returns text/plain 'ok' (200) or 'broker connection not ready' (503): parse matches, no info leak beyond binary broker state; BFF CORS covers it. Threshold/reset logic correct (retry:false, no probe multiplication). 503 console tolerance scoped to apiDown scenario. 5 non-blocking findings tracked in ui-013-api-health-indicator-followups."
   }
 }
