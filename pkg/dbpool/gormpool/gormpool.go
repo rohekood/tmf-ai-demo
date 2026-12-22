@@ -10,11 +10,12 @@ import (
 	"tmf/pkg/dbpool"
 )
 
-// Open opens a GORM handle through dialector (the given gorm options are applied to a default
-// gorm.Config) and bounds its pool from the environment with dbpool.ConfigureGorm. It is the one
-// open-and-bound step every GORM service uses: an open error is returned as is, and if the
-// handle has no *sql.DB to bound (gorm.ErrInvalidDB) it fails, never returning a handle whose
-// pool is unbounded.
+// Open opens a GORM handle through dialector with the given gorm options, starting from a zero
+// gorm.Config (a *gorm.Config option replaces that default as a whole; it is not merged), and
+// bounds its pool from the environment with dbpool.ConfigureGorm. It is the one open-and-bound
+// step every GORM service uses: an open error is returned as is, and if the handle has no
+// *sql.DB to bound (gorm.ErrInvalidDB) it fails, never returning a handle whose pool is
+// unbounded.
 func Open(dialector gorm.Dialector, getenv func(string) string, opts ...gorm.Option) (*gorm.DB, error) {
 	db, err := gorm.Open(dialector, append([]gorm.Option{&gorm.Config{}}, opts...)...)
 	if err != nil {
