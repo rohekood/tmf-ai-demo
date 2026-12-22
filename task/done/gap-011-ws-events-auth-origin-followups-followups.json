@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-011-ws-events-auth-origin-followups review",
   "description": "Non-blocking findings from the review of gap-011-ws-events-auth-origin-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/352).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:14:22Z",
@@ -47,5 +46,12 @@
     "pr_number": 407,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/407",
     "pushed_at": "2026-12-22T00:14:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:19:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/407",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race x10 on events ok; BFF and pkg at 100 percent coverage; e2e 7/7; gofmt/vet/golangci-lint/check-modules-standalone clean; hub writer goroutines exit on unregister (manual leak check); overflow drops conn. Correlation-routing removal broke no real flow: it only matched when a correlation id equalled the user's sub, and no UI page uses /ws/events (status page polls). Compose smoke not run: no visible /ws/events surface. Gaps filed in gap-011-ws-events-auth-origin-followups-followups-followups."
   }
 }
