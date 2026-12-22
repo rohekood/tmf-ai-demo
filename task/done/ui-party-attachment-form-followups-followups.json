@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-party-attachment-form-followups review",
   "description": "Non-blocking findings from the review of PR #452 (https://github.com/rohekood/tmf-ai-demo/pull/452), parent task ui-party-attachment-form-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T07:56:31Z",
@@ -37,5 +36,12 @@
     "pr_number": 454,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/454",
     "pushed_at": "2026-12-22T07:56:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T08:03:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/454",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran tsc -b, lint, build, coverage-gate ui (100%), yarn smoke, party-management race/count=1/p2 coverage (100% all pkgs), gofmt, modules-standalone, e2e TestE2ESuite: all pass. Contrast #94a3b8 on #161f33 card/#0b1120 app is >=6.2:1 (AA). Both server rules mutation-checked: integration test fails when either is removed; -count=2 passes. Non-blocking findings filed in followups."
   }
 }
