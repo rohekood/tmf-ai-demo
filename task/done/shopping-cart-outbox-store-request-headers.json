@@ -1,7 +1,7 @@
 {
   "title": "shopping-cart: store request headers (user, correlation) on outbox rows",
   "description": "Found in the review of coverage-100-shopping-cart-followups (PR #312). shopping-cart's consumed X-User-ID/X-Correlation-ID now reach app.current_user (audit rows) but not published events: OutboxEventModel.Headers is gorm:\"-\" (outbox_model.go), the outbox_events table has no headers column, and the production path (postgresCartRepo.Save with domain.OutboxEvent plus the OutboxWorker) carries no headers. Same class as pocv-outbox-store-request-headers (pocv) and gap-012-outbox-token-storage (security decision on what to store: user id/claims vs raw Authorization). Decision recorded in review: kept as a separate per-service task (different area/files and a schema change in a different service) rather than widening the pocv task, to avoid two workers colliding in one task; the three tasks share the gap-012 decision and should reuse one header-storage contract. Must not persist a raw bearer token if gap-012 decides against it. No consumer currently reads evt.cart.updated headers (grep of services/), so the standard X-User-ID/X-Correlation-ID names used by the PR are safe.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -22,7 +22,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:36:12Z",
@@ -37,5 +36,12 @@
     "pr_number": 468,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/468",
     "pushed_at": "2026-12-22T12:50:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T12:56:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/468",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean on all modules; coverage gate 100%; check-modules-standalone ok; cart cmd/server tests (incl. new relay test) pass twice, no containers left; e2e TestE2ESuite ok. Mutations (drop stored headers, relay all keys) are caught. Migration 000003 follows 000002 on main, nullable JSONB, down drops the column, run by golang-migrate at boot. Keys/allow-list match pocv #467; docs s.4.2 is service-agnostic and already names shopping-cart. No consumer relies on other headers (BFF hub routes on user/X-User-ID only). #462 SKIP LOCKED and created_at ordering intact. CodeQL green, no open alerts, merge state CLEAN. No non-blocking findings."
   }
 }
