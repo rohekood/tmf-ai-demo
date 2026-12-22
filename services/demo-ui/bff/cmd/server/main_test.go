@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/auth0/go-jwt-middleware/v2/validator"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -228,9 +229,16 @@ func TestMain_Success(t *testing.T) {
 func TestMain_ReportsRunError(t *testing.T) {
 	stubDeps(t)
 	newClientFunc = func(string) (*bffrmq.Client, error) { return nil, errors.New("down") }
+	prevLog := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prevLog) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := ""
 	fatalf = func(format string, args ...any) { got = fmt.Sprintf(format, args...) }
 	main()
+	// GENERAL_STANDARDS s.4: main installs a JSON default logger.
+	if _, ok := slog.Default().Handler().(*slog.JSONHandler); !ok {
+		t.Errorf("default slog handler = %T, want *slog.JSONHandler", slog.Default().Handler())
+	}
 	if !strings.Contains(got, "down") {
 		t.Fatalf("fatalf message = %q", got)
 	}
