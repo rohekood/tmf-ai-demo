@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017 review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting (PR #485, https://github.com/rohekood/tmf-ai-demo/pull/485).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/lib/format.ts, services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T18:21:40Z",
@@ -69,5 +68,12 @@
     "pr_number": 490,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/490",
     "pushed_at": "2026-12-22T18:23:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T18:31:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/490",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest 1368, coverage gate ui 100%, yarn smoke all ok; gh checks green, 0 open code-scanning alerts. Smoke compared against a scratch main worktree (c5dc670c): money/date text changes as recorded; debug-console-detail-narrow is byte-identical to main (cramped look is pre-existing). Mutations killed: h23->h24, month short->2-digit. Survived: DateInput lang (untested, tracked in follow-ups). Non-blocking findings in ui-017-copy-and-number-formatting-followups-followups."
   }
 }
