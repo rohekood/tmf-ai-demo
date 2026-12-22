@@ -15,14 +15,14 @@
 }
 
 .party-ref:hover {
-    color: var(--color-primary);
+    color: var(--primary-text);
 }
 
 .party-link {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    color: var(--color-primary);
+    color: var(--primary-text);
     text-decoration: none;
 }
 
@@ -33,7 +33,7 @@
 .score-value {
     font-size: 1.25rem;
     font-weight: 600;
-    color: var(--color-primary);
+    color: var(--primary-text);
 }
 
 /* Account List */
@@ -77,7 +77,7 @@
 .account-type,
 .exemption-jurisdiction {
     font-size: 0.8125rem;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 /* Consent Status */
@@ -112,5 +112,5 @@
 }
 
 .detail-card h3 svg {
-    color: #64748b;
+    color: var(--text-muted);
 }

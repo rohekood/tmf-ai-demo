@@ -30,7 +30,7 @@
 
 .btn-link {
     background: transparent;
-    color: var(--color-primary);
+    color: var(--primary-text);
     padding: 0.25rem 0.5rem;
 }
 
@@ -92,7 +92,7 @@
 }
 
 .detail-item dt {
-    color: #64748b;
+    color: var(--text-muted);
     font-size: 0.875rem;
     flex-shrink: 0;
 }
@@ -136,7 +136,7 @@
 .contact-icon,
 .id-icon,
 .related-icon {
-    color: #64748b;
+    color: var(--text-muted);
     flex-shrink: 0;
     margin-top: 0.125rem;
 }
@@ -154,7 +154,7 @@
 .id-type {
     font-size: 0.75rem;
     text-transform: uppercase;
-    color: #64748b;
+    color: var(--text-muted);
     letter-spacing: 0.05em;
 }
 
@@ -183,7 +183,7 @@
 }
 
 .empty-text {
-    color: #64748b;
+    color: var(--text-muted);
     font-style: italic;
     margin: 0;
     text-align: center;
@@ -201,7 +201,7 @@
 }
 
 .text-muted {
-    color: #64748b;
+    color: var(--text-muted);
     flex-shrink: 0;
     margin-top: 0.125rem;
 }
@@ -235,5 +235,5 @@
 
 .btn-icon:hover {
     background: rgba(255, 255, 255, 0.05);
-    color: var(--color-primary);
+    color: var(--primary-text);
 }
