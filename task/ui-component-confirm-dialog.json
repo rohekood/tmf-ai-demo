@@ -1,7 +1,7 @@
 {
   "title": "Replace confirm()/alert() with Modal, ConfirmDialog and toasts",
   "description": "confirm() is used in 9 places (CategoryListPage.tsx:44, CatalogListPage.tsx:30, PartyListPage.tsx:104,124, CustomerListPage.tsx:45, CustomerDetailPage.tsx:47, SpecificationListPage.tsx:29, OfferingListPage.tsx:29, PartyDetailPage.tsx:72) and alert() in 3 (CheckoutPage.tsx:22,39, CustomerOnboardPage.tsx:42) although a toast system exists (UI_ANALYSIS F7); the only modal, LogInteractionModal.tsx:39, has no dialog role or focus handling and @radix-ui/react-dialog is an unused dependency (F9). Recommendation: Modal, ConfirmDialog and useConfirm(), toasts for alert(). Check task/analysis-ui-issues.json outputs first and link rather than duplicate any ui-NNN task for F7.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D5. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -83,8 +83,15 @@
   "review": {
     "reviewed_at": "2026-12-22T11:50:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/464",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Lint, lint:classes, tsc -b, build, build-storybook, test:stories (73), vitest (1228) all pass; coverage-gate ui 100%; yarn smoke passed incl. new confirm-dialog and log-interaction-error scenarios, screenshots inspected. All 9 confirm and 3 alert sites verified migrated with behaviour preserved; no confirm/alert call remains (confirmAction is a real useConfirm result, not hiding window.confirm). Mutation checks (drop focus restore, drop opener record, replace Dialog.Title, block Escape) each fail tests. ConfirmProvider mounted in main.tsx around the router; page tests wrap providers. No new deps; no yarn.lock at root. CodeQL green, 0 open code-scanning alerts. Non-blocking findings in ui-component-confirm-dialog-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: a toast raised while a dialog is open is hidden from screen readers, a regression this PR introduces. Radix Dialog sets aria-hidden on every body child except the portal and any [aria-live] element (aria-hidden package, index.js:131-133). The toast container (design-system/components/common/ToastProvider.tsx:26) is inside #root and has no aria-live attribute, so while a Modal is open it is aria-hidden and the role=alert toasts are not announced. Reachable flow: PartyListPage.tsx:55-96 polls a pending deletion (setTimeout, up to ~10s) and raises success/error/timeout toasts; the user can open another delete ConfirmDialog (PartyListPage.tsx:99) meanwhile, so the toast arrives while the dialog is open. Before this PR window.confirm blocked, so this was not possible. Fix: put aria-live on the toast container (e.g. aria-live=\"polite\" or assertive) so Radix keeps it visible to assistive tech, add a test that opens a Modal and asserts the toast container is not aria-hidden (fails on revert), and drop the matching follow-up item #3 from ui-component-confirm-dialog-followups.",
+        "file": "services/demo-ui/ui/src/design-system/components/common/ToastProvider.tsx",
+        "line": 26
+      }
+    ],
+    "notes": "Overridden by pr-decision. Independent re-run all green (lint, lint:classes, tsc -b, build, build-storybook, test:stories 73, vitest 1228, coverage-gate ui 100%, CodeQL pass, 0 alerts) and isolated mutations (drop focus restore, block Escape, ignore confirm result on CategoryListPage) each fail tests. Sole blocker: toasts raised while a dialog is open are aria-hidden (see comment); it was recorded only as non-blocking follow-up #3 but is an a11y regression introduced by this PR."
+  },
+  "stage": "needs_work"
 }
