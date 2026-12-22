@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-013-outbox-skip-locked-followups review",
   "description": "Non-blocking findings from the review of PR 481 (task gap-013-outbox-skip-locked-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv, docs/analysis",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T16:56:10Z",
@@ -27,5 +26,12 @@
     "pr_number": 486,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/486",
     "pushed_at": "2026-12-22T17:09:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T17:13:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/486",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Real Postgres matrix (3 commands x 4 steps) asserts publish vs SKIPPED_STALE per cell; each cell seeds its own saga and row and relays immediately, container terminated in cleanup. All three issuingStep mutations (authorize->INVENTORY, order.create->PAYMENT, reserve->PAYMENT) fail by assertion in ~3.5s. gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, CodeQL all green. One non-blocking follow-up filed (PENDING saga status)."
   }
 }
