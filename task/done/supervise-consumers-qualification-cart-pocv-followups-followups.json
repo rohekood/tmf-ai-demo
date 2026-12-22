@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests (100% coverage in qualification, shopping-cart, pocv; new tests x5 -race), gofmt/vet/lint, modules-standalone, e2e all pass. Shutdown order unchanged vs main; all early returns prompt. Mutations (drop cancelWork, drop <-outboxDone) caught. Non-blocking findings filed in supervise-consumers-qualification-cart-pocv-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:44:30Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Trial-merged 854a00fb into origin/main 84d3cdba in a throwaway worktree: gofmt clean; qualification, shopping-cart, pocv go test -race -count=1 -p 2 -cover all 100%; check-modules-standalone and e2e TestE2ESuite pass; 3 new/changed pocv tests pass alone. Reproduced cancelWork mutation: TestRun_RabbitDialFails and TestRun_SuperviseFailsReturnsPromptly fail 'did not return within 2s'. testsupport http.DefaultClient without timeout is a test-helper-only hang bounded by go test timeout, already filed as follow-up; not blocking. PR #458 textual conflict: none (git merge-tree clean). No go.work.sum, no humanMergePaths touched. Board validator clean."
   }
 }
