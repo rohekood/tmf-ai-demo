@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T08:24:30Z",
@@ -41,5 +41,11 @@
       "decision": "Extracted customer-management's inline consumer closure in main() into newRPCConsumer backed by a package var newConsumerFunc, and gave product-catalog's setup a local consume helper; removed the 'literal queue names' comments (product-catalog, qualification, shopping-cart) and the pocv comment naming the allowlist. Qualification/shopping-cart/pocv main/app files got comment-only edits; their topology tests are new files.",
       "rationale": "customer-management had no seam, so its queue could not be recorded. The comment-only edits keep conflicts with the concurrent pocv/shopping-cart/qualification PR trivial; new test files avoid touching app_test.go/export_test.go."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/consumer-topology-registry-replace-source-scan",
+    "pr_number": 458,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/458",
+    "pushed_at": "2026-12-22T08:34:17Z"
+  }
 }
