@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-016-audit-current-user-followups review",
+  "description": "Non-blocking findings from the review of PR 509 (task gap-016-audit-current-user-followups, https://github.com/rohekood/tmf-ai-demo/pull/509).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "gap-016-audit-current-user-followups"
+  ],
+  "checklist": [
+    {
+      "step": "write_guard_test.go bareWrites scan misses aliases of the repo's own db (h := r.db; h.Create(...) passes the scan; only the runtime test catches it, verified by mutation), var declarations (var q = GetTx(...)), method values and helper funcs. Taint local variables assigned from r.db/p.db too (and ValueSpec), and add fixture cases",
+      "done": true
+    },
+    {
+      "step": "tests/e2e starts the catalog service but seeds catalog data by direct SQL, so no e2e path covers a catalog write through Run; add one create via the RabbitMQ command so a prod ErrNoTransaction regression shows up end to end",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Scanner taints locals by name per function (assign, var, fixed point) and flags any write-method selector on a bare handle, called or not; e2e Test13 drives catalog create/update/delete over catalog_events and asserts rows plus audit.logged_actions user_name.",
+      "rationale": "Rejected a real dataflow engine (asked to keep it simple): helpers returning/receiving a bare handle, struct fields and multi-value calls stay invisible and are listed in the scanner comment; the runtime WriteTx test is the backstop. Rejected tainting *gorm.DB parameters since WriteTx handles are legitimately passed to helpers."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups",
+    "pr_number": 512,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/512",
+    "pushed_at": "2026-12-22T23:11:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:24:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/512",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 0a5e2317). Probed every bareWrites comment claim with a scratch fixture (removed afterwards): helper-returned handle, handle passed as argument, struct field and struct literal, slice, map, channel, multi-value call (a, b := f(r.db)) and reflection are all missed (0 findings) as documented; reassignment to WriteTx and inner-block shadowing are flagged (false positives) as documented, and a bad write in an inner shadow block is still flagged, so shadowing cannot hide a write. Only imprecision: 'interface' - `var w Writer = r.db; w.Create(m)` is flagged, so only interface handles not derived from GetTx/db in the function are missed (tracked in follow-up). New overReports fixture asserts exactly 2. Gates: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate.sh go passed 100% on all gated modules; check-modules-standalone ok; e2e TestE2ESuite ok; gh pr checks 512 and CodeQL pass; 0 open code-scanning alerts for refs/pull/512/merge; mergeStateStatus CLEAN. Non-blocking finding added to gap-016-audit-current-user-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T23:27:36Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts). Fixed the introduced bareWrites comment inaccuracy (interface-typed var assigned from r.db is flagged; only interface handles not originating from GetTx/db in the function are missed), probed with a scratch fixture (removed), and dropped the done reword item from the follow-up task. Re-ran: gofmt, go vet and golangci-lint on all 9 modules clean; scripts/coverage-gate.sh go 100% on all gated modules; check-modules-standalone ok; e2e TestE2ESuite ok; mutation (catalog Create on r.db) fails the bare-write scan and e2e Test13, restored via git checkout. Skimmed full diff."
+  }
+}
