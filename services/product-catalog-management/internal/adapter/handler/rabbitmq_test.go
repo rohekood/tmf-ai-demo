@@ -33,11 +33,11 @@ func TestRabbitMQHandler_CreateCatalog(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := catalog.NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := catalog.NewCreateCatalog(repo, pub, repository.NewTransactionManager(sharedDB))
 	listUC := catalog.NewListCatalogs(repo)
-	createCatUC := category.NewCreateCategory(catRepo, pub, &repository.NoOpTransactionManager{})
-	createSpecUC := specification.NewCreateProductSpecification(repository.NewProductSpecificationRepo(sharedDB), pub, &repository.NoOpTransactionManager{})
-	createOfferingUC := offering.NewCreateProductOffering(repository.NewProductOfferingRepo(sharedDB), repository.NewProductSpecificationRepo(sharedDB), pub, &repository.NoOpTransactionManager{})
+	createCatUC := category.NewCreateCategory(catRepo, pub, repository.NewTransactionManager(sharedDB))
+	createSpecUC := specification.NewCreateProductSpecification(repository.NewProductSpecificationRepo(sharedDB), pub, repository.NewTransactionManager(sharedDB))
+	createOfferingUC := offering.NewCreateProductOffering(repository.NewProductOfferingRepo(sharedDB), repository.NewProductSpecificationRepo(sharedDB), pub, repository.NewTransactionManager(sharedDB))
 
 	h := handler.NewRabbitMQHandler(
 		sharedPub,

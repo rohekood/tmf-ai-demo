@@ -13,7 +13,7 @@ import (
 
 func TestRepo_NotFound_And_Duplicates(t *testing.T) {
 	db := setupTestDB(t)
-	ctx := context.Background()
+	ctx := txCtx(t, db)
 
 	catRepo := repository.NewCatalogRepo(db)
 	cgRepo := repository.NewCategoryRepo(db)
@@ -51,40 +51,40 @@ func TestRepo_NotFound_And_Duplicates(t *testing.T) {
 
 	// 2. Duplicates
 	cat := &domain.Catalog{ID: "dup-1", Name: "Dup"}
-	err = catRepo.Create(ctx, cat)
+	err = inTx(db, func(ctx context.Context) error { return catRepo.Create(ctx, cat) })
 	assert.NoError(t, err)
-	err = catRepo.Create(ctx, cat)
+	err = inTx(db, func(ctx context.Context) error { return catRepo.Create(ctx, cat) })
 	assert.NotNil(t, err)
 
 	cg := &domain.Category{ID: "dup-2", Name: "Dup"}
-	err = cgRepo.Create(ctx, cg)
+	err = inTx(db, func(ctx context.Context) error { return cgRepo.Create(ctx, cg) })
 	assert.NoError(t, err)
-	err = cgRepo.Create(ctx, cg)
+	err = inTx(db, func(ctx context.Context) error { return cgRepo.Create(ctx, cg) })
 	assert.NotNil(t, err)
 
 	sp := &domain.ProductSpecification{ID: "dup-3", Name: "Dup"}
-	err = spRepo.Create(ctx, sp)
+	err = inTx(db, func(ctx context.Context) error { return spRepo.Create(ctx, sp) })
 	assert.NoError(t, err)
-	err = spRepo.Create(ctx, sp)
+	err = inTx(db, func(ctx context.Context) error { return spRepo.Create(ctx, sp) })
 	assert.NotNil(t, err)
 
 	// test spRepo List
-	spList, err := spRepo.List(ctx, map[string]any{"name": "Dup"})
+	spList, err := spRepo.List(context.Background(), map[string]any{"name": "Dup"})
 	assert.NoError(t, err)
 	assert.Len(t, spList, 1)
 
 	now := time.Now()
 	off := &domain.ProductOffering{ID: "dup-4", Name: "Dup", LastUpdate: now, ValidFor: domain.TimePeriod{StartDateTime: &now}}
-	err = offRepo.Create(ctx, off)
+	err = inTx(db, func(ctx context.Context) error { return offRepo.Create(ctx, off) })
 	assert.NoError(t, err)
-	err = offRepo.Create(ctx, off)
+	err = inTx(db, func(ctx context.Context) error { return offRepo.Create(ctx, off) })
 	assert.NotNil(t, err)
 
 	// test offRepo List and Update
 	off.Name = "Dup Updated"
-	err = offRepo.Update(ctx, off)
+	err = inTx(db, func(ctx context.Context) error { return offRepo.Update(ctx, off) })
 	assert.NoError(t, err)
-	offList, err := offRepo.List(ctx, map[string]any{"name": "Dup%"})
+	offList, err := offRepo.List(context.Background(), map[string]any{"name": "Dup%"})
 	assert.NoError(t, err)
 	assert.Len(t, offList, 1)
 }

@@ -49,7 +49,7 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 		ctx := context.WithValue(context.Background(), domain.UserContextKey, "alice")
 		ctx = context.WithValue(ctx, domain.AuthContextKey, "Bearer typed")
 
-		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+		require.NoError(t, inTx(ctx, func(ctx context.Context) error { return pub.PublishCatalogDeleted(ctx, event) }))
 
 		assert.Equal(t, map[string]string{"user": "alice"}, storedHeaders(t, lastEvent(t)))
 		assertNoBearerStored(t, lastEvent(t), "Bearer typed")
@@ -59,7 +59,7 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 		ctx := context.WithValue(context.Background(), "user", "bob") //nolint:staticcheck // the publisher reads the plain "user" key
 		ctx = context.WithValue(ctx, "Authorization", "Bearer plain") //nolint:staticcheck // a plain "Authorization" key is not a credential carrier and is never stored
 
-		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+		require.NoError(t, inTx(ctx, func(ctx context.Context) error { return pub.PublishCatalogDeleted(ctx, event) }))
 
 		assert.Equal(t, map[string]string{"user": "bob"}, storedHeaders(t, lastEvent(t)))
 		assertNoBearerStored(t, lastEvent(t), "Bearer plain")
@@ -68,14 +68,14 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 	t.Run("a bearer token alone is never stored", func(t *testing.T) {
 		ctx := context.WithValue(context.Background(), domain.AuthContextKey, "Bearer secret-jwt")
 
-		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+		require.NoError(t, inTx(ctx, func(ctx context.Context) error { return pub.PublishCatalogDeleted(ctx, event) }))
 
 		assert.Empty(t, storedHeaders(t, lastEvent(t)))
 		assertNoBearerStored(t, lastEvent(t), "Bearer secret-jwt")
 	})
 
 	t.Run("no identity yields empty headers", func(t *testing.T) {
-		require.NoError(t, pub.PublishCatalogDeleted(context.Background(), event))
+		require.NoError(t, inTx(context.Background(), func(ctx context.Context) error { return pub.PublishCatalogDeleted(ctx, event) }))
 
 		assert.Empty(t, storedHeaders(t, lastEvent(t)))
 	})
@@ -83,7 +83,7 @@ func TestOutboxPublisher_CarriesCallerIdentityHeaders(t *testing.T) {
 	t.Run("unrelated key type is ignored", func(t *testing.T) {
 		ctx := context.WithValue(context.Background(), plainStringKey("user"), "carol")
 
-		require.NoError(t, pub.PublishCatalogDeleted(ctx, event))
+		require.NoError(t, inTx(ctx, func(ctx context.Context) error { return pub.PublishCatalogDeleted(ctx, event) }))
 
 		assert.Empty(t, storedHeaders(t, lastEvent(t)))
 	})
@@ -99,11 +99,25 @@ func TestOutboxPublisher_UnserializableEventIsRejectedAndNothingStored(t *testin
 		}},
 	}}
 
-	err := pub.PublishProductOfferingCreated(context.Background(), bad)
+	err := inTx(context.Background(), func(ctx context.Context) error { return pub.PublishProductOfferingCreated(ctx, bad) })
 
 	var jsonErr *json.UnsupportedValueError
 	assert.ErrorAs(t, err, &jsonErr)
 	var count int64
 	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&count).Error)
 	assert.Zero(t, count)
+}
+
+// GAP-016: an outbox event is an audited write, so it is refused outside TransactionManager.Run
+// (no transaction in the context) and stores nothing.
+func TestOutboxPublisher_RefusesAContextWithoutATransaction(t *testing.T) {
+	pub := publisher.NewOutboxPublisher(sharedDB)
+	var before, after int64
+	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&before).Error)
+
+	err := pub.PublishCatalogDeleted(context.Background(), domain.CatalogDeletedEvent{ID: "bare"})
+
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	require.NoError(t, sharedDB.Model(&repository.OutboxEventModel{}).Count(&after).Error)
+	assert.Equal(t, before, after)
 }

@@ -19,7 +19,11 @@ func NewProductSpecificationRepo(db *gorm.DB) ports.ProductSpecificationReposito
 
 func (r *ProductSpecificationRepo) Create(ctx context.Context, spec *domain.ProductSpecification) error {
 	model := FromDomainSpecification(spec)
-	if err := GetTx(ctx, r.db).Create(model).Error; err != nil {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Create(model).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return domain.ErrAlreadyExists
 		}
@@ -60,7 +64,11 @@ func (r *ProductSpecificationRepo) List(ctx context.Context, filters map[string]
 
 func (r *ProductSpecificationRepo) Update(ctx context.Context, spec *domain.ProductSpecification) error {
 	model := FromDomainSpecification(spec)
-	result := GetTx(ctx, r.db).Model(&ProductSpecificationModel{}).Where("id = ?", spec.ID).Updates(model)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	result := tx.Model(&ProductSpecificationModel{}).Where("id = ?", spec.ID).Updates(model)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -71,7 +79,11 @@ func (r *ProductSpecificationRepo) Update(ctx context.Context, spec *domain.Prod
 }
 
 func (r *ProductSpecificationRepo) Delete(ctx context.Context, id string) error {
-	result := GetTx(ctx, r.db).Delete(&ProductSpecificationModel{}, "id = ?", id)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	result := tx.Delete(&ProductSpecificationModel{}, "id = ?", id)
 	if result.Error != nil {
 		return result.Error
 	}

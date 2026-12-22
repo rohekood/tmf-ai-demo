@@ -29,9 +29,9 @@ func TestRabbitMQHandler_Spec_CRUD(t *testing.T) {
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 	require.NoError(t, err)
 
-	createUC := specification.NewCreateProductSpecification(repo, pub, &repository.NoOpTransactionManager{})
-	updateUC := specification.NewUpdateProductSpecificationUseCase(repo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := specification.NewDeleteProductSpecificationUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := specification.NewCreateProductSpecification(repo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := specification.NewUpdateProductSpecificationUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := specification.NewDeleteProductSpecificationUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := specification.NewGetProductSpecification(repo)
 	listUC := specification.NewListProductSpecifications(repo)
 
@@ -44,14 +44,12 @@ func TestRabbitMQHandler_Spec_CRUD(t *testing.T) {
 	)
 	bindTestHandler(t, h)
 
-	ctx := t.Context()
-
 	ch, err := rabbitConn.Channel()
 	require.NoError(t, err)
 	defer func() { _ = ch.Close() }()
 
 	spec := &domain.ProductSpecification{Name: "Seed Spec", LifecycleStatus: "Active", ProductNumber: "123"}
-	err = repo.Create(ctx, spec)
+	err = seed(t, func(ctx context.Context) error { return repo.Create(ctx, spec) })
 	require.NoError(t, err)
 
 	updateMsg := map[string]any{"id": spec.ID, "name": "Updated Spec"}
@@ -116,9 +114,9 @@ func TestRabbitMQHandler_Spec_Errors(t *testing.T) {
 	_ = sharedPub.DeclareTopicExchange("catalog_events", true, false, false, false)
 	pub := publisher.NewRabbitMQPublisher(sharedPub, "catalog_events")
 
-	createUC := specification.NewCreateProductSpecification(repo, pub, &repository.NoOpTransactionManager{})
-	updateUC := specification.NewUpdateProductSpecificationUseCase(repo, pub, &repository.NoOpTransactionManager{})
-	deleteUC := specification.NewDeleteProductSpecificationUseCase(repo, pub, &repository.NoOpTransactionManager{})
+	createUC := specification.NewCreateProductSpecification(repo, pub, repository.NewTransactionManager(sharedDB))
+	updateUC := specification.NewUpdateProductSpecificationUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
+	deleteUC := specification.NewDeleteProductSpecificationUseCase(repo, pub, repository.NewTransactionManager(sharedDB))
 	getUC := specification.NewGetProductSpecification(repo)
 	listUC := specification.NewListProductSpecifications(repo)
 
