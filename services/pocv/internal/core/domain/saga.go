@@ -57,42 +57,34 @@ func (s SagaStatus) IsPending() bool {
 }
 
 type SagaInstance struct {
-	ID         string  `gorm:"primaryKey;type:uuid" json:"id"`
-	CartID     string  `gorm:"not null;type:uuid" json:"cartId"`
-	CustomerID *string `gorm:"type:uuid" json:"customerId"` // Pointer for NULL support
+	ID         string  `json:"id"`
+	CartID     string  `json:"cartId"`
+	CustomerID *string `json:"customerId"` // Pointer for NULL support
 	// OrderID is the id of the order Order Management created for this saga,
 	// recorded from evt.order.management.created. Set only once the saga is
 	// COMPLETED; the saga query returns it so the UI can open the order.
-	OrderID *string `gorm:"type:uuid" json:"orderId,omitempty"`
+	OrderID *string `json:"orderId,omitempty"`
 	// UserID is the user (X-User-ID) that started the saga. Provider replies
 	// carry no user, so every later command and status event of the saga is
 	// stamped with this one. Empty for sagas started without a user.
-	UserID      string          `gorm:"type:text;not null;default:''" json:"-"`
-	CurrentStep SagaStep        `gorm:"not null" json:"currentStep"`
-	Status      SagaStatus      `gorm:"not null" json:"status"`
-	Payload     json.RawMessage `gorm:"type:jsonb" json:"payload"`
-	History     json.RawMessage `gorm:"type:jsonb" json:"history"`
+	UserID      string          `json:"-"`
+	CurrentStep SagaStep        `json:"currentStep"`
+	Status      SagaStatus      `json:"status"`
+	Payload     json.RawMessage `json:"payload"`
+	History     json.RawMessage `json:"history"`
 	// CompensationAttempts counts the release re-sends of the TimeoutMonitor for
 	// a COMPENSATING saga (the first send is not counted).
-	CompensationAttempts int       `gorm:"type:integer;not null;default:0" json:"-"`
+	CompensationAttempts int       `json:"-"`
 	CreatedAt            time.Time `json:"createdAt"`
 	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
-func (SagaInstance) TableName() string {
-	return "saga_instances"
-}
-
 type OutboxEvent struct {
-	ID          string     `gorm:"primaryKey;type:uuid" json:"id"`
-	Topic       string     `gorm:"not null" json:"topic"`
-	Payload     []byte     `gorm:"type:jsonb;not null" json:"payload"`
-	Headers     []byte     `gorm:"type:jsonb" json:"headers"`
-	Status      string     `gorm:"default:'PENDING'" json:"status"`
+	ID          string     `json:"id"`
+	Topic       string     `json:"topic"`
+	Payload     []byte     `json:"payload"`
+	Headers     []byte     `json:"headers"`
+	Status      string     `json:"status"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	ProcessedAt *time.Time `json:"processedAt,omitempty"`
-}
-
-func (OutboxEvent) TableName() string {
-	return "outbox_events"
 }

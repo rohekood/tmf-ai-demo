@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-017-tx-ownership-gettx-followups review",
+  "description": "Non-blocking findings from the review of PR #479 (gap-017-tx-ownership-gettx-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/party-management, services/customer-management, docs/architecture",
+  "depends_on": [
+    "gap-017-tx-ownership-gettx-followups"
+  ],
+  "checklist": [
+    {
+      "step": "party handlers HandleFinalizeDeletion, cancel-deletion and the customer-created race handler ignore the error of `ind, _ := h.repo.GetIndividual(...)` / GetOrganization and then dereference the result (nil pointer panic on not found): handle the error",
+      "done": false
+    },
+    {
+      "step": "customer SearchCustomers uses r.db.WithContext(ctx) instead of GetTx(ctx, r.db), so called inside RunInTransaction it would use a second pooled connection and miss uncommitted writes: use GetTx like the other repository methods (no caller does so today)",
+      "done": false
+    },
+    {
+      "step": "qualification_sessions has an audit trigger for UPDATE and DELETE but, with the repository Update/Delete removed, no test or production path exercises them: decide whether the trigger coverage should be tested with raw SQL or accepted as untestable",
+      "done": false
+    },
+    {
+      "step": "catalog, party and customer have no nested-Run caller in production; add a short guard note or a lint/test that a use case does not call another use case inside Run so the join semantics stay deliberate (optional)",
+      "done": false
+    }
+  ]
+}

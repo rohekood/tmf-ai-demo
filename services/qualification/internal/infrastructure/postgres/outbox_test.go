@@ -116,9 +116,6 @@ func TestSaveResultAtomic(t *testing.T) {
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM qualification_sessions WHERE id=$1`, s.ID))
 		assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e.ID))
 		assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e2.ID), "no duplicate event")
-
-		_, err := repo.Create(ctx, again)
-		assert.ErrorContains(t, err, "failed to create session", "plain Create still rejects duplicates")
 	})
 
 	t.Run("same session id with a different address or customer is a conflict", func(t *testing.T) {
@@ -201,7 +198,7 @@ func TestSaveResultAtomic(t *testing.T) {
 		s.QualifiedOffers = []domain.QualifiedOffer{{Price: domain.Price{Amount: math.NaN()}}}
 		e := newEvent("evt.qual.checked")
 
-		_, err := repo.Create(ctx, s)
+		_, err := repo.CreateIfAbsent(ctx, s)
 		assert.ErrorContains(t, err, "failed to marshal qualified offers")
 		err = saveResult(db, ctx, s, e)
 		assert.ErrorContains(t, err, "failed to marshal qualified offers")
@@ -225,12 +222,6 @@ func TestSaveResultAtomic(t *testing.T) {
 		_, getErr := repo.Get(ctx, s.ID)
 		assert.Error(t, getErr)
 		assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM outbox_events WHERE id=$1`, e.ID))
-	})
-
-	t.Run("Update rejects unmarshalable offers", func(t *testing.T) {
-		s := newSession()
-		s.QualifiedOffers = []domain.QualifiedOffer{{Price: domain.Price{Amount: math.NaN()}}}
-		assert.ErrorContains(t, repo.Update(ctx, s), "failed to marshal qualified offers")
 	})
 
 	t.Run("begin failure", func(t *testing.T) {
