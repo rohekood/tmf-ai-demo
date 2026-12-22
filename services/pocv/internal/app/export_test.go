@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/pocv/internal/adapter/worker"
 )
 
 // SetConstructors swaps the RabbitMQ constructors for the duration of a test
@@ -42,4 +44,11 @@ func SetRabbitRetryDelay(d time.Duration) (restore func()) {
 // ConnectionNames are the names the service gives its broker connections.
 func ConnectionNames() []string {
 	return []string{connectionName, publisherConnectionName, rpcConnectionName}
+}
+
+// SetRunOutbox swaps the function that runs the outbox worker and returns a restore func.
+func SetRunOutbox(run func(context.Context, *worker.OutboxWorker)) (restore func()) {
+	old := runOutbox
+	runOutbox = run
+	return func() { runOutbox = old }
 }

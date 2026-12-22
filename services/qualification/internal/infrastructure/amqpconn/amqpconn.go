@@ -44,3 +44,15 @@ func Dial(url string) (Connection, error) {
 	}
 	return connection{conn}, nil
 }
+
+// DialNamed is Dial with the connection_name client property set, the label the RabbitMQ
+// management UI lists, so the mock's connection can be told apart from others.
+func DialNamed(url, name string) (Connection, error) {
+	props := amqp.NewConnectionProperties()
+	props.SetClientConnectionName(name)
+	conn, err := amqp.DialConfig(url, amqp.Config{Properties: props})
+	if err != nil {
+		return nil, err
+	}
+	return connection{conn}, nil
+}

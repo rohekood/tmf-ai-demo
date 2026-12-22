@@ -1,0 +1,76 @@
+{
+  "title": "Follow-ups from supervise-consumers-qualification-cart-pocv review",
+  "description": "Non-blocking findings from the review of task supervise-consumers-qualification-cart-pocv (PR #445, https://github.com/rohekood/tmf-ai-demo/pull/445).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "supervise-consumers-qualification-cart-pocv"
+  ],
+  "checklist": [
+    {
+      "step": "mock-gis and mock-inventory (services/qualification/cmd) exit 1 immediately when the broker is down and compose (no backoff on this Podman) restarts them in a tight loop, about 36 restarts in 14s during a rabbitmq restart, with an error log line each. Add a short retry-dial on startup (or a brief sleep before exit) so an outage does not spin, with a test.",
+      "done": true
+    },
+    {
+      "step": "mock-gis and mock-inventory still connect with amqpconn.Dial, so the broker UI lists their connections with a null name. Give them a connection name (tmf-mock-gis, tmf-mock-inventory) like the other services.",
+      "done": true
+    },
+    {
+      "step": "When gap-028-mock-provider-charts adds charts for the mocks, note in its docs that the mocks fail fast on connection loss and rely on the Deployment restart (CrashLoopBackOff gives the backoff compose lacks).",
+      "done": true
+    },
+    {
+      "step": "Cross-test hygiene: the qualification, shopping-cart and pocv integration tests that create databases or brokers should be checked together for fixed names (newDatabase callers) so -count>1 runs stay repeatable.",
+      "done": true
+    },
+    {
+      "step": "shopping-cart cmd/server run() never closes its gorm/sql pool on return (the process exits, so only tests see it); running the whole package with -count=5 -race exhausts Postgres max_connections ('too many clients already', SQLSTATE 53300) in TestRun_ConsumerFailures and later tests. Close the pool in run() (defer sqlDB.Close()) so the package is repeatable at -count>1; -count=2 passes today.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T06:50:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Added amqpconn.DialNamed in services/qualification (amqp.DialConfig with connection_name) and pointed the mocks' dial seam at it with names tmf-mock-gis / tmf-mock-inventory; amqpconn.Dial kept.",
+      "rationale": "pkg/rabbitmq.DialNamed returns *amqp.Connection, but the mocks use the narrowed amqpconn.Connection interface and pkg/rabbitmq is being edited elsewhere. Tested against a real broker via an export_test.go helper reading Config.Properties."
+    },
+    {
+      "timestamp": "2026-12-22T06:50:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed the gorm pool in shopping-cart run() and pocv app.Run via sqlDB, _ := db.DB(); defer sqlDB.Close(); also closed shopping-cart's migrate instance. Qualification already closed its pool.",
+      "rationale": "Handling the db.DB() error would add an unreachable branch against the 100% coverage gate; the postgres driver always yields *sql.DB. Verified: shopping-cart cmd/server -count=5 -race passes."
+    },
+    {
+      "timestamp": "2026-12-22T06:50:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart docs state the 2s pause only for mock-gis and mock-inventory; mock-billing exits immediately.",
+      "rationale": "That is what the code does; claiming a pause for billing would be false. Edited releases/README.md and the two values.yaml comments."
+    },
+    {
+      "timestamp": "2026-12-22T07:39:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Pool close and outbox await are pinned by pg_stat_activity probes and a runOutbox seam; mock connection names by calling the real default dial against a broker and reading the management API.",
+      "rationale": "A recording Close seam would not prove the real pool closes; pg_stat_activity does, and survives refactors. The outbox seam (runOutbox) lets the test hold the worker past ctx cancel so a missing await fails deterministically. Rejected running whole mock run() for names: dialing the default seam directly is the narrowest check of the mutation."
+    }
+  ],
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv-followups",
+    "pr_number": 450,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/450",
+    "pushed_at": "2026-12-22T06:50:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T07:56:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/450",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at f451aecc. Mutations reproduced in a throwaway worktree (removed afterwards): removing the pool close fails TestRun_ClosesTheDatabasePool in shopping-cart and pocv (and only that test); removing the outbox await fails TestRun_WaitsForTheOutboxWorker in both; reverting the mocks to amqpconn.Dial fails TestDefaultDial_NamesTheBrokerConnection in mock-gis and mock-inventory. New tests -race -count=5 pass. qualification, shopping-cart, pocv -race -count=1 -p 2 100% (Testcontainers env in the same command); gofmt, vet, golangci-lint, check-modules-standalone, e2e TestE2ESuite pass; go.work.sum clean. pg_stat_activity probe is scoped to a unique per-test database (newDatabase in shopping-cart; a fresh container in pocv) and waits for backends > 0 before cancel, so it is neither cross-test nor vacuous. Outbox test orders on a started channel; the 300ms hold only matters for detecting the mutation. Close order correct on the normal path. Non-blocking findings filed in -followups-followups (pocv Run error-path hang, 300ms heuristic, duplicated test helper)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:09:46Z",
+    "verdict": "merge",
+    "notes": "Round 2 at 9337a73a. Trial-merged with origin/main 591a9478 (clean; no go.work.sum, no humanMergePaths): qualification, shopping-cart, pocv go test -race -count=1 -p 2 -cover all 100% (Testcontainers env in same command); gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok; board validator no violations. Read the diff. Pocv Run error-path hang is pre-existing: origin/main already awaits monitorDone in a defer registered before dialRabbit, and TestRun_RabbitDialFails timed Run at 20.03s (the ctx timeout) on both main's app.go and the PR's, so the PR does not introduce it; already filed in the -followups-followups task."
+  }
+}
