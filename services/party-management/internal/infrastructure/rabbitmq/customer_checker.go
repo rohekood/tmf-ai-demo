@@ -39,8 +39,9 @@ func NewCustomerCheckerRPC(rpcClient *pkgrmq.RPCClient) *CustomerCheckerRPC {
 // given partyID. "Active" is defined exactly as customer-management's handlePartyDeletionInitiated
 // (the saga) defines it: any status other than "Closed" and "Suspended" (exact, case-sensitive; an
 // empty or unknown status counts as active). The filter is applied here, on the reply, because
-// query.customer.search only supports an equality status filter, not "not in". It fails closed: a failed RPC, an error envelope (for instance a rejected token) or any
-// reply that is not a JSON array of customers is an error, never "no customers".
+// query.customer.search only supports an equality status filter, not "not in". It fails closed: a
+// failed RPC, an error envelope (for instance a rejected token) or any reply that is not a JSON
+// array of customers is an error, never "no customers".
 //
 // The caller's Authorization (stored by the handler under domain.AuthContextKey) is forwarded as an
 // explicit header: customer-management requires it on query.customer.search. It is passed
