@@ -102,5 +102,5 @@
     ],
     "notes": "Ratios recomputed (4.70 danger-solid, 3.67 old danger, 5.51 primary-text, 4.23 faint, 4.96 primary-solid, 7.50 success, 6.41 muted all match). Mutations (--text-muted->#64748b: 7 fail; --danger-solid->#f43f5e: btn-danger fails; stray uppercase #64748B in a nested feature css: fails) all caught. tsc -b, lint, lint:classes, coverage-gate ui 100%, build, yarn smoke pass. axe rerun: 0 violation nodes on qualify, customer detail, party detail. Before/after screenshots and catalog/debug smoke screenshots show no unintended change. Storybook build not run (only token used by a story, text-muted, is unchanged). Cart page not covered by smoke; not screenshotted. 2 non-blocking follow-ups filed. pr-decision override: follow-up #1 is not a follow-up, the PR itself edited that comment and made it inaccurate; must be fixed before merge."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

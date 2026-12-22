@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "PartyFormPage.css `.type-desc`: the sed replacement left a misleading comment ('var(--text-muted) on the dark option backgrounds is 3.1:1') above a hard-coded `color: #94a3b8`; use `var(--text-muted)` and fix the comment",
-      "done": false
-    },
-    {
       "step": "index.contrast.test.ts: extend the hard-coded-colour guard so other sub-4.5:1 greys cannot creep back in (e.g. list the known failing hexes, or scan text `color:` literals), and also cover `.tsx` inline styles/index.html if any use colours",
       "done": false
     },

@@ -78,8 +78,8 @@
 
 .type-desc {
     font-size: 0.8125rem;
-    /* var(--text-muted) on the dark option backgrounds is 3.1:1; #94a3b8 clears 4.5:1 */
-    color: #94a3b8;
+    /* secondary text on the dark option backgrounds */
+    color: var(--text-muted);
 }
 
 /*
