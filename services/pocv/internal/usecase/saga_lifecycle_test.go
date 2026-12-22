@@ -262,7 +262,7 @@ func TestHandleInventoryFailed(t *testing.T) {
 			name: "Success",
 			repo: &mockSagaRepository{
 				get: func(ctx context.Context, id string) (*domain.SagaInstance, error) {
-					return &domain.SagaInstance{ID: sagaID}, nil
+					return &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory}, nil
 				},
 				update: func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 					return nil
@@ -364,7 +364,7 @@ func TestHandlePaymentDeclined(t *testing.T) {
 			name: "Success",
 			repo: &mockSagaRepository{
 				get: func(ctx context.Context, id string) (*domain.SagaInstance, error) {
-					return &domain.SagaInstance{ID: sagaID}, nil
+					return &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepPayment}, nil
 				},
 				update: func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 					return nil
@@ -455,7 +455,7 @@ func TestHandleOrderCreated(t *testing.T) {
 			name: "Success",
 			repo: &mockSagaRepository{
 				get: func(ctx context.Context, id string) (*domain.SagaInstance, error) {
-					return &domain.SagaInstance{ID: sagaID}, nil
+					return &domain.SagaInstance{ID: sagaID, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepOrderCreation}, nil
 				},
 				update: func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error {
 					return nil
@@ -1141,5 +1141,134 @@ func TestSagaHandlers_LateHarmlessReplyLogsWarn(t *testing.T) {
 	recs := records()
 	if len(recs) != 1 || recs[0]["level"] != "WARN" || recs[0]["replyKind"] != "inventory-released" || recs[0]["sagaId"] != "s" {
 		t.Fatalf("records = %v", recs)
+	}
+}
+
+// replyHandlers are the three replies that finish or divert a forward step, with
+// the step and status in which each is expected and the status it leads to.
+func replyHandlers(ctx context.Context) []struct {
+	name string
+	step domain.SagaStep
+	want domain.SagaStatus
+	call func(ports.SagaUseCase) error
+} {
+	return []struct {
+		name string
+		step domain.SagaStep
+		want domain.SagaStatus
+		call func(ports.SagaUseCase) error
+	}{
+		{"inventory failed", domain.StepInventory, domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") }},
+		{"payment declined", domain.StepPayment, domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }},
+		{"order created", domain.StepOrderCreation, domain.SagaStatusCompleted, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "order-1") }},
+	}
+}
+
+// Redelivering inventory-failed, payment-declined or order-created changes nothing
+// the second time and queues no second command or event.
+func TestSagaHandlers_RedeliveryIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range replyHandlers(ctx) {
+		t.Run(tc.name, func(t *testing.T) {
+			stored := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusInProgress, CurrentStep: tc.step, Payload: []byte(`{}`)}
+			var queued []domain.OutboxEvent
+			repo := &mockSagaRepository{
+				get: func(context.Context, string) (*domain.SagaInstance, error) { c := *stored; return &c, nil },
+				update: func(_ context.Context, saga *domain.SagaInstance, ev []domain.OutboxEvent) error {
+					c := *saga
+					stored = &c
+					queued = append(queued, ev...)
+					return nil
+				},
+			}
+			uc := NewSagaUseCase(repo, nil)
+			if err := tc.call(uc); err != nil {
+				t.Fatal(err)
+			}
+			if stored.Status != tc.want {
+				t.Fatalf("status = %s, want %s", stored.Status, tc.want)
+			}
+			afterFirst, eventsFirst := *stored, len(queued)
+
+			if err := tc.call(uc); err != nil {
+				t.Fatal(err)
+			}
+			if len(queued) != eventsFirst {
+				t.Errorf("redelivery queued %d more events: %+v", len(queued)-eventsFirst, queued[eventsFirst:])
+			}
+			if stored.Status != afterFirst.Status || !stored.UpdatedAt.Equal(afterFirst.UpdatedAt) {
+				t.Errorf("redelivery changed the saga: %+v -> %+v", afterFirst, *stored)
+			}
+		})
+	}
+}
+
+// A reply that no longer fits the saga (it finished, is compensating, or moved to
+// another step) is ignored: no write, no event, the saga is not moved back.
+func TestSagaHandlers_StaleRepliesAreIgnored(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range replyHandlers(ctx) {
+		states := []struct {
+			name   string
+			status domain.SagaStatus
+			step   domain.SagaStep
+		}{
+			{"failed", domain.SagaStatusFailed, tc.step},
+			{"completed", domain.SagaStatusCompleted, tc.step},
+			{"compensating", domain.SagaStatusCompensating, tc.step},
+			{"other step", domain.SagaStatusInProgress, domain.StepInit},
+		}
+		for _, st := range states {
+			t.Run(tc.name+" on "+st.name, func(t *testing.T) {
+				repo := &mockSagaRepository{
+					get: func(context.Context, string) (*domain.SagaInstance, error) {
+						return &domain.SagaInstance{ID: "s", Status: st.status, CurrentStep: st.step}, nil
+					},
+					update: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+						t.Error("a stale reply must not update the saga or queue events")
+						return nil
+					},
+				}
+				if err := tc.call(NewSagaUseCase(repo, nil)); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+// An ignored reply is logged: Warn, except an order-created reply for a saga that
+// did not complete, which means an order exists that the saga does not know (Error,
+// like the same reply after a timeout).
+func TestSagaHandlers_IgnoredReplyLogLevel(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		status domain.SagaStatus
+		call   func(ports.SagaUseCase) error
+		kind   string
+		level  string
+	}{
+		{"payment declined after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
+		{"payment declined while COMPENSATING", domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
+		{"inventory failed after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") }, "inventory-failed", "WARN"},
+		{"order created after COMPLETED", domain.SagaStatusCompleted, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "WARN"},
+		{"order created after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
+		{"order created while COMPENSATING", domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			records := captureLogs(t)
+			repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) {
+				return &domain.SagaInstance{ID: "s", Status: tc.status, CurrentStep: domain.StepOrderCreation}, nil
+			}}
+			if err := tc.call(NewSagaUseCase(repo, nil)); err != nil {
+				t.Fatal(err)
+			}
+			recs := records()
+			if len(recs) != 1 || recs[0]["level"] != tc.level || recs[0]["replyKind"] != tc.kind || recs[0]["sagaId"] != "s" || recs[0]["status"] != string(tc.status) {
+				t.Fatalf("records = %v, want one %s record for %s", recs, tc.level, tc.kind)
+			}
+		})
 	}
 }
