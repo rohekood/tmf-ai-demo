@@ -14,7 +14,7 @@ export interface DateInputProps extends Omit<React.InputHTMLAttributes<HTMLInput
 /**
  * A reusable date picker input styled for the dark theme.
  *
- * Native `<input type="date">` is not covered by the global input styles and
+ * Native `<input type="date">` gets its field and focus styles from the global input rules, but
  * its calendar indicator renders black (invisible in dark mode). This component
  * applies the dark field styling, recolours the calendar icon to white, and
  * shows a pointer cursor when hovering the icon. Values use the native ISO
