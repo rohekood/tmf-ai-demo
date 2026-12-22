@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-demo-ui-followups review",
   "description": "Non-blocking findings from the review of PR #419 (https://github.com/rohekood/tmf-ai-demo/pull/419), parent task coverage-100-demo-ui-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:50:19Z",
@@ -49,21 +48,10 @@
     "pushed_at": "2026-12-22T01:50:31Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T01:52:06Z",
+    "reviewed_at": "2026-12-22T01:55:55Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/421",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Regression: plain `yarn smoke` (no env) fails in this devcontainer: Playwright expects chromium_headless_shell-1217, only 1260 is installed, PLAYWRIGHT_BROWSERS_PATH is unset. The ~/.cache/ms-playwright scan removed from findChromium worked after #419. Fix: as the last fallback before chromium.executablePath(), scan the platform default Playwright cache (PLAYWRIGHT_BROWSERS_PATH, else linux ~/.cache/ms-playwright, mac ~/Library/Caches/ms-playwright, win %LOCALAPPDATA%\\ms-playwright via os.homedir()/path) for any chromium_headless_shell-* build; update the README row.",
-        "file": "services/demo-ui/ui/smoke/run.mjs",
-        "line": 115
-      },
-      {
-        "summary": "Non-blocking: SIGTERM exits 130 (SIGINT convention); use 143 for SIGTERM. Handlers are registered after startVite/findChromium so a signal during vite startup is not covered, and the browser is not closed on signal.",
-        "file": "services/demo-ui/ui/smoke/run.mjs",
-        "line": 165
-      }
-    ],
-    "notes": "Coverage gate ui 100%, lint, lint:classes, build pass. README accurate to the code but documents the regressing behaviour."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at ef01772. Plain `env -u PLAYWRIGHT_BROWSERS_PATH -u SMOKE_CHROMIUM_PATH yarn smoke` exits 0 (5/5 scenarios, headless shell 1260 found via default cache; screenshots party-detail and debug-console inspected). SIGTERM by PID mid-run: exit 143, vite and chrome gone. Numeric sort verified (1260 before 999). coverage-gate ui 100%, lint, lint:classes, build pass. No non-blocking findings."
   }
 }
