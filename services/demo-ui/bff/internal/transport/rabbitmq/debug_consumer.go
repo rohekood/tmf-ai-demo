@@ -1,6 +1,7 @@
 package rabbitmq
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,21 +14,55 @@ import (
 
 // DebugMessage represents a captured RabbitMQ message for the UI
 type DebugMessage struct {
-	ID            string         `json:"id"` // Unique ID for UI tracking
-	Timestamp     time.Time      `json:"timestamp"`
-	Type          string         `json:"type"` // cmd, evt, query
-	Topic         string         `json:"topic"`
-	Exchange      string         `json:"exchange,omitempty"`
-	CorrelationID string         `json:"correlationId,omitempty"`
-	ReplyTo       string         `json:"replyTo,omitempty"`
-	Payload       map[string]any `json:"payload"`
-	Headers       map[string]any `json:"headers,omitempty"`
-	Service       string         `json:"service"` // derived from topic prefix
+	ID            string          `json:"id"` // Unique ID for UI tracking
+	Timestamp     time.Time       `json:"timestamp"`
+	Type          string          `json:"type"` // cmd, evt, query
+	Topic         string          `json:"topic"`
+	Exchange      string          `json:"exchange,omitempty"`
+	CorrelationID string          `json:"correlationId,omitempty"`
+	ReplyTo       string          `json:"replyTo,omitempty"`
+	Payload       json.RawMessage `json:"payload"`
+	Headers       map[string]any  `json:"headers,omitempty"`
+	Service       string          `json:"service"` // derived from topic prefix
 }
 
 // Broadcaster interface for decoupling from HTTP package
 type Broadcaster interface {
 	Broadcast(msg any)
+	// Active reports whether anyone would receive a broadcast. Producers check
+	// it first and skip building the message when it is false.
+	Active() bool
+}
+
+// isJSONObject reports whether b is a valid JSON object (a valid document whose
+// first non-space byte is '{'), without decoding it.
+func isJSONObject(b []byte) bool {
+	t := bytes.TrimLeft(b, " \t\r\n")
+	return len(t) > 0 && t[0] == '{' && json.Valid(t)
+}
+
+// objectPayload returns body as a JSON object payload without decoding it: a
+// valid JSON object is carried as is (json.RawMessage), anything else (empty,
+// not JSON, or a non-object value) becomes {"raw": "<body as string>"}.
+func objectPayload(body []byte) json.RawMessage {
+	if isJSONObject(body) {
+		return body
+	}
+	raw, _ := json.Marshal(map[string]string{"raw": string(body)}) // a string map always encodes
+	return raw
+}
+
+// requestPayload encodes an RPC request payload once, as raw JSON. A payload that
+// is not a JSON object (or cannot be encoded) is wrapped as {"data": <value>}.
+func requestPayload(payload any) json.RawMessage {
+	data, err := json.Marshal(payload)
+	if err == nil && isJSONObject(data) {
+		return data
+	}
+	if err != nil {
+		data = []byte("null")
+	}
+	return append(append([]byte(`{"data":`), data...), '}')
 }
 
 // debugChannel is the part of an AMQP channel the debug consumer uses. It lets
@@ -232,6 +267,11 @@ func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.D
 			}
 			d = delivery
 		}
+		// Nobody is watching: skip the id formatting, the payload scan and the
+		// encoding. The consumer itself normally stops when the last client goes.
+		if !dc.broadcaster.Active() {
+			continue
+		}
 		msgType := "unknown"
 		if len(d.RoutingKey) > 4 {
 			if d.RoutingKey[:3] == "cmd" {
@@ -258,15 +298,7 @@ func (dc *DebugConsumer) handleMessages(stop <-chan struct{}, msgs <-chan amqp.D
 			}
 		}
 
-		var payload map[string]any
-		_ = json.Unmarshal(d.Body, &payload) // Ignore error, payload might be raw string or empty
-
-		// If payload failed to unmarshal, store as raw string if possible or empty
-		if payload == nil {
-			payload = map[string]any{
-				"raw": string(d.Body),
-			}
-		}
+		payload := objectPayload(d.Body)
 
 		debugMsg := DebugMessage{
 			ID:            fmt.Sprintf("%s-%d", d.MessageId, time.Now().UnixNano()), // Generate ID if missing

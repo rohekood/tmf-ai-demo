@@ -20,7 +20,10 @@ type recordingBroadcaster struct {
 	mu   sync.Mutex
 	msgs []DebugMessage
 	ch   chan DebugMessage
+	idle bool // Active reports false (no debug client connected)
 }
+
+func (r *recordingBroadcaster) Active() bool { return !r.idle }
 
 func newRecordingBroadcaster() *recordingBroadcaster {
 	return &recordingBroadcaster{ch: make(chan DebugMessage, 32)}
@@ -223,7 +226,7 @@ func TestDebugConsumer_StartSubscribing_ForwardsBrokerMessages(t *testing.T) {
 	select {
 	case m := <-b.ch:
 		if m.Type != "event" || m.Topic != "evt.customer.created" || m.Service != "customer" ||
-			m.CorrelationID != "corr-9" || m.Payload["id"] != "c1" {
+			m.CorrelationID != "corr-9" || string(m.Payload) != `{"id":"c1"}` {
 			t.Errorf("debug message = %+v", m)
 		}
 	case <-time.After(10 * time.Second):

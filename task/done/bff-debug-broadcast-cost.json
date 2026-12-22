@@ -1,0 +1,100 @@
+{
+  "title": "Stop paying for the debug stream when nobody is watching it",
+  "description": "Source: GitHub issue #148 (aldas, 'm\u00f5ni t\u00e4helepanek'), which asks whether interface design minimises heap allocations, citing services/demo-ui/bff/internal/transport/rabbitmq/client.go:45 returning []byte and suggesting an io.Writer. Triage 2026-12-21: the biggest avoidable allocation on the BFF hot path is debug broadcasting, which runs on every RPC whether or not a /ws/debug client is connected (main.go:78 always sets the broadcaster). Per call, broadcastRequest does json.Marshal(payload), Unmarshal into map[string]any, then Hub.Broadcast marshals again; broadcastReply unmarshals the whole reply into a map and Broadcast re-marshals it (client.go:84-123, websocket.go:118-125). Hub.broadcast is an unbuffered channel (websocket.go:53), so every request also blocks on the hub goroutine. DebugConsumer binds '#' and decodes every message in the system the same way (debug_consumer.go:73-136). Fix: skip all debug work when no debug client is connected (cheap atomic check), carry payloads as json.RawMessage instead of decode/re-encode, make the broadcast send non-blocking (drop with a counter when full), and consume the '#' feed only while a debug client is connected (or behind a config flag). Behaviour for a connected debug client stays the same. Access control for /ws/debug is gap-010, not this task.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
+  "depends_on": [
+    "bff-alloc-benchmarks"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test first: with no debug client connected, CallRPC does no JSON work for broadcasting (fake broadcaster records zero calls / benchmark shows the drop)",
+      "done": true
+    },
+    {
+      "step": "Debug payloads carried as json.RawMessage (no Marshal->Unmarshal->Marshal round trip); a connected debug client still receives the same message shape (test)",
+      "done": true
+    },
+    {
+      "step": "Hub broadcast is non-blocking for request goroutines; dropped messages counted; test covers a full channel",
+      "done": true
+    },
+    {
+      "step": "Debug consumer of '#' runs only while a debug client is connected, or behind a config flag; decide which and record as a decisions entry",
+      "done": true
+    },
+    {
+      "step": "bff-alloc-benchmarks numbers re-run and the before/after recorded in the PR",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill): /debug page still shows requests, replies and events while open; screenshots under .smoke/ inspected; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The debug '#' consumer runs only while a /ws/debug client is connected (hub-driven lifecycle, DebugSubscriber), not behind a config flag.",
+      "rationale": "Lifecycle needs no new config or deployment change and a connected client sees the same stream as before; a flag would leave an operator to know to flip it (default off breaks the debug page, default on keeps the cost). Cost of the choice: the consumer is single-use so each 0->1 client transition builds a fresh one, and a start failure is only retried at the next 0<->1 transition (logged). Rejected: a flag, and re-opening the channel per client (an N-client stream must stay one subscription)."
+    },
+    {
+      "timestamp": "2026-12-22T02:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Messages produced while no debug client is connected are discarded, so the hub's 50-message replay buffer only holds messages seen since the first client connected; a fresh client no longer replays earlier traffic.",
+      "rationale": "Required by the task (skip all debug work with no client): there is nothing to build a message for. Rejected: always filling the buffer, which is the cost being removed."
+    },
+    {
+      "timestamp": "2026-12-22T02:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Hub.Broadcast checks an atomic client count first, then encodes and does a non-blocking send on a 256-slot queue; when full it drops, increments Hub.Dropped() and logs the first drop and then each power of two.",
+      "rationale": "Request goroutines must never wait on the hub goroutine. Rejected: a log per drop (floods under exactly the overload that causes drops) and a Prometheus metric (the BFF has no metrics registry yet; the counter is exposed for one)."
+    },
+    {
+      "timestamp": "2026-12-22T02:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Debug payloads are json.RawMessage: replies and consumer deliveries that are valid JSON objects are embedded verbatim; anything else (array, scalar, empty, invalid) keeps the existing {\"raw\": \"<body>\"} shape; request payloads are marshaled once and non-objects are wrapped {\"data\": ...}.",
+      "rationale": "Keeps the message shape of the old map[string]any path for the UI (MessageFeed) while removing the decode and re-encode. Key order of a reply is now the original order instead of sorted, which is semantically identical JSON. An unencodable request payload becomes {\"data\":null} (before, it produced an unencodable message that Broadcast then failed to marshal and dropped)."
+    },
+    {
+      "timestamp": "2026-12-22T02:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Broadcaster interface gained Active() bool; a hub activity hook (SetActivityHook, 0<->1 transition, called in its own goroutine) drives DebugSubscriber.Reconcile, which re-reads the current state under a mutex so out-of-order goroutines still converge.",
+      "rationale": "Keeps the hub free of broker calls (Run must not block on QueueDeclare) while serialising start/stop. cmd/server change is limited to wiring the subscriber in place of the always-on consumer; the startDebugConsumerFunc/debugLostFunc seams keep their roles (debugLostFunc now takes the *DebugSubscriber). Possible overlap with a reconnect fix touching run(): only the 'debug consumer' block, the debugLostFunc type and the debugSub.Stop() call at shutdown changed."
+    },
+    {
+      "timestamp": "2026-12-22T02:07:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Failing-test-first was done as a mutation check: the new tests were written with the change and verified to fail when debugActive() is reverted to the old nil-only check (TestClient_NoDebugClient_NoBroadcastWork, TestClient_PublishCommand_NoDebugClient_NoBroadcast).",
+      "rationale": "The change and its tests were developed together in one pass, so a literal red commit does not exist; the mutation run proves the tests bite."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-debug-broadcast-cost",
+    "pr_number": 423,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/423",
+    "pushed_at": "2026-12-22T02:07:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:15:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/423",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race -count=1 -p 2 100% all BFF packages; -race -count=20 on http and rabbitmq packages pass; gofmt, vet, golangci-lint, check-modules-standalone clean; yarn smoke passed (stubbed UI; PR's compose smoke relied on for the live debug queue). Payload shape stays an object so MessageFeed (payload: Record<string,unknown>) is unaffected; UI does not depend on replay; /ws/debug auth/origin code untouched. Four non-blocking follow-ups filed in bff-debug-broadcast-cost-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T02:17:55Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head 39d5bca with origin/main 01a0b95 in a throwaway worktree: BFF go test -race -count=1 -p 2 -cover ./... all packages 100%; gofmt -l empty; check-modules-standalone.sh clean; board validator no violations. Diff has no go.work.sum and no humanMergePaths. Read the full diff. Checked main's cmd/server/main.go: debugLost -> run() exit on debug consumer broker loss already existed (consumer always ran from startup); the PR only narrows the window to while a /ws/debug client is connected, so it is not a new regression. Decisions entries cover the replay-buffer change, consumer lifecycle, drop counter; follow-ups filed."
+  }
+}

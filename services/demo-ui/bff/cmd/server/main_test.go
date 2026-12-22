@@ -288,7 +288,7 @@ func TestRun_DebugConsumerLoss_Exits(t *testing.T) {
 	stubDeps(t)
 	listenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
 	dropped := errors.New("debug consumer: broker closed the channel: Exception (320) Reason: \"CONNECTION_FORCED\"")
-	debugLostFunc = func(*bffrmq.DebugConsumer) <-chan error {
+	debugLostFunc = func(*bffrmq.DebugSubscriber) <-chan error {
 		c := make(chan error, 1)
 		c <- dropped
 		return c

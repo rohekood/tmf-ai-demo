@@ -77,6 +77,7 @@ func TestHub_Broadcast(t *testing.T) {
 	hub := newRunningHub(t)
 	client := &Client{hub: hub, send: make(chan []byte, 256)}
 	hub.register <- client
+	syncHub(hub) // the client is counted once Run has handled the register
 
 	hub.Broadcast(map[string]string{"foo": "bar"})
 	if got := recvMsg(t, client); string(got) != `{"foo":"bar"}` {
@@ -133,9 +134,12 @@ func TestHub_Run_ReplaysBufferToNewClient(t *testing.T) {
 
 func TestHub_Broadcast_Error(t *testing.T) {
 	hub := NewHub()
-	// An unmarshalable value is logged and dropped; Run is not running, so a
-	// send on the broadcast channel would block forever.
+	hub.active.Store(1) // pretend a client is connected so the value is encoded
+	// An unmarshalable value is logged and dropped, never queued.
 	hub.Broadcast(make(chan int))
+	if n := len(hub.broadcast); n != 0 {
+		t.Errorf("%d messages queued for an unmarshalable value", n)
+	}
 }
 
 func TestHub_AddToBuffer_Overflow(t *testing.T) {
@@ -212,8 +216,11 @@ func TestHub_ServeWs_BroadcastAndPong(t *testing.T) {
 		t.Errorf("negotiated subprotocol = %q, want the fixed tmf.v1 (never the JWT)", got)
 	}
 
-	// Buffered replay or live broadcast: either way the message must arrive once
-	// the client is registered, so retry the broadcast until it is received.
+	// Dial returns once the upgrade is done, a moment before the hub registers
+	// the client. A broadcast with no client is dropped by design, so wait.
+	for deadline := time.Now().Add(2 * time.Second); !hub.Active() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	hub.Broadcast("test-msg")
 	_, msg, err := conn.ReadMessage()
@@ -390,4 +397,109 @@ func TestClient_WritePump(t *testing.T) {
 		c := &Client{hub: hub, conn: conn, send: make(chan []byte, 4)}
 		expectReturn(t, runWritePump(c), "a failed ping")
 	})
+}
+
+func TestHub_Active_FollowsClientsAndFiresHook(t *testing.T) {
+	hub := NewHub()
+	hooks := make(chan struct{}, 8)
+	hub.SetActivityHook(func() { hooks <- struct{}{} })
+	go hub.Run()
+
+	waitHook := func(want bool) {
+		t.Helper()
+		select {
+		case <-hooks:
+		case <-time.After(2 * time.Second):
+			t.Fatal("activity hook not called")
+		}
+		if hub.Active() != want {
+			t.Fatalf("Active() = %v, want %v", hub.Active(), want)
+		}
+	}
+
+	if hub.Active() {
+		t.Fatal("Active() before any client")
+	}
+	a := &Client{hub: hub, send: make(chan []byte, 4)}
+	b := &Client{hub: hub, send: make(chan []byte, 4)}
+	hub.register <- a
+	waitHook(true)
+	hub.register <- b // not a transition: no hook
+	syncHub(hub)
+	hub.unregister <- a
+	syncHub(hub)
+	if !hub.Active() {
+		t.Fatal("Active() false with one client left")
+	}
+	select {
+	case <-hooks:
+		t.Fatal("hook called for a non-transition")
+	default:
+	}
+	hub.unregister <- b
+	waitHook(false)
+}
+
+func TestHub_Active_DroppedSlowClientCounts(t *testing.T) {
+	hub := NewHub()
+	hooks := make(chan struct{}, 4)
+	hub.SetActivityHook(func() { hooks <- struct{}{} })
+	go hub.Run()
+	slow := &Client{hub: hub, send: make(chan []byte)}
+	hub.register <- slow
+	<-hooks
+	hub.broadcast <- []byte("x") // slow is full: dropped by Run
+	select {
+	case <-hooks:
+	case <-time.After(2 * time.Second):
+		t.Fatal("hook not called when the last client was dropped")
+	}
+	if hub.Active() {
+		t.Error("Active() true after the only client was dropped")
+	}
+}
+
+// With no client connected Broadcast does nothing: no JSON encoding (an
+// unmarshalable value would be logged), nothing queued, nothing counted.
+func TestHub_Broadcast_NoClient_DoesNothing(t *testing.T) {
+	hub := NewHub()
+	hub.Broadcast(make(chan int))
+	hub.Broadcast(map[string]string{"a": "b"})
+	if n := len(hub.broadcast); n != 0 {
+		t.Errorf("%d messages queued with no client", n)
+	}
+	if hub.Dropped() != 0 {
+		t.Errorf("Dropped() = %d with no client", hub.Dropped())
+	}
+}
+
+// A full broadcast queue (Run not keeping up) must not block the caller: the
+// message is dropped and counted.
+func TestHub_Broadcast_FullQueue_DropsAndCounts(t *testing.T) {
+	hub := NewHub() // Run is not started: nothing drains the queue
+	hub.active.Store(1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range broadcastQueueSize {
+			hub.Broadcast(map[string]int{"n": 1})
+		}
+		if hub.Dropped() != 0 {
+			t.Errorf("Dropped() = %d before the queue was full", hub.Dropped())
+		}
+		for range 3 { // drops 1 and 2 are logged (powers of two), 3 is not
+			hub.Broadcast(map[string]int{"n": 2})
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Broadcast blocked on a full queue")
+	}
+	if got := hub.Dropped(); got != 3 {
+		t.Errorf("Dropped() = %d, want 3", got)
+	}
+	if got := len(hub.broadcast); got != broadcastQueueSize {
+		t.Errorf("queue length = %d, want %d", got, broadcastQueueSize)
+	}
 }

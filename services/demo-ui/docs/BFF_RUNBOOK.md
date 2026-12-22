@@ -7,7 +7,7 @@ The BFF holds two AMQP connections, named in the RabbitMQ management UI
 
 | `connection_name` | Owner | What runs on it |
 | --- | --- | --- |
-| `tmf-bff-rpc` | RPC client (`pkg/rabbitmq` `RPCClient`, `WithConnectionName`) | RPC requests and replies, the publish channel pool, **and the debug consumer's channel** (`/ws/debug`) |
+| `tmf-bff-rpc` | RPC client (`pkg/rabbitmq` `RPCClient`, `WithConnectionName`) | RPC requests and replies, the publish channel pool, **and the debug consumer's channel** (`/ws/debug`; opened only while a debug client is connected) |
 | `tmf-bff-events` | Events consumer (`cmd/server/main.go`, `dialNamed`) | the `q.bff.events` consumer feeding `/ws/events` |
 
 Per BFF replica that is two connections, plus the channels on them. Neither docker-compose nor
@@ -16,7 +16,7 @@ the bff or RabbitMQ charts configure a connection limit, so none is enforced; si
 
 ## Broker loss: fail fast, restart
 
-The events consumer and the debug consumer have no in-process reconnect. When the broker drops
+The debug consumer (the `#` bindings feeding `/ws/debug`) runs only while at least one debug client is connected: it is started when the first `/ws/debug` client registers and stopped, with its queue, when the last one leaves; with no client the BFF also skips all debug broadcast work for RPCs. The events consumer and a running debug consumer have no in-process reconnect. When the broker drops
 either of them, the BFF logs `broker connection lost, exiting so the orchestrator restarts the
 BFF`, shuts the HTTP server down (5 s grace) and **exits non-zero**. The orchestrator restarts it,
 which re-creates every connection and subscription:

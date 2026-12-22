@@ -13,6 +13,8 @@ type MockBroadcaster struct {
 	MsgChan chan any
 }
 
+func (m *MockBroadcaster) Active() bool { return true }
+
 func (m *MockBroadcaster) Broadcast(msg any) {
 	m.LastMsg = msg
 	if m.MsgChan != nil {
@@ -69,9 +71,8 @@ func TestDebugConsumer_HandleMessages(t *testing.T) {
 			t.Errorf("Expected Topic 'cmd.customer.create', got %s", debugMsg.Topic)
 		}
 
-		payload := debugMsg.Payload
-		if payload["foo"] != "bar" {
-			t.Errorf("Expected payload foo=bar, got %v", payload["foo"])
+		if string(debugMsg.Payload) != `{"foo":"bar"}` {
+			t.Errorf("Expected payload {\"foo\":\"bar\"}, got %s", debugMsg.Payload)
 		}
 
 	case <-time.After(100 * time.Millisecond):
@@ -103,9 +104,8 @@ func TestDebugConsumer_HandleMessages_Raw(t *testing.T) {
 		debugMsg := receivedFunc.(DebugMessage)
 
 		// Should have "raw" payload
-		payload := debugMsg.Payload
-		if payload["raw"] != "invalid-json" {
-			t.Errorf("Expected raw payload, got %v", payload["raw"])
+		if string(debugMsg.Payload) != `{"raw":"invalid-json"}` {
+			t.Errorf("Expected raw payload, got %s", debugMsg.Payload)
 		}
 
 	case <-time.After(100 * time.Millisecond):
