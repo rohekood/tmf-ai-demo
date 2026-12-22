@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-storybook-repair review",
   "description": "Non-blocking findings from the review of task ui-component-storybook-repair (PR https://github.com/rohekood/tmf-ai-demo/pull/215).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock, services/demo-ui/ui/.storybook",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:02:18Z",
@@ -71,5 +70,12 @@
     "pr_number": 422,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/422",
     "pushed_at": "2026-12-22T02:02:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:06:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/422",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, yarn lint, lint:classes, build, build-storybook, test:stories (63 pass), yarn smoke all pass; yarn install --immutable clean, no YN0060 (Yarn 4.0.2 in ui). mockApi/installMockApi only referenced from .storybook/preview.ts; dist has no mockApi or storybook strings. Deleted vitest.setup.ts was referenced nowhere else (main.ts, configs). storybook dev serves and renders Sidebar Guest. Non-blocking: chromium lookup duplicated between vitest.stories.config.ts and smoke/run.mjs, tracked in follow-ups."
   }
 }
