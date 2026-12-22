@@ -164,7 +164,7 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 		// if the authorize has not landed (a late reply then voids it) and
 		// already_voided for a second void, so both orders are harmless.
 		if holdsPaymentAuthorization(saga.CurrentStep) {
-			events = append(events, voidLatePayment(ctx, saga))
+			events = append(events, voidTimedOutPayment(ctx, saga))
 		}
 		events = append(events, statusEvent(ctx, saga))
 		if err := m.repo.Update(ctx, saga, events); err != nil {
