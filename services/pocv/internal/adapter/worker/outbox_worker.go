@@ -164,12 +164,23 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 }
 
 // issuingStep maps each saga command that starts a provider step to the saga step that issued
-// it. Compensation commands (cmd.inventory.resource.release) and events are not listed: they
-// are always published, whatever state the saga is in.
+// it. These are the only guarded topics (see skipIfStale); compensationCommands are not.
 var issuingStep = map[string]domain.SagaStep{
 	rabbitmq.CmdInventoryResourceReserve:    domain.StepInventory,
 	rabbitmq.CmdPaymentTransactionAuthorize: domain.StepPayment,
 	rabbitmq.CmdOrderManagementCreate:       domain.StepOrderCreation,
+}
+
+// compensationCommands are the saga's compensation commands. They are issued precisely for a
+// saga that is no longer in a forward step (TIMED_OUT, COMPENSATING), so the stale-command guard
+// must never skip them: skipping a release, an order cancel or a payment void would leave the
+// side effect it undoes in place. They are never in issuingStep (a test pins that the two sets
+// are disjoint); skipIfStale checks the set first, so a future step-command mapping cannot
+// capture one by accident.
+var compensationCommands = map[string]bool{
+	rabbitmq.CmdInventoryResourceRelease: true,
+	rabbitmq.CmdOrderManagementCancel:    true,
+	rabbitmq.CmdPaymentVoid:              true,
 }
 
 // skipIfStale is the stale-command guard. A step command (reserve, authorize, order create) is
@@ -177,13 +188,17 @@ var issuingStep = map[string]domain.SagaStep{
 // outlive that: a broker outage or a worker restart longer than the saga timeout, a retry
 // backoff (up to ~10 min) longer than the timeout, or a FAILED row left over from before the
 // retry migration. Publishing such a command after the saga TIMED_OUT, was compensated or moved
-// on would trigger a provider side effect nothing compensates (a late success reply is only
-// logged). So when the saga (read in the claim transaction itself, no second connection) is
-// terminal, TIMED_OUT, COMPENSATING or at another step, the row is saved SKIPPED_STALE, logged
-// and not published. It applies to every attempt, first ones included, since a PENDING row can
+// on would trigger a provider side effect that was already given up on (the timeout released the
+// inventory; a late success reply is compensated only after the command was published). So when
+// the saga (read in the claim transaction itself, no second connection) is terminal, TIMED_OUT,
+// COMPENSATING or at another step, the row is saved SKIPPED_STALE, logged and not published. It
+// applies to every attempt, first ones included, since a PENDING row can
 // be just as old. A saga that is not found, or a row without a parsable sagaId, is published:
 // the guard only skips on positive evidence. It reports whether the row was skipped.
 func (w *OutboxWorker) skipIfStale(ctx context.Context, tx *gorm.DB, evt *repository.OutboxEventModel) (bool, error) {
+	if compensationCommands[evt.Topic] {
+		return false, nil
+	}
 	step, ok := issuingStep[evt.Topic]
 	if !ok {
 		return false, nil

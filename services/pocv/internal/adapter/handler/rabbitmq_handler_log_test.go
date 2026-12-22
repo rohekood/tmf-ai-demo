@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"tmf/pkg/rabbitmq"
 )
 
 func captureSlog(t *testing.T) *bytes.Buffer {
@@ -72,4 +74,25 @@ func TestRabbitMQHandler_LogsStructuredFields(t *testing.T) {
 	buf.Reset()
 	_ = h.HandleOrderCreated(ctx, []byte(`{"sagaId":"s1","orderId":"o1"}`))
 	assertLogged(t, buf.String(), `msg="POCV: dropping order created event with malformed orderId"`, "saga_id=s1", "order_id=o1")
+}
+
+func TestHandleSagaEvent_LogsIgnoredRoutingKeyAtDebug(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	h := NewRabbitMQHandler(&mockSagaUseCase{}, &mockPublisher{})
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, rabbitmq.CmdOrderManagementCancel)
+	if err := h.HandleSagaEvent(ctx, []byte(`{}`)); err != nil {
+		t.Fatalf("HandleSagaEvent() = %v, want nil", err)
+	}
+	assertLogged(t, buf.String(), "level=DEBUG", "unhandled routing key", "routing_key=cmd.order.management.cancel")
+
+	buf.Reset()
+	ctx = context.WithValue(context.Background(), rabbitmq.ContextKeyRoutingKey, rabbitmq.EvtOrderManagementCreated)
+	_ = h.HandleSagaEvent(ctx, []byte(`{}`))
+	if strings.Contains(buf.String(), "unhandled routing key") {
+		t.Errorf("handled key logged as ignored: %s", buf.String())
+	}
 }

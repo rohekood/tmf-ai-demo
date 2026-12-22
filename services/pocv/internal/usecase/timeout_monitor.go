@@ -150,9 +150,9 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 
 		// Compensation: release the inventory. Whether the reservation happened is
 		// unknown while the reply is missing, so the release is sent for every step;
-		// it is a no-op for the provider if nothing was reserved. Payment has no
-		// void command yet (only an authorize command exists), so the release is the
-		// one compensating command available.
+		// it is a no-op for the provider if nothing was reserved. A success that
+		// arrives later (an order created, a payment authorised) is compensated when
+		// that reply is handled (cmd.order.management.cancel, cmd.payment.void).
 		cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "SagaTimedOut"})
 		events := []domain.OutboxEvent{
 			newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
