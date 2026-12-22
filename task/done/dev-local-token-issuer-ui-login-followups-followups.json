@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from dev-local-token-issuer-ui-login-followups review",
   "description": "Non-blocking findings from the review of task dev-local-token-issuer-ui-login-followups (PR #436, https://github.com/rohekood/tmf-ai-demo/pull/436).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/bff/internal/devissuer, scripts/",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:19:22Z",
@@ -31,5 +30,12 @@
     "pr_number": 438,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/438",
     "pushed_at": "2026-12-22T04:19:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T04:23:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/438",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Vary test correct (404/405/400 x 3 origins, exact [Origin]). go.work.sum refresh is additive: 1 line dropped (x/net v0.62.0/go.mod, already in party-management go.sum so redundant), 580 added, none duplicate any module go.sum, go mod verify OK in all 9 modules. Stable: gofmt, vet, golangci-lint x9, BFF go test -race (100% all pkgs), check-modules-standalone.sh left git status clean. Go 1.26.3 toolchain, go.work/go.mod 1.26.2. Follow-ups filed."
   }
 }
