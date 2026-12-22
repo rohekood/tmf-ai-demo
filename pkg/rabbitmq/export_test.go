@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -72,7 +73,26 @@ func PublisherChannel(p Publisher) *amqp.Channel {
 	rp := p.(*rabbitPublisher)
 	rp.mu.Lock()
 	defer rp.mu.Unlock()
-	return rp.ch
+	if rp.ch == nil {
+		return nil
+	}
+	return rp.ch.ch
+}
+
+// SetConfirmTimeout shortens the built-in confirm bound of a Publisher built by this package.
+func SetConfirmTimeout(p Publisher, d time.Duration) { p.(*rabbitPublisher).confirmTimeout = d }
+
+// FillInflight occupies every in-flight slot and returns a func that frees them.
+func FillInflight(p Publisher) (release func()) {
+	rp := p.(*rabbitPublisher)
+	for range cap(rp.inflight) {
+		rp.inflight <- struct{}{}
+	}
+	return func() {
+		for range cap(rp.inflight) {
+			<-rp.inflight
+		}
+	}
 }
 
 // Install exposes Supervisor.install.

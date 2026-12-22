@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/393).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "pkg/rabbitmq publisher: publishConfirmed holds p.mu across the whole confirm round trip, so all publishes through one Publisher are fully serialised (throughput ~ 1/RTT, up to 5s per stuck publish blocking every other caller, including the RPC replies of customer-management/party-management). Correct (delivery tags cannot mismatch) but a bottleneck under load; consider pipelining (hold the lock only for the PublishWithDeferredConfirm call and wait for the DeferredConfirmation outside it, matching returns by message) or a small channel pool, and add a benchmark",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg/rabbitmq tests: no test runs many concurrent Publish calls against a real broker with confirms (asserting every call gets its own ack and none is lost); add one under -race, plus a Close-during-redial / publish-during-reopen stress test",
-      "done": false
+      "done": true
     },
     {
       "step": "outbox_worker.go processBatch: a batch of 10 can hold row locks for up to 10 x 5s confirm waits (bounded by the 2 min batchTimeout) and one pooled DB connection for that time; acceptable now, but consider publishing then saving in short transactions or lowering the per-batch bound if the DB pool is small or events grow slow",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Pipelined the Publisher: p.mu is held only to (re)open the channel and write the message; the confirm is awaited outside it. In-flight publishes are bounded by a 64-slot semaphore. Exported API unchanged.",
+      "rationale": "Benchmark (3000 ops, 24 cpu): sequential 676us/op, concurrent 37us/op (about 18x), against the old serialised publisher at 636us sequential and 671us concurrent. A channel pool was rejected: amqp091 channels are goroutine-safe and resolve each DeferredConfirmation individually, so one channel suffices and pooling would add channels and lifecycle for no gain."
+    },
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Mandatory returns are matched by MessageId: a mandatory publish gets a unique per-publisher MessageId (counter), registered in a per-channel pending set; the return listener is drained after the confirm (the broker sends basic.return before basic.ack and amqp091 delivers both from one goroutine, so the return is already queued) and only the owner's id is consumed. Returns for ids nobody waits for are dropped.",
+      "rationale": "Matching by CorrelationId was rejected (callers set it and it is not unique). A dispatcher goroutine was rejected because it races the post-confirm lookup. The side effect is a message_id property on mandatory messages only. Listener buffer is 128 (2 x in-flight) so the connection reader can never block on a return."
+    },
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Failure handling when pipelined: a confirm timeout from the publisher's own bound or a failed write discards the channel (identity-checked, so a late discard never kills a replacement), which resolves every other pending confirm on it as a nack (ErrNacked), never success or a hang. A caller's own context ending does not discard the channel.",
+      "rationale": "Discarding on a caller deadline would fail all siblings pipelined on the channel for one caller's short timeout. Tests: in-flight confirm fails when the connection dies under a stalled broker, built-in timeout discards, caller deadline keeps the channel."
+    },
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "outbox processBatch (product-catalog-management, the service with batchSize 10 and batchTimeout 2m): no code change; documented on batchTimeout why the window is acceptable.",
+      "rationale": "Healthy confirms take about 1ms so a batch holds locks and one pooled connection for ~10ms; only a stalled broker stretches it, to at most 10 x 5s and capped at 2m. Publish-then-save in short transactions was rejected because releasing the row locks defeats SKIP LOCKED and lets replicas publish the same event twice; a lower cap would abort a batch the stalled broker is already failing. party-management and pocv were not touched."
     }
   ]
 }

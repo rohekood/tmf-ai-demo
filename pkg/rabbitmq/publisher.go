@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,14 +52,26 @@ func isMandatory(ctx context.Context) bool {
 // context carries no earlier deadline.
 const confirmTimeout = 5 * time.Second
 
-// returnBuffer is the capacity of the basic.return listener. Publishes are serialised and the
-// buffer is drained after every confirm, so one slot would do; the slack keeps the connection's
-// reader goroutine from ever blocking on it.
-const returnBuffer = 16
+// maxInFlight bounds the publishes awaiting a confirm at once on one Publisher. It also bounds
+// the basic.return backlog (see returnBuffer), so the connection's reader goroutine can never
+// block delivering a return.
+const maxInFlight = 64
+
+// returnBuffer is the capacity of the basic.return listener. Each in-flight publish yields at
+// most one return; the factor of two leaves room for returns of publishes already abandoned
+// (a caller's context ended first) that nobody has drained yet.
+const returnBuffer = 2 * maxInFlight
 
 // rabbitPublisher publishes with publisher confirms. Every publish waits for the broker's ack;
 // a nack, a mandatory return (opt-in, WithMandatory), a confirm timeout or a broker-closed channel
 // make it return an error, so callers (the outbox workers) keep the event and retry instead of losing it.
+//
+// Publishes are pipelined: p.mu is held only while the channel is (re)opened and the message is
+// written, and the confirm is awaited outside it, so concurrent publishes overlap their broker
+// round trips. amqp091 assigns delivery tags in write order and resolves each publish's
+// DeferredConfirmation individually, so an ack or nack always reaches the right caller. A
+// mandatory return carries no delivery tag, so mandatory publishes get a unique MessageId and
+// the return is matched on it (see pubChannel).
 //
 // The channel is reopened after the broker closes it (for example a publish to a missing
 // exchange). When the publisher dialled its own connection (NewPublisher) it also redials after
@@ -69,9 +82,56 @@ type rabbitPublisher struct {
 	dial    func() (*amqp.Connection, error) // nil when the connection is owned by the caller
 	closing atomic.Bool
 
-	mu      sync.Mutex // guards ch and returns, and serialises publishes
+	mu sync.Mutex // guards ch; held while (re)opening the channel and writing a publish
+	ch *pubChannel
+
+	inflight       chan struct{} // semaphore: one slot per publish awaiting its confirm
+	confirmTimeout time.Duration
+	seq            atomic.Uint64 // source of MessageIds for mandatory publishes
+}
+
+// pubChannel is one confirm-mode channel plus the bookkeeping that matches basic.return
+// deliveries to the publish they belong to. A new one is made whenever the channel is reopened,
+// so nothing carries over from a channel whose state is unknown.
+type pubChannel struct {
 	ch      *amqp.Channel
-	returns chan amqp.Return
+	returns <-chan amqp.Return
+
+	mu      sync.Mutex
+	pending map[string]struct{}    // MessageIds of mandatory publishes awaiting their outcome
+	got     map[string]amqp.Return // returns received for a pending MessageId
+}
+
+// expect registers a mandatory publish before it is written.
+func (c *pubChannel) expect(id string) {
+	c.mu.Lock()
+	c.pending[id] = struct{}{}
+	c.mu.Unlock()
+}
+
+// finish drains the return listener and reports (and forgets) the return for id, if any. The
+// broker sends basic.return before the basic.ack of the same message and amqp091 delivers both
+// from one goroutine, so a return is already queued when its confirm resolves: calling finish
+// after the confirm cannot miss it, however many other publishes drained the queue meanwhile.
+func (c *pubChannel) finish(id string) (amqp.Return, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for drained := false; !drained; {
+		select {
+		case r, ok := <-c.returns:
+			if !ok { // channel closed
+				drained = true
+			} else if _, mine := c.pending[r.MessageId]; mine {
+				c.got[r.MessageId] = r
+			}
+		default:
+			drained = true
+		}
+	}
+	r, ok := c.got[id]
+	delete(c.got, id)
+	delete(c.pending, id)
+	return r, ok
 }
 
 func NewPublisher(url string) (Publisher, error) {
@@ -100,7 +160,10 @@ func NewPublisherWithConnection(conn *amqp.Connection) (Publisher, error) {
 }
 
 func newRabbitPublisher(conn *amqp.Connection) (*rabbitPublisher, error) {
-	p := &rabbitPublisher{}
+	p := &rabbitPublisher{
+		inflight:       make(chan struct{}, maxInFlight),
+		confirmTimeout: confirmTimeout,
+	}
 	p.conn.Store(conn)
 	if err := p.openChannel(conn); err != nil {
 		return nil, err
@@ -119,18 +182,22 @@ func (p *rabbitPublisher) openChannel(conn *amqp.Connection) error {
 		_ = ch.Close()
 		return fmt.Errorf("failed to enable publisher confirms: %w", err)
 	}
-	p.returns = ch.NotifyReturn(make(chan amqp.Return, returnBuffer))
-	p.ch = ch
+	p.ch = &pubChannel{
+		ch:      ch,
+		returns: ch.NotifyReturn(make(chan amqp.Return, returnBuffer)),
+		pending: map[string]struct{}{},
+		got:     map[string]amqp.Return{},
+	}
 	return nil
 }
 
 // ensureChannel returns a usable channel, reopening it (and, for an owned connection,
 // redialling) when the previous one is gone. Caller holds p.mu.
-func (p *rabbitPublisher) ensureChannel() (*amqp.Channel, error) {
+func (p *rabbitPublisher) ensureChannel() (*pubChannel, error) {
 	if p.closing.Load() {
 		return nil, amqp.ErrClosed
 	}
-	if p.ch != nil && !p.ch.IsClosed() {
+	if p.ch != nil && !p.ch.ch.IsClosed() {
 		return p.ch, nil
 	}
 	conn := p.conn.Load()
@@ -153,23 +220,29 @@ func (p *rabbitPublisher) ensureChannel() (*amqp.Channel, error) {
 	return p.ch, nil
 }
 
-// discardChannel drops the channel after a failure whose state is unknown (a confirm timeout or
-// a failed write), so late returns or confirms cannot be attributed to a later publish. The close
-// runs in the background: on a stalled connection it would otherwise block while p.mu is held.
-func (p *rabbitPublisher) discardChannel() {
-	ch := p.ch
-	p.ch = nil
-	go func() { _ = ch.Close() }()
+// discardChannel drops pc after a failure whose state is unknown (a confirm timeout or a failed
+// write), so the next publish gets a fresh channel. Closing it resolves every other confirm
+// still pending on it as a nack, so those publishes fail with ErrNacked rather than hang. A
+// discard that arrives after the channel was already replaced leaves the replacement alone. The
+// close runs in the background: on a stalled connection it would otherwise block the caller.
+func (p *rabbitPublisher) discardChannel(pc *pubChannel) {
+	p.mu.Lock()
+	if p.ch == pc {
+		p.ch = nil
+	}
+	p.mu.Unlock()
+	go func() { _ = pc.ch.Close() }()
 }
 
 func (p *rabbitPublisher) DeclareTopicExchange(name string, durable, autoDelete, internal, noWait bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	ch, err := p.ensureChannel()
+	pc, err := p.ensureChannel()
 	if err != nil {
 		return err
 	}
+	ch := pc.ch
 	if os.Getenv("RABBITMQ_PASSIVE_DECLARE") == "true" {
 		return ch.ExchangeDeclarePassive(name, "topic", durable, autoDelete, internal, noWait, nil)
 	}
@@ -224,48 +297,72 @@ func (p *rabbitPublisher) PublishToQueue(ctx context.Context, queueName string, 
 }
 
 func (p *rabbitPublisher) publishConfirmed(ctx context.Context, exchange, key string, mandatory bool, msg amqp.Publishing) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	ch, err := p.ensureChannel()
-	if err != nil {
-		return err
+	select {
+	case p.inflight <- struct{}{}:
+		defer func() { <-p.inflight }()
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	drainReturns(p.returns) // a stale return must not fail this publish
 
-	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, p.confirmTimeout)
 	defer cancel()
 
-	dc, err := ch.PublishWithDeferredConfirmWithContext(ctx, exchange, key, mandatory, false, msg)
+	pc, dc, id, err := p.send(ctx, exchange, key, mandatory, msg)
 	if err != nil {
-		p.discardChannel()
-		return fmt.Errorf("failed to publish: %w", err)
+		if pc != nil {
+			p.abandon(caller, pc, id)
+		}
+		return err
 	}
 	acked, err := dc.WaitContext(ctx)
 	if err != nil {
-		p.discardChannel()
+		p.abandon(caller, pc, id)
 		return fmt.Errorf("no publisher confirm: %w", err)
 	}
+	r, returned := pc.finish(id)
 	if !acked {
-		// Also the outcome when the broker closed the channel (for example a missing
-		// exchange): amqp091 resolves outstanding confirms as nacks on shutdown.
+		// Also the outcome when the channel closed (for example a missing exchange, or a
+		// sibling publish's timeout discarding it): amqp091 resolves outstanding confirms as
+		// nacks on shutdown.
 		return fmt.Errorf("%w (exchange %q, key %q)", ErrNacked, exchange, key)
 	}
-	select {
-	case r := <-p.returns:
+	if returned {
 		return fmt.Errorf("%w (exchange %q, key %q: %d %s)", ErrUnroutable, exchange, key, r.ReplyCode, r.ReplyText)
-	default:
-		return nil
 	}
+	return nil
 }
 
-func drainReturns(c <-chan amqp.Return) {
-	for {
-		select {
-		case <-c:
-		default:
-			return
-		}
+// send writes the message on a usable channel under p.mu and returns the channel it went out
+// on with the deferred confirm. pc is non-nil when the write was attempted.
+func (p *rabbitPublisher) send(ctx context.Context, exchange, key string, mandatory bool, msg amqp.Publishing) (*pubChannel, *amqp.DeferredConfirmation, string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	pc, err := p.ensureChannel()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	id := ""
+	if mandatory {
+		id = strconv.FormatUint(p.seq.Add(1), 10)
+		msg.MessageId = id
+		pc.expect(id)
+	}
+	dc, err := pc.ch.PublishWithDeferredConfirmWithContext(ctx, exchange, key, mandatory, false, msg)
+	if err != nil {
+		return pc, nil, id, fmt.Errorf("failed to publish: %w", err)
+	}
+	return pc, dc, id, nil
+}
+
+// abandon cleans up after a publish that ended without a confirm. Unless the caller's own
+// context ended it (which says nothing about the channel, and must not fail every other publish
+// pipelined on it), the channel's state is unknown, so it is discarded.
+func (p *rabbitPublisher) abandon(caller context.Context, pc *pubChannel, id string) {
+	pc.finish(id)
+	if caller.Err() == nil {
+		p.discardChannel(pc)
 	}
 }
 

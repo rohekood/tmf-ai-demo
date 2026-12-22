@@ -28,6 +28,15 @@ const (
 	// batchTimeout bounds one claimed batch (the transaction holding the row locks), detached
 	// from the worker's context for the same reason as saveTimeout. A batch is at most
 	// batchSize events, each bounded by the publisher's confirm timeout.
+	//
+	// The window is deliberately kept as is (publish-then-save in short transactions and a lower
+	// bound were considered and rejected). A healthy broker confirms in about a millisecond, so a
+	// batch of 10 holds its row locks and its one pooled connection for ~10 ms; only a stalled
+	// broker stretches that, and it does so at most to the 10 x 5s confirm waits, capped here.
+	// Publishing outside the claiming transaction would release the SKIP LOCKED row locks that
+	// keep replicas from publishing the same event at once, and a smaller cap would abort a batch
+	// the stalled broker is already failing. The cost of the window is one pooled connection per
+	// worker (one worker per replica) and locks only on rows that are being relayed anyway.
 	batchTimeout = 2 * time.Minute
 	// deadReportInterval is how often the worker reports DEAD events (see reportDead).
 	deadReportInterval = time.Minute
