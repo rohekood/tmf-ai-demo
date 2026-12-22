@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:23:03Z",
@@ -41,5 +41,11 @@
       "decision": "Sleeps replaced: connection tests use waitWatchers and assert.Never; transport tests use waitConsuming (consumer count via passive declare) and waitQueuesDrained (rabbitmqctl list_queues) and require.Eventually. TestMain's 500ms dial retry pacing and cmd/server's non-rabbit 200ms request-handoff sleep were left.",
       "rationale": "Those two are retry pacing / waiting for a TCP server to read headers, not sequencing of broker states. Also made the transport integration suite repeatable (TRUNCATE parties CASCADE per test) because -count=5 failed on duplicate fixed ids, a pre-existing flaw unrelated to sleeps."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups",
+    "pr_number": 416,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/416",
+    "pushed_at": "2026-12-22T01:23:48Z"
+  }
 }
