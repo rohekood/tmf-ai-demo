@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx-followups review",
   "description": "Non-blocking findings from the review of PR #479 (gap-017-tx-ownership-gettx-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management, services/customer-management, docs/architecture",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:58:06Z",
@@ -63,5 +62,12 @@
     "pr_number": 482,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/482",
     "pushed_at": "2026-12-22T16:09:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T16:23:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/482",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head c9496d4c, GitHub mergeStateStatus CLEAN (main is 1 commit ahead, UI/task files only). gofmt, vet, golangci-lint (9 modules) clean; scripts/coverage-gate.sh go run fully: every module 100%; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL green, 0 open code-scanning alerts on refs/pull/482/merge. Mutations (each restored): dropping Permanent marking (7 test failures), swallowing GetParty DB error in HandleCustomerCreated, ignoring GetIndividual error in HandleGetParty, SearchCustomers back to r.db.WithContext, disabling the qualification_sessions trigger: all fail the new tests. finalize/cancel deletion commands are published fire-and-forget by customer-management (no ReplyTo), so errors nack to the DLQ and no saga requester waits on a reply; a redelivered finalize after success finds status Deleted and returns nil (idempotent), so no wrong outcome. HandleGetParty error envelope matches the existing GetParty error path (BFF writeServiceReply handles it). All customer repository methods use GetTx. Audit-trigger test uses a fresh container and one transaction. No smoke run: no UI surface; e2e covers the RabbitMQ path. Non-blocking findings recorded in gap-017-tx-ownership-gettx-followups-followups-followups."
   }
 }

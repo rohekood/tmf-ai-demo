@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-017-tx-ownership-gettx-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #482 (gap-017-tx-ownership-gettx-followups-followups).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/party-management, services/customer-management, docs/architecture",
+  "depends_on": [
+    "gap-017-tx-ownership-gettx-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "party-management handlers.go loadIndividual/loadOrganization comments say a missing row is rabbitmq.Permanent 'so it dead-letters at once' and other errors are 'unmarked so a retry can succeed', but the party listener (handleCommand/handleEvent) never consults IsPermanent: every handler error is nacked without requeue (DLQ) or answered and acked, so the marker changes nothing there. Reword the comments (and the test comment) to say the marker is a classification for consumers that honour it, or make the listener use it",
+      "done": false
+    },
+    {
+      "step": "customer-management PartyCheckerRPC.CheckParty maps any error envelope from query.party.get (now also the new sub-resource error reply) to ErrPartyNotFound because it only reads status: check the envelope's code so a transient INTERNAL reply is not reported as 'party not found'",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/POSTGRES_STANDARDS.md says the join behaviour is tested in each service's `tx_manager` tests, but the files are named tx_manager_join_test.go (customer), transaction_join_test.go (party, catalog): name them accurately",
+      "done": false
+    }
+  ]
+}
