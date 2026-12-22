@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "pocv go test -race 100% all packages; gofmt/vet/golangci-lint clean; check-modules-standalone ok; UI coverage gate 100%, lint and lint:classes clean; yarn smoke 3/3 pass. Mutation checks: widening the status list or dropping the status predicate makes the EXPLAIN test fail (asserts the index name and no Seq Scan, with seqscan off); removing TIMED_OUT from refetchInterval makes the new smoke scenario fail. Non-blocking findings filed on gap-005-saga-timeout-monitor-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:19:36Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Trial-merged PR head 6bc40b9 with origin/main 76327b9 in a throwaway worktree: pocv go test -race -cover 100% all packages (incl. EXPLAIN partial-index test); gofmt clean; check-modules-standalone ok; UI coverage gate 100%; yarn smoke 6/6 incl. order-status-timed-out. No go.work.sum or humanMergePaths in diff; board validator clean."
   }
 }
