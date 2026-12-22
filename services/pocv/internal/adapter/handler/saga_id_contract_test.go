@@ -57,6 +57,10 @@ func (r *memSagaRepo) GetForUpdate(ctx context.Context, id string) (*domain.Saga
 	return r.Get(ctx, id)
 }
 
+func (r *memSagaRepo) ListStalePendingIDs(context.Context, []domain.SagaStatus, time.Time, int) ([]string, error) {
+	return nil, nil
+}
+
 func (r *memSagaRepo) InTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
 func (r *memSagaRepo) Update(_ context.Context, s *domain.SagaInstance, _ []domain.OutboxEvent) error {

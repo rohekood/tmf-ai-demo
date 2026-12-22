@@ -117,6 +117,12 @@ func (u *sagaUseCase) inLockedTx(ctx context.Context, sagaID string, step func(c
 		if err != nil || saga == nil {
 			return err
 		}
+		if saga.Status == domain.SagaStatusTimedOut {
+			// A reply that outlived the timeout: the saga was given up on and its
+			// compensation queued, so the reply must not revive it.
+			slog.WarnContext(ctx, "Ignoring reply for timed-out saga", "sagaId", saga.ID, "currentStep", saga.CurrentStep)
+			return nil
+		}
 		return step(ctx, saga)
 	})
 }

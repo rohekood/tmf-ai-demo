@@ -50,7 +50,7 @@ The Saga State must be persisted to DB to survive crashes.
 ### 3.0 Saga Identity
 The **BFF owns the saga id**. `POST /api/orders/checkout` generates a UUID, returns it immediately (202, before POCV has processed anything) and publishes it as `sagaId` in `cmd.order.checkout.submit`. POCV validates it as a UUID (a malformed id is logged and the command dropped, not retried) and adopts it as `saga_instances.id` (it only generates one itself when the command carries none). The status query `query.pocv.saga.get` takes `{"sagaId": "<id>"}`, the same key and value, so `GET /api/orders/saga/{sagaId}` resolves the saga that was started. An unknown id is answered `{"error":"saga not found"}`, which the BFF maps to HTTP 404 (the UI retries 404s for a while, because the first poll can race the command).
 
-**One active saga per cart.** The cart id is the idempotency key among *non-terminal* sagas (`PENDING`, `IN_PROGRESS`, `COMPENSATING`); this is enforced by a partial unique index on `saga_instances(cart_id) WHERE status NOT IN ('COMPLETED','FAILED')`.
+**One active saga per cart.** The cart id is the idempotency key among *non-terminal* sagas (`PENDING`, `IN_PROGRESS`, `COMPENSATING`; `COMPLETED`, `FAILED` and `TIMED_OUT` are terminal); this is enforced by a partial unique index on `saga_instances(cart_id) WHERE status NOT IN ('COMPLETED','FAILED','TIMED_OUT')`.
 - *Repeat checkout while a saga is active* (double click, second Place Order): no new saga is started. POCV records the incoming `sagaId` in `saga_aliases (alias_id -> saga_id)`, and `query.pocv.saga.get` resolves an alias to the running saga, so every id the BFF returned polls the same saga. The same applies if two commands race and the loser hits the unique index.
 - *Repeat checkout after the saga is terminal* (`COMPLETED` or `FAILED`): the finished saga no longer holds the cart, so a new saga starts under the new id; the old id keeps resolving to the old saga.
 - *Redelivery* of a command whose `sagaId` already exists is a no-op.
@@ -105,7 +105,9 @@ Because RabbitMQ guarantees "At Least Once" delivery, the Orchestrator might rec
 *   **Concurrency**: replies are consumed concurrently, so every handler runs in one transaction that reads the saga with `SELECT ... FOR UPDATE`, writes the new state and its outbox events, then commits. A concurrent duplicate waits for the lock and then takes the idempotent branch above.
 
 ## 6. Timeouts
-If a Saga stays in `PENDING` for > 5 minutes (e.g., Inventory never replies), a **Saga Monitor** background job will:
+If a Saga stays pending (`PENDING` or `IN_PROGRESS`, i.e. waiting for a reply) for > 5 minutes (`SAGA_TIMEOUT`, e.g., Inventory never replies), a **Saga Monitor** background job will:
 1.  Mark Saga as `TIMED_OUT`.
-2.  Execute Compensating Commands for *completed* steps (e.g., Release Inventory).
-3.  Notify User via WebSocket/Email.
+2.  Queue the compensating command (Release Inventory; the reservation outcome is unknown while the reply is missing, so it is sent whatever the step) and emit `evt.order.saga.status.changed`.
+3.  Notify the user via the WebSocket (the status-changed event); email is not implemented.
+
+A reply that arrives after `TIMED_OUT` is ignored.

@@ -66,6 +66,16 @@ export default function OrderStatusPage() {
                     </div>
                 )}
 
+                {statusData?.status === 'TIMED_OUT' && (
+                    <div className="alert alert-danger" role="alert" style={{ marginTop: '1.5rem', display: 'block' }}>
+                        <p style={{ fontWeight: 700 }}>Order timed out</p>
+                        <p>We did not get an answer in time, so the order was cancelled. You can review your cart and try again.</p>
+                        <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
+                            Modify Cart
+                        </Link>
+                    </div>
+                )}
+
                 {statusData?.status === 'FAILED' && (
                     <div className="alert alert-danger" style={{ marginTop: '1.5rem', display: 'block' }}>
                         <p style={{ fontWeight: 700 }}>Order processing failed</p>

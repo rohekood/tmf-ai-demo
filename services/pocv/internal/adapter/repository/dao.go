@@ -8,7 +8,7 @@ import (
 // DAO Definitions
 type SagaTable struct {
 	ID         string  `gorm:"primaryKey;type:uuid"`
-	CartID     string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED'"`
+	CartID     string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED' AND status <> 'TIMED_OUT'"`
 	CustomerID *string `gorm:"type:uuid"` // Pointer for NULL support
 	OrderID    *string `gorm:"type:uuid"` // Set when Order Management created the order
 	// UserID is the user (X-User-ID) that started the saga; '' when unknown.

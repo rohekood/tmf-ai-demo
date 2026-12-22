@@ -31,6 +31,10 @@ type Config struct {
 	RabbitMQURL string
 	Exchange    string
 	QueueName   string
+	// SagaTimeout is how long a saga may wait for a provider reply before the
+	// TimeoutMonitor times it out; TimeoutInterval is how often it looks.
+	SagaTimeout     time.Duration
+	TimeoutInterval time.Duration
 }
 
 // DefaultConfig returns a Config with default local values.
@@ -40,6 +44,9 @@ func DefaultConfig() Config {
 		RabbitMQURL: "amqp://guest:guest@localhost:5672/",
 		Exchange:    "ex.domain.order",
 		QueueName:   "q.pocv.saga",
+
+		SagaTimeout:     usecase.DefaultSagaTimeout,
+		TimeoutInterval: usecase.DefaultTimeoutInterval,
 	}
 }
 
@@ -80,6 +87,16 @@ func Run(ctx context.Context, cfg Config) error {
 	// Outbox Worker
 	outboxWorker := worker.NewOutboxWorker(db, rmqPub, cfg.Exchange)
 	go outboxWorker.Start(ctx)
+
+	// Saga timeout monitor: stops with ctx, and Run waits for it before returning
+	// so no tick is left running against a closed publisher or database.
+	monitor := usecase.NewTimeoutMonitor(repo, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now)
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		monitor.Run(ctx)
+	}()
+	defer func() { <-monitorDone }()
 
 	// Consumer
 	consumer, err := newConsumer(cfg.RabbitMQURL, cfg.Exchange, cfg.QueueName, rabbitmq.WithMessageTimeout(30*time.Second))

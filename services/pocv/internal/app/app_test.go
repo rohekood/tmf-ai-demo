@@ -175,6 +175,12 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.QueueName == "" {
 		t.Error("expected non-empty QueueName")
 	}
+	if cfg.SagaTimeout != 5*time.Minute {
+		t.Errorf("SagaTimeout = %v, want 5m", cfg.SagaTimeout)
+	}
+	if cfg.TimeoutInterval <= 0 {
+		t.Errorf("TimeoutInterval = %v, want positive", cfg.TimeoutInterval)
+	}
 }
 
 func TestRun_DBConnectionFails(t *testing.T) {

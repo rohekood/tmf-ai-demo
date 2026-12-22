@@ -86,7 +86,7 @@ export interface CheckoutRequest {
 }
 
 /** Saga statuses and steps as POCV reports them (services/pocv/internal/core/domain/saga.go). */
-export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'COMPENSATING';
+export type SagaStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'COMPENSATING' | 'TIMED_OUT';
 export type SagaStep = 'INIT' | 'INVENTORY' | 'PAYMENT' | 'ORDER_CREATION';
 
 /**

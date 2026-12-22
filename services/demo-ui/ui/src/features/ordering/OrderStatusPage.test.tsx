@@ -123,6 +123,14 @@ describe('OrderStatusPage', () => {
         expect(screen.getByText(/rolling back/i)).toBeInTheDocument();
     });
 
+    it('tells the user the order timed out and offers the cart again', () => {
+        renderPage({ data: { status: 'TIMED_OUT', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        expect(screen.getByText('TIMED_OUT')).toHaveClass('badge-danger');
+        expect(screen.getByText('Order timed out')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Modify Cart' })).toHaveAttribute('href', '/order/cart');
+        expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'failed');
+    });
+
     it('refetches the saga status when a live event arrives, and not before', () => {
         const refetch = vi.fn();
         vi.mocked(api.useSagaStatus).mockReturnValue({

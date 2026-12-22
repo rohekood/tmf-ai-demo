@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"tmf/services/pocv/internal/app"
 )
@@ -41,10 +43,35 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		cfg.RabbitMQURL = v
 	}
 
+	// SAGA_TIMEOUT / SAGA_TIMEOUT_INTERVAL are Go durations ("5m", "30s"); an
+	// invalid or non-positive value is rejected at startup rather than ignored.
+	var err error
+	if cfg.SagaTimeout, err = durationEnv(getenv, "SAGA_TIMEOUT", cfg.SagaTimeout); err != nil {
+		logger.Error("POCV Service failed", "error", err)
+		return err
+	}
+	if cfg.TimeoutInterval, err = durationEnv(getenv, "SAGA_TIMEOUT_INTERVAL", cfg.TimeoutInterval); err != nil {
+		logger.Error("POCV Service failed", "error", err)
+		return err
+	}
+
 	if err := runApp(ctx, cfg); err != nil {
 		logger.Error("POCV Service failed", "error", err)
 		return err
 	}
 	logger.Info("POCV Service Stopped.")
 	return nil
+}
+
+// durationEnv reads a positive Go duration from the environment, def when unset.
+func durationEnv(getenv func(string) string, name string, def time.Duration) (time.Duration, error) {
+	v := getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s=%q: want a positive duration such as 5m", name, v)
+	}
+	return d, nil
 }

@@ -1,7 +1,7 @@
 {
   "title": "Add saga timeout monitor (PENDING > 5 min -> TIMED_OUT + compensate)",
   "description": "Major. docs/design/04 s.6 and services/pocv/docs/ARCHITECTURE.md:84,119 (timeout_monitor.go, TimeoutMonitor) require sagas pending over 5 minutes to become TIMED_OUT and compensate; services/pocv/internal has no monitor and no TIMED_OUT status (grep finds none outside docs). A lost reply (e.g. before GAP-003) leaves sagas in progress forever with no user notification. Source: docs/analysis/GAP_ANALYSIS.md GAP-005. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv",
   "skill": "harness:spec-review",
@@ -12,23 +12,23 @@
   "checklist": [
     {
       "step": "Failing test first: a saga pending past the timeout becomes TIMED_OUT and compensation is queued (timeout configurable, injectable clock)",
-      "done": false
+      "done": true
     },
     {
       "step": "TimeoutMonitor started and stopped with the app lifecycle; status exposed through the saga status RPC so the BFF/UI show it",
-      "done": false
+      "done": true
     },
     {
       "step": "Timed-out sagas are idempotent under repeated ticks",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -37,6 +37,55 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: needs the correct saga id (GAP-001) and the compensation path (GAP-004); same pocv usecase files as GAP-004.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Timeout config: env SAGA_TIMEOUT (Go duration, default 5m per docs/design/04 s.6) and SAGA_TIMEOUT_INTERVAL (default 30s), read in cmd/server/main.go into app.Config.SagaTimeout/TimeoutInterval; invalid or non-positive values fail startup.",
+      "rationale": "Failing fast beats silently using a default for a typo. Rejected: a single seconds integer (less readable) and silently ignoring bad values."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Tick interval 30s: the timeout is minutes, so a saga is timed out at most ~30s late; cheap query backed by partial index idx_saga_instances_pending_updated.",
+      "rationale": "Rejected 1s (needless load) and tying the interval to the timeout (ties detection latency to a config meant for something else)."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Pending states = PENDING and IN_PROGRESS (domain.PendingStatuses). COMPENSATING and terminal states are never timed out.",
+      "rationale": "Docs say PENDING but the code only ever uses IN_PROGRESS for a waiting saga. COMPENSATING is excluded: its pending reply is the release confirmation, and timing it out would re-queue compensation; a lost release reply is a separate gap, noted in ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Concurrency/idempotency: the monitor lists stale ids lock-free, then per saga re-reads under SELECT ... FOR UPDATE in a transaction and re-checks pending and updated_at < cutoff before writing. Clock is injected (now func).",
+      "rationale": "Replica B blocks on the row lock then sees TIMED_OUT and skips, so compensation is queued once (proved against real Postgres with two concurrent monitors). Rejected a bare guarded UPDATE: the status change, release command and status event must commit together via the outbox, which needs the loaded row. SKIP LOCKED rejected too: a skipped saga would just be retried next tick, the blocking lock is simpler and still correct."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Late replies: inLockedTx logs and ignores any reply for a TIMED_OUT saga (no state change, no commands). A late evt.order.management.created is therefore not recorded.",
+      "rationale": "Safest minimal behaviour: reviving the saga would race the queued release. Trade-off accepted: an order created by Order Management after the timeout is not linked to the saga; reconciling that needs a design decision beyond this gap."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Compensation path: TIMED_OUT is terminal immediately and the same transaction queues cmd.inventory.resource.release (reason SagaTimedOut) plus evt.order.saga.status.changed. The release is sent for every step because a missing reply leaves the reservation outcome unknown. No payment void is sent.",
+      "rationale": "The only compensating command that exists is the inventory release (as in the payment-declined path); there is no payment void command. The late inventory.released reply is ignored (saga not COMPENSATING). Rejected routing through COMPENSATING: the task and design require TIMED_OUT as the status, and waiting for the release would need another timeout."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000008: recreates uq_saga_instances_active_cart treating TIMED_OUT as terminal (otherwise a timed-out saga would keep the cart blocked) and adds partial index idx_saga_instances_pending_updated. Predicates written as <>/AND/OR so fresh and AutoMigrate-adopted schemas compare equal.",
+      "rationale": "status is a VARCHAR without CHECK so no other schema change is needed. A first attempt with NOT IN/IN rendered differently per column type and broke the schema-drift test."
+    },
+    {
+      "timestamp": "2026-12-22T02:34:37Z",
+      "recorded_by": "task-worker",
+      "decision": "UI: minimal changes so TIMED_OUT is not shown as an unknown state: StatusBadge tone danger, tracker marks the step failed, polling stops on TIMED_OUT, OrderStatusPage shows an 'Order timed out' alert with a Modify Cart link; SagaStatus type extended. BFF untouched (passes the status through).",
+      "rationale": "Without it the badge is neutral, the tracker spins on the step forever and the page polls forever. Rejected a follow-up task because it is a handful of lines with tests."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

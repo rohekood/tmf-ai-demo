@@ -312,13 +312,13 @@ func TestSagaRepository_GetActiveByCartID_IgnoresTerminal(t *testing.T) {
 	repo := NewSagaRepository(db)
 	ctx := context.Background()
 	now := time.Now()
-	for i, st := range []string{"COMPLETED", "FAILED", "COMPENSATING"} {
+	for i, st := range []string{"COMPLETED", "FAILED", "TIMED_OUT", "COMPENSATING"} {
 		db.Create(&SagaTable{ID: "term-" + st, CartID: "cart-term-" + st, CurrentStep: "PAYMENT", Status: st, CreatedAt: now.Add(time.Duration(i)), UpdatedAt: now})
 	}
 	for _, c := range []struct {
 		st     string
 		active bool
-	}{{"COMPLETED", false}, {"FAILED", false}, {"COMPENSATING", true}} {
+	}{{"COMPLETED", false}, {"FAILED", false}, {"TIMED_OUT", false}, {"COMPENSATING", true}} {
 		res, err := repo.GetActiveByCartID(ctx, "cart-term-"+c.st)
 		if err != nil {
 			t.Fatalf("%s: %v", c.st, err)
@@ -405,5 +405,42 @@ func TestSagaRepository_GetForUpdate_DBError(t *testing.T) {
 	repo := NewSagaRepository(setupPrivateTestDB(t)) // no tables at all
 	if _, err := repo.GetForUpdate(context.Background(), "x"); err == nil {
 		t.Error("expected a database error")
+	}
+}
+
+func TestSagaRepository_ListStalePendingIDs(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, r := range []struct {
+		id, status string
+		age        time.Duration
+	}{
+		{"stale-old", "IN_PROGRESS", 3 * time.Hour},
+		{"stale-new", "PENDING", 10 * time.Minute},
+		{"fresh", "IN_PROGRESS", time.Minute},
+		{"stale-done", "COMPLETED", 5 * time.Hour},
+		{"stale-comp", "COMPENSATING", 5 * time.Hour},
+	} {
+		db.Create(&SagaTable{ID: r.id, CartID: "cart-" + r.id, CurrentStep: "INVENTORY", Status: r.status, CreatedAt: now.Add(-r.age), UpdatedAt: now.Add(-r.age)})
+	}
+	pending := []domain.SagaStatus{domain.SagaStatusPending, domain.SagaStatusInProgress}
+
+	ids, err := repo.ListStalePendingIDs(ctx, pending, now.Add(-5*time.Minute), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || ids[0] != "stale-old" || ids[1] != "stale-new" {
+		t.Errorf("ids = %v, want [stale-old stale-new] oldest first", ids)
+	}
+	if ids, _ = repo.ListStalePendingIDs(ctx, pending, now.Add(-5*time.Minute), 1); len(ids) != 1 {
+		t.Errorf("limit 1 returned %v", ids)
+	}
+
+	sqlDB, _ := db.DB()
+	_ = sqlDB.Close()
+	if _, err := repo.ListStalePendingIDs(ctx, pending, now, 1); err == nil {
+		t.Error("expected an error on a closed database")
 	}
 }

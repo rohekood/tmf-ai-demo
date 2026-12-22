@@ -95,7 +95,7 @@ export const useSagaStatus = (sagaId?: string) => {
         retryDelay: 1000,
         refetchInterval: (query) => {
             const status = query.state.data?.status;
-            return status === 'COMPLETED' || status === 'FAILED' ? false : 3000;
+            return status === 'COMPLETED' || status === 'FAILED' || status === 'TIMED_OUT' ? false : 3000;
         },
     });
 };

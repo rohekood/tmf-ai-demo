@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 	"tmf/pkg/rabbitmq"
 
 	"tmf/services/pocv/internal/core/domain"
@@ -20,6 +21,7 @@ type mockSagaRepository struct {
 	get         func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	update      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	inTx        func(ctx context.Context, fn func(ctx context.Context) error) error
+	listStale   func(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error)
 	locked      int // GetForUpdate calls
 	inTxDepth   int
 	lockedOutTx int // GetForUpdate calls made outside InTx
@@ -41,6 +43,13 @@ func (m *mockSagaRepository) InTx(ctx context.Context, fn func(ctx context.Conte
 		return m.inTx(ctx, fn)
 	}
 	return fn(ctx)
+}
+
+func (m *mockSagaRepository) ListStalePendingIDs(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error) {
+	if m.listStale != nil {
+		return m.listStale(ctx, statuses, cutoff, limit)
+	}
+	return nil, nil
 }
 
 func (m *mockSagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {
@@ -1017,6 +1026,36 @@ func TestReplySteps_StampSagaUser(t *testing.T) {
 			}
 			if name == "order created" && st["orderId"] != "order-7" {
 				t.Errorf("status payload = %s, want orderId order-7", last.Payload)
+			}
+		})
+	}
+}
+
+// A reply that arrives after the saga was timed out must not revive it, emit a
+// command or write anything.
+func TestSagaHandlers_IgnoreRepliesForTimedOutSaga(t *testing.T) {
+	ctx := context.Background()
+	handlers := map[string]func(*sagaUseCase) error{
+		"InventoryReserved": func(u *sagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") },
+		"InventoryFailed":   func(u *sagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") },
+		"PaymentAuthorized": func(u *sagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") },
+		"PaymentDeclined":   func(u *sagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") },
+		"InventoryReleased": func(u *sagaUseCase) error { return u.HandleInventoryReleased(ctx, "s") },
+		"OrderCreated":      func(u *sagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") },
+	}
+	for name, call := range handlers {
+		t.Run(name, func(t *testing.T) {
+			repo := &mockSagaRepository{
+				get: func(context.Context, string) (*domain.SagaInstance, error) {
+					return &domain.SagaInstance{ID: "s", Status: domain.SagaStatusTimedOut, CurrentStep: domain.StepInventory}, nil
+				},
+				update: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+					t.Error("a timed-out saga must not be updated")
+					return nil
+				},
+			}
+			if err := call(NewSagaUseCase(repo, nil).(*sagaUseCase)); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

@@ -43,6 +43,8 @@ export const STATUS_TONES: Readonly<Record<string, BadgeTone>> = {
     paid: 'success',
     completed: 'success',
     failed: 'danger',
+    // TIMED_OUT: the saga monitor gave up on a saga that waited too long for a reply.
+    timedout: 'danger',
     // DEAD is the outbox's terminal state after the retry cap: a failure, like failed.
     dead: 'danger',
     cancelled: 'danger',

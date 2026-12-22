@@ -52,6 +52,7 @@ describe('StatusBadge', () => {
         ['DeletionPending', 'warning'],
         ['Cancelled', 'danger'],
         ['FAILED', 'danger'],
+        ['TIMED_OUT', 'danger'],
         ['Error', 'danger'],
         ['Qualified', 'success'],
         ['Unqualified', 'warning'],
