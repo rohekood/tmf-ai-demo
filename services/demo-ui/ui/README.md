@@ -38,6 +38,10 @@ unmocked request, and stops the vite it started on exit, Ctrl-C (SIGINT, exit 13
 | `SMOKE_CHROMIUM_PATH` | Browser executable to use; wins over everything else |
 | `PLAYWRIGHT_BROWSERS_PATH` | Playwright browser cache searched for the newest installed `chromium_headless_shell-*` build. When unset the platform default cache is searched (`~/.cache/ms-playwright` on Linux, `~/Library/Caches/ms-playwright` on macOS, `%LOCALAPPDATA%\\ms-playwright` on Windows); when nothing matches, Playwright's own default browser is used |
 
+The browser lookup lives in `smoke/chromium.mjs` (with `chromium.d.mts` for TypeScript) and is shared with
+`vitest.stories.config.ts` (`yarn test:stories`), which additionally honours `STORIES_CHROMIUM_PATH` ahead of
+`SMOKE_CHROMIUM_PATH`.
+
 It checks the UI only; the token it fakes is not accepted by the real BFF.
 
 ## Runtime configuration
