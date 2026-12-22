@@ -1,7 +1,7 @@
 {
   "title": "Cart and order-status pages: consistent error states with a way out, and a live status region",
   "description": "CartPage shows a bare `Failed to load cart.` (CartPage.tsx:32) and OrderStatusPage `Error fetching status.` (OrderStatusPage.tsx:26): no next step, not the shared ErrorState. ErrorState has no retry action (components/state/ErrorState.tsx:33-43; only QualifyPage.tsx:127-134 and the debug page have Retry). The status page has no aria-live region and the step tracker no accessible text (OrderStepTracker.tsx has no role/aria); the failed state shows the backend errorReason (OrderStatusPage.tsx:38-46). List pages are already on ErrorState (see UI_ISSUES UI-032) but still show raw `Request failed with status code 500` text (UX M1).\n\nSource: docs/analysis/UI_ISSUES.md (UI-011). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStepTracker.tsx, services/demo-ui/ui/src/components/state/ErrorState.tsx",
   "skill": "ui-architecture-review",
@@ -76,17 +76,10 @@
     "pushed_at": "2026-12-22T10:30:01Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T10:35:23Z",
+    "reviewed_at": "2026-12-22T10:41:44Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/459",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/demo-ui/ui/src/features/ordering/OrderStepTracker.tsx",
-        "line": 85,
-        "summary": "Visible 'In progress...' hint plus the new sr-only '<label>: in progress' makes screen readers announce the same state twice; introduced by this PR's sr-only text. Mark the hint aria-hidden (or drop the duplicate) and test it. Remove follow-up item 1 from ui-011-ordering-feedback-states-followups.json."
-      }
-    ],
-    "notes": "Coverage gate 100%, vitest 1197 pass, lint/lint:classes/tsc/build pass, CI + CodeQL pass, 0 open code-scanning alerts on refs/pull/459/merge. Smoke 8/8 ok; all new screenshots viewed (cart-error, order-status-error, order-status) and correct. Mutation checks (Retry noop in ErrorState/CartPage/OrderStatusPage, live-region text, aria-live removal, step sr text, cart-id clear removal, equality guard removal, clearing on FAILED/TIMED_OUT) each fail a test. Cart-id clearing is the task's own last checklist item (from ui-001 review), guarded by id equality, only on COMPLETED; consistent with ui-018 (which expects clears elsewhere). Non-blocking findings tracked in ui-011-ordering-feedback-states-followups. | pr-decision override: reviewer follow-up #1 (duplicate SR announcement) is a defect introduced by this PR (the sr-only step text is new), so it must be fixed before merge."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: duplicate SR announcement fixed (aria-hidden hint + single sr-only status in h3); regression test mutation-checked. Gates: lint/lint:classes/tsc/build, vitest 1198, coverage 100%, smoke 8/8, CodeQL green, 0 alerts. Follow-ups tracked in ui-011-ordering-feedback-states-followups."
+  }
 }
