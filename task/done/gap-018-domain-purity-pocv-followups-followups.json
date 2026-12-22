@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head c2bee47f). Blocking point fixed: customer-management and party-management guard messages, comment and self-test strings now name internal/infrastructure/postgres (both hold models.go with GORM tags); shopping-cart and pocv correctly keep internal/adapter/repository (dao.go). No other wrong path. All gates green: gofmt, vet, golangci-lint (9 modules), coverage gate 100%, standalone, e2e TestE2ESuite, CodeQL, 0 code-scanning alerts, mergeStateStatus CLEAN. A gorm-tag mutation in customer, party and cart domain fails with the correct path (restored). Non-blocking findings in gap-018-domain-purity-pocv-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T21:05:14Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was behind 1). Re-ran gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate.sh go (all 100%), e2e TestE2ESuite, board validator: all pass. Skimmed full diff; guard messages verified: customer/party -> internal/infrastructure/postgres (models.go with gorm tags), shopping-cart -> internal/adapter/repository (dao.go). Own mutation: sql tag on party-management domain/outbox.go fails TestDomainHasNoPersistenceStructTags with correct path (restored)."
   }
 }
