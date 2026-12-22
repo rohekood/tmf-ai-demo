@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-broadcast-cost review",
   "description": "Non-blocking findings from the review of PR #423 (https://github.com/rohekood/tmf-ai-demo/pull/423) for task bff-debug-broadcast-cost.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:22:56Z",
@@ -51,5 +50,12 @@
     "pr_number": 427,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/427",
     "pushed_at": "2026-12-22T02:23:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:27:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/427",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race/lock-free start traced; tests -race (100% coverage), DebugSubscriber -count=50, http -count=20, fmt, vet, lint, standalone modules all pass. Non-blocking findings filed in bff-debug-broadcast-cost-followups-followups."
   }
 }
