@@ -3,7 +3,8 @@ import { Layout } from './components/layout/Layout';
 import { RequireAuth } from './components/auth/RequireAuth';
 import { ProvisioningGate } from './components/auth/ProvisioningGate';
 import { IndexRedirect } from './components/auth/IndexRedirect';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { LazyRoute } from './components/LazyRoute/LazyRoute';
 import { RouteErrorBoundary } from './features/errors/RouteErrorBoundary';
 import { RootErrorPage } from './features/errors/RootErrorPage';
 import NotFoundPage from './features/errors/NotFoundPage';
@@ -44,9 +45,6 @@ const DebugConsolePage = lazy(() => import('./features/debug/DebugConsolePage'))
 
 const CompleteProfilePage = lazy(() => import('./features/provisioning/CompleteProfilePage'));
 
-// Loading fallback component
-import { PageLoader } from './design-system/components/common/PageLoader';
-
 export const router = createBrowserRouter([
     {
         path: '/',
@@ -68,9 +66,9 @@ export const router = createBrowserRouter([
                     {
                         path: 'order/qualify',
                         element: (
-                            <Suspense fallback={<PageLoader />}>
+                            <LazyRoute>
                                 <QualifyPage />
-                            </Suspense>
+                            </LazyRoute>
                         ),
                     },
                     // --- Protected: everything else requires authentication ---
@@ -82,9 +80,9 @@ export const router = createBrowserRouter([
                             {
                                 path: 'complete-profile',
                                 element: (
-                                    <Suspense fallback={<PageLoader />}>
+                                    <LazyRoute>
                                         <CompleteProfilePage />
-                                    </Suspense>
+                                    </LazyRoute>
                                 ),
                             },
                             // Everything else also requires a provisioned customer.
@@ -98,33 +96,33 @@ export const router = createBrowserRouter([
                                             {
                                                 index: true,
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <PartyListPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: 'new',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <PartyFormPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: ':id',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <PartyDetailPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: ':id/edit',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <PartyFormPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                         ],
@@ -136,33 +134,33 @@ export const router = createBrowserRouter([
                                             {
                                                 index: true,
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <CustomerListPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: 'new',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <CustomerOnboardPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: ':id',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <CustomerDetailPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: ':id/edit',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <CustomerEditPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                         ],
@@ -177,33 +175,33 @@ export const router = createBrowserRouter([
                                                     {
                                                         index: true,
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CatalogListPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: 'new',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CatalogEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CatalogDetailPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id/edit',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CatalogEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                 ]
@@ -214,33 +212,33 @@ export const router = createBrowserRouter([
                                                     {
                                                         index: true,
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CategoryListPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: 'new',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CategoryEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CategoryDetailPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id/edit',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <CategoryEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                 ],
@@ -251,33 +249,33 @@ export const router = createBrowserRouter([
                                                     {
                                                         index: true,
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <SpecificationListPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: 'new',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <SpecificationEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <SpecificationDetailPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id/edit',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <SpecificationEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                 ],
@@ -288,33 +286,33 @@ export const router = createBrowserRouter([
                                                     {
                                                         index: true,
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <OfferingListPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: 'new',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <OfferingEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <OfferingDetailPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                     {
                                                         path: ':id/edit',
                                                         element: (
-                                                            <Suspense fallback={<PageLoader />}>
+                                                            <LazyRoute>
                                                                 <OfferingEditPage />
-                                                            </Suspense>
+                                                            </LazyRoute>
                                                         ),
                                                     },
                                                 ],
@@ -328,33 +326,33 @@ export const router = createBrowserRouter([
                                             {
                                                 path: 'cart',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <CartPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: 'checkout',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <CheckoutPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: 'status/:sagaId',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <OrderStatusPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                             {
                                                 path: 'confirmation/:orderId',
                                                 element: (
-                                                    <Suspense fallback={<PageLoader />}>
+                                                    <LazyRoute>
                                                         <OrderConfirmationPage />
-                                                    </Suspense>
+                                                    </LazyRoute>
                                                 ),
                                             },
                                         ],
@@ -363,9 +361,9 @@ export const router = createBrowserRouter([
                                     {
                                         path: 'debug',
                                         element: (
-                                            <Suspense fallback={<PageLoader />}>
+                                            <LazyRoute>
                                                 <DebugConsolePage />
-                                            </Suspense>
+                                            </LazyRoute>
                                         ),
                                     },
                                 ],
