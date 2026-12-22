@@ -67,9 +67,15 @@
       "recorded_by": "task-worker",
       "decision": "Added min-width: 0 to .layout-main in Layout.css.",
       "rationale": "Without it the flex item grew to the table's width (585px at a 390px viewport) so the page overflowed instead of the table scrolling inside its region; found by the narrow smoke scenario."
+    },
+    {
+      "timestamp": "2026-12-22T11:01:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix page widening with position: relative on .table-scroll, and assert document.documentElement.scrollWidth <= innerWidth in every smoke scenario (plus a new home-narrow scenario at 390px).",
+      "rationale": "The absolutely positioned .sr-only Actions header escaped the overflow clip (page 470px on home, 490px on /customers at 390px). Verified the new assertion fails without the fix and passes with it. Rejected overflow-x:hidden on body: it would hide real layout bugs rather than contain the element."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/ui-008-datatable-keyboard-sort-and-mobile-scroll",
     "pr_number": 461,

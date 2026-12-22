@@ -95,6 +95,7 @@ async function checkCustomersTable(page, problems, { narrow }) {
 // `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
+    { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
     { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com' },
     { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1',
@@ -278,6 +279,9 @@ async function main() {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
                 if (s.check) await s.check(page, problems, requests);
+                // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
+                const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));
+                if (pageW.sw > pageW.iw) problems.push(`page is wider than the viewport (${pageW.sw} > ${pageW.iw})`);
                 if (s.expectUrl && !s.expectUrl.test(new URL(page.url()).pathname)) problems.push(`unexpected URL ${page.url()}`);
             } catch (e) {
                 problems.push(`expected text "${s.expect}" not shown (at ${page.url()}): ${e.message.split('\n')[0]}`);

@@ -4,6 +4,7 @@
 }
 
 .table-scroll {
+    position: relative; /* contain the absolutely positioned .sr-only header text */
     overflow-x: auto;
 }
 
