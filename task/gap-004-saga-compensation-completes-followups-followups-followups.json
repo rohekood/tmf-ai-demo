@@ -13,13 +13,19 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "implementing",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:12:52Z",
       "recorded_by": "task-worker",
       "decision": "No production change: handlePaymentDeclined was already guarded by awaitingStep (PAYMENT step and pending status) with logIgnoredReply (Warn) by gap-007, with unit tests (redelivery, stale replies on failed/completed/compensating/other step, log level) and Postgres concurrent-redelivery cases. Added the missing concurrent integration cases for payment-declined on COMPLETED and TIMED_OUT sagas. Mutation check: removing the guard fails the redelivery, stale-reply, log-level and concurrent tests (and the new completed case); restored with git checkout.",
       "rationale": "The item's guard already exists on main, so the rest is pinning the remaining terminal states. Rejected: re-adding or altering the guard, which would duplicate gap-007 and change the documented log levels. Docs (docs/design/04 section 5) already describe the guard accurately, so they are unchanged."
+    },
+    {
+      "timestamp": "2026-12-22T22:35:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworked the TIMED_OUT payment-declined coverage so each layer is pinned by its own test. (1) The Postgres concurrent case 'payment declined while timed out (late-reply branch)' now also requires the Warn 'Ignoring reply for timed-out saga' once per delivery, which only inLockedTx's TIMED_OUT branch emits. (2) New usecase unit test TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard calls handlePaymentDeclined directly on a TIMED_OUT saga, bypassing inLockedTx, and requires no write plus the handler's Warn. Mutations: removing only the handler guard fails the new unit test (and the Postgres redelivery, stale-reply cases for failed/compensating/completed); removing only inLockedTx's TIMED_OUT filter fails the Postgres timed-out case (log count) and passes the unit test; removing both fails both. The completed case catches removal of the handler guard; the timed-out Postgres case does NOT catch handler-guard removal alone (inLockedTx diverts first) and does not claim to.",
+      "rationale": "The earlier end-state-only assertion held under either layer, so it pinned neither. Rejected: dropping the case (loses the concurrency check on the late-reply branch) and weakening the name only (still pins nothing specific)."
     }
   ],
   "git": {
