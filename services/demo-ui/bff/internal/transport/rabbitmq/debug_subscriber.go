@@ -1,6 +1,7 @@
 package rabbitmq
 
 import (
+	"fmt"
 	"log/slog"
 	"sync"
 )
@@ -28,7 +29,9 @@ type DebugSubscriber struct {
 	closed bool
 	// starting is true while a start runs outside the mutex.
 	starting bool
-	lost     chan error
+	// pending is set by a Reconcile skipped because a start was in flight.
+	pending bool
+	lost    chan error
 }
 
 // NewDebugSubscriber builds a subscriber over client that broadcasts to b while
@@ -51,28 +54,35 @@ func (s *DebugSubscriber) Lost() <-chan error { return s.lost }
 // Reconcile starts the consumer when a client is connected and none runs, and
 // stops it when none is connected and one runs.
 //
-// The mutex is not held across the (possibly slow) broker start: a Reconcile
-// that finds a start in flight returns at once, and the in-flight one re-reads
-// the wanted state when its start returns, so a change that arrived meanwhile
-// is applied then. Stop therefore never waits for a slow start.
+// The mutex is not held across the (possibly slow) broker start or the slow
+// consumer Stop: a Reconcile that finds a start in flight returns at once
+// (remembering that it did, in pending), and the in-flight one re-reads the
+// wanted state when its start returns, so a change that arrived meanwhile is
+// applied then. If that start failed and a Reconcile was skipped meanwhile, the
+// start is retried once more, so a client that registered during a failing
+// start is not left with nothing running; the retry is bounded to one per
+// Reconcile call, so a broker that stays down never causes a hot loop. Stop
+// therefore never waits for a slow start or a slow close.
 func (s *DebugSubscriber) Reconcile() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.starting {
+		s.pending = true
 		return
 	}
+	retried := false
 	for {
 		want := !s.closed && s.active()
 		switch {
 		case want && s.cur == nil:
 			dc := s.newConsumer()
-			s.starting = true
-			s.mu.Unlock()
-			err := s.start(dc, s.exchange)
-			s.mu.Lock()
-			s.starting = false
-			if err != nil {
+			s.pending = false
+			if err := s.startUnlocked(dc); err != nil {
 				slog.Error("debug subscriber: failed to start the debug consumer", "error", err)
+				if s.pending && !retried {
+					retried = true
+					continue
+				}
 				return
 			}
 			slog.Info("debug subscriber: debug consumer started")
@@ -80,7 +90,10 @@ func (s *DebugSubscriber) Reconcile() {
 			go s.forwardLost(dc, s.done)
 			// Loop: a client may have left, or Stop run, during the start.
 		case !want && s.cur != nil:
-			s.stopLocked()
+			dc := s.detachLocked()
+			s.mu.Unlock()
+			stopDetached(dc)
+			s.mu.Lock()
 			return
 		default:
 			return
@@ -88,24 +101,57 @@ func (s *DebugSubscriber) Reconcile() {
 	}
 }
 
-// Stop ends the running consumer and makes every later Reconcile a no-op. It
-// does not wait for a start in flight: that Reconcile sees closed when its
-// start returns and stops the consumer it just built.
-func (s *DebugSubscriber) Stop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closed = true
-	s.stopLocked()
+// startUnlocked runs s.start for dc with the mutex released, and returns with
+// it held again and starting cleared, whatever start does: a panic in start is
+// recovered and returned as an error (after stopping dc, which may hold a
+// half-opened channel), so the subscriber is never wedged and the caller's
+// deferred Unlock always finds the mutex locked. The caller holds s.mu.
+func (s *DebugSubscriber) startUnlocked(dc *DebugConsumer) (err error) {
+	s.starting = true
+	s.mu.Unlock()
+	defer func() {
+		if r := recover(); r != nil {
+			dc.Stop()
+			err = fmt.Errorf("debug consumer start panicked: %v", r)
+		}
+		s.mu.Lock()
+		s.starting = false
+	}()
+	return s.start(dc, s.exchange)
 }
 
-func (s *DebugSubscriber) stopLocked() {
-	if s.cur == nil {
-		return
+// Stop ends the running consumer and makes every later Reconcile a no-op. It
+// does not wait for a start in flight (that Reconcile sees closed when its
+// start returns and stops the consumer it just built), nor for other callers'
+// slow closes; it returns once its own consumer's channel is closed.
+func (s *DebugSubscriber) Stop() {
+	s.mu.Lock()
+	s.closed = true
+	dc := s.detachLocked()
+	s.mu.Unlock()
+	if dc != nil {
+		stopDetached(dc)
+	}
+}
+
+// stopDetached stops a consumer that is no longer reachable from s, with s.mu
+// released.
+func stopDetached(dc *DebugConsumer) {
+	dc.Stop()
+	slog.Info("debug subscriber: debug consumer stopped")
+}
+
+// detachLocked forgets the running consumer and returns it for the caller to
+// Stop after releasing the mutex (the broker channel close can be slow), or a
+// nil consumer when none runs. s.mu is held.
+func (s *DebugSubscriber) detachLocked() *DebugConsumer {
+	dc := s.cur
+	if dc == nil {
+		return nil
 	}
 	close(s.done)
-	s.cur.Stop()
 	s.cur, s.done = nil, nil
-	slog.Info("debug subscriber: debug consumer stopped")
+	return dc
 }
 
 // forwardLost relays dc's broker-drop signal to Lost until done closes.
