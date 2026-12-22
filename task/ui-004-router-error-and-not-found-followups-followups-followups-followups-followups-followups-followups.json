@@ -31,6 +31,12 @@
       "recorded_by": "task-worker",
       "decision": "Skip re-validation of attachments byte-identical to stored ones on update, in both services. Party: same id, name, mimeType, attachmentType, refType, refId, and no url and no content. Catalog: every field equal (struct equality). Anything else (changed field, missing/other id, extra url/content, new attachment) is validated in full.",
       "rationale": "The UI edit form resends stored attachments, so legacy values would block every edit. Rejected: never validating on update (lets unsafe values in), matching by id alone (would let a stored id vouch for a changed url), and rewriting legacy rows in a migration (data change with no safe default). Contract documented in docs/interfaces/ATTACHMENTS.md, party release notes and architecture docs."
+    },
+    {
+      "timestamp": "2026-12-22T05:57:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: ATTACHMENTS.md narrowed to cmd.party.create/update and cmd.catalog.offering.create/update; '422 through the gateway' reworded to INVALID_INPUT mapped to 422 by the demo-ui BFF; stored party attachment response shape completed (ownerId, createdAt, updatedAt).",
+      "rationale": "Swept every doc claim against code. There is no separate gateway service (the BFF maps INVALID_INPUT to 422), and delete/patch commands carry no attachments. Left the pre-existing stray text at the top of party ARCHITECTURE.md untouched as out of scope."
     }
   ],
   "git": {
@@ -52,5 +58,5 @@
     ],
     "notes": "Round 2: party docs now say create/update only and patch does not touch attachments (matches PatchPartyPayload, which has no attachments); no other patch attachment claim in docs; merge of main brought only expected files; party-management and product-catalog-management 100% under -race; UI gate 100%; yarn smoke passed; gofmt and module check clean. PR-decision override: the reviewer's non-blocking follow-up about ATTACHMENTS.md cmd.party.* is a PR-introduced inaccuracy, so blocking."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

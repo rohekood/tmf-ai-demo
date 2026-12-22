@@ -6,9 +6,11 @@ rules; the shared cases are in `testdata/attachment-url/cases.json` (also read b
 
 ## Shapes
 
-- Party (`cmd.party.*`, TMF632): `{ id, name, mimeType, attachmentType, refType, refId, url?, content? }`.
-  Stored attachments are returned without `url` and `content`.
-- Product offering (`cmd.catalog.offering.*`): `{ id, name, description?, url, type }`.
+- Party (`cmd.party.create` and `cmd.party.update`, TMF632; patch and delete carry no attachments):
+  `{ id, name, mimeType, attachmentType, refType, refId, url?, content? }`. Stored attachments are
+  returned without `url` and `content` (and with `ownerId`, `createdAt`, `updatedAt`).
+- Product offering (`cmd.catalog.offering.create` and `cmd.catalog.offering.update`; delete carries
+  none): `{ id, name, description?, url, type }`.
 
 ## Rules
 
@@ -19,7 +21,7 @@ rules; the shared cases are in `testdata/attachment-url/cases.json` (also read b
 | party `refId` | at most 2048 characters; no whitespace or control characters; a value with a URI scheme must be a safe http(s) URL or `s3://bucket[/key]`; a bare key or UUID passes |
 
 Violations are rejected before anything is persisted or published (party: `ErrInvalidAttachmentURL`
-/ `ErrInvalidAttachmentRef`; catalog: validation error, 422 through the gateway).
+/ `ErrInvalidAttachmentRef`; catalog: validation error, `INVALID_INPUT`, mapped to 422 by the demo-ui BFF).
 
 The 2048 cap is aligned with `party_attachments.ref_id VARCHAR(2048)` (party migration 000014,
 see `services/party-management/docs/RELEASE_NOTES.md`). Catalog stores attachments in JSONB, so

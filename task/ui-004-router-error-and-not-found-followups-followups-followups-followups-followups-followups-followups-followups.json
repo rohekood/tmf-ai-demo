@@ -22,7 +22,7 @@
     },
     {
       "step": "docs/interfaces/ATTACHMENTS.md describes the party contract as 'cmd.party.*' and 'Violations are rejected before anything is persisted'; narrow it to cmd.party.create and cmd.party.update (patch carries no attachments) to match the party ARCHITECTURE.md.",
-      "done": false
+      "done": true
     }
   ]
 }
