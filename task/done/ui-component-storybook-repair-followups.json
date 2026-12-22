@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100%, yarn lint, lint:classes, build, build-storybook, test:stories (63 pass), yarn smoke all pass; yarn install --immutable clean, no YN0060 (Yarn 4.0.2 in ui). mockApi/installMockApi only referenced from .storybook/preview.ts; dist has no mockApi or storybook strings. Deleted vitest.setup.ts was referenced nowhere else (main.ts, configs). storybook dev serves and renders Sidebar Guest. Non-blocking: chromium lookup duplicated between vitest.stories.config.ts and smoke/run.mjs, tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T02:06:47Z",
+    "verdict": "merge",
+    "notes": "Trial-merged PR head c34586f with origin/main de72a3a (head already descends from main) in a throwaway worktree: yarn install --immutable clean (no YN0060), coverage-gate ui 100%, yarn build, yarn test:stories 63/63 pass, yarn smoke passed (5 pages). Read the full diff: stories config separate from vitest.config.ts, mockApi installed only from preview.ts, Sidebar Guest NotificationProvider fix, vitest 4.1.11 aligned; no go.work.sum, no .github/workflows, no root yarn.lock. Decisions and follow-up tasks (ui-stories-tests-ci-wiring) are present. Board validator run."
   }
 }
