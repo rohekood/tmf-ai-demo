@@ -46,6 +46,26 @@ func TestInjectContextHeaders(t *testing.T) {
 			},
 		},
 		{
+			name: "Typed user id is published as X-User-ID",
+			ctx:  context.WithValue(context.Background(), ContextKeyUserID, "sub-1"),
+			expected: amqp.Table{
+				HeaderUserID: "sub-1",
+			},
+		},
+		{
+			name: "Typed user id overrides the raw header key",
+			ctx: func() context.Context {
+				ctx := context.WithValue(context.Background(), Key(HeaderUserID), "raw")
+				return context.WithValue(ctx, ContextKeyUserID, "typed")
+			}(),
+			expected: amqp.Table{HeaderUserID: "typed"},
+		},
+		{
+			name:     "Non-string typed user id is ignored",
+			ctx:      context.WithValue(context.Background(), ContextKeyUserID, 7),
+			expected: amqp.Table{},
+		},
+		{
 			name: "Plain string authorization key overrides typed key",
 			ctx: func() context.Context {
 				ctx := context.WithValue(context.Background(), Key(HeaderAuthorization), "Bearer typed")

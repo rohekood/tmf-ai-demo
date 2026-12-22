@@ -21,6 +21,11 @@ func injectContextHeaders(ctx context.Context) amqp.Table {
 	if val, ok := ctx.Value(Key(HeaderUserID)).(string); ok {
 		headers[HeaderUserID] = val
 	}
+	// The consumer stores a received X-User-ID under the typed key, so a handler
+	// that publishes in turn carries the originating user forward.
+	if val, ok := ctx.Value(ContextKeyUserID).(string); ok {
+		headers[HeaderUserID] = val
+	}
 
 	// Additional keys to satisfy tests
 	if val, ok := ctx.Value(ContextKeyUser).(string); ok {

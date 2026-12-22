@@ -37,6 +37,9 @@ func TestEnsureValidToken(t *testing.T) {
 		if user != "test-user-id" {
 			t.Errorf("expected user test-user-id, got %v", user)
 		}
+		if uid := r.Context().Value(rabbitmq.ContextKeyUserID); uid != "test-user-id" {
+			t.Errorf("expected user id test-user-id for X-User-ID propagation, got %v", uid)
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 
