@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 	"tmf/pkg/rabbitmq"
@@ -1307,5 +1308,76 @@ func TestSagaHandlers_IgnoredReplyLogLevel(t *testing.T) {
 				t.Fatalf("records = %v, want one %s record for %s", recs, tc.level, tc.kind)
 			}
 		})
+	}
+}
+
+// storedHeaders decodes the headers an outbox event is stored with.
+func storedHeaders(t *testing.T, e domain.OutboxEvent) map[string]string {
+	t.Helper()
+	var h map[string]string
+	if err := json.Unmarshal(e.Headers, &h); err != nil {
+		t.Fatalf("%s headers %q: %v", e.Topic, e.Headers, err)
+	}
+	return h
+}
+
+// The rows of a started saga hold the identity and correlation from the request context, under the
+// keys the relay replays, and never the caller's Authorization (GAP-012: a row is stored at rest).
+func TestStartSaga_RowsHoldUserAndCorrelationNeverAuthorization(t *testing.T) {
+	const token = "Bearer eyJ.secret.token"
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|alice")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-1")
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), token)
+	ctx = context.WithValue(ctx, "authorization", token) //nolint:staticcheck // the string key the publisher also reads
+	var events []domain.OutboxEvent
+	repo := &mockSagaRepository{create: func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error {
+		events = e
+		return nil
+	}}
+	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
+	if err := NewSagaUseCase(repo, cart).StartSaga(ctx, "cart-1", "saga-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("events = %+v, want 2", events)
+	}
+	for _, e := range events {
+		h := storedHeaders(t, e)
+		want := map[string]string{"user": "auth0|alice", "X-User-ID": "auth0|alice", "X-Correlation-ID": "corr-1"}
+		if len(h) != len(want) {
+			t.Errorf("%s headers = %v, want exactly %v", e.Topic, h, want)
+		}
+		for k, v := range want {
+			if h[k] != v {
+				t.Errorf("%s header %s = %q, want %q", e.Topic, k, h[k], v)
+			}
+		}
+		for k := range h {
+			if strings.EqualFold(k, "authorization") {
+				t.Errorf("%s row stores %s", e.Topic, k)
+			}
+		}
+		if strings.Contains(string(e.Headers), "secret") || strings.Contains(string(e.Payload), "secret") {
+			t.Errorf("%s row holds the token: %s", e.Topic, e.Headers)
+		}
+	}
+}
+
+// Without a user only the correlation id is stored.
+func TestStartSaga_CorrelationOnly(t *testing.T) {
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "corr-2")
+	var events []domain.OutboxEvent
+	repo := &mockSagaRepository{create: func(_ context.Context, _ *domain.SagaInstance, e []domain.OutboxEvent) error {
+		events = e
+		return nil
+	}}
+	cart := &mockCartClient{getCart: func(context.Context, string) (map[string]any, error) { return map[string]any{}, nil }}
+	if err := NewSagaUseCase(repo, cart).StartSaga(ctx, "cart-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if h := storedHeaders(t, e); len(h) != 1 || h["X-Correlation-ID"] != "corr-2" {
+			t.Errorf("%s headers = %v, want only X-Correlation-ID", e.Topic, h)
+		}
 	}
 }

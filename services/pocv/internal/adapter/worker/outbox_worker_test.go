@@ -168,7 +168,7 @@ func TestOutboxWorker_RelaysStoredHeadersUnderRabbitMQKeys(t *testing.T) {
 		ID:        [16]byte{9},
 		Topic:     "test.topic.headers",
 		Payload:   []byte(`{"k": "v"}`),
-		Headers:   []byte(`{"user": "alice", "X-User-ID": "u-42", "Authorization": "Bearer tok", "X-Correlation-ID": "corr-1"}`),
+		Headers:   []byte(`{"user": "alice", "X-User-ID": "u-42", "Authorization": "Bearer tok", "authorization": "Bearer tok", "X-Other": "x", "X-Correlation-ID": "corr-1"}`),
 		Status:    repository.StatusPending,
 		CreatedAt: time.Now(),
 	}).Error; err != nil {
@@ -191,8 +191,15 @@ func TestOutboxWorker_RelaysStoredHeadersUnderRabbitMQKeys(t *testing.T) {
 	if v, _ := got.Value(rabbitmq.Key(rabbitmq.HeaderUserID)).(string); v != "u-42" {
 		t.Errorf("X-User-ID header = %q, want u-42", v)
 	}
-	if v, _ := got.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)).(string); v != "Bearer tok" {
-		t.Errorf("authorization header = %q, want Bearer tok", v)
+	// A row from before GAP-012 may still hold a token: it is never replayed.
+	if v := got.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)); v != nil {
+		t.Errorf("authorization header = %v, want none", v)
+	}
+	if v := got.Value(rabbitmq.Key("authorization")); v != nil {
+		t.Errorf("lower-case authorization header = %v, want none", v)
+	}
+	if v := got.Value(rabbitmq.Key("X-Other")); v != nil {
+		t.Errorf("unlisted stored key replayed: %v", v)
 	}
 	if v, _ := got.Value(rabbitmq.Key("X-Correlation-ID")).(string); v != "corr-1" {
 		t.Errorf("correlation header = %q, want corr-1", v)

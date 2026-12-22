@@ -78,8 +78,8 @@ func (u *sagaUseCase) StartSaga(ctx context.Context, cartID, sagaID string) erro
 	}
 
 	events := []domain.OutboxEvent{
-		newOutboxEvent(rabbitmq.CmdInventoryResourceReserve, cmdJSON, userID),
-		statusEvent(saga),
+		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceReserve, cmdJSON, userID),
+		statusEvent(ctx, saga),
 	}
 
 	if err := u.repo.Create(ctx, saga, events); err != nil {
@@ -209,8 +209,8 @@ func (u *sagaUseCase) handleInventoryReserved(ctx context.Context, saga *domain.
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
 	events := []domain.OutboxEvent{
-		newOutboxEvent(rabbitmq.CmdPaymentTransactionAuthorize, cmdJSON, saga.UserID),
-		statusEvent(saga),
+		newOutboxEvent(ctx, rabbitmq.CmdPaymentTransactionAuthorize, cmdJSON, saga.UserID),
+		statusEvent(ctx, saga),
 	}
 
 	return u.repo.Update(ctx, saga, events)
@@ -230,7 +230,7 @@ func (u *sagaUseCase) handleInventoryFailed(ctx context.Context, saga *domain.Sa
 	saga.UpdatedAt = time.Now().UTC()
 
 	// No compensation needed for Inventory Fail (nothing reserved)
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 }
 
 func (u *sagaUseCase) HandlePaymentAuthorized(ctx context.Context, sagaID string) error {
@@ -258,8 +258,8 @@ func (u *sagaUseCase) handlePaymentAuthorized(ctx context.Context, saga *domain.
 	cart["sagaId"] = saga.ID
 	orderJSON, _ := json.Marshal(cart)
 	events := []domain.OutboxEvent{
-		newOutboxEvent(rabbitmq.CmdOrderManagementCreate, orderJSON, saga.UserID),
-		statusEvent(saga),
+		newOutboxEvent(ctx, rabbitmq.CmdOrderManagementCreate, orderJSON, saga.UserID),
+		statusEvent(ctx, saga),
 	}
 
 	return u.repo.Update(ctx, saga, events)
@@ -288,8 +288,8 @@ func (u *sagaUseCase) handlePaymentDeclined(ctx context.Context, saga *domain.Sa
 	cmdJSON, _ := json.Marshal(cmdPayload)
 
 	events := []domain.OutboxEvent{
-		newOutboxEvent(rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
-		statusEvent(saga),
+		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
+		statusEvent(ctx, saga),
 	}
 
 	return u.repo.Update(ctx, saga, events)
@@ -309,7 +309,7 @@ func (u *sagaUseCase) handleInventoryReleased(ctx context.Context, saga *domain.
 
 	saga.Status = domain.SagaStatusFailed
 	saga.UpdatedAt = time.Now().UTC()
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 }
 
 // HandleOrderCreated completes the saga with the order Order Management created
@@ -330,7 +330,7 @@ func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaI
 	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
 
-	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(saga)})
+	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 }
 
 func (u *sagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInstance, error) {
@@ -341,10 +341,13 @@ func (u *sagaUseCase) GetSaga(ctx context.Context, id string) (*domain.SagaInsta
 	return u.repo.GetByAlias(ctx, id)
 }
 
-// newOutboxEvent builds a pending outbox event. The originating user, when
-// known, is stored as the X-User-ID header; the outbox worker replays stored
-// headers, so the published message carries the user to the next service.
-func newOutboxEvent(topic string, payload []byte, userID string) domain.OutboxEvent {
+// newOutboxEvent builds a pending outbox event. Its stored headers follow the GAP-012 contract
+// (docs/design/01_architecture_eda.md s.4.2): identity and correlation only, as a JSON object
+// with the keys user and X-User-ID (the originating user, when known) and X-Correlation-ID (the
+// correlation id of the message being handled, when ctx has one). The outbox worker replays
+// exactly those keys, so the published message carries the user to the next service. The caller's
+// Authorization bearer token is never stored: the row sits at rest in the database.
+func newOutboxEvent(ctx context.Context, topic string, payload []byte, userID string) domain.OutboxEvent {
 	e := domain.OutboxEvent{
 		ID:        uuid.New().String(),
 		Topic:     topic,
@@ -352,9 +355,17 @@ func newOutboxEvent(topic string, payload []byte, userID string) domain.OutboxEv
 		Status:    "PENDING",
 		CreatedAt: time.Now().UTC(),
 	}
+	headers := map[string]string{}
 	if userID != "" {
+		headers[rabbitmq.HeaderUser] = userID
+		headers[rabbitmq.HeaderUserID] = userID
+	}
+	if corr, _ := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); corr != "" {
+		headers[rabbitmq.HeaderCorrelationID] = corr
+	}
+	if len(headers) > 0 {
 		// Marshalling a map[string]string cannot fail.
-		e.Headers, _ = json.Marshal(map[string]string{rabbitmq.HeaderUserID: userID})
+		e.Headers, _ = json.Marshal(headers)
 	}
 	return e
 }
@@ -363,7 +374,7 @@ func newOutboxEvent(topic string, payload []byte, userID string) domain.OutboxEv
 // state, stamped with the saga's user. The BFF binds the order exchange's evt.order.saga.#
 // and forwards it to that user's /ws/events connection (sagaId lets the UI pick
 // its own order out).
-func statusEvent(saga *domain.SagaInstance) domain.OutboxEvent {
+func statusEvent(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
 	payload := map[string]any{
 		"sagaId":      saga.ID,
 		"cartId":      saga.CartID,
@@ -374,5 +385,5 @@ func statusEvent(saga *domain.SagaInstance) domain.OutboxEvent {
 		payload["orderId"] = *saga.OrderID
 	}
 	body, _ := json.Marshal(payload)
-	return newOutboxEvent(rabbitmq.EvtOrderSagaStatusChanged, body, saga.UserID)
+	return newOutboxEvent(ctx, rabbitmq.EvtOrderSagaStatusChanged, body, saga.UserID)
 }

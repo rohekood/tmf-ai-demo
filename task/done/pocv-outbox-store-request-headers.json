@@ -1,0 +1,57 @@
+{
+  "title": "pocv: store request headers (user, Authorization) on saga outbox rows",
+  "description": "Found in the review of coverage-100-pocv-followups (PR #305). The outbox relay (services/pocv/internal/adapter/worker/outbox_worker.go) now re-attaches stored headers under the typed rabbitmq keys, but nothing stores any: the saga use case (internal/usecase/saga_lifecycle.go) builds domain.OutboxEvent values without headers, repository.toDAOOutbox (adapter/repository/dao.go) does not copy Headers, and adapter/publisher.OutboxPublisher (which does capture user and Authorization from ctx) is never constructed in internal/app/app.go. In the running service the user/Authorization context is therefore lost across the pocv saga. Overlaps gap-012-outbox-token-storage (security: stop persisting bearer tokens in outbox rows, for catalog/customer/party): this task must follow gap-012's decision on what downstream needs (user id/claims vs the raw token) and must not persist a raw Authorization value at rest if gap-012 decides against it, so it depends on gap-012.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "coverage-100-pocv-followups",
+    "gap-012-outbox-token-storage"
+  ],
+  "checklist": [
+    {
+      "step": "Following gap-012-outbox-token-storage's decision (user id/claims vs raw token), decide how request headers reach outbox rows (capture ctx user/correlation, and Authorization only if gap-012 allows it, in the saga use case via the repository, or wire OutboxPublisher in app.go) and record the decision.",
+      "done": true
+    },
+    {
+      "step": "Persist headers on outbox rows written by saga Create/Update (domain.OutboxEvent Headers carried through toDAOOutbox), with a failing-first test that a started saga's outbox row holds the user (and Authorization or its gap-012 replacement) from the request context.",
+      "done": true
+    },
+    {
+      "step": "Test end to end that a relayed message carries the user (and Authorization or its gap-012 replacement) headers (worker plus rabbitmq publisher), keeping services/pocv coverage at 100%.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T12:12:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Saga outbox rows store user, X-User-ID and X-Correlation-ID, never Authorization; the relay re-attaches only those three keys (allow-list). The task's premise was partly stale: the saga already stored X-User-ID (migration 000007 work), so the change adds the contract's `user` and X-Correlation-ID keys, and fixes the relay, which still replayed any stored Authorization.",
+      "rationale": "Follows gap-012 and docs/design/01 s.4.2 exactly. Rejected: wiring adapter/publisher.OutboxPublisher (it captures Authorization) and storing a token or claims; adding a correlation column on saga_instances so reply-driven steps keep the originating correlation (new migration, no consumer needs it: reply steps use the correlation of the reply being handled)."
+    },
+    {
+      "timestamp": "2026-12-22T12:12:12Z",
+      "recorded_by": "task-worker",
+      "decision": "No downstream change needed for Authorization: no pocv consumer, mock or the BFF reads an Authorization header from pocv saga messages (checked by grep for JWTMiddleware/HeaderAuthorization outside the services gap-012 already handled). Unlike the party saga, no presence check had to be relaxed.",
+      "rationale": "Hand-off note kept: gap-010-backend-scope-enforcement must authorise pocv saga-internal messages by origin and user, not a token (documented in services/pocv/docs/ARCHITECTURE.md s.5.2 and docs/design/01 s.4.2)."
+    }
+  ],
+  "git": {
+    "branch": "task/pocv-outbox-store-request-headers",
+    "pr_number": 467,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/467",
+    "pushed_at": "2026-12-22T12:26:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T12:30:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/467",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean in all modules; coverage gate 100% all Go modules; check-modules-standalone ok; e2e TestE2ESuite ok; relay-header test run 3x deterministic, no leftover containers; mutation checks (replay all keys, drop user, drop correlation, wrong ctx key) each fail a test. Allow-list is no regression: the publisher (pkg/rabbitmq injectContextHeaders) only emits correlation, X-User-ID, user and Authorization from ctx, and pocv rows only ever stored X-User-ID, so no consumer loses a header (no traceparent/reply-to/idempotency key ever came from stored headers). Docs consistent with 01 s.4.2. CI and CodeQL green, 0 open code-scanning alerts. Non-blocking findings in pocv-outbox-store-request-headers-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:35:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran at head 94870939: gofmt, go vet, golangci-lint (9 modules) clean; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; TestOutbox_RelayedMessagesCarryUserAndNeverAuthorization passed twice; mutation adding HeaderAuthorization to relay allow-list fails TestOutboxWorker_RelaysStoredHeadersUnderRabbitMQKeys (restored); full diff skimmed, docs match code; merge-tree with origin/main clean, mergeStateStatus CLEAN, CodeQL/Analyze pass, 0 open code-scanning alerts."
+  }
+}
