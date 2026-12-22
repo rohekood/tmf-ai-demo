@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -66,8 +67,23 @@ func TestCustomerStatusContract_ListsEveryDomainStatus(t *testing.T) {
 		listed = append(listed, s.Status)
 	}
 
-	file, err := parser.ParseFile(token.NewFileSet(), "../../domain/customer.go", nil, 0)
+	src, err := os.ReadFile("../../domain/customer.go")
 	require.NoError(t, err)
+	defined, err := customerStatusConstValues(src)
+	require.NoError(t, err)
+	require.NotEmpty(t, defined)
+	sort.Strings(listed)
+	sort.Strings(defined)
+	assert.Equal(t, defined, listed)
+}
+
+// customerStatusConstValues returns the string values of every CustomerStatus-typed const in src,
+// failing with a descriptive error for a spec whose value is implicit or not a string literal.
+func customerStatusConstValues(src []byte) ([]string, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), "customer.go", src, 0)
+	if err != nil {
+		return nil, err
+	}
 	var defined []string
 	for _, decl := range file.Decls {
 		gd, ok := decl.(*ast.GenDecl)
@@ -75,19 +91,43 @@ func TestCustomerStatusContract_ListsEveryDomainStatus(t *testing.T) {
 			continue
 		}
 		for _, spec := range gd.Specs {
-			vs := spec.(*ast.ValueSpec)
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
 			id, ok := vs.Type.(*ast.Ident)
 			if !ok || id.Name != "CustomerStatus" {
 				continue
 			}
-			lit := vs.Values[0].(*ast.BasicLit)
+			if len(vs.Values) != 1 {
+				return nil, fmt.Errorf("CustomerStatus const %v needs exactly one explicit string literal value", vs.Names)
+			}
+			lit, ok := vs.Values[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return nil, fmt.Errorf("CustomerStatus const %v must be a string literal", vs.Names)
+			}
 			v, err := strconv.Unquote(lit.Value)
-			require.NoError(t, err)
+			if err != nil {
+				return nil, err
+			}
 			defined = append(defined, v)
 		}
 	}
-	require.NotEmpty(t, defined)
-	sort.Strings(listed)
-	sort.Strings(defined)
-	assert.Equal(t, defined, listed)
+	return defined, nil
+}
+
+func TestCustomerStatusConstValues_RejectsUnscannableSpecs(t *testing.T) {
+	const head = "package domain\ntype CustomerStatus string\n"
+	got, err := customerStatusConstValues([]byte(head + "const A CustomerStatus = \"a\"\nconst B string = \"b\"\nvar V CustomerStatus\nconst C = 1\n"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, got)
+
+	_, err = customerStatusConstValues([]byte(head + "const (\nA CustomerStatus = \"a\"\nB CustomerStatus\n)\n"))
+	assert.ErrorContains(t, err, "exactly one explicit")
+	_, err = customerStatusConstValues([]byte(head + "const A CustomerStatus = 1\n"))
+	assert.ErrorContains(t, err, "string literal")
+	_, err = customerStatusConstValues([]byte(head + "const X = \"x\"\nconst A CustomerStatus = X\n"))
+	assert.ErrorContains(t, err, "string literal")
+	_, err = customerStatusConstValues([]byte("package"))
+	assert.Error(t, err)
 }

@@ -20,6 +20,12 @@
       "recorded_by": "task-worker",
       "decision": "Pin the rule with a shared JSON contract fixture testdata/customer-status/statuses.json, read by a test in each service; customer-management's test also parses domain/customer.go and fails if a CustomerStatus constant is missing from (or extra in) the fixture.",
       "rationale": "Follows the existing testdata/attachment-url precedent: outside pkg/ and every module, so modules stay standalone and no new cross-module dependency. Fails deterministically at unit-test time in CI with no containers. Rejected: a shared Go definition in pkg/ (a shared area; couples both services to a domain rule that is customer-management's, and would not catch the pre-check running on wire strings); an e2e covering every status (needs the full stack, slow, and cannot enumerate domain constants). Mutation-checked: dropping Suspended from either implementation, or adding a new domain status, fails a test."
+    },
+    {
+      "timestamp": "2026-12-22T21:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: moved the consumed evt.party.deletion_initiated row out of the published-events table into a new ARCHITECTURE.md section 3.3 'Events (Inputs)' listing all three consumed party events (updated, deleted, deletion_initiated); Queries renumbered 3.4. Also extracted the const scanner in the contract test into customerStatusConstValues, which returns descriptive errors for implicit or non-literal specs, with a unit test, and removed the resulting follow-ups file.",
+      "rationale": "Reviewer blocking comment: consumed events do not belong in the Outputs table. Rejected a paragraph under 3.2 because a table of inputs matches the 3.1 style. Rejected require.* inline guards since a helper is directly testable."
     }
   ],
   "git": {
