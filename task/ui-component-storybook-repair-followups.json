@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:02:18Z",
@@ -65,5 +65,11 @@
       "decision": "CI wiring split into new task ui-stories-tests-ci-wiring; .github/workflows not edited.",
       "rationale": "Human-merge path per the task instructions."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-storybook-repair-followups",
+    "pr_number": 422,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/422",
+    "pushed_at": "2026-12-22T02:02:32Z"
+  }
 }
