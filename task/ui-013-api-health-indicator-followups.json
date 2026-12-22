@@ -29,7 +29,7 @@
       "done": false
     },
     {
-      "step": "Mutation survivors left after rework (minor/equivalent): dropping the query signal from AbortSignal.any (probe not cancelled on unmount), removing .trim() on the body, removing response.ok (equivalent today since 503 body differs from 'ok'), staleTime 0 -> 60000, ApiStatus offline title text, sidebar-status--center class, dot aria-hidden. Pin the ones worth pinning (signal propagation and trim are cheap).",
+      "step": "Mutation survivors left (minor/equivalent): removing response.ok (equivalent today since 503 body differs from 'ok'), ApiStatus offline title text, sidebar-status--center class. Pin if worth it.",
       "done": false
     },
     {
