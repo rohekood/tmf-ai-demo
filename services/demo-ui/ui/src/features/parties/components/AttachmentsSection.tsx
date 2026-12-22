@@ -16,22 +16,25 @@ export const AttachmentsSection: React.FC<AttachmentsSectionProps> = ({ attachme
             </h3>
             {attachments && attachments.length > 0 ? (
                 <ul className="detail-list">
-                    {attachments.map((att) => (
+                    {attachments.map((att) => {
+                        const link = att.url || (att.refType === 'S3' ? att.refId : '');
+                        return (
                         <li key={att.id} className="detail-item-row">
                             <Paperclip size={18} className="text-muted" />
                             <div className="detail-content">
                                 <span className="detail-label">{att.name}</span>
-                                <span className="detail-subtext">{att.type} • {att.mimeType}</span>
+                                <span className="detail-subtext">{att.attachmentType} • {att.mimeType}</span>
                             </div>
-                            {att.url && (safeHref(att.url) ? (
-                                <a href={safeHref(att.url)} target="_blank" rel="noopener noreferrer" className="btn btn-icon" aria-label={`Download ${att.name}`}>
+                            {link && (safeHref(link) ? (
+                                <a href={safeHref(link)} target="_blank" rel="noopener noreferrer" className="btn btn-icon" aria-label={`Download ${att.name}`}>
                                     <Download size={16} aria-hidden="true" />
                                 </a>
                             ) : (
-                                <span className="detail-subtext">{att.url}</span>
+                                <span className="detail-subtext">{link}</span>
                             ))}
                         </li>
-                    ))}
+                        );
+                    })}
                 </ul>
             ) : (
                 <p className="empty-text">No attachments</p>

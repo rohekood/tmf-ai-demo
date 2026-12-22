@@ -5,7 +5,7 @@ import { saveErrorMessage } from '../../lib/saveError';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { useParty, useCreateParty, useUpdateParty } from './api';
-import type { PartyType, PartyUnion, CreatePartyPayload, UpdatePartyPayload, ContactMedium, Identification, TaxExemption, ExternalReference, Attachment, RelatedParty } from './types';
+import type { PartyType, PartyUnion, CreatePartyPayload, UpdatePartyPayload, ContactMedium, Identification, TaxExemption, ExternalReference, Attachment, NewAttachment, RelatedParty } from './types';
 import PartyPicker from './components/PartyPicker';
 import { getPartyDisplayName } from './types';
 import { DateInput } from '../../design-system/components/common/DateInput';
@@ -83,7 +83,7 @@ function payloadFromForm(form: FormState) {
         identifications: nonEmpty<Omit<Identification, 'id'>>(form.identifications),
         taxExemptions: nonEmpty<Omit<TaxExemption, 'id'>>(form.taxExemptions),
         externalReferences: nonEmpty<Omit<ExternalReference, 'id' | 'partyId'>>(form.externalReferences),
-        attachments: nonEmpty<Omit<Attachment, 'id' | 'ownerId'>>(form.attachments),
+        attachments: nonEmpty<NewAttachment>(form.attachments),
         relatedParties: nonEmpty<Omit<RelatedParty, 'id'>>(form.relatedParties),
     };
     if (form.type === 'Individual') {
@@ -205,7 +205,7 @@ export default function PartyFormPage() {
     const addAttachment = () => {
         setForm((prev) => ({
             ...prev,
-            attachments: [...prev.attachments, { name: '', mimeType: '', url: '', type: 'Document' }],
+            attachments: [...prev.attachments, { name: '', mimeType: '', url: '', attachmentType: 'Document' }],
         }));
     };
 
@@ -701,6 +701,20 @@ export default function PartyFormPage() {
                                                     setForm((prev) => ({ ...prev, attachments: newAtts }));
                                                 }}
                                                 placeholder="https://..."
+                                            />
+                                        </div>
+                                        <div className="form-group">
+                                            <label htmlFor={`attachment-type-${index}`}>Attachment Type</label>
+                                            <input
+                                                id={`attachment-type-${index}`}
+                                                type="text"
+                                                value={att.attachmentType || ''}
+                                                onChange={(e) => {
+                                                    const newAtts = [...form.attachments];
+                                                    newAtts[index] = { ...newAtts[index], attachmentType: e.target.value };
+                                                    setForm((prev) => ({ ...prev, attachments: newAtts }));
+                                                }}
+                                                placeholder="Document"
                                             />
                                         </div>
                                         <div className="form-group">

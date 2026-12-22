@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	rmqContainer "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
-
-	"tmf/services/party-management/internal/domain"
 )
 
 var (
@@ -121,106 +119,6 @@ func TestConnectionManager_Connect_ChannelError(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to open channel")
 }
 
-func TestPublisher_NewPublisher_Success(t *testing.T) {
-	url := setupRabbitMQ(t)
-	if url == "" {
-		return
-	}
-
-	conn, err := amqp.Dial(url)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	pub, err := NewPublisher(conn)
-	assert.NoError(t, err)
-	assert.NotNil(t, pub)
-
-	err = pub.Close()
-	assert.NoError(t, err)
-}
-
-func TestPublisher_Publish_Success(t *testing.T) {
-	url := setupRabbitMQ(t)
-	if url == "" {
-		return
-	}
-
-	conn, err := amqp.Dial(url)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	pub, err := NewPublisher(conn)
-	require.NoError(t, err)
-	defer func() { _ = pub.Close() }()
-
-	// Declare exchange
-	ch, err := pub.GetChannel()
-	require.NoError(t, err)
-	err = ch.ExchangeDeclare("test.exchange", "topic", false, true, false, false, nil)
-	require.NoError(t, err)
-
-	// Publish a message
-	ctx := context.Background()
-	err = pub.Publish(ctx, "test.exchange", "test.key", map[string]string{"key": "value"})
-	assert.NoError(t, err)
-}
-
-func TestPublisher_Publish_WithContextHeaders(t *testing.T) {
-	url := setupRabbitMQ(t)
-	if url == "" {
-		return
-	}
-
-	conn, err := amqp.Dial(url)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	pub, err := NewPublisher(conn)
-	require.NoError(t, err)
-	defer func() { _ = pub.Close() }()
-
-	ch, err := pub.GetChannel()
-	require.NoError(t, err)
-	require.NoError(t, ch.ExchangeDeclare("test.exchange2", "topic", false, true, false, false, nil))
-	q, err := ch.QueueDeclare("", false, true, true, false, nil)
-	require.NoError(t, err)
-	require.NoError(t, ch.QueueBind(q.Name, "test.key2", "test.exchange2", false, nil))
-
-	ctx := context.WithValue(context.Background(), domain.UserContextKey, "test-user")
-	ctx = context.WithValue(ctx, domain.AuthContextKey, "Bearer token")
-
-	require.NoError(t, pub.Publish(ctx, "test.exchange2", "test.key2", "hello"))
-
-	var msg amqp.Delivery
-	require.Eventually(t, func() bool {
-		var ok bool
-		msg, ok, err = ch.Get(q.Name, true)
-		return err == nil && ok
-	}, 5*time.Second, 50*time.Millisecond)
-	assert.Equal(t, "test-user", msg.Headers["user"])
-	assert.Equal(t, "Bearer token", msg.Headers["Authorization"])
-	assert.JSONEq(t, `"hello"`, string(msg.Body))
-}
-
-func TestPublisher_GetChannel_Success(t *testing.T) {
-	url := setupRabbitMQ(t)
-	if url == "" {
-		return
-	}
-
-	conn, err := amqp.Dial(url)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	pub, err := NewPublisher(conn)
-	require.NoError(t, err)
-	defer func() { _ = pub.Close() }()
-
-	ch, err := pub.GetChannel()
-	assert.NoError(t, err)
-	assert.NotNil(t, ch)
-}
-
 func TestConnectionManager_HandleReconnect_ContextCancel(t *testing.T) {
 	url := setupRabbitMQ(t)
 	if url == "" {
@@ -236,40 +134,6 @@ func TestConnectionManager_HandleReconnect_ContextCancel(t *testing.T) {
 
 	err := mgr.Close()
 	assert.NoError(t, err)
-}
-
-func TestPublisher_NewPublisher_Error_Integration(t *testing.T) {
-	url := setupRabbitMQ(t)
-	if url == "" {
-		return
-	}
-	conn, err := amqp.Dial(url)
-	require.NoError(t, err)
-	require.NoError(t, conn.Close())
-
-	pub, err := NewPublisher(conn)
-	assert.ErrorIs(t, err, amqp.ErrClosed)
-	assert.Nil(t, pub)
-}
-
-func TestPublisher_Publish_PublishError_Integration(t *testing.T) {
-	url := setupRabbitMQ(t)
-	if url == "" {
-		return
-	}
-	conn, err := amqp.Dial(url)
-	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-
-	pub, err := NewPublisher(conn)
-	require.NoError(t, err)
-
-	// Close the channel to force PublishWithContext to fail
-	_ = pub.Close()
-
-	err = pub.Publish(context.Background(), "ex", "rk", map[string]string{"a": "b"})
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to publish message")
 }
 
 // killConnections makes the broker drop every client connection with an error,

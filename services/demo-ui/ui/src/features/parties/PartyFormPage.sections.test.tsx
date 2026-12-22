@@ -230,7 +230,7 @@ describe('PartyFormPage repeatable sections', () => {
             identifications: [{ id: 'i1', identificationType: 'SSN', identificationId: '1' }],
             taxExemptions: [{ id: 't1', certificateNumber: 'C', issuingJurisdiction: 'J' }],
             externalReferences: [{ id: 'e1', externalSystemId: 'S', externalReference: 'R' }],
-            attachments: [{ id: 'a1', name: 'N', url: 'u', type: 'Document' }],
+            attachments: [{ id: 'a1', ownerId: 'pf', name: 'N', mimeType: 'application/pdf', attachmentType: 'Document', refType: 'S3', refId: 'javascript:legacy' }],
             relatedParties: [{ id: 'r1', role: 'x', relatedPartyId: 'rp' }],
         };
         setup(vi.fn(), updateMock, ind);
@@ -251,6 +251,45 @@ describe('PartyFormPage repeatable sections', () => {
             attachments: expect.any(Array),
             relatedParties: expect.any(Array),
         }));
+    });
+
+    // The server's attachment (attachmentType/refType/refId, no url) is resent exactly as received,
+    // including a legacy refId the current rules would reject, so the API's echo rule applies.
+    it('resends an unmodified existing attachment exactly as received, without a url', async () => {
+        const updateMock = vi.fn().mockResolvedValue({});
+        const stored = {
+            id: 'a1', ownerId: 'pf', name: 'N', mimeType: 'application/pdf', attachmentType: 'Document',
+            refType: 'S3', refId: 'javascript:legacy', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z',
+        };
+        setup(vi.fn(), updateMock, { id: 'pf', '@type': 'Individual', givenName: 'A', familyName: 'B', status: 'Active', attachments: [stored] });
+        renderEdit('pf');
+        submit();
+        await waitFor(() => expect(updateMock).toHaveBeenCalled());
+        const sent = updateMock.mock.calls[0][0].attachments;
+        expect(sent).toEqual([stored]);
+        expect(sent[0]).not.toHaveProperty('url');
+    });
+
+    it('shows an empty attachment type for a stored attachment that has none', () => {
+        const stored = { id: 'a1', ownerId: 'pf', name: 'N', mimeType: 'text/plain', refType: 'Internal', refId: 'r' };
+        setup(vi.fn(), vi.fn(), { id: 'pf', '@type': 'Individual', givenName: 'A', familyName: 'B', status: 'Active', attachments: [stored] });
+        renderEdit('pf');
+        expect(screen.getByLabelText('Attachment Type')).toHaveValue('');
+    });
+
+    it('edits the attachment type of a new attachment', async () => {
+        const createMock = vi.fn().mockResolvedValue({});
+        setup(createMock);
+        renderNew();
+        fireEvent.change(screen.getByLabelText('Given Name *'), { target: { value: 'J' } });
+        fireEvent.change(screen.getByLabelText('Family Name *'), { target: { value: 'D' } });
+        fireEvent.click(screen.getByRole('button', { name: /add attachment/i }));
+        expect(screen.getByLabelText('Attachment Type')).toHaveValue('Document');
+        fireEvent.change(screen.getByLabelText('Attachment Type'), { target: { value: 'Invoice' } });
+        fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'inv' } });
+        submit();
+        await waitFor(() => expect(createMock).toHaveBeenCalled());
+        expect(createMock.mock.calls[0][0].attachments).toEqual([expect.objectContaining({ name: 'inv', attachmentType: 'Invoice' })]);
     });
 
     it('creates an Organization with all sub-resources populated', async () => {
@@ -275,7 +314,7 @@ describe('PartyFormPage repeatable sections', () => {
         expect(payload.identifications).toHaveLength(1);
         expect(payload.taxExemptions).toHaveLength(1);
         expect(payload.externalReferences).toHaveLength(1);
-        expect(payload.attachments).toHaveLength(1);
+        expect(payload.attachments).toEqual([{ name: '', mimeType: '', url: '', attachmentType: 'Document' }]);
         expect(payload.relatedParties).toHaveLength(1);
     });
 

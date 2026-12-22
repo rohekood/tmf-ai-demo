@@ -61,13 +61,22 @@ export interface TaxExemption {
     };
 }
 
+// What the party API accepts for a new attachment: the server fills id, ownerId and, when only
+// a url is given, refType/refId.
+export type NewAttachment = Pick<Attachment, 'name' | 'mimeType' | 'attachmentType' | 'url'> & Partial<Pick<Attachment, 'refType' | 'refId'>>;
+
 export interface Attachment {
     id: string;
     ownerId: string;
     mimeType: string;
     name: string;
-    url: string;
-    type: string;
+    attachmentType: string;
+    refType: string;
+    refId: string;
+    // Sent when adding an attachment by URL; party-management never returns it.
+    url?: string;
+    createdAt?: string;
+    updatedAt?: string;
 }
 
 // Base Party interface
@@ -121,7 +130,7 @@ export interface CreateIndividualPayload {
     characteristics?: Omit<Characteristic, 'id'>[];
     externalReferences?: Omit<ExternalReference, 'id' | 'partyId'>[];
     taxExemptions?: Omit<TaxExemption, 'id' | 'partyId'>[];
-    attachments?: Omit<Attachment, 'id' | 'ownerId'>[];
+    attachments?: NewAttachment[];
 }
 
 export interface CreateOrganizationPayload {
@@ -135,7 +144,7 @@ export interface CreateOrganizationPayload {
     characteristics?: Omit<Characteristic, 'id'>[];
     externalReferences?: Omit<ExternalReference, 'id' | 'partyId'>[];
     taxExemptions?: Omit<TaxExemption, 'id' | 'partyId'>[];
-    attachments?: Omit<Attachment, 'id' | 'ownerId'>[];
+    attachments?: NewAttachment[];
 }
 
 export type CreatePartyPayload = CreateIndividualPayload | CreateOrganizationPayload;
@@ -155,7 +164,7 @@ export type UpdatePartyPayload = {
     relatedParties?: (Omit<RelatedParty, 'id'> | RelatedParty)[];
     externalReferences?: (Omit<ExternalReference, 'id' | 'partyId'> | ExternalReference)[];
     taxExemptions?: (Omit<TaxExemption, 'id' | 'partyId'> | TaxExemption)[];
-    attachments?: (Omit<Attachment, 'id' | 'ownerId'> | Attachment)[];
+    attachments?: (NewAttachment | Attachment)[];
 } | {
     id: string;
     '@type': 'Organization';
@@ -168,7 +177,7 @@ export type UpdatePartyPayload = {
     relatedParties?: (Omit<RelatedParty, 'id'> | RelatedParty)[];
     externalReferences?: (Omit<ExternalReference, 'id' | 'partyId'> | ExternalReference)[];
     taxExemptions?: (Omit<TaxExemption, 'id' | 'partyId'> | TaxExemption)[];
-    attachments?: (Omit<Attachment, 'id' | 'ownerId'> | Attachment)[];
+    attachments?: (NewAttachment | Attachment)[];
 };
 
 export interface SearchPartyParams {
