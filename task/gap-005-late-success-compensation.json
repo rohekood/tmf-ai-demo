@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T17:50:56Z",
@@ -97,5 +97,18 @@
     "pr_number": 489,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/489",
     "pushed_at": "2026-12-22T18:06:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T18:16:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/489",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Inaccurate doc introduced by the PR: it says cmd.order.management.cancel is 'published to ex.domain.order with no queue bound and dropped by the broker, like cmd.order.management.create'. That is false: q.pocv.saga is bound to ex.domain.order with '#' (scripts/rabbitmq/definitions.json) and pocv subscribes '#', so the cancel IS routed to pocv's own queue, and RabbitMQHandler.HandleSagaEvent acks and silently discards unknown routing keys. State the real behaviour (routed to q.pocv.saga, ignored without a log, so the compensation is lost until the Order Management queue exists), and fix the same 'not consumed' wording where it implies the message is not delivered to pocv.",
+        "file": "services/pocv/docs/ARCHITECTURE.md",
+        "line": 152
+      }
+    ],
+    "notes": "Everything else verified: gofmt/vet/golangci-lint all modules clean; coverage-gate go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite passes incl. Test8; 5 isolated mutations (user id, orderId, void idempotency, guard set, nil late) all killed; CodeQL and checks green, 0 open code-scanning alerts; mergeStateStatus CLEAN (branch 1 commit behind main, unrelated ui-017 files). Non-blocking findings in gap-005-late-success-compensation-followups."
   }
 }

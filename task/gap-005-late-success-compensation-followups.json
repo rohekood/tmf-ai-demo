@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-005-late-success-compensation review",
+  "description": "Non-blocking findings from the review of PR #489 (gap-005-late-success-compensation, https://github.com/rohekood/tmf-ai-demo/pull/489).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-005-late-success-compensation"
+  ],
+  "checklist": [
+    {
+      "step": "pocv HandleSagaEvent drops unknown routing keys silently (q.pocv.saga is bound '#'): log at Debug the ignored routing key, so cmd.order.management.cancel / evt.payment.voided / evt.order.management.cancelled arriving at pocv are visible",
+      "done": false
+    },
+    {
+      "step": "Compensation commands queued before Order Management's queue exists are lost (no queue holds them; pocv's own '#' queue discards them). gap-005-order-management-cancel-handler must decide how: e.g. declare the queue early in definitions.json so cancels accumulate, or reconcile orders for TIMED_OUT sagas; record the decision there",
+      "done": false
+    },
+    {
+      "step": "Wrap the over-long comment line in skipIfStale in services/pocv/internal/adapter/worker/outbox_worker.go ('...a late success reply is compensated only after the command was published). So when the saga...')",
+      "done": false
+    },
+    {
+      "step": "Task gap-005-late-success-compensation: description and area still say services/order-management and services/payment and the 'order-management gets a command' design; align description with the split once merged",
+      "done": false
+    }
+  ]
+}
