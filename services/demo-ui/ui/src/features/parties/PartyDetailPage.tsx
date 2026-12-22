@@ -1,5 +1,5 @@
 import { useConfirm } from '../../components/dialogs/Confirm';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users } from 'lucide-react';
 import { useParty, useDeleteParty } from './api';
@@ -15,6 +15,7 @@ import './PartyDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { Button, ButtonLink } from '../../components/button/Button';
 
 export default function PartyDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -68,9 +69,9 @@ export default function PartyDetailPage() {
         return (
             <div className="party-detail-page">
                 <ErrorState subject="party" error={error}>
-                    <Link to="/parties" className="btn btn-secondary">
+                    <ButtonLink variant="secondary" to="/parties">
                         Back to Parties
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -89,18 +90,18 @@ export default function PartyDetailPage() {
                 backTo={{ to: '/parties', label: 'Back to Parties' }}
                 actions={
                     <>
-                        <Link to={`/parties/${id}/edit`} className="btn btn-secondary">
+                        <ButtonLink variant="secondary" to={`/parties/${id}/edit`}>
                             <Edit size={18} />
                             <span>Edit</span>
-                        </Link>
-                        <button
-                            className="btn btn-danger"
+                        </ButtonLink>
+                        <Button
+                            variant="danger"
                             onClick={handleDelete}
                             disabled={deleteMutation.isPending || (id !== undefined && isPolling(id))}
                         >
                             <Trash2 size={18} />
                             <span>Delete</span>
-                        </button>
+                        </Button>
                     </>
                 }
             />
@@ -241,9 +242,9 @@ export default function PartyDetailPage() {
                                             )}
                                         </span>
                                     </div>
-                                    <Link to={`/parties/${related.relatedPartyId}`} className="btn btn-link">
+                                    <ButtonLink variant="link" to={`/parties/${related.relatedPartyId}`}>
                                         View
-                                    </Link>
+                                    </ButtonLink>
                                 </li>
                             ))}
                         </ul>

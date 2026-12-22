@@ -329,6 +329,35 @@ button {
 .btn--sm { padding: 0.4rem 0.75rem; font-size: 0.8125rem; }
 .btn--lg { padding: 0.85rem 1.5rem; font-size: 1rem; }
 
+/* Icon-only button (Button variant="icon" / "icon-danger"): a 36px square, no border. */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.btn-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.btn-icon:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-icon--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 /* =======================  Forms  ======================= */
 
 .form { display: flex; flex-direction: column; gap: 1.25rem; }

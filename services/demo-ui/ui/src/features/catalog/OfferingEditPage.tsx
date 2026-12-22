@@ -5,6 +5,7 @@ import OfferingEditForm from './OfferingEditForm';
 import '../parties/PartyFormPage.css';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 export default function OfferingEditPage() {
     const { id } = useParams<{ id: string }>();
@@ -23,9 +24,9 @@ export default function OfferingEditPage() {
         return (
             <div className="offering-edit-page">
                 <ErrorState subject="offering">
-                    <Link to="/catalog/offerings" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/offerings">
                         Back to Offerings
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );

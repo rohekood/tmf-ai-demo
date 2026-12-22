@@ -11,6 +11,7 @@ import { getPartyDisplayName } from './types';
 import { FormField } from '../../components/form/FormField';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import { LoadingState } from '../../components/state/LoadingState';
+import { Button } from '../../components/button/Button';
 
 interface FormState {
     type: PartyType;
@@ -271,15 +272,16 @@ export default function PartyFormPage() {
                 subtitle={isEdit ? `Editing party ${id}` : 'Register a new Individual or Organization'}
                 backTo={{ to: '/parties', label: 'Back to Parties' }}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
+                        className="form-submit"
                         type="submit"
                         form="party-form"
-                        className="btn btn-primary form-submit"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isEdit ? 'Save Changes' : 'Create Party'}</span>
-                    </button>
+                    </Button>
                 }
             />
 
@@ -413,10 +415,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Contact Mediums</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addContactMedium}>
+                        <Button variant="secondary" size="sm" onClick={addContactMedium}>
                             <Plus size={16} />
                             <span>Add Contact</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.contactMediums.length === 0 ? (
@@ -455,14 +457,13 @@ export default function PartyFormPage() {
                                             />
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeContactMedium(index)}
                                                 aria-label={`Remove contact medium ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -475,10 +476,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Identifications</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addIdentification}>
+                        <Button variant="secondary" size="sm" onClick={addIdentification}>
                             <Plus size={16} />
                             <span>Add ID</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.identifications.length === 0 ? (
@@ -515,14 +516,13 @@ export default function PartyFormPage() {
                                             />
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeIdentification(index)}
                                                 aria-label={`Remove identification ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -535,10 +535,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Tax Exemptions</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addTaxExemption}>
+                        <Button variant="secondary" size="sm" onClick={addTaxExemption}>
                             <Plus size={16} />
                             <span>Add Exemption</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.taxExemptions.length === 0 ? (
@@ -590,14 +590,13 @@ export default function PartyFormPage() {
                                             />
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeTaxExemption(index)}
                                                 aria-label={`Remove tax exemption ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -610,10 +609,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>External References</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addExternalReference}>
+                        <Button variant="secondary" size="sm" onClick={addExternalReference}>
                             <Plus size={16} />
                             <span>Add Reference</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.externalReferences.length === 0 ? (
@@ -650,14 +649,13 @@ export default function PartyFormPage() {
                                             />
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeExternalReference(index)}
                                                 aria-label={`Remove external reference ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -670,10 +668,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Attachments</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addAttachment}>
+                        <Button variant="secondary" size="sm" onClick={addAttachment}>
                             <Plus size={16} />
                             <span>Add Attachment</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.attachments.length === 0 ? (
@@ -751,14 +749,13 @@ export default function PartyFormPage() {
                                             />
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeAttachment(index)}
                                                 aria-label={`Remove attachment ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -772,10 +769,10 @@ export default function PartyFormPage() {
                 <div className="card form-section">
                     <div className="section-header">
                         <h2>Related Parties</h2>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addRelatedParty}>
+                        <Button variant="secondary" size="sm" onClick={addRelatedParty}>
                             <Plus size={16} />
                             <span>Add Relationship</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {form.relatedParties.length === 0 ? (
@@ -842,14 +839,13 @@ export default function PartyFormPage() {
                                             />
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removeRelatedParty(index)}
                                                 aria-label={`Remove related party ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>

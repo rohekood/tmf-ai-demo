@@ -1,0 +1,95 @@
+{
+  "title": "Extract a shared Button over the .btn classes",
+  "description": "className=\"btn...\" (prefix; `grep -rn --exclude=*.test.* --exclude=*.stories.* -e 'className=\"btn' src`) is hand-written in 111 lines / 47 files (index.css:237-328) with no component (the formerly unused design-system ButtonArea was deleted by ui-component-app-shell), and .btn-icon sits in PartyDetailPage.css:403 (REUSABLE_COMPONENTS.md D7). Recommendation: `<Button variant size loading? icon? />` (primary/secondary/ghost/success/danger/link) forwarding native button props, and move .btn-icon next to the other button styles. Decide in `decisions` whether to migrate all call sites in one PR or by feature; if split, create follow-up tasks chained after this one.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D7. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/Button, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-form-field"
+  ],
+  "checklist": [
+    {
+      "step": "Button created with variant, size, loading and disabled states; forwards native props and refs",
+      "done": true
+    },
+    {
+      "step": "Call sites migrated (or a documented, task-linked plan for the remainder); .btn-icon moved out of a page stylesheet",
+      "done": true
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": true
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": true
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T13:42:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Migrate every call site in this one PR instead of by feature (no split into per-feature tasks).",
+      "rationale": "A re-count by grep gives 117 lines / 66 files with `btn` in non-test, non-story .tsx. The migration is mechanical (a scripted rewrite of the opening/closing tags, then tsc, lint and the 1266 existing tests as the safety net) and the Button emits the same `.btn btn-<variant>` classes as before, so DOM and visuals stay the same. Splitting by feature would leave two ways to write a button for several PRs and add chain overhead; rejected. What is NOT migrated or cleaned (page stylesheets that override the global button classes) goes to ui-component-button-followups."
+    },
+    {
+      "timestamp": "2026-12-22T13:42:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Button defaults to type=\"button\" (explicit), not the native submit; every submitting button passes type=\"submit\".",
+      "rationale": "A default of submit makes a stray Button in a form submit it. All migrated buttons that already had type=\"submit\" keep it; the buttons that had no type attribute were checked: none is inside a <form> (CategoryEditPage's is outside the form component), so type=\"button\" is behaviour-neutral. Tests pin the default, that type=\"submit\" submits, and are mutation-checked."
+    },
+    {
+      "timestamp": "2026-12-22T13:42:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Button/ButtonLink/buttonClassName live in src/components/button/ (buttonClassName in its own .ts file); icon-only buttons are variants `icon` and `icon-danger`; router links use ButtonLink; the one external <a href> uses buttonClassName().",
+      "rationale": "react-refresh lint forbids exporting a non-component from a component file. `.btn-icon btn-icon--danger` class names are kept because existing tests select on them. `icon` is a variant rather than a separate IconButton to avoid a third icon-button concept next to design-system/IconButton (left alone: different `icon-btn` classes). Rejected: a polymorphic `as`/`to` prop on Button (loses type safety between button and anchor props)."
+    },
+    {
+      "timestamp": "2026-12-22T13:42:31Z",
+      "recorded_by": "task-worker",
+      "decision": "`.btn-icon` is defined once in index.css (the 36px square from PartyFormPage.css, with design tokens instead of hard-coded colours); the PartyDetailPage.css copy and the unused `.btn-sm` / `.btn-full` page rules were removed; `btn-sm` call sites use size=\"sm\" (`.btn--sm`).",
+      "rationale": "The two page-level `.btn-icon` rules conflicted globally (whichever chunk loaded last won). The small visual change (debug-console and attachment icon buttons become 36px) was reviewed in screenshots. A guard test pins that no page stylesheet redefines `.btn-icon`/`.btn-sm` and that the `.btn-icon` rules contain no hex colours."
+    },
+    {
+      "timestamp": "2026-12-22T13:42:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Unmigrated, justified: CategoryListPage tree-row `btn-outline*` links/button and `btn-icon-toggle`, and the sidebar `sidebar-logout-btn`. CustomerEditForm's `btn-outline-danger` and `btn-danger-outline` (dead class) now use secondary / danger variants.",
+      "rationale": "The outline and toggle styles are distinct 24-32px square controls with their own CSS and no Button variant; adding variants for one page was out of proportion. The global page overrides of .btn-danger, .btn-link, .btn-secondary, .btn-primary.form-submit and the one-off `.btn` selectors in ordering.css/PartyPicker.css still work because the class names are unchanged; unifying them changes visuals and is tracked in ui-component-button-followups."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-button",
+    "pr_number": 472,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/472",
+    "pushed_at": "2026-12-22T13:43:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T13:53:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/472",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full run on head f6bca03f: lint, lint:classes, tsc -b, build, build-storybook, test:stories (96), full vitest (1289) pass; coverage-gate ui 100%; smoke 2x pass, screenshots compared with main (identical or improved; debug detail icon buttons were unstyled on main); every untyped old button had type=button, all 12 submit buttons kept; mutations (default type, loading disable, aria-busy, icon-danger class, danger tone) are caught by tests; ButtonLink stays an <a>. Non-blocking findings in ui-component-button-followups. Note: initial focus in ConfirmDialog is the Close button on main and PR alike."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T13:58:06Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head e210f158 (main only moved by Go-only #471, mergeStateStatus CLEAN, no merge needed): yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (96), full vitest (1289) pass; coverage-gate ui 100%; yarn smoke passed, party-form-new screenshot checked (secondary add buttons and primary submit styled correctly); board validator clean; own mutation Button type default 'button'->'submit' failed the type-default test, restored. Skimmed diff: submit buttons keep type=submit, onClick/disabled/aria parity kept, destructive actions use danger/icon-danger. No doc inaccuracies. pr checks incl. CodeQL pass, no open code-scanning alerts."
+  }
+}

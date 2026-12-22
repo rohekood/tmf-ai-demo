@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { errorMessage, isNotFound, stateClassName, type LoadError, type StateVariant } from './variants';
 import './State.css';
+import { Button } from '../button/Button';
 
 interface ErrorStateBaseProps {
     /** See `StateVariant`. */
@@ -40,9 +41,9 @@ export function ErrorState({ subject, error, message, mapNotFound = true, varian
             {variant === 'page' && <AlertCircle size={48} className="state-error-icon" aria-hidden="true" />}
             <p role={role}>{message ?? errorMessage(subject, error, mapNotFound)}</p>
             {onRetry && (
-                <button type="button" className="btn btn-primary" onClick={onRetry}>
+                <Button variant="primary" onClick={onRetry}>
                     Retry
-                </button>
+                </Button>
             )}
             {children}
         </div>

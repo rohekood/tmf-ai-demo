@@ -8,6 +8,7 @@ import { saveErrorMessage } from '../../lib/saveError';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useProvisionCustomer, meCustomerQueryKey, type ProvisionRequest } from './api';
 import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 const SAVE_FAILED = 'Failed to save profile – try again';
 
@@ -151,9 +152,9 @@ export default function CompleteProfilePage() {
                             />
                         </FormField>
                     </div>
-                    <button type="submit" disabled={isPending} className="btn btn-primary">
+                    <Button variant="primary" type="submit" disabled={isPending}>
                         {isPending ? 'Saving...' : 'Save and continue'}
-                    </button>
+                    </Button>
                 </form>
             </div>
         </div>

@@ -1,4 +1,4 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Edit, Tag, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useSpecification } from './api';
@@ -8,6 +8,7 @@ import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { ButtonLink } from '../../components/button/Button';
 
 export default function SpecificationDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -25,9 +26,9 @@ export default function SpecificationDetailPage() {
         return (
             <div className="specification-detail-page">
                 <ErrorState subject="specification" error={error}>
-                    <Link to="/catalog/specifications" className="btn btn-primary">
+                    <ButtonLink variant="primary" to="/catalog/specifications">
                         Back to Specifications
-                    </Link>
+                    </ButtonLink>
                 </ErrorState>
             </div>
         );
@@ -52,10 +53,10 @@ export default function SpecificationDetailPage() {
                 badges={spec.isBundle && <StatusBadge status="Bundle" tone="info" />}
                 backTo={{ to: '/catalog/specifications', label: 'Back to Specifications' }}
                 actions={
-                    <Link to={`/catalog/specifications/${id}/edit`} className="btn btn-secondary">
+                    <ButtonLink variant="secondary" to={`/catalog/specifications/${id}/edit`}>
                         <Edit size={18} />
                         <span>Edit Specification</span>
-                    </Link>
+                    </ButtonLink>
                 }
             />
 

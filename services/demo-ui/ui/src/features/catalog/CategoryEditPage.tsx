@@ -9,6 +9,7 @@ import '../parties/PartyFormPage.css'; // Reusing styles
 import './CategoryEditPage.css';
 import { saveErrorMessage } from '../../lib/saveError';
 import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 interface CategoryFormProps {
     initialData?: Category;
@@ -184,25 +185,25 @@ export default function CategoryEditPage() {
     return (
         <div className="container-fluid py-4 form-page">
             <div className="mb-4">
-                <button className="btn btn-link mb-2" style={{ display: 'inline-flex', alignItems: 'center' }} onClick={() => navigate('/catalog/categories')}>
+                <Button variant="link" className="mb-2" style={{ display: 'inline-flex', alignItems: 'center' }} onClick={() => navigate('/catalog/categories')}>
                     <ArrowLeft size={16} className="me-1" />
                     Back to Categories
-                </button>
+                </Button>
             </div>
 
             <PageHeader
                 title={isNew ? 'New Category' : 'Edit Category'}
                 subtitle={isNew ? 'Create a product category' : `Editing ${category?.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="category-form"
-                        className="btn btn-primary"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isNew ? 'Create Category' : 'Save Changes'}</span>
-                    </button>
+                    </Button>
                 }
             />
 

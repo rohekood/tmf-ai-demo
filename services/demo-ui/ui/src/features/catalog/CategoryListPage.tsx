@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/state/EmptyState';
 import { useCategories, useDeleteCategory } from './api';
 import type { Category } from './types';
 import './CategoryListPage.css';
+import { Button } from '../../components/button/Button';
 
 interface CategoryNode extends Category {
     children: CategoryNode[];
@@ -121,10 +122,10 @@ export default function CategoryListPage() {
                 title="Categories"
                 subtitle="Manage product catalog hierarchy"
                 actions={
-                    <button className="btn btn-primary" onClick={() => navigate('/catalog/categories/new')}>
+                    <Button variant="primary" onClick={() => navigate('/catalog/categories/new')}>
                         <Plus size={18} className="me-2" />
                         New Category
-                    </button>
+                    </Button>
                 }
             />
 
@@ -136,9 +137,9 @@ export default function CategoryListPage() {
                             icon={<FolderTree size={48} />}
                             title="No categories found."
                             action={
-                                <button className="btn btn-primary" onClick={() => navigate('/catalog/categories/new')}>
+                                <Button variant="primary" onClick={() => navigate('/catalog/categories/new')}>
                                     Create your first category
-                                </button>
+                                </Button>
                             }
                         />
                     ) : (

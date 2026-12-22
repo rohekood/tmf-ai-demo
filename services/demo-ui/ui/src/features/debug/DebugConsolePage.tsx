@@ -9,6 +9,7 @@ import { useInertAppChrome } from '../../components/layout/appChromeInert';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Wifi, WifiOff } from 'lucide-react';
 import './DebugConsolePage.css';
+import { Button } from '../../components/button/Button';
 
 const NARROW_QUERY = '(max-width: 1024px)';
 
@@ -120,9 +121,9 @@ export default function DebugConsolePage() {
                                             : 'Event stream offline'}
                             </span>
                             {status === 'offline' && (
-                                <button type="button" className="btn-link btn--sm" onClick={reconnect}>
+                                <Button variant="link" size="sm" onClick={reconnect}>
                                     Retry
-                                </button>
+                                </Button>
                             )}
                         </div>
                     }

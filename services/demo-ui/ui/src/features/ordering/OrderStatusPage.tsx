@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useSagaStatus } from './api';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
@@ -8,6 +8,7 @@ import { CART_ID_KEY } from './storage';
 import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
+import { ButtonLink } from '../../components/button/Button';
 
 // Danger alert for a terminal saga status, with the way back to the cart. role="alert" so
 // assistive tech announces a terminal failure the moment it appears.
@@ -16,9 +17,9 @@ function TerminalAlert({ title, children }: { title: string; children?: ReactNod
         <div className="alert alert-danger" role="alert" style={{ marginTop: '1.5rem', display: 'block' }}>
             <p style={{ fontWeight: 700 }}>{title}</p>
             {children}
-            <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
+            <ButtonLink variant="link" to="/order/cart" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
                 Modify Cart
-            </Link>
+            </ButtonLink>
         </div>
     );
 }
@@ -77,7 +78,7 @@ export default function OrderStatusPage() {
         return (
             <div className="page page--narrow">
                 <ErrorState subject="order status" error={error as Error} mapNotFound={false} onRetry={() => void refetch()}>
-                    <Link to="/order/cart" className="btn-link">Back to Cart</Link>
+                    <ButtonLink variant="link" to="/order/cart">Back to Cart</ButtonLink>
                 </ErrorState>
             </div>
         );

@@ -12,6 +12,7 @@ import { getPartyDisplayName } from '../parties/types';
 import { DateInput } from '../../design-system/components/common/DateInput';
 import { FormField } from '../../components/form/FormField';
 import '../parties/PartyFormPage.css';
+import { Button } from '../../components/button/Button';
 
 interface CustomerEditFormProps {
     customer: Customer;
@@ -102,15 +103,15 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                 title="Edit Customer"
                 subtitle={`Editing ${customer.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="edit-form"
-                        className="btn btn-primary"
                         disabled={updateMutation.isPending}
                     >
                         {updateMutation.isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>Save Changes</span>
-                    </button>
+                    </Button>
                 }
             />
 
@@ -142,9 +143,9 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                             }
                         }}
                         customActions={partyId !== customer.partyId ? (
-                            <button
-                                type="button"
-                                className="btn btn-outline-danger btn-sm"
+                            <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => {
                                     setPartyId(customer.partyId);
                                     setPartyType(customer.partyType);
@@ -152,7 +153,7 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                 }}
                             >
                                 Revert
-                            </button>
+                            </Button>
                         ) : undefined}
                     />
                 </div>
@@ -195,14 +196,14 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Credit Profile</h3>
-                        <button
-                            type="button"
-                            className={`btn btn-sm ${creditProfile ? 'btn-danger-outline' : 'btn-secondary'}`}
+                        <Button
+                            variant={creditProfile ? 'danger' : 'secondary'}
+                            size="sm"
                             onClick={toggleCreditProfile}
                         >
                             {creditProfile ? <Trash2 size={16} /> : <Plus size={16} />}
                             <span>{creditProfile ? 'Remove Profile' : 'Add Profile'}</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {creditProfile && (
@@ -238,10 +239,10 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Accounts</h3>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addAccount}>
+                        <Button variant="secondary" size="sm" onClick={addAccount}>
                             <Plus size={16} />
                             <span>Add Account</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {accounts.length === 0 ? (
@@ -293,9 +294,9 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                             </select>
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button type="button" className="btn-icon btn-icon--danger" onClick={() => removeAccount(index)} aria-label={`Remove account ${index + 1}`}>
+                                            <Button variant="icon-danger" onClick={() => removeAccount(index)} aria-label={`Remove account ${index + 1}`}>
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
@@ -310,10 +311,10 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                 <div className="card form-section">
                     <div className="section-header">
                         <h3>Privacy Consents</h3>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addPrivacyConsent}>
+                        <Button variant="secondary" size="sm" onClick={addPrivacyConsent}>
                             <Plus size={16} />
                             <span>Add Consent</span>
-                        </button>
+                        </Button>
                     </div>
 
                     {privacyConsents.length === 0 ? (
@@ -352,14 +353,13 @@ export default function CustomerEditForm({ customer }: CustomerEditFormProps) {
                                             </select>
                                         </FormField>
                                         <div className="form-grid__action">
-                                            <button
-                                                type="button"
-                                                className="btn-icon btn-icon--danger"
+                                            <Button
+                                                variant="icon-danger"
                                                 onClick={() => removePrivacyConsent(index)}
                                                 aria-label={`Remove privacy consent ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>

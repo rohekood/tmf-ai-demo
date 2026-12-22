@@ -10,6 +10,7 @@ import '../parties/PartyFormPage.css';
 import { ErrorState } from '../../components/state/ErrorState';
 import { saveErrorMessage } from '../../lib/saveError';
 import { FormField } from '../../components/form/FormField';
+import { Button } from '../../components/button/Button';
 
 interface CatalogEditFormProps {
     catalog?: Catalog;
@@ -73,15 +74,15 @@ export default function CatalogEditForm({ catalog, isNew }: CatalogEditFormProps
                 title={isNew ? 'New Product Catalog' : 'Edit Catalog'}
                 subtitle={isNew ? 'Define a new collection' : `Editing ${catalog?.name}`}
                 actions={
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         form="catalog-form"
-                        className="btn btn-primary"
                         disabled={isPending}
                     >
                         {isPending ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
                         <span>{isNew ? 'Create Catalog' : 'Save Changes'}</span>
-                    </button>
+                    </Button>
                 }
             />
 
