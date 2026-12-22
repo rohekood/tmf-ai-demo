@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups: demo-ui party attachment form",
   "description": "Non-blocking findings reported by the round-1 review of PR #449 (https://github.com/rohekood/tmf-ai-demo/pull/449, task ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups's parent chain) that were lost from the board; re-verified on main by the PR #451 reviewer.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -52,18 +52,10 @@
     "pushed_at": "2026-12-22T07:15:44Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T07:32:42Z",
+    "reviewed_at": "2026-12-22T07:41:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/452",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/party-management/internal/domain/errors.go",
-        "line": 25,
-        "severity": "blocking",
-        "summary": "BLOCKING (pr-decision): services/party-management/internal/domain/errors.go:25 ErrAttachmentSourceRequired says 'a new attachment requires a url or content', but a refId also counts as a source (handlers.go validateAttachments, ATTACHMENTS.md:31 and RELEASE_NOTES.md). The PR introduces this inaccuracy in a client-facing INVALID_INPUT/422 message (error_reply.go:63 returns it verbatim), so it must be fixed before merge. Fix: change the message to 'a new attachment requires a url, content or refId' (and the comment on line 24 stays correct); update the quote in docs/interfaces/ATTACHMENTS.md:31. No test hard-codes the text (error_reply_test.go:176 and handlers_attachment_url_test.go use ErrorIs / sentinel.Error()); RELEASE_NOTES.md:12 and ARCHITECTURE.md:175 describe the rule without quoting it. Also delete the matching third step from task/ui-party-attachment-form-followups-followups.json, which this fix makes obsolete."
-      }
-    ],
-    "notes": "Round 2 at 5b893634. Diff since 95d20efb is only RELEASE_NOTES.md plus task JSON. New section verified sentence by sentence against validateAttachments/isStoredAttachment/hasStoredID, domain errors, error_reply.go (INVALID_INPUT) and BFF replyStatus (422); applies to create and update of Individual and Organization (4 call sites); link to docs/interfaces/ATTACHMENTS.md and the 'Echoed attachments on update' heading resolve. Gates on head: party-management and BFF go test -race 100%, tsc, lint, ui coverage 100%, build, yarn smoke, gofmt, check-modules-standalone, TestE2ESuite all pass. UI mutation (drop new-attachment url check in PartyFormPage) fails 6 tests; reverted. Round 1 evidence (browser, real Postgres, server mutations) stands. 3 non-blocking follow-ups filed. ROUND-2 OVERRIDE by pr-decision: the reviewer's non-blocking finding on the 'url or content' error message is blocking because the PR introduces the inaccuracy in a client-facing error string. Everything else in the accept stands; only this one-line fix plus doc quote and follow-up cleanup is needed (round 3)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at 362270fb. Diff since 81f7f248 is only errors.go:25, ATTACHMENTS.md:31 and task JSON. No remaining copy of the old 'url or content' wording (ATTACHMENTS.md:49 concerns stored attachments, a different context). New message 'a new attachment requires a url, content or refId' matches validateAttachments (url == '' && no content && refId == ''). Gates: party-management and BFF go test -race 100%, gofmt, check-modules-standalone, ui coverage-gate 100%, build, yarn smoke, TestE2ESuite all pass; go.work.sum clean, no root yarn.lock. Earlier rounds' evidence stands. 2 non-blocking follow-ups remain in the followups task."
+  }
 }
