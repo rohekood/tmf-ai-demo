@@ -262,3 +262,114 @@ func TestSupervise_DefaultRetryDelayIsUsed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, sup.Close())
 }
+
+// Close must not wait for a redial that is stuck (a black-holed broker address blocks amqp.Dial
+// for its dial timeout). The connection the stuck redial finally returns is closed, not leaked.
+func TestSupervise_CloseDoesNotWaitForABlockedRedial(t *testing.T) {
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	late, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = late.Close() })
+
+	sup, err := rabbitmq.Supervise(conn,
+		func() (*amqp.Connection, error) {
+			close(entered)
+			<-release
+			return late, nil
+		},
+		func(context.Context, *amqp.Connection, func(error)) (func(), error) { return nil, nil },
+		rabbitmq.WithSuperviseRetryDelay(time.Millisecond))
+	require.NoError(t, err)
+
+	require.NoError(t, conn.Close()) // lost: the watcher redials and blocks inside redial
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("redial was not attempted")
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- sup.Close() }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waited for the blocked redial")
+	}
+
+	close(release)
+	require.Eventually(t, late.IsClosed, 5*time.Second, 10*time.Millisecond,
+		"the connection a blocked redial returns after Close is closed")
+}
+
+// backoffAttempts runs a supervisor whose first two redials fail and whose later ones succeed,
+// loses the connection twice and returns the attempt numbers the backoff was asked for.
+func backoffAttempts(t *testing.T, stableAfter time.Duration, upFor time.Duration) []int {
+	t.Helper()
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	var mu sync.Mutex
+	var attempts []int
+	var redials atomic.Int32
+	sup, err := rabbitmq.Supervise(conn,
+		func() (*amqp.Connection, error) {
+			if redials.Add(1) <= 2 {
+				return nil, errors.New("down")
+			}
+			return amqp.Dial(amqpURL)
+		},
+		func(context.Context, *amqp.Connection, func(error)) (func(), error) { return nil, nil },
+		rabbitmq.WithSuperviseStableAfter(stableAfter),
+		rabbitmq.WithSuperviseBackoff(func(n int) time.Duration {
+			mu.Lock()
+			defer mu.Unlock()
+			attempts = append(attempts, n)
+			return time.Millisecond
+		}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sup.Close() })
+
+	require.NoError(t, conn.Close())
+	// The third redial succeeds; wait until its connection is the supervised one.
+	require.Eventually(t, func() bool { return redials.Load() == 3 && sup.Conn() != conn }, 10*time.Second, 10*time.Millisecond)
+	time.Sleep(upFor)
+	require.NoError(t, sup.Conn().Close()) // a second loss
+	require.Eventually(t, func() bool { return redials.Load() == 4 }, 10*time.Second, 10*time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	return append([]int(nil), attempts...)
+}
+
+// A connection that stayed up past the stable threshold restarts the backoff from attempt 0.
+func TestSupervise_BackoffRestartsAfterAStableConnectionIsLost(t *testing.T) {
+	assert.Equal(t, []int{0, 1, 2, 0}, backoffAttempts(t, 50*time.Millisecond, 100*time.Millisecond))
+}
+
+// A connection lost right after setup (a broker that accepts and then drops) continues the
+// escalating sequence instead of redialling at the first, shortest pause forever.
+func TestSupervise_BackoffContinuesWhenTheNewConnectionDiesImmediately(t *testing.T) {
+	assert.Equal(t, []int{0, 1, 2, 3}, backoffAttempts(t, time.Hour, 0))
+}
+
+// Close racing a redial that already returned: install refuses to set up on a cancelled context.
+func TestSupervise_InstallRefusesAfterClose(t *testing.T) {
+	conn, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	var setups atomic.Int32
+	sup, err := rabbitmq.Supervise(conn, nil,
+		func(context.Context, *amqp.Connection, func(error)) (func(), error) { setups.Add(1); return nil, nil })
+	require.NoError(t, err)
+	late, err := amqp.Dial(amqpURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = late.Close() })
+
+	sup.Cancel()
+	require.ErrorIs(t, sup.Install(late), context.Canceled)
+	assert.EqualValues(t, 1, setups.Load(), "no setup ran on the late connection")
+	assert.False(t, late.IsClosed())
+	require.NoError(t, sup.Close())
+}

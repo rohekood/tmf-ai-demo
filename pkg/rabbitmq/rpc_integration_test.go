@@ -624,29 +624,34 @@ func startEchoResponder(t testing.TB) (queueName string, conn *amqp.Connection, 
 	return q.Name, conn, ch
 }
 
-func p99(durations []time.Duration) time.Duration {
+// percentile returns the q-quantile (0 < q < 1) of durations.
+func percentile(durations []time.Duration, q float64) time.Duration {
 	if len(durations) == 0 {
 		return 0
 	}
 	sorted := make([]time.Duration, len(durations))
 	copy(sorted, durations)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-	idx := int(float64(len(sorted)) * 0.99)
+	idx := int(float64(len(sorted)) * q)
 	if idx >= len(sorted) {
 		idx = len(sorted) - 1
 	}
 	return sorted[idx]
 }
 
-// TestRPCClient_ConcurrentP99 asserts that the p99 latency under 10-goroutine concurrency
-// is no worse than 5× the sequential p99 (generous bound — avoids CI flakiness while
-// catching gross regressions like a serialising lock held for the full round-trip).
+// TestRPCClient_ConcurrentP99 asserts that the tail latency under 10-goroutine concurrency is
+// no worse than 5x the sequential tail (generous bound: it catches gross regressions like a
+// serialising lock held for the full round-trip). The tail is the p95 of 500 sequential and
+// 2000 concurrent samples after a warm-up, so a single scheduler or GC stall on a shared host
+// (one sample, or a handful) cannot move it: a p99 of 100 samples was effectively the maximum.
 func TestRPCClient_ConcurrentP99(t *testing.T) {
 	const (
-		sequentialN = 100
+		warmupN     = 100
+		sequentialN = 500
 		concurrency = 10
-		perWorker   = 100
-		factor      = 5 // p99_concurrent must be ≤ factor × p99_sequential
+		perWorker   = 200
+		tail        = 0.95
+		factor      = 5 // concurrent tail must be <= factor x sequential tail
 	)
 
 	client, err := rabbitmq.NewRPCClient(amqpURL)
@@ -657,20 +662,27 @@ func TestRPCClient_ConcurrentP99(t *testing.T) {
 	defer func() { _ = conn.Close(); _ = ch.Close() }()
 
 	payload := map[string]string{"bench": "data"}
-
-	// Sequential baseline.
-	seqLatencies := make([]time.Duration, 0, sequentialN)
-	for i := 0; i < sequentialN; i++ {
+	request := func() time.Duration {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 		start := time.Now()
 		_, err := client.Request(ctx, qName, payload)
-		seqLatencies = append(seqLatencies, time.Since(start))
-		cancel()
+		d := time.Since(start)
 		require.NoError(t, err)
+		return d
 	}
-	p99Seq := p99(seqLatencies)
 
-	// Concurrent load.
+	// Warm-up: connection, channel and goroutine-pool start-up costs stay out of the samples.
+	for i := 0; i < warmupN; i++ {
+		request()
+	}
+
+	seqLatencies := make([]time.Duration, 0, sequentialN)
+	for i := 0; i < sequentialN; i++ {
+		seqLatencies = append(seqLatencies, request())
+	}
+	tailSeq := percentile(seqLatencies, tail)
+
 	concLatencies := make([]time.Duration, concurrency*perWorker)
 	var wg sync.WaitGroup
 	for w := 0; w < concurrency; w++ {
@@ -679,23 +691,18 @@ func TestRPCClient_ConcurrentP99(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < perWorker; i++ {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				start := time.Now()
-				_, callErr := client.Request(ctx, qName, payload)
-				concLatencies[w*perWorker+i] = time.Since(start)
-				cancel()
-				require.NoError(t, callErr)
+				concLatencies[w*perWorker+i] = request()
 			}
 		}()
 	}
 	wg.Wait()
 
-	p99Conc := p99(concLatencies)
-	t.Logf("p99 sequential=%v  p99 concurrent(10×%d)=%v  ratio=%.1f×",
-		p99Seq, perWorker, p99Conc, float64(p99Conc)/float64(p99Seq))
+	tailConc := percentile(concLatencies, tail)
+	t.Logf("p95 sequential=%v  p95 concurrent(10x%d)=%v  ratio=%.1fx",
+		tailSeq, perWorker, tailConc, float64(tailConc)/float64(tailSeq))
 
-	assert.LessOrEqual(t, p99Conc, time.Duration(factor)*p99Seq,
-		"p99 concurrent latency regressed beyond %d× sequential baseline", factor)
+	assert.LessOrEqual(t, tailConc, time.Duration(factor)*tailSeq,
+		"p95 concurrent latency regressed beyond %dx sequential baseline", factor)
 }
 
 // BenchmarkRPCClient_Sequential measures single-goroutine RPC round-trip throughput.

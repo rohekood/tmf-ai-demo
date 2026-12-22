@@ -74,3 +74,9 @@ func PublisherChannel(p Publisher) *amqp.Channel {
 	defer rp.mu.Unlock()
 	return rp.ch
 }
+
+// Install exposes Supervisor.install.
+func (s *Supervisor) Install(conn *amqp.Connection) error { return s.install(conn) }
+
+// Cancel cancels the Supervisor's context without waiting for anything.
+func (s *Supervisor) Cancel() { s.cancel() }

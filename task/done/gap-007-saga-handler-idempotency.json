@@ -1,0 +1,89 @@
+{
+  "title": "Make all POCV saga handlers idempotent",
+  "description": "Minor. docs/design/04 s.5 requires every saga event handler to be idempotent. HandleInventoryReserved and HandlePaymentAuthorized guard on CurrentStep (saga_lifecycle.go:81-83, :131-133) but HandleInventoryFailed (:112), HandlePaymentDeclined (:152) and HandleOrderCreated (:179) set status without a step/status check, so a redelivered declined queues a second release command. Source: docs/analysis/GAP_ANALYSIS.md GAP-007. Severity/size/dependencies as in the gap index there. Found again in the review of PR #437 (task gap-004-saga-compensation-completes-followups-followups): line numbers above are stale; handlePaymentDeclined is in services/pocv/internal/usecase/saga_lifecycle.go, and has no status check at all.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pocv",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: redelivering inventory-failed, payment-declined and order-created events changes nothing the second time and queues no duplicate command",
+      "done": true
+    },
+    {
+      "step": "Also cover the stale-reply case: a payment-declined reply arriving after the saga is FAILED (or already COMPENSATING) must not move it back to COMPENSATING nor queue a second cmd.inventory.resource.release; same for inventory-failed and order-created on a finished saga. Add concurrent-redelivery cases for HandlePaymentDeclined (and the other two) to TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand (services/pocv/internal/adapter/repository/saga_lock_integration_test.go), asserting exactly one release command",
+      "done": true
+    },
+    {
+      "step": "Add step/status guards to the three handlers consistent with the existing two",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: same file (saga_lifecycle.go) as GAP-001/004/005, sequenced after them.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T04:23:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard = awaitingStep(saga, step): saga pending (PENDING/IN_PROGRESS) and CurrentStep == the step that sent the command (INVENTORY for inventory-failed, PAYMENT for payment-declined, ORDER_CREATION for order-created).",
+      "rationale": "A step-only guard (like the existing reserved/authorized ones) would not stop a late payment-declined after FAILED/COMPLETED, because the step stays PAYMENT; a status-only guard would not stop a reply for a saga at another step. Both together cover redelivery and late replies."
+    },
+    {
+      "timestamp": "2026-12-22T04:23:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Ignored replies are logged: Warn, except order-created on a saga that is not COMPLETED and payment-authorized on a saga that is not pending, which are Error.",
+      "rationale": "Matches logLateReply for TIMED_OUT sagas (late order-created is Error because an order exists the saga does not account for; others Warn). An order-created redelivery on a COMPLETED saga is a harmless duplicate, so Warn. Rejected: silent return like the existing step-only guards, because the task asks ignored replies to be logged. An ignored authorized reply on a non-pending saga (including COMPLETED) is Error as the review asked: an authorised payment the saga may not account for, consistent with logLateReply; a redelivery to a still-pending saga that moved on is Warn. Rejected: exempting COMPLETED (as for order-created), because a COMPLETED saga cannot confirm the payment of this particular reply."
+    },
+    {
+      "timestamp": "2026-12-22T04:23:35Z",
+      "recorded_by": "task-worker",
+      "decision": "TIMED_OUT filter in inLockedTx and the monitor's COMPENSATING re-send are unchanged; the monitor does not go through the handlers.",
+      "rationale": "TIMED_OUT replies are still logged by the earlier check. A duplicate payment-declined while COMPENSATING is now ignored; a lost release is recovered by the monitor's CompensationRetry re-send, and released is guarded by status COMPENSATING, so the released path is unaffected."
+    },
+    {
+      "timestamp": "2026-12-22T04:31:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Revised (review round 1): HandleInventoryReserved and HandlePaymentAuthorized now use awaitingStep(saga, StepInventory/StepPayment) with logIgnoredReply, like the other three handlers.",
+      "rationale": "Supersedes the earlier choice to leave their step-only guards. A reviewer's test showed a reserved reply on a FAILED/COMPENSATING/COMPLETED saga at INVENTORY, and an authorized reply at PAYMENT, advanced the saga and queued the next command: the same bug class as this task, and for authorized it would create an order for a failed saga. Rejected: keeping the step-only guard (unsafe), a status check only in inLockedTx (would also affect released, which needs COMPENSATING)."
+    },
+    {
+      "timestamp": "2026-12-22T04:31:15Z",
+      "recorded_by": "task-worker",
+      "decision": "TIMED_OUT stays filtered in inLockedTx before the step guards; a test at step PAYMENT proves a late authorized reply on a timed-out saga logs Error and writes nothing.",
+      "rationale": "Switching the guards must not shadow the timeout log; the existing test used step ORDER_CREATION, so a PAYMENT-step case was added where the old step guard would have advanced."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-007-saga-handler-idempotency",
+    "pr_number": 439,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/439",
+    "pushed_at": "2026-12-22T04:23:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T04:44:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/439",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: all five handlers share awaitingStep + logIgnoredReply; TIMED_OUT filter in inLockedTx still runs first and logs Error; released/compensation-retry untouched; design/04 s5 matches code. pocv go test -race -p 2 100% all packages; concurrent test -count=10 -race ok; gofmt/vet/golangci-lint clean; check-modules-standalone ok; e2e TestE2ESuite ok; git status clean. Non-blocking: Error for redelivered authorized on COMPLETED saga may be noisy (tracked in followups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:49:34Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 4133963 in a throwaway worktree: pocv go test -race -count=1 -p 2 -cover ./... 100% all packages; gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok. Mutation: PaymentDeclined guard removed and PaymentAuthorized reduced to step-only fail the unit tests (RedeliveryIsIdempotent, StaleRepliesAreIgnored, IgnoredReplyLogLevel) and 6 concurrent integration subtests; reverted. Happy path traced: saga is created IN_PROGRESS at StepInventory and status stays IN_PROGRESS between steps; awaitingStep accepts PENDING and IN_PROGRESS, so no first reply is blocked. Diff has no go.work.sum and no humanMergePaths; board validator clean; follow-up task filed for non-blocking note."
+  }
+}

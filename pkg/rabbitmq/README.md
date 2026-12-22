@@ -61,3 +61,23 @@ closes the channel the next publish reopens it; a publisher created with `NewPub
 redials after a connection loss (one created with `NewPublisherWithConnection` only reopens the
 channel on the caller's connection). `Close` keeps its 2s deadline and returns nil when already
 closed; publishing after `Close` fails with `amqp.ErrClosed`.
+
+### RPC replies during a reconnect
+
+A handler's reply is published through the service's `Publisher`. While the publisher is redialling
+after a connection loss the publish fails and the handler returns that error (the request is then
+retried or dead-lettered like any transient handler error). The reply is **not** held back until the
+publisher is back: the RPC caller owns the deadline (`RPCClient.Request` takes a context) and sees a
+timeout or `ErrReconnecting` if the window outlasts it, and may retry (RPC handlers are idempotent
+reads). Outbox events, in contrast, are kept and retried by the outbox workers. A bounded wait in
+the reply path was rejected: it would hold a consumer goroutine (and its unacked message) for the
+whole outage while the caller has usually already given up, and the caller's timeout is the
+contract that bounds it anyway.
+
+## Supervisor
+
+`Supervise` keeps a service's consumers alive across broker connection losses (it redials and runs
+the service's `SetupFunc` again). Redials back off exponentially with jitter (`ExponentialBackoff`,
+1s doubling to 30s, restarting after every loss; `WithSuperviseBackoff` / `WithSuperviseRetryDelay`
+replace it). `Close` does not wait for a redial in flight: a dial stuck on a black-holed address
+is abandoned and its connection, if it ever arrives, is closed.
