@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:52:25Z",
@@ -25,5 +25,11 @@
       "decision": "Extended the existing useSagaStatus polling test to assert refetchInterval equals api.SAGA_POLL_INTERVAL_MS (keeping one assertion that the constant is 3000, which smoke/run.mjs relies on) rather than adding a new test or tightening the smoke regex.",
       "rationale": "Test-only change in services/demo-ui/ui; terminal states already returned false and stay asserted. Mutation (hook's SAGA_POLL_INTERVAL_MS replaced by 4000) made the test fail, then reverted. Rejected a regex change in smoke/run.mjs: a unit test is a stronger guard."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-saga-timeout-monitor-followups-followups-followups",
+    "pr_number": 442,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/442",
+    "pushed_at": "2026-12-22T04:52:33Z"
+  }
 }
