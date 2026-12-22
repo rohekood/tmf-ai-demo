@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:23:03Z",
@@ -21,5 +21,11 @@
       "decision": "Foreign child ids are silently regenerated per table (generic claimChildIDs, read-only lookup 'id IN ? AND party_id <> ?'), before the sorted write of replaceRows.",
       "rationale": "Consistent with the attachment approach (#400) and keeps the id-ordered lock order, since sorting happens after regeneration. Rejected uniform rejection: it would turn valid client ids into errors and still leaves a different-reply shape for a free id unless every collision is a 409. The narrow race (another party commits the same new id between lookup and insert) still yields 23505; documented in the release notes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups-followups-followups-followups",
+    "pr_number": 408,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/408",
+    "pushed_at": "2026-12-22T00:23:12Z"
+  }
 }
