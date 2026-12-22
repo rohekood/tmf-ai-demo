@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-033-party-delete-precheck-fail-closed review",
   "description": "Non-blocking findings from the review of PR #501 (https://github.com/rohekood/tmf-ai-demo/pull/501) for task gap-033-party-delete-precheck-fail-closed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/party-management, pkg/rabbitmq, tests/e2e",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:14:25Z",
@@ -41,16 +40,10 @@
     "pushed_at": "2026-12-22T21:43:20Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T21:48:46Z",
+    "reviewed_at": "2026-12-22T22:00:53Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/504",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "New section 3.3 'Events (Inputs)' says the party events come from the `tmf.party` event exchange, but listener.go binds the events queue (customer.events) to EventExchange = \"tmf.events\" (constants.go:5); `tmf.party` is the party COMMAND exchange the service publishes cancel/finalize to. Change to `tmf.events`.",
-        "file": "services/customer-management/docs/ARCHITECTURE.md",
-        "line": 76
-      }
-    ],
-    "notes": "Round 2. Verified OK: 3.2 now lists only published events; 3.3 lists exactly the three bindings (updated, deleted, deletion_initiated) with behaviour matching handlers.go; RPC queues stay in 3.4; no stale references to the old 3.3 of this doc (other 3.3 hits are other services' own docs); helper customerStatusConstValues + test (mutation dropping the lit.Kind check fails the test; non-literal, implicit, parse error, other consts ignored covered); deleted follow-ups file leaves board valid (validator: 343 files, no violations); gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite pass; CI/CodeQL green, 0 code-scanning alerts. Only the exchange name is blocking."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3, head 833d9213. Section 3.3 verified against constants.go/listener.go/handlers.go: party events arrive on tmf.events via queue customer.events (bindings evt.party.updated/deleted/deletion_initiated), saga answers cmd.party.cancel_deletion/finalize_deletion go to tmf.party. Independently verified every exchange/queue/routing-key/command name added in both ARCHITECTURE docs, the fixture README, code comments and tests (tmf.events, tmf.party, tmf.customer, customer.events, party.commands, query.customer.search, evt.party.stateChange, etc.): all match. Mutation '!= 1' -> '< 1' at the multi-value const guard fails TestCustomerStatusConstValues_RejectsUnscannableSpecs (restored). Deleted followups-followups file leaves board valid. gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite pass; CI/CodeQL green, 0 open code-scanning alerts on refs/pull/504/merge, mergeStateStatus CLEAN. No visible surface (docs and tests only), no smoke run. No non-blocking findings."
   }
 }
