@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups: demo-ui party attachment form",
   "description": "Non-blocking findings reported by the round-1 review of PR #449 (https://github.com/rohekood/tmf-ai-demo/pull/449, task ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups's parent chain) that were lost from the board; re-verified on main by the PR #451 reviewer.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -50,8 +50,15 @@
   "review": {
     "reviewed_at": "2026-12-22T07:25:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/452",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Accepted. Stored attachments never carry a url on edit: proven in a real browser (Playwright, API mocked, PUT body captured: unchanged and edited saves send the stored row without url; the read-only input shows refId but never sends it) and against real Postgres (temporary integration test, not committed: create by url, resend stored row unchanged and renamed OK, url on stored row -> ErrAttachmentURLOnStored, new attachment without source -> ErrAttachmentSourceRequired). Mutation checks: removing either server check or the classifyError mapping makes tests fail. e2e and BFF code have no attachment payloads. BFF rabbitmq test passes with the Testcontainers env (earlier failure was environmental). Gates: tsc, lint, build, ui coverage 100%, yarn smoke, party-management and BFF go test -race 100%, gofmt, vet, golangci-lint, check-modules-standalone, TestE2ESuite all pass. Compose stack run not done (browser+Postgres round trip used instead)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking: services/party-management/docs/RELEASE_NOTES.md is the service's contract-change log (newest first) and ATTACHMENTS.md and ARCHITECTURE.md both point to it for rejected inputs, but it is not updated. Two previously accepted API inputs now fail with 422 (new attachment with no url/content/refId was stored as Internal with empty refId; url on a stored attachment was silently ignored). Add a newest-first section to RELEASE_NOTES.md (before 'Attachment reference validation and ref_id length') stating both rejections (ErrAttachmentSourceRequired, ErrAttachmentURLOnStored, INVALID_INPUT/422), the previous behaviour, and that 'new' means id empty or not stored and a refId counts as a source. No schema migration.",
+        "file": "services/party-management/docs/RELEASE_NOTES.md",
+        "line": 5
+      }
+    ],
+    "notes": "Accepted. Stored attachments never carry a url on edit: proven in a real browser (Playwright, API mocked, PUT body captured: unchanged and edited saves send the stored row without url; the read-only input shows refId but never sends it) and against real Postgres (temporary integration test, not committed: create by url, resend stored row unchanged and renamed OK, url on stored row -> ErrAttachmentURLOnStored, new attachment without source -> ErrAttachmentSourceRequired). Mutation checks: removing either server check or the classifyError mapping makes tests fail. e2e and BFF code have no attachment payloads. BFF rabbitmq test passes with the Testcontainers env (earlier failure was environmental). Gates: tsc, lint, build, ui coverage 100%, yarn smoke, party-management and BFF go test -race 100%, gofmt, vet, golangci-lint, check-modules-standalone, TestE2ESuite all pass. Compose stack run not done (browser+Postgres round trip used instead). PR-decision override: the accept missed that the API behaviour change is not in the service RELEASE_NOTES.md. Nothing in the repo relies on the old behaviour (seed/scripts/e2e/BFF/pocv/catalog/customer have no party attachment payloads); 'new' logic is consistent with ATTACHMENTS.md. Trial merge not run because the verdict is already needs_work; re-run after the fix."
+  },
+  "stage": "needs_work"
 }
