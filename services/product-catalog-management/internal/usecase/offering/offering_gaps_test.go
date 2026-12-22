@@ -92,3 +92,26 @@ func TestValidateLifecycleTransition_SameStatusIsAlwaysAllowed(t *testing.T) {
 		assert.NoError(t, validateLifecycleTransition(s, s), s)
 	}
 }
+
+func TestUpdateOffering_RejectsUnsafeAttachmentURLWithoutPersisting(t *testing.T) {
+	ctx := context.Background()
+	repo := new(MockOfferingRepo)
+	repo.On("Get", ctx, "1").Return(&domain.ProductOffering{ID: "1", Name: "Offer", LifecycleStatus: domain.LifecycleStatusDraft}, nil)
+	uc := NewUpdateProductOfferingUseCase(repo, nil, nil, &repository.NoOpTransactionManager{})
+
+	_, err := uc.Execute(ctx, ports.UpdateProductOfferingInput{ID: "1", Attachments: []domain.Attachment{{Name: "x", URL: "javascript:alert(1)"}}})
+
+	assert.ErrorIs(t, err, domain.ErrInvalidInput)
+	repo.AssertNotCalled(t, "Update")
+}
+
+func TestCreateOffering_RejectsUnsafeAttachmentURLWithoutPersisting(t *testing.T) {
+	ctx := context.Background()
+	repo := new(MockOfferingRepo)
+	uc := NewCreateProductOffering(repo, nil, nil, &repository.NoOpTransactionManager{})
+
+	_, err := uc.Execute(ctx, ports.CreateProductOfferingInput{Name: "Offer", Attachments: []domain.Attachment{{Name: "x", URL: "data:text/html,<script>"}}})
+
+	assert.ErrorIs(t, err, domain.ErrInvalidInput)
+	repo.AssertNotCalled(t, "Create")
+}

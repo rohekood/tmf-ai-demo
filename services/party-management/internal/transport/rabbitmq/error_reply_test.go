@@ -159,3 +159,9 @@ func TestHandlers_InlineErrorReplies_AreSafe(t *testing.T) {
 	assert.Contains(t, logs.String(), "10.0.0.1", "raw detail is logged")
 	assert.Contains(t, logs.String(), "corr-x")
 }
+
+func TestClassifyError_InvalidAttachmentURL(t *testing.T) {
+	code, msg := classifyError(fmt.Errorf("x: %w", domain.ErrInvalidAttachmentURL))
+	assert.Equal(t, CodeInvalidInput, code)
+	assert.Equal(t, domain.ErrInvalidAttachmentURL.Error(), msg)
+}

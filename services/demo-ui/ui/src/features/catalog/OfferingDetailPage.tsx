@@ -4,6 +4,7 @@ import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useOffering } from './api';
 import type { ProductOfferingPrice } from './types';
 import { formatDate, formatDateTime } from '../../lib/date';
+import { safeHref } from '../../lib/claims';
 import './SpecificationListPage.css';
 import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
@@ -173,7 +174,11 @@ export default function OfferingDetailPage() {
                                         <div className="char-header">
                                             <div className="char-title">
                                                 <Paperclip size={16} />
-                                                <a href={att.url} target="_blank" rel="noopener noreferrer">{att.name}</a>
+                                                {safeHref(att.url) ? (
+                                                    <a href={safeHref(att.url)} target="_blank" rel="noopener noreferrer">{att.name}</a>
+                                                ) : (
+                                                    <span>{att.name}</span>
+                                                )}
                                                 <span className="char-type-badge">{att.type}</span>
                                             </div>
                                         </div>

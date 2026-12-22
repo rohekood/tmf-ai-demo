@@ -31,6 +31,14 @@ describe('AttachmentsSection', () => {
         expect(screen.getAllByRole('link')).toHaveLength(1)
         expect(screen.getByRole('link', { name: 'Download a.pdf' })).toHaveAttribute('href', 'http://x/a.pdf')
         expect(screen.getByRole('link')).toHaveAttribute('rel', 'noopener noreferrer')
+        expect(screen.getByRole('link')).toHaveAttribute('target', '_blank')
+    })
+    it('renders an unsafe url as plain text, not a link', () => {
+        render(<AttachmentsSection attachments={[
+            { id: '1', ownerId: 'p', name: 'evil', type: 'Doc', mimeType: 'text/html', url: 'javascript:alert(1)' },
+        ]} />)
+        expect(screen.queryByRole('link')).not.toBeInTheDocument()
+        expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument()
     })
 })
 

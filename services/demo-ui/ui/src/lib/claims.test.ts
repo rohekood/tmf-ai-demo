@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { claimString, claimInitial, claimImageUrl } from './claims'
+import { claimString, claimInitial, claimImageUrl, safeHref } from './claims'
 
 describe('claimString', () => {
     it('returns trimmed non-empty strings', () => {
@@ -41,4 +41,30 @@ describe('claimImageUrl', () => {
         undefined,
         {},
     ])('rejects %j', (v) => expect(claimImageUrl(v)).toBeUndefined())
+})
+
+describe('safeHref', () => {
+    it.each([
+        'https://example.com/a.pdf',
+        '  http://example.com/a.pdf ',
+        'http://localhost:3000/a.pdf',
+    ])('accepts %j', (v) => expect(safeHref(v)).toBe(v.trim()))
+    it.each([
+        'javascript:alert(1)',
+        'JaVaScRiPt:alert(1)',
+        'java\nscript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        'vbscript:msgbox(1)',
+        'mailto:a@b.c',
+        'ftp://example.com/a.pdf',
+        '/relative/a.pdf',
+        '//example.com/a.pdf',
+        'not a url',
+        'https://',
+        '',
+        42,
+        null,
+        undefined,
+        {},
+    ])('rejects %j', (v) => expect(safeHref(v)).toBeUndefined())
 })
