@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T01:20:40Z",
@@ -21,5 +21,11 @@
       "decision": "4xx replies (400/404/409/422) log at Info; 5xx (incl. 502) log at Warn, via statusLogLevel(status).",
       "rationale": "Info keeps expected client outcomes visible for tracing a user-reported correlation id at the default production level; Debug was rejected because it would hide them there. correlation_id stays on every line."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-service-reply-log-level",
+    "pr_number": 415,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/415",
+    "pushed_at": "2026-12-22T01:20:51Z"
+  }
 }
