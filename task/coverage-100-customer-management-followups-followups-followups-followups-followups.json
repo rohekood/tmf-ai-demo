@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-customer-management-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #386 (https://github.com/rohekood/tmf-ai-demo/pull/386), parent task coverage-100-customer-management-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/customer-management",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "customer-management internal/transport/rabbitmq tests (TestListener_Start, TestListener_ReplyError_ChannelAndPublishFailures) failed once in a first full 'go test -race -p 2 ./...' run with connection reset/refused to the test containers (passed on rerun); check whether they are sensitive to container restarts or parallel load and make them robust.",
-      "done": false
+      "done": true
     },
     {
       "step": "customer-management TestRun_RealPublisherCloseDoesNotHangWhileStalledPublishHoldsMutex still takes ~5s (container setup, stall wait, 1s shutdown sleep, 2s close deadline); consider shortening the fixed sleeps or the injectable close timeout if suite time matters.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:39:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Flake root cause: the broker tests depended on one process-wide sharedConn and on a single bare amqp.Dial right after a log-only wait; a broken shared connection (or a refused/reset dial through the container port proxy under -race -p 2 load) failed TestListener_Start and TestListener_ReplyError_ChannelAndPublishFailures. Fix: per-test connections via newBrokerConn, dial retry (dialBroker, 30s) for every Dial, and wait.ForAll(log, ForListeningPort 5672) on the rabbit containers.",
+      "rationale": "Rejected a shared testcontainers helper from pkg: pkg only has a test file with the module's default wait and test code cannot be imported. Rejected raising sleeps. Also made the DB-backed TestUseCase_* tests idempotent (TRUNCATE customers CASCADE) because -count=10 failed on duplicate fixed IDs, and made TestRun_CleanShutdownLogsNoCloseError wait for the listener to start (it failed once in 40 runs: /health answers before the listener consumes)."
+    },
+    {
+      "timestamp": "2026-12-22T00:39:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Shortened TestRun_RealPublisherClose...: run's 1s exit pause became an injectable shutdownSettle (tests use 10ms) and the stall wait went 500ms to 200ms; the test went from about 4.6s to about 3.7s. The 2s publisher close deadline stays.",
+      "rationale": "closeTimeout is a const in pkg/rabbitmq (shared area, out of scope for this customer-management task) and the test proves exactly that deadline unsticks Close; a too-short stall wait makes the final 'Failed to close publisher' assertion fail rather than pass falsely, so the proof is not weakened."
     }
   ]
 }

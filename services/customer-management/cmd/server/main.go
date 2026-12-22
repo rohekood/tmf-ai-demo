@@ -34,6 +34,9 @@ var (
 	// outboxStopTimeout bounds how long run waits for the outbox worker goroutine on exit;
 	// a variable so tests can shorten it.
 	outboxStopTimeout = 5 * time.Second
+	// shutdownSettle is the pause at the end of run that lets background goroutines finish
+	// logging before the process exits; a variable so tests can skip the wait.
+	shutdownSettle = 1 * time.Second
 	// closeConn closes the shared RabbitMQ connection; a variable so tests can make it fail.
 	closeConn = func(c *amqp.Connection) error { return c.Close() }
 )
@@ -245,7 +248,7 @@ func run(ctx context.Context,
 		slog.Error("Health check server forced to shutdown", "error", err)
 	}
 
-	time.Sleep(1 * time.Second)
+	time.Sleep(shutdownSettle)
 	return runErr
 }
 
