@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:19:30Z",
@@ -45,5 +45,11 @@
       "decision": "Each touched module gets a close_all_connections integration test on a test-owned broker (qualification server, shopping-cart server, pocv app, pocv mock-billing) asserting every queue has a consumer again and a request round-trip is answered through the publisher, plus the connection names listed by the management API. The mocks get fake-channel and real-connection tests of the errConsumerLost exit. A compose smoke was not run: startup wiring is exercised by the real-infrastructure run tests and the e2e suite.",
       "rationale": "Matches the customer/catalog test pattern. The compose smoke is for UI and contract changes; no HTTP or message contract changed here, so the shared compose lock was not taken."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv",
+    "pr_number": 445,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/445",
+    "pushed_at": "2026-12-22T05:19:27Z"
+  }
 }
