@@ -1,7 +1,7 @@
 {
   "title": "Add Helm charts for mock-gis, mock-inventory and mock-billing",
   "description": "Major. docs/plans/FINAL_IMPLEMENTATION_PLAN.md 2.3 (mock-inventory, mock-gis) and docs/interfaces/*.json require providers for qualification and the saga; releases/charts/ has no chart for mock-gis, mock-inventory or mock-billing (CS s.7.4), so in a cluster Check Availability's GIS/inventory RPCs and the saga's inventory/payment steps have no responder. Absence verified in this repo; cluster state unverified. The tmf-gitops side is gap-028-mock-provider-gitops. releases/charts/tmf-platform is a shared area. Source: docs/analysis/GAP_ANALYSIS.md GAP-028 (charts part). Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "releases/charts",
   "skill": "service-architecture-review",
@@ -11,19 +11,19 @@
   "checklist": [
     {
       "step": "Decide whether mocks are charted as separate charts or sub-charts of tmf-platform and gated by an enabled flag (default off in prod); record as decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Charts for the three mocks built from the same image/CMD_PATH as compose; helm lint passes for each and the umbrella",
-      "done": false
+      "done": true
     },
     {
       "step": "Umbrella tmf-platform dependencies and values updated; Chart.lock regenerated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -32,6 +32,37 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: needs the deployable mock-billing image (GAP-003); releases/charts/tmf-platform is a shared area.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T05:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Three separate charts (mock-gis, mock-inventory, mock-billing), also wired as tmf-platform sub-charts with enabled: false by default.",
+      "rationale": "Matches the one-chart-per-service convention and the gitops one-HelmRelease-per-chart model, and the umbrella flag keeps them out of prod. Rejected a single generic 'mock' chart with a list: the three use two Dockerfiles/images and gitops needs per-mock releases; rejected sub-charts only: gitops deploys charts individually."
+    },
+    {
+      "timestamp": "2026-12-22T05:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Images are ghcr.io/rohekood/mock-gis, mock-inventory, mock-billing (tag defaults to appVersion latest), env is only RABBITMQ_URL from tmf-secrets/RABBITMQ_URL.",
+      "rationale": "CMD_PATH is a build-time arg so each mock needs its own image (same Dockerfile recipe as docker-compose.yml). CI does not publish these images yet (workflows are human-merge paths, out of scope); noted in README and PR. RABBITMQ_AUTO_DECLARE is not read by the mocks, so omitted."
+    },
+    {
+      "timestamp": "2026-12-22T05:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Restart behaviour: rely on Deployment restartPolicy Always (kubelet restart with CrashLoopBackOff) after exit 1 from #445; no liveness probe.",
+      "rationale": "Mocks have no HTTP port and the images are distroless (no exec probe binary); a dead process is already restarted, and a probe could only mask a hung consumer. Rejected adding a health endpoint: service code out of scope."
+    },
+    {
+      "timestamp": "2026-12-22T05:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Hardening: runAsNonRoot with explicit runAsUser 65532, seccomp RuntimeDefault, no privilege escalation, drop ALL caps, read-only root FS, small requests and 128Mi memory limit.",
+      "rationale": "Existing charts set almost none (demo-ui only readOnlyRootFilesystem); mocks are stateless so strict values are safe. runAsUser is explicit because the image USER is the name nonroot, which the kubelet cannot verify under runAsNonRoot."
+    },
+    {
+      "timestamp": "2026-12-22T05:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "tmf-gitops change needed to enable mocks in dev: set mock-gis/mock-inventory/mock-billing enabled: true in the dev tmf-platform values (or add HelmReleases per chart) once images are published. Not edited here.",
+      "rationale": "Owner moved gitops work to the tmf-gitops board (gap-028-mock-provider-gitops); tmf-gitops is out of scope for this task."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

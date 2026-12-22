@@ -5,6 +5,14 @@ customer-management:
   enabled: true
 demo-ui:
   enabled: true
+# Demo/dev stand-in providers: off by default so production never ships them.
+# Enable in dev/demo environments only (--set mock-gis.enabled=true, ...).
+mock-billing:
+  enabled: false
+mock-gis:
+  enabled: false
+mock-inventory:
+  enabled: false
 party-management:
   enabled: true
 pocv:
