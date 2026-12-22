@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Diff contains debug_subscriber.go, debug_cost_test.go and task file. Mutation (wait '<-c' replaced by '_ = c'): StopWaitsForInFlightDetachClose fails 200/200 under -race -count=200; with the wait present passes 200/200. Lock order: Stop releases mu before dc.Stop and before waiting; stopDetached takes mu only in the deferred cleanup, never while dc.Stop runs; nil fin never tracked. Full BFF coverage run twice: 100% every package both times; -count=30 DebugSubscriber passes. gofmt, vet, golangci-lint 0 issues, check-modules-standalone clean; go.work.sum clean. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T05:06:59Z",
+    "verdict": "merge",
+    "notes": "Read full diff (debug_subscriber.go closing set, deferred stopDetached cleanup, onWaitClosing hook, documented duplicate window; test rewritten deterministic). Trial-merged with origin/main 352dd47: BFF go test -race -count=1 -p 2 -cover ./... all 100%; -count=50 -race -run DebugSubscriber passes; gofmt clean; check-modules-standalone clean. No go.work.sum, no humanMergePaths in diff."
   }
 }
