@@ -83,5 +83,5 @@
     ],
     "notes": "gofmt/vet/golangci-lint (all modules), check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts. Coverage gate: only pkg/rabbitmq/publisher.go fails (flaky, reproduced on origin/main, untouched by PR) -> follow-up. Mutating log keys/levels/exit code in pocv, catalog, auth and logx fails the tests. Root .golangci.yml: no prior golangci config existed; defaults kept plus forbidigo (test files exempt). BFF log destination/format unchanged vs main (default handler, stderr); JSON handler for BFF tracked as follow-up. No secret logged by auth middleware (error, domain, audience only). Smoke: no visible surface (log-only change). pr-decision override (2026-12-22T10:41:28Z): the reviewer's own follow-up #3 (false 'structured JSON' comment in logx/fatal.go) is an inaccuracy introduced by this PR and must be fixed before merge, not deferred; it is removed from the follow-ups file. The BFF JSON-handler item stays as a follow-up."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
