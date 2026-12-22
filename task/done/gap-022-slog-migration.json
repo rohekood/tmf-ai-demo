@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at 6fd9c985. logx/fatal.go comment now accurate (no JSON claim); other added comments/docs checked, no overclaims. gofmt, vet, golangci-lint (all modules), check-modules-standalone, e2e TestE2ESuite pass; coverage gate fails only on pkg/rabbitmq/publisher.go (known pre-existing flake, follow-up), every file touched by the PR is 100%. Mutation (pocv outbox event_id key renamed) fails the test. go.work/go.work.sum unchanged vs origin/main. gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/460/merge. No visible surface (log-only). Follow-ups tracked in gap-022-slog-migration-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T10:46:45Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 2d4b7242: gofmt, vet, golangci-lint (9 modules) clean; check-modules-standalone ok; coverage-gate fails only pkg/rabbitmq/publisher.go (known pre-existing flake, untouched by PR), all PR-touched files 100%; mutation (product-catalog publisher log key routing_key renamed) fails its test; go.work/go.work.sum unchanged vs origin/main; full diff skimmed, logx/fatal.go comment now accurate, no doc/comment inaccuracies; commented-out slog.Debug in pocv HandleSagaEvent is a converted pre-existing commented line, acceptable as tracked follow-up. PR checks incl. CodeQL pass, 0 open code-scanning alerts."
   }
 }
