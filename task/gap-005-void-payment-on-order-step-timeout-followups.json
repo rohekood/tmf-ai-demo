@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T19:23:55Z",
@@ -39,5 +39,11 @@
       "decision": "The PAYMENT-timeout void test is Postgres-backed in the worker package (real repository, TimeoutMonitor and OutboxWorker, recording publisher), not e2e.",
       "rationale": "It proves the atomic queueing and that the stale guard skips the unpublished authorize deterministically without the e2e's wait for a real saga timeout; the mock-billing not_authorized/voided answers are already pinned by its own tests and Test8. Rejected e2e: a timeout in PAYMENT needs a withheld authorize reply, which costs minutes of runtime or new mock knobs."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-void-payment-on-order-step-timeout-followups",
+    "pr_number": 496,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/496",
+    "pushed_at": "2026-12-22T19:38:03Z"
+  }
 }
