@@ -48,8 +48,8 @@
     {
       "timestamp": "2026-12-22T11:05:13Z",
       "recorded_by": "task-worker",
-      "decision": "The transaction context is detached from the worker context (context.WithoutCancel + 2 minute timeout) and a cancelled ctx stops a batch before the next event while still committing rows already published; Relay refuses to start a batch on an already cancelled ctx.",
-      "rationale": "Mirrors catalog. Using the worker ctx for the transaction would roll back a successfully published event on shutdown and republish it on restart; the previous party worker avoided that with a detached 5s update context. Rejected publishing the remainder after cancellation: the publish would fail anyway (and pocv would mark such rows FAILED forever)."
+      "decision": "The transaction context is detached from the worker context (context.WithoutCancel + 2 minute timeout) and a cancelled ctx stops a batch before the next event while still committing rows already published in party, customer and cart (pocv does not: it keeps its pre-existing behaviour of publishing the rest of the batch with the cancelled ctx and saving the failures FAILED, see gap-013-outbox-skip-locked-followups); Relay refuses to start a batch on an already cancelled ctx.",
+      "rationale": "Mirrors catalog. Using the worker ctx for the transaction would roll back a successfully published event on shutdown and republish it on restart; the previous party worker avoided that with a detached 5s update context. Rejected publishing the remainder after cancellation: the publish would fail anyway (and pocv would mark such rows FAILED forever). Correction by pr-decision 2026-12-22: the earlier wording implied pocv also stops on cancel; it does not."
     },
     {
       "timestamp": "2026-12-22T11:05:13Z",
@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "gofmt/vet/golangci-lint clean in all 9 modules; coverage gate: every module and touched file 100%, only pkg/rabbitmq/publisher.go (known flake, other task) short; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL and checks green, 0 open code-scanning alerts for refs/pull/462/merge. Concurrency tests run 5x with -race in all four modules: stable. Mutations: SKIP LOCKED -> FOR UPDATE and lock removed both fail all four concurrency tests. pocv production opens Postgres only (app.go); SQLite appears only in tests, and the gorm sqlite driver ignores the FOR clause, so existing SQLite worker tests are unaffected. FetchPending/MarkAsProcessed have no production callers left. Batch rollback republishes, consistent with at-least-once and the idempotent-handler requirement in docs/design/04. No pool limits are set (gap-019), so a held connection cannot starve; shutdown cancels publish via ctx and the batch is bounded by 2 min. Non-blocking findings recorded in gap-013-outbox-skip-locked-followups. No UI/contract change, smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T11:27:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran at head 0d74b2aa: gofmt, go vet and golangci-lint clean in all 9 modules; coverage-gate.sh go 100% in every module, only pkg/rabbitmq/publisher.go (known flake) short; check-modules-standalone ok; four ConcurrentWorkersDoNotDoublePublish tests 3x with -race pass; mutation SKIP LOCKED -> plain FOR UPDATE in shopping-cart fails the test (restored). Skimmed full diff: code comments and the four service ARCHITECTURE.md edits are accurate (cart created_at ordering, batch rollback/at-least-once; pocv docs and comments correctly say a failed publish is FAILED and make no cancel-stop claim). Only the decisions text wrongly implied pocv stops on cancel; corrected in this commit (bookkeeping), tracked by follow-up gap-013-outbox-skip-locked-followups. CodeQL and checks pass, 0 open code-scanning alerts."
   }
 }
