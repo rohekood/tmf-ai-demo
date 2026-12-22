@@ -53,5 +53,11 @@
       "rationale": "Charts already expose env.extra but an explicit documented value is discoverable and linted. pocv's Run takes a Config rather than reading env, so the main builds it via dbpool.ConfigFromEnv; Run normalises a zero Config to defaults so existing callers cannot get an unbounded pool. Cart change kept to an openDB helper appended at file end plus one call site to minimise conflicts with the concurrent outbox-header work."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-019-db-pool-settings",
+    "pr_number": 469,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/469",
+    "pushed_at": "2026-12-22T12:59:45Z"
+  }
 }
