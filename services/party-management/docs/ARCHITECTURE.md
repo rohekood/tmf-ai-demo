@@ -56,7 +56,7 @@ To solve the "dual-write" problem (writing to the database and publishing to the
 2.  **Business Operation**: The handler creates/updates the domain entity.
 3.  **Outbox Record**: `OutboxPublisher.Publish` inserts a `PENDING` row into `outbox_events` in the **same** transaction (storing the routing key, the JSON payload and the `user`/`Authorization` headers).
 4.  **Commit**: If the commit fails, neither the entity nor the event is persisted.
-5.  **Async Publication**: The `OutboxWorker` polls `outbox_events` every 500 ms (batches of 50, oldest first), publishes each event to `tmf.events` and marks it `PUBLISHED`. A failed publish leaves the row `PENDING`, so it is retried on the next poll. Publication is therefore at-least-once. `FetchPending` does not yet use `SKIP LOCKED`, so a single worker is assumed.
+5.  **Async Publication**: The `OutboxWorker` polls `outbox_events` every 500 ms (batches of 50, oldest first), publishes each event to `tmf.events` and marks it `PUBLISHED`. A failed publish leaves the row `PENDING`, so it is retried on the next poll. Publication is therefore at-least-once. Each batch is claimed in one transaction (`OutboxRepository.Relay`) with `SELECT ... FOR UPDATE SKIP LOCKED`, and the row locks are held until each published row is marked `PUBLISHED`, so several replicas take disjoint rows and never publish the same event at once. A failed publish leaves its row `PENDING`; if the transaction cannot commit, the whole batch is published again.
 
 ## 3. Interface Definition (AsyncAPI)
 

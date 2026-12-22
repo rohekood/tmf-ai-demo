@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Link } from 'react-router-dom';
 import { Eye, Package } from 'lucide-react';
-import { createColumnHelper, getCoreRowModel, getSortedRowModel } from '@tanstack/react-table';
+import { createColumnHelper, getCoreRowModel, getSortedRowModel, type SortingState } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
 import { EmptyState } from '../state/EmptyState';
 import { StatusBadge } from '../StatusBadge/StatusBadge';
@@ -20,10 +20,13 @@ const rows: Spec[] = [
     { id: '3', name: 'Legacy ADSL', status: 'Retired' },
 ];
 
-interface Props { data: Spec[]; isLoading?: boolean; error?: Error | null; searched?: boolean }
+interface Props { data: Spec[]; isLoading?: boolean; error?: Error | null; searched?: boolean; sorting?: SortingState }
 
-function Demo({ data, isLoading = false, error = null, searched = false }: Props) {
-    const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel() });
+function Demo({ data, isLoading = false, error = null, searched = false, sorting = [] }: Props) {
+    const table = useReactTable({
+        data, columns, getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(),
+        initialState: { sorting },
+    });
     return (
         <DataTable
             table={table}
@@ -51,8 +54,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Click a header to sort. */
+/** Unsorted: click a header, or focus it with Tab and press Enter or Space, to sort. */
 export const Loaded: Story = { args: { data: rows } };
+/** Sorted ascending on Name: the header reports `aria-sort="ascending"`. */
+export const SortedAscending: Story = { args: { data: rows, sorting: [{ id: 'name', desc: false }] } };
+export const SortedDescending: Story = { args: { data: rows, sorting: [{ id: 'name', desc: true }] } };
+/** A 320px container: the table scrolls horizontally inside the card (the region is keyboard-focusable). */
+export const Narrow: Story = {
+    args: { data: rows },
+    decorators: [(Story) => <div style={{ width: 320 }}><Story /></div>],
+};
 export const Loading: Story = { args: { data: [], isLoading: true } };
 export const ErrorState: Story = { args: { data: [], error: new Error('Request failed with status code 500') } };
 export const Empty: Story = { args: { data: [] } };

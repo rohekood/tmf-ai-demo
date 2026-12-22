@@ -1,9 +1,11 @@
 package publisher
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -135,4 +137,25 @@ func TestRabbitMQPublisher_PublishRaw_ReturnsBrokerError(t *testing.T) {
 
 	assert.ErrorIs(t, err, boom)
 	mockPub.AssertExpectations(t)
+}
+
+func TestRabbitMQPublisher_PublishRaw_LogsStructuredFields(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	mockPub := new(MockRabbitMQPublisher)
+	pub := NewRabbitMQPublisher(mockPub, "ex")
+	ctx := context.Background()
+	mockPub.On("Publish", ctx, "ex", "ok.key", json.RawMessage(`{}`)).Return(nil).Once()
+	mockPub.On("Publish", ctx, "ex", "bad.key", json.RawMessage(`{}`)).Return(errors.New("broker down")).Once()
+
+	assert.NoError(t, pub.PublishRaw(ctx, "ok.key", []byte(`{}`)))
+	assert.Error(t, pub.PublishRaw(ctx, "bad.key", []byte(`{}`)))
+
+	out := buf.String()
+	for _, want := range []string{"level=INFO", `msg="published event"`, "routing_key=ok.key", "level=ERROR", `msg="failed to publish event"`, "routing_key=bad.key", `error="broker down"`} {
+		assert.Contains(t, out, want)
+	}
 }

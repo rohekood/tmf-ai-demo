@@ -3,7 +3,6 @@ package rabbitmq
 import (
 	"context"
 	"fmt"
-	"log"
 	"log/slog"
 	"time"
 
@@ -30,7 +29,7 @@ func NewClient(url string) (*Client, error) {
 		url = "amqp://guest:guest@localhost:5672/"
 	}
 
-	rpcClient, err := newRPCClientFunc(url, pkgrmq.WithReplyQueue(pkgrmq.DirectReplyToQueue), pkgrmq.WithConnectionName(ConnectionName), pkgrmq.WithLogger(slog.Default()))
+	rpcClient, err := newRPCClientFunc(url, pkgrmq.WithReplyQueue(pkgrmq.DirectReplyToQueue), pkgrmq.WithConnectionName(ConnectionName))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -130,5 +129,5 @@ func (c *Client) broadcastReply(routingKey string, body []byte) {
 // LogUnknownCorrelation logs when a reply is received for an unknown correlation ID
 // This is handled internally by the shared library now, but we keep logging for debugging
 func LogUnknownCorrelation(correlationID string) {
-	log.Printf("Received reply for unknown correlation ID: %s", correlationID)
+	slog.Warn("Received reply for unknown correlation ID", "correlation_id", correlationID)
 }

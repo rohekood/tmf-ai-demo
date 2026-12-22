@@ -3,7 +3,7 @@ package publisher
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -76,9 +76,9 @@ func (p *RabbitMQPublisher) publish(ctx context.Context, routingKey string, even
 func (p *RabbitMQPublisher) PublishRaw(ctx context.Context, routingKey string, body []byte) error {
 	err := p.publisher.Publish(ctx, p.exchangeName, routingKey, json.RawMessage(body))
 	if err != nil {
-		log.Printf("Failed to publish event %s: %v", routingKey, err)
+		slog.Error("failed to publish event", "routing_key", routingKey, "error", err)
 		return err
 	}
-	log.Printf("Published event %s", routingKey)
+	slog.Info("published event", "routing_key", routingKey)
 	return nil
 }

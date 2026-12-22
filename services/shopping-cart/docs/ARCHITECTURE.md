@@ -97,7 +97,7 @@ internal/
 | `item_price` | JSONB | Cached price details |
 
 ### 4.3 `outbox_events` Table
-Standard Outbox table for reliable messaging.
+Standard Outbox table for reliable messaging. The `OutboxWorker` claims each batch (10 `PENDING` rows, oldest first) in one transaction with `SELECT ... FOR UPDATE SKIP LOCKED` and marks each published row in that transaction, so several replicas take disjoint rows and never publish the same event at once. A failed publish leaves its row `PENDING`; if the transaction cannot commit, the batch is published again (at-least-once).
 
 ## 5. Technology Stack
 *   **Language**: Go 1.24+

@@ -2,7 +2,7 @@ package http
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -182,7 +182,7 @@ func (h *Hub) Broadcast(msg any) {
 	}
 	bytes, err := json.Marshal(msg)
 	if err != nil {
-		log.Printf("Error marshaling broadcast message: %v", err)
+		slog.Error("Error marshaling broadcast message", "error", err)
 		return
 	}
 	select {
@@ -190,7 +190,7 @@ func (h *Hub) Broadcast(msg any) {
 	default:
 		// Log the first drop and then every power of two, not every message.
 		if n := h.dropped.Add(1); n&(n-1) == 0 {
-			log.Printf("debug hub: broadcast queue full, %d message(s) dropped so far", n)
+			slog.Warn("debug hub: broadcast queue full, messages dropped", "dropped_total", n)
 		}
 	}
 }
@@ -200,7 +200,7 @@ func (h *Hub) Broadcast(msg any) {
 // closed when no validator is configured) and closes the socket at token expiry.
 func (h *Hub) ServeWs(w http.ResponseWriter, r *http.Request) {
 	if !h.upgrader.CheckOrigin(r) {
-		log.Printf("WebSocket /ws/debug rejected: origin %q not allowed", r.Header.Get("Origin"))
+		slog.Warn("WebSocket /ws/debug rejected: origin not allowed", "origin", r.Header.Get("Origin"))
 		http.Error(w, "Forbidden: origin not allowed", http.StatusForbidden)
 		return
 	}
@@ -208,14 +208,14 @@ func (h *Hub) ServeWs(w http.ResponseWriter, r *http.Request) {
 	// Fail closed: without a validator authenticateWS rejects every request.
 	claims, err := authenticateWS(r, h.tokenValidator)
 	if err != nil {
-		log.Printf("WebSocket connection rejected: %v", err)
+		slog.Warn("WebSocket connection rejected", "error", err)
 		http.Error(w, "Unauthorized: "+err.Error(), http.StatusUnauthorized)
 		return
 	}
 
 	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Println(err)
+		slog.Error("WebSocket upgrade error", "error", err)
 		return
 	}
 
@@ -247,7 +247,7 @@ func (c *Client) readPump() {
 		_, _, err := c.conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-				log.Printf("error: %v", err)
+				slog.Error("WebSocket read error", "error", err)
 			}
 			break
 		}

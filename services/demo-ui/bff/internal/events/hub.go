@@ -2,11 +2,12 @@ package events
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/demo-ui/bff/internal/logx"
 
 	"github.com/gorilla/websocket"
 )
@@ -44,7 +45,7 @@ type Hub struct {
 	queueSize int
 }
 
-var fatalf = log.Fatalf
+var fatalf = logx.Fatalf
 
 func NewHub() *Hub {
 	return &Hub{
@@ -68,7 +69,7 @@ func (h *Hub) Register(id string, conn *websocket.Conn) {
 	c := &client{conn: conn, send: make(chan []byte, h.queueSize), done: make(chan struct{})}
 	h.clients[id][conn] = c
 	go h.writeLoop(id, c)
-	log.Printf("WS Client registered: %s", id)
+	slog.Info("WS Client registered", "client_id", id)
 }
 
 // writeLoop writes the queued events of one connection until it is
@@ -81,7 +82,7 @@ func (h *Hub) writeLoop(id string, c *client) {
 		case msg := <-c.send:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 			if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
-				log.Printf("WS write to %s failed, dropping connection: %v", id, err)
+				slog.Warn("WS write failed, dropping connection", "client_id", id, "error", err)
 				h.drop(id, c)
 				return
 			}
@@ -129,7 +130,7 @@ func (h *Hub) Unregister(id string, conn *websocket.Conn) {
 	if len(conns) == 0 {
 		delete(h.clients, id)
 	}
-	log.Printf("WS Client unregistered: %s", id)
+	slog.Info("WS Client unregistered", "client_id", id)
 }
 
 func (h *Hub) StartConsumer(rmq rabbitmq.Consumer) {
@@ -189,7 +190,7 @@ func (h *Hub) HandleEvent(ctx context.Context, payload []byte) error {
 		select {
 		case t.c.send <- payload:
 		default:
-			log.Printf("WS send queue of %s is full, dropping connection", t.id)
+			slog.Warn("WS send queue is full, dropping connection", "client_id", t.id)
 			h.dropOverflow(t.id, t.c)
 		}
 	}

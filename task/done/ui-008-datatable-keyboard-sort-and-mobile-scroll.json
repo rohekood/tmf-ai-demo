@@ -1,0 +1,102 @@
+{
+  "title": "DataTable: keyboard-operable sorting, header semantics and horizontal scroll on mobile",
+  "description": "DataTable (components/list/DataTable.tsx) puts the sort click handler on the <th> itself (:36-41) so sorting is mouse-only, with no aria-sort, no button and no scope; the action column has an empty header (axe empty-table-header, UX L3); the card is `overflow: hidden` (DataTable.css:1-4) so wide tables are clipped at 390px with no scroll (UX M3, customers table).\n\nSource: docs/analysis/UI_ISSUES.md (UI-008). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/components/list/DataTable.css, services/demo-ui/ui/src/components/list/DataTable.test.tsx",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-list-scaffold",
+    "ui-006-contrast-tokens"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": true
+    },
+    {
+      "step": "Sortable headers render a <button> (focusable, Enter/Space) inside the <th>, with aria-sort reflecting the state; `scope=\"col\"` on headers",
+      "done": true
+    },
+    {
+      "step": "Action columns get a visually hidden header text",
+      "done": true
+    },
+    {
+      "step": "The table scrolls horizontally inside the card on narrow viewports (overflow-x: auto) with focusable scroll region or a visible cue; decide and record",
+      "done": true
+    },
+    {
+      "step": "Stories updated for sorted, unsorted and narrow states",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T10:51:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Scroll region: a div.table-scroll (overflow-x: auto) around the table inside the card, with role=region, aria-label=\"<subject> table\" and tabindex=0. The card keeps overflow: hidden (rounded corners) and the footer stays outside the scroll region.",
+      "rationale": "A focusable labelled region lets keyboard users scroll a wide table (axe scrollable-region-focusable) and is announced; chosen over a visual-only cue (shadow/fade), which would not help keyboard users, and over making the card itself scroll, which would scroll the footer too. Cost: one extra tab stop before the table, with a visible focus ring."
+    },
+    {
+      "timestamp": "2026-12-22T10:51:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Empty column headers (header: '') render a visually hidden 'Actions' label via the existing .sr-only class; scoped to DataTable, PartySelector's own table is untouched.",
+      "rationale": "All current empty headers are action columns. Rejected a new column meta option: no caller needs a different name yet."
+    },
+    {
+      "timestamp": "2026-12-22T10:51:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Added min-width: 0 to .layout-main in Layout.css.",
+      "rationale": "Without it the flex item grew to the table's width (585px at a 390px viewport) so the page overflowed instead of the table scrolling inside its region; found by the narrow smoke scenario."
+    },
+    {
+      "timestamp": "2026-12-22T11:01:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix page widening with position: relative on .table-scroll, and assert document.documentElement.scrollWidth <= innerWidth in every smoke scenario (plus a new home-narrow scenario at 390px).",
+      "rationale": "The absolutely positioned .sr-only Actions header escaped the overflow clip (page 470px on home, 490px on /customers at 390px). Verified the new assertion fails without the fix and passes with it. Rejected overflow-x:hidden on body: it would hide real layout bugs rather than contain the element."
+    },
+    {
+      "timestamp": "2026-12-22T11:13:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard the horizontal-scroll deliverable in smoke: on the narrow customers scenario set region.scrollLeft = 40 and assert it reads back > 0, and assert computed overflow-x === 'auto'.",
+      "rationale": "scrollWidth > clientWidth is true regardless of overflow. Mutation: overflow-x: visible fails both assertions (scrollLeft 0, overflow visible); overflow-x: hidden passes scrollLeft (programmatic scroll works) but fails the computed check, hence both are kept. Restored, smoke passes. Also re-mutated removing position: relative: page-width assertion fails (470/490 > 390)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-008-datatable-keyboard-sort-and-mobile-scroll",
+    "pr_number": 461,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/461",
+    "pushed_at": "2026-12-22T10:51:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T11:21:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/461",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Round-2 blocker fixed: narrow smoke asserts scrollLeft=40 reads back >0 and overflow-x==='auto'; mutation overflow-x visible and hidden each fail smoke, restored passes. Earlier mutations (layout min-width, button, aria-sort, hidden Actions) still fail. All gates green: lint, lint:classes, tsc, build, test:stories 67, vitest 1203, coverage ui 100%, smoke, CodeQL, 0 open alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T11:24:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran at b9503a2d: lint, lint:classes, tsc/build, test:stories 67, vitest 1203, coverage-gate ui 100%, smoke (all scenarios ok; viewed 390px and 1280px customers screenshots, no page widening). Mutations: removing .layout-main min-width:0 fails smoke (page 631/651>390, no overflow/scroll); removing aria-sort fails the DataTable keyboard test. Both restored. Skimmed full diff; Layout.css change is benign. Board validator clean; CodeQL and all checks pass, 0 open alerts, merge state CLEAN."
+  }
+}

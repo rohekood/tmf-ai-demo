@@ -1,9 +1,12 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,6 +243,25 @@ func TestExpiryFromClaims(t *testing.T) {
 	for name, in := range map[string]any{"nil": nil, "string": "valid", "no exp": &validator.ValidatedClaims{}} {
 		if got := ExpiryFromClaims(in); !got.IsZero() {
 			t.Errorf("%s: expiry = %v, want zero", name, got)
+		}
+	}
+}
+
+func TestEnsureValidToken_LogsRejectionFields(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	h := EnsureValidToken(&mockValidator{}, "test-domain", "test-audience")(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+
+	for _, want := range []string{
+		`"level":"ERROR"`, `"msg":"Encountered error while validating JWT"`, `"error":`,
+		`"level":"DEBUG"`, `"domain":"test-domain"`, `"audience":"test-audience"`,
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("log missing %s: %s", want, buf.String())
 		}
 	}
 }
