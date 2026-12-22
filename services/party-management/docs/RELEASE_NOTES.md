@@ -2,6 +2,31 @@
 
 Newest first. Images are tagged `party-management-vX.Y.Z`.
 
+## Attachment source and url rules (no migration)
+
+Contract change (stricter input). See
+[docs/interfaces/ATTACHMENTS.md](../../../docs/interfaces/ATTACHMENTS.md) for the shared contract.
+Two inputs that were accepted before are now rejected on create and update of Individual and
+Organization. Both fail the command with an `INVALID_INPUT` error, which the BFF returns as HTTP 422.
+
+- **A new attachment with no source** (`ErrAttachmentSourceRequired`): an attachment with no `url`,
+  no `content` and no `refId` is rejected. Before, it was stored as `Internal` with an empty `refId`.
+- **A `url` on an already-stored attachment** (`ErrAttachmentURLOnStored`): an attachment that carries
+  the `id` of a stored attachment and a non-empty `url` is rejected. Before, the `url` was silently
+  ignored and the stored reference kept. To replace a reference, add a new attachment.
+
+Definitions:
+
+- An attachment is **new** when its `id` is empty or is not among the party's stored attachments.
+  On create nothing is stored, so every attachment is new.
+- A **`refId` counts as a source**: a new attachment with only a `refId` (no `url`, no `content`) is
+  accepted.
+- Echoed attachments (see "Echoed attachments on update" below) are skipped and never hit either rule.
+- The existing url and reference format checks run first, so an invalid `url` is still reported as
+  `ErrInvalidAttachmentURL`, also on a stored attachment.
+
+There is no data migration: existing rows are untouched, including any stored with an empty `refId`.
+
 ## Attachment reference validation and ref_id length (migration 000014)
 
 Contract change (security hardening of attachment links). See
