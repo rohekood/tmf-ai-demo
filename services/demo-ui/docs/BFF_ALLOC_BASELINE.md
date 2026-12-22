@@ -125,6 +125,31 @@ were identical across the 5 runs, ns/op is the median.
 | `BenchmarkGetCustomer` (enrichment) | 48 | 36 | 3,371 | 2,781 | 10,167 | 6,512 |
 | `BenchmarkGetCustomerNoEnrichment` | 14 | 11 | 1,016 | 848 | 2,731 | 2,152 |
 
+## After `bff-debug-broadcast-cost`
+
+Before = origin/main `4649191` (a pristine `git archive` copy), after = this change, same host and
+the same command (`-bench 'CallRPC|BroadcastRequest|BroadcastReply' -benchmem -count=5`, needs the
+testcontainers broker). allocs/op and B/op were stable across the 5 runs (the broker-bound rows
+vary by a few bytes); ns/op is the median and only comparable within this pair of runs
+(`CallRPC` is dominated by the broker round trip and noisy).
+
+| Benchmark | allocs/op before | allocs/op after | B/op before | B/op after | ns/op before | ns/op after |
+|---|---:|---:|---:|---:|---:|---:|
+| `BenchmarkCallRPCWithBroadcaster` (debug client connected) | 249 | 203 | 10,030 | 8,635 | ~1.43M | ~1.31M |
+| `BenchmarkCallRPCNoDebugClient` (broadcaster wired, nobody watching; new) | n/a (was 249) | 187 | n/a (was 10,030) | 7,823 | n/a | ~1.7M |
+| `BenchmarkCallRPC` (no broadcaster) | 187 | 187 | 7,823 | 7,823 | ~1.3M | ~1.4M |
+| `BenchmarkBroadcastRequest` | 28 | 12 | 1,131 | 522 | 3,557 | 2,100 |
+| `BenchmarkBroadcastReply` | 34 | 4 | 1,057 | 248 | 4,487 | 991 |
+
+What changed: with no `/ws/debug` client the broadcast path is a single atomic read (0 allocs), so
+an RPC costs exactly the no-broadcaster 187 allocs instead of 249 (-62 allocs, -2.2 KB). With a
+client connected, the request payload is encoded once and the reply is carried as `json.RawMessage`
+after a validity scan (no `map[string]any` decode and re-encode), which takes the two broadcast
+halves from 62 to 16 allocs; the hub's own encode of the message happens only for a connected
+client and is not in these rows (the benchmarks use a discarding broadcaster). The `Hub.Broadcast`
+send is non-blocking (a full queue drops and counts the message). ns/op of the `CallRPC` rows is
+within broker-round-trip noise; trust allocs/op.
+
 ## Reading the numbers (issue #148)
 
 - The `[]byte` return of `CallRPC` is not a cost centre: it is the amqp091 delivery body passed

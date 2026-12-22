@@ -28,6 +28,12 @@ var (
 type nopBroadcaster struct{}
 
 func (nopBroadcaster) Broadcast(any) {}
+func (nopBroadcaster) Active() bool  { return true }
+
+// idleBroadcaster is a broadcaster with no debug client connected.
+type idleBroadcaster struct{ nopBroadcaster }
+
+func (idleBroadcaster) Active() bool { return false }
 
 // startBenchResponder serves benchReply on exchange/routingKey over its own
 // connection; the connection is closed when the benchmark ends.
@@ -67,7 +73,7 @@ func startBenchResponder(b *testing.B, exchange, routingKey string) {
 	b.Cleanup(func() { _ = conn.Close() })
 }
 
-func benchCallRPC(b *testing.B, withBroadcaster bool) {
+func benchCallRPC(b *testing.B, bc Broadcaster) {
 	const exchange, routingKey = "bench.exchange", "bench.rpc"
 	startBenchResponder(b, exchange, routingKey)
 
@@ -76,8 +82,8 @@ func benchCallRPC(b *testing.B, withBroadcaster bool) {
 		b.Fatalf("new client: %v", err)
 	}
 	b.Cleanup(client.Close)
-	if withBroadcaster {
-		client.SetBroadcaster(nopBroadcaster{})
+	if bc != nil {
+		client.SetBroadcaster(bc)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -94,13 +100,18 @@ func benchCallRPC(b *testing.B, withBroadcaster bool) {
 
 // BenchmarkCallRPC is the plain RPC round trip (marshal, uuid, header maps,
 // publish, reply) with no debug broadcaster.
-func BenchmarkCallRPC(b *testing.B) { benchCallRPC(b, false) }
+func BenchmarkCallRPC(b *testing.B) { benchCallRPC(b, nil) }
 
-// BenchmarkCallRPCWithBroadcaster adds the debug broadcast of request and reply.
-func BenchmarkCallRPCWithBroadcaster(b *testing.B) { benchCallRPC(b, true) }
+// BenchmarkCallRPCWithBroadcaster adds the debug broadcast of request and reply
+// (a debug client is connected).
+func BenchmarkCallRPCWithBroadcaster(b *testing.B) { benchCallRPC(b, nopBroadcaster{}) }
+
+// BenchmarkCallRPCNoDebugClient has the broadcaster wired (as in production) but
+// no debug client connected: it must cost the same as BenchmarkCallRPC.
+func BenchmarkCallRPCNoDebugClient(b *testing.B) { benchCallRPC(b, idleBroadcaster{}) }
 
 // BenchmarkBroadcastRequest isolates the request-side debug broadcast cost
-// (marshal + unmarshal into map[string]any + id formatting), no broker.
+// (one marshal of the payload + id formatting), no broker.
 func BenchmarkBroadcastRequest(b *testing.B) {
 	c := &Client{broadcaster: nopBroadcaster{}}
 	b.ReportAllocs()
@@ -111,7 +122,7 @@ func BenchmarkBroadcastRequest(b *testing.B) {
 }
 
 // BenchmarkBroadcastReply isolates the reply-side debug broadcast cost
-// (unmarshal of the whole reply into map[string]any), no broker.
+// (validity scan of the reply, carried as raw JSON), no broker.
 func BenchmarkBroadcastReply(b *testing.B) {
 	c := &Client{broadcaster: nopBroadcaster{}}
 	b.ReportAllocs()

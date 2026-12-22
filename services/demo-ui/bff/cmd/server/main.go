@@ -29,7 +29,7 @@ var (
 	listenAndServeFunc     = func(srv *http.Server) error { return srv.ListenAndServe() }
 	shutdownFunc           = func(srv *http.Server, ctx context.Context) error { return srv.Shutdown(ctx) }
 	newAuthValidatorFunc   = newAuthValidator
-	debugLostFunc          = func(dc *rabbitmq.DebugConsumer) <-chan error { return dc.Lost() }
+	debugLostFunc          = func(ds *rabbitmq.DebugSubscriber) <-chan error { return ds.Lost() }
 	startDebugConsumerFunc = func(dc *rabbitmq.DebugConsumer, exchange string) error { return dc.StartSubscribing(exchange) }
 )
 
@@ -127,6 +127,14 @@ func run() error {
 	hub := httpTransport.NewHub()
 	hub.SetTokenValidator(authValidator)
 	hub.SetAllowedOrigins(cfg.WSAllowedOrigins)
+	// 4a. Debug consumer: runs only while a /ws/debug client is connected. The hub
+	// calls Reconcile when its first client arrives or its last one leaves. The
+	// hook is set before Run starts; the seam is read here so a goroutine does not
+	// race with a test restoring the package variable.
+	debugSub := rabbitmq.NewDebugSubscriber(rpcClient, hub, hub.Active, startDebugConsumerFunc, "tmf.events")
+	debugLost := debugLostFunc(debugSub)
+	hub.SetActivityHook(debugSub.Reconcile)
+
 	go hub.Run()
 
 	// 4b. Initialize New Event Hub (Global)
@@ -142,17 +150,6 @@ func run() error {
 
 	// 5. Set broadcaster on RPC client for debug reply forwarding
 	rpcClient.SetBroadcaster(hub)
-
-	// 6. Initialize Debug Consumer
-	debugConsumer := rabbitmq.NewDebugConsumer(rpcClient, hub)
-	// Read the seam before spawning: a goroutine must not race with a test
-	// restoring the package variable.
-	startDebugConsumer, debugLost := startDebugConsumerFunc, debugLostFunc(debugConsumer)
-	go func() {
-		if err := startDebugConsumer(debugConsumer, "tmf.events"); err != nil {
-			log.Printf("Failed to start debug subscriber: %v", err)
-		}
-	}()
 
 	// 7. Register WebSocket routes
 	mux.HandleFunc("/ws/debug", func(w http.ResponseWriter, req *http.Request) {
@@ -241,7 +238,7 @@ func run() error {
 
 	// End the debug subscription and release its AMQP channel before the
 	// connection closes (rpcClient.Close is deferred in run).
-	debugConsumer.Stop()
+	debugSub.Stop()
 
 	// The context is used to inform the server it has 5 seconds to finish
 	// the request it is currently handling

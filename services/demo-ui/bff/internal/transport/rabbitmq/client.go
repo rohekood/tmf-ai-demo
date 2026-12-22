@@ -2,7 +2,6 @@ package rabbitmq
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"time"
@@ -48,7 +47,7 @@ func (c *Client) SetBroadcaster(b Broadcaster) {
 // CallRPC sends a request and waits for a response, with debug broadcasting support
 func (c *Client) CallRPC(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
 	// Broadcast request if broadcaster is set
-	if c.broadcaster != nil {
+	if c.debugActive() {
 		c.broadcastRequest(exchange, routingKey, payload, headers)
 	}
 
@@ -56,7 +55,7 @@ func (c *Client) CallRPC(ctx context.Context, exchange, routingKey string, paylo
 	resp, err := c.RequestWithHeaders(ctx, exchange, routingKey, payload, headers)
 
 	// Broadcast reply if broadcaster is set
-	if c.broadcaster != nil && err == nil {
+	if err == nil && c.debugActive() {
 		c.broadcastReply(routingKey, resp)
 	}
 
@@ -65,8 +64,8 @@ func (c *Client) CallRPC(ctx context.Context, exchange, routingKey string, paylo
 
 // PublishCommand sends a message without waiting for reply (kept for backward compatibility)
 func (c *Client) PublishCommand(ctx context.Context, exchange, routingKey string, payload any) error {
-	// Broadcast if broadcaster is set
-	if c.broadcaster != nil {
+	// Broadcast if a debug client is watching
+	if c.debugActive() {
 		c.broadcastRequest(exchange, routingKey, payload, nil)
 	}
 
@@ -95,22 +94,20 @@ func (c *Client) Close() {
 	}
 }
 
-func (c *Client) broadcastRequest(exchange, routingKey string, payload any, headers map[string]any) {
-	var payloadMap map[string]any
-	if data, err := json.Marshal(payload); err == nil {
-		_ = json.Unmarshal(data, &payloadMap)
-	}
-	if payloadMap == nil {
-		payloadMap = map[string]any{"data": payload}
-	}
+// debugActive reports whether a broadcaster is set and has an audience; when it
+// is false CallRPC does no debug work at all.
+func (c *Client) debugActive() bool {
+	return c.broadcaster != nil && c.broadcaster.Active()
+}
 
+func (c *Client) broadcastRequest(exchange, routingKey string, payload any, headers map[string]any) {
 	debugMsg := DebugMessage{
 		ID:        fmt.Sprintf("req-%s-%d", routingKey, time.Now().UnixNano()),
 		Timestamp: time.Now().UTC(),
 		Type:      "request",
 		Topic:     routingKey,
 		Exchange:  exchange,
-		Payload:   payloadMap,
+		Payload:   requestPayload(payload),
 		Headers:   headers,
 		Service:   "bff",
 	}
@@ -118,19 +115,12 @@ func (c *Client) broadcastRequest(exchange, routingKey string, payload any, head
 }
 
 func (c *Client) broadcastReply(routingKey string, body []byte) {
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		payload = map[string]any{
-			"raw": string(body),
-		}
-	}
-
 	debugMsg := DebugMessage{
 		ID:        fmt.Sprintf("reply-%s-%d", routingKey, time.Now().UnixNano()),
 		Timestamp: time.Now().UTC(),
 		Type:      "reply",
 		Topic:     "rpc.reply",
-		Payload:   payload,
+		Payload:   objectPayload(body),
 		Service:   "bff",
 	}
 	c.broadcaster.Broadcast(debugMsg)

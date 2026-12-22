@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tmf/services/demo-ui/bff/internal/auth"
@@ -41,14 +42,28 @@ type Hub struct {
 	upgrader *websocket.Upgrader
 	// pingPeriod is how often writePump pings the peer (tests shorten it)
 	pingPeriod time.Duration
+	// active is the number of registered clients, owned by Run and read by any
+	// goroutine through Active, so producers can skip the work of building a
+	// debug message when nobody would receive it.
+	active atomic.Int32
+	// dropped counts messages Broadcast discarded because the broadcast queue
+	// was full (Run could not keep up); see Dropped.
+	dropped atomic.Uint64
+	// activityHook, when set, is called (in its own goroutine) each time the
+	// hub goes from no clients to one or back; it re-reads Active.
+	activityHook func()
 }
+
+// broadcastQueueSize is how many marshaled messages may wait for Run before
+// Broadcast starts dropping them rather than blocking the request goroutine.
+const broadcastQueueSize = 256
 
 // defaultPingPeriod keeps connections alive well inside the 60s read deadline.
 const defaultPingPeriod = 54 * time.Second
 
 func NewHub() *Hub {
 	return &Hub{
-		broadcast:  make(chan []byte),
+		broadcast:  make(chan []byte, broadcastQueueSize),
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		clients:    make(map[*Client]bool),
@@ -70,11 +85,46 @@ func (h *Hub) SetAllowedOrigins(origins []string) {
 	h.upgrader = NewWSUpgrader(origins)
 }
 
+// SetActivityHook registers fn to be called, in a new goroutine, whenever the
+// hub gains its first client or loses its last. fn should read Active for the
+// current state. Call it before Run starts.
+func (h *Hub) SetActivityHook(fn func()) {
+	h.activityHook = fn
+}
+
+// Active reports whether at least one debug client is connected. It is a cheap
+// atomic read, safe to call from any goroutine.
+func (h *Hub) Active() bool {
+	return h.active.Load() > 0
+}
+
+// Dropped returns how many messages Broadcast discarded because the broadcast
+// queue was full.
+func (h *Hub) Dropped() uint64 {
+	return h.dropped.Load()
+}
+
+// addClient and removeClient run on the Run goroutine only.
+func (h *Hub) addClient(c *Client) {
+	h.clients[c] = true
+	if h.active.Add(1) == 1 && h.activityHook != nil {
+		go h.activityHook()
+	}
+}
+
+func (h *Hub) removeClient(c *Client) {
+	delete(h.clients, c)
+	close(c.send)
+	if h.active.Add(-1) == 0 && h.activityHook != nil {
+		go h.activityHook()
+	}
+}
+
 func (h *Hub) Run() {
 	for {
 		select {
 		case client := <-h.register:
-			h.clients[client] = true
+			h.addClient(client)
 			// Send buffered messages to new client
 			h.bufferMutex.RLock()
 			for _, msg := range h.buffer {
@@ -87,8 +137,7 @@ func (h *Hub) Run() {
 
 		case client := <-h.unregister:
 			if _, ok := h.clients[client]; ok {
-				delete(h.clients, client)
-				close(client.send)
+				h.removeClient(client)
 			}
 
 		case message := <-h.broadcast:
@@ -100,8 +149,7 @@ func (h *Hub) Run() {
 				select {
 				case client.send <- message:
 				default:
-					close(client.send)
-					delete(h.clients, client)
+					h.removeClient(client)
 				}
 			}
 		}
@@ -120,14 +168,27 @@ func (h *Hub) addToBuffer(msg []byte) {
 	h.buffer = append(h.buffer, msg)
 }
 
-// Broadcast sends a message to all connected clients
+// Broadcast sends a message to all connected clients. It never blocks the
+// caller: with no client connected it does nothing (not even the JSON
+// encoding), and when the broadcast queue is full the message is dropped and
+// counted (see Dropped).
 func (h *Hub) Broadcast(msg any) {
+	if !h.Active() {
+		return
+	}
 	bytes, err := json.Marshal(msg)
 	if err != nil {
 		log.Printf("Error marshaling broadcast message: %v", err)
 		return
 	}
-	h.broadcast <- bytes
+	select {
+	case h.broadcast <- bytes:
+	default:
+		// Log the first drop and then every power of two, not every message.
+		if n := h.dropped.Add(1); n&(n-1) == 0 {
+			log.Printf("debug hub: broadcast queue full, %d message(s) dropped so far", n)
+		}
+	}
 }
 
 // ServeWs handles websocket requests from peers

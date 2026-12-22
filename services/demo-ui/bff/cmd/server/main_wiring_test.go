@@ -109,3 +109,49 @@ func TestRun_WebSocketRoutes(t *testing.T) {
 		t.Errorf("run() = %v", err)
 	}
 }
+
+// The debug consumer ('#' bindings) is not started with the BFF: it starts when
+// the first /ws/debug client connects.
+func TestRun_DebugConsumerStartsOnFirstDebugClient(t *testing.T) {
+	stubDeps(t)
+	started := make(chan struct{}, 4)
+	startDebugConsumerFunc = func(*bffrmq.DebugConsumer, string) error {
+		started <- struct{}{}
+		return nil
+	}
+	var handler http.Handler
+	listening := make(chan bool)
+	listenAndServeFunc = func(srv *http.Server) error {
+		handler = srv.Handler
+		listening <- true
+		return http.ErrServerClosed
+	}
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	<-listening
+
+	select {
+	case <-started:
+		t.Fatal("debug consumer started before any debug client connected")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/debug",
+		http.Header{"Sec-Websocket-Protocol": {"tmf.v1, access_token.alice"}})
+	if err != nil {
+		t.Fatalf("dial /ws/debug: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("debug consumer not started by the first debug client")
+	}
+
+	interruptSelf(t)
+	if err := <-done; err != nil {
+		t.Errorf("run() = %v", err)
+	}
+}

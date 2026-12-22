@@ -94,9 +94,14 @@ func TestClient_Integration(t *testing.T) {
 
 type mockBroadcaster struct {
 	lastMsg DebugMessage
+	idle    bool // Active reports false: no debug client connected
+	calls   int
 }
 
+func (m *mockBroadcaster) Active() bool { return !m.idle }
+
 func (m *mockBroadcaster) Broadcast(msg any) {
+	m.calls++
 	if d, ok := msg.(DebugMessage); ok {
 		m.lastMsg = d
 	}
@@ -144,8 +149,8 @@ func TestClient_BroadcastRequestAndReply(t *testing.T) {
 	invalidJSON := []byte(`not json`)
 	client.broadcastReply("routingKey", invalidJSON)
 
-	if broadcaster.lastMsg.Payload["raw"] != "not json" {
-		t.Errorf("expected raw fallback, got %v", broadcaster.lastMsg.Payload["raw"])
+	if string(broadcaster.lastMsg.Payload) != `{"raw":"not json"}` {
+		t.Errorf("expected raw fallback, got %s", broadcaster.lastMsg.Payload)
 	}
 }
 
