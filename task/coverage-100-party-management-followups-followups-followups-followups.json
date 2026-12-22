@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:11:14Z",
@@ -69,5 +69,11 @@
       "decision": "The product-catalog-management setup func calls newConsumerFunc with literal queue names at each call site instead of through a local helper.",
       "rationale": "pkg/rabbitmq's TestDefinitionsMatchConsumerTopology scans the sources for literal queue arguments; a helper hid three queues and failed the scanner (it needs at least 10). The test was left untouched (PR #417 edits that area)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups",
+    "pr_number": 426,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/426",
+    "pushed_at": "2026-12-22T02:15:37Z"
+  }
 }
