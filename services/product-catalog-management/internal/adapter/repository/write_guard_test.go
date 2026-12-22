@@ -106,12 +106,18 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 // whose receiver chain starts at a GetTx(...) call, at a variable assigned from one, or at a
 // struct's db field: those handles skip WriteTx, so the write would not be forced under Run.
 //
-// It is a per-function, name-based scan, not dataflow. It still cannot see: a bare handle passed
-// as an argument or returned from a helper (func w(ctx) *gorm.DB { return GetTx(...) } then
-// w(ctx).Create), a handle stored in a struct field, slice, map or channel, a handle reassigned
-// through a multi-value call (a, b := f(r.db)), a write reached through an interface or reflection,
-// or a variable shadowed by name. The runtime test above (every write method refuses a context
-// without a transaction) is the backstop for all of these.
+// It is a per-function, name-based scan, not dataflow. False negatives (a bad write it cannot
+// see): a bare handle passed as an argument or returned from a helper (func w(ctx) *gorm.DB {
+// return GetTx(...) } then w(ctx).Create), a handle stored in a struct field, slice, map or
+// channel, a handle assigned through a multi-value call (a, b := f(r.db)), and a write reached
+// through an interface or reflection. The runtime test above (every write method refuses a
+// context without a transaction) is the backstop for all of these.
+//
+// False positives (a good write it flags): a name, once tainted, stays tainted for the whole
+// function. Reassigning it to a WriteTx handle (q := r.db; q, _ = WriteTx(ctx); q.Create(m)) or
+// shadowing it in an inner block (an outer WriteTx q and an inner q := r.db) therefore still
+// reports the write on that name. Shadowing can only over-report, never hide a bad write: rename
+// the variable instead.
 func bareWrites(t *testing.T, filename, src string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -299,6 +305,25 @@ func h(ctx context.Context) {
 	v.Find(&ms)
 }`
 	assert.Empty(t, bareWrites(t, "allowed.go", allowed))
+
+	// Taint is by name and never cleared: reassigning a tainted name to a WriteTx handle, or
+	// shadowing it in an inner block, over-reports (one finding each) but never hides a bad write.
+	const overReports = `package p
+func reassigned(ctx context.Context) {
+	q := r.db
+	q.First(&m)
+	q, _ = WriteTx(ctx)
+	q.Create(m)
+}
+func shadowed(ctx context.Context) {
+	q, _ := WriteTx(ctx)
+	{
+		q := r.db
+		q.First(&m)
+	}
+	q.Create(m)
+}`
+	assert.Len(t, bareWrites(t, "overreport.go", overReports), 2)
 }
 
 func TestRepositoriesAndPublisherNeverWriteOnTheBareConnection(t *testing.T) {
