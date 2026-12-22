@@ -1,0 +1,74 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/393).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq publisher: publishConfirmed holds p.mu across the whole confirm round trip, so all publishes through one Publisher are fully serialised (throughput ~ 1/RTT, up to 5s per stuck publish blocking every other caller, including the RPC replies of customer-management/party-management). Correct (delivery tags cannot mismatch) but a bottleneck under load; consider pipelining (hold the lock only for the PublishWithDeferredConfirm call and wait for the DeferredConfirmation outside it, matching returns by message) or a small channel pool, and add a benchmark",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq tests: no test runs many concurrent Publish calls against a real broker with confirms (asserting every call gets its own ack and none is lost); add one under -race, plus a Close-during-redial / publish-during-reopen stress test",
+      "done": true
+    },
+    {
+      "step": "outbox_worker.go processBatch: a batch of 10 can hold row locks for up to 10 x 5s confirm waits (bounded by the 2 min batchTimeout) and one pooled DB connection for that time; acceptable now, but consider publishing then saving in short transactions or lowering the per-batch bound if the DB pool is small or events grow slow",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Pipelined the Publisher: p.mu is held only to (re)open the channel and write the message; the confirm is awaited outside it. In-flight publishes are bounded by a 64-slot semaphore. Exported API unchanged.",
+      "rationale": "Benchmark (3000 ops, 24 cpu): sequential 676us/op, concurrent 37us/op (about 18x), against the old serialised publisher at 636us sequential and 671us concurrent. A channel pool was rejected: amqp091 channels are goroutine-safe and resolve each DeferredConfirmation individually, so one channel suffices and pooling would add channels and lifecycle for no gain."
+    },
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Mandatory returns are matched by MessageId: a mandatory publish gets a unique per-publisher MessageId (counter), registered in a per-channel pending set; the return listener is drained after the confirm (the broker sends basic.return before basic.ack and amqp091 delivers both from one goroutine, so the return is already queued) and only the owner's id is consumed. Returns for ids nobody waits for are dropped.",
+      "rationale": "Matching by CorrelationId was rejected (callers set it and it is not unique). A dispatcher goroutine was rejected because it races the post-confirm lookup. The side effect is a message_id property on mandatory messages only. Listener buffer is 128 (2 x in-flight) so the listener is not expected to fill; if it did, amqp091 would block the connection reader up to 5s and then drop the return (surfacing as a successful publish), which the sizing makes unreachable in practice."
+    },
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Failure handling when pipelined: a confirm timeout from the publisher's own bound or a failed write discards the channel (identity-checked, so a late discard never kills a replacement), which resolves every other pending confirm on it as a nack (ErrNacked), never success or a hang. A caller's own context ending does not discard the channel.",
+      "rationale": "Discarding on a caller deadline would fail all siblings pipelined on the channel for one caller's short timeout. Tests: in-flight confirm fails when the connection dies under a stalled broker, built-in timeout discards, caller deadline keeps the channel."
+    },
+    {
+      "timestamp": "2026-12-22T06:12:06Z",
+      "recorded_by": "task-worker",
+      "decision": "outbox processBatch (product-catalog-management, the service with batchSize 10 and batchTimeout 2m): no code change; documented on batchTimeout why the window is acceptable.",
+      "rationale": "Healthy confirms take about 1ms so a batch holds locks and one pooled connection for ~10ms; only a stalled broker stretches it, to at most 10 x 5s and capped at 2m. Publish-then-save in short transactions was rejected because releasing the row locks defeats SKIP LOCKED and lets replicas publish the same event twice; a lower cap would abort a batch the stalled broker is already failing. party-management and pocv were not touched."
+    },
+    {
+      "timestamp": "2026-12-22T06:48:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin pipelining with a test seam: rabbitPublisher.waitConfirm (default dc.WaitContext), swapped in tests via SetConfirmWaiter. The test holds publish A's confirm on a channel and requires publish B to be confirmed and return meanwhile.",
+      "rationale": "An in-flight counter was rejected: it would pass if the semaphore admitted two publishes that still serialised on a lock. Holding A's confirm and completing B proves overlap of the write and confirm phases without timing ratios. Verified: with a package mutex around send plus the confirm wait the test fails 20/20 runs; without it passes -count=20 -race."
+    }
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups",
+    "pr_number": 448,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/448",
+    "pushed_at": "2026-12-22T06:12:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T07:22:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/448",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at 751896d3. Overlap test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld fails (10s, bounded) under mutation 1 (package mutex held across send+confirm wait) and mutation 2 (mutex around the p.waitConfirm call); passes -count=20 -race. A lock inside the default waiter closure is not caught (follow-up, harmless). Seam is set before use, no production change. returnBuffer/maxInFlight comments and WithMandatory/ErrNacked docs match amqp091 v1.17.0 (notifyAll 5s block-then-drop). pkg 100% under -race, 7 service modules, fmt/vet/lint, standalone modules, e2e pass; go.work.sum clean. Follow-ups filed in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T07:42:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran mutation 1 (package mutex across send+confirm wait) in a throwaway worktree on the trial merge with origin/main 86d71d4a: TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld fails as expected. On the clean trial merge: pkg go test -race -count=1 -p 2 -cover ./... 100.0%; overlap test -count=10 -race passes; go test passes in customer-management, product-catalog-management, party-management, qualification, shopping-cart, pocv, demo-ui/bff; gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok. Skimmed all diff files and the comment and doc changes (WithMandatory MessageId, ErrNacked sibling case, returnBuffer, maxInFlight) which match the code. No go.work.sum or humanMergePaths in the diff; board validator clean."
+  }
+}

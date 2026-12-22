@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/448).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq tests: nothing fails if the confirm wait is held under a lock again (mutation check: a package-level mutex around publishConfirmed passes every test; BenchmarkPublisher_Publish only prints numbers). Add a test that asserts overlap, e.g. N concurrent publishes through the stall/latency proxy complete in roughly one delay, not N",
+      "done": true
+    },
+    {
+      "step": "tests/e2e: buildService writes binaries to os.TempDir()/<name> after os.Remove, so two e2e runs on one host race (observed: 'fork/exec /tmp/customer-management: no such file' on a first run, passing on retry); build into t.TempDir()/s.T().TempDir() instead",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq publisher.go: the returnBuffer comment says the connection reader 'can never block' on a return, but amqp091 notifyAll blocks the reader up to 5s and then drops the return when the listener is full; with the finish() drain and 128 slots vs 64 in flight this is not reachable in practice, so reword the comment (and note that a dropped return would surface as success)",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq docs: WithMandatory/Publish should state that a mandatory publish overwrites any caller-set Publishing.MessageId (no production caller uses WithMandatory today; no consumer reads MessageId except demo-ui debug_consumer for display)",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq docs: ErrNacked now also covers a sibling in-flight publish whose confirm was lost because another publish's timeout discarded the shared channel; the broker may already have routed it, so retries can duplicate (same as the old timeout path). Document that consumers must be idempotent and that ErrNacked is retryable",
+      "done": true
+    },
+    {
+      "step": "pkg/rabbitmq test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld: the seam replaces the whole confirm waiter, so a lock added inside the default waiter closure (around dc.WaitContext) is not caught (verified by mutation); harmless today since that closure is a one-line passthrough, but keep it that way or move the held-hold hook to wrap the default waiter instead of replacing it",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld: if require.NoError on B's result fails, A's goroutine stays blocked on <-release (leaked until process exit); register close(release) via sync.Once/t.Cleanup so every failure path releases A",
+      "done": false
+    }
+  ]
+}
