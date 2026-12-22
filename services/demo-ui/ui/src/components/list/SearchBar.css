@@ -31,10 +31,6 @@
     padding: 0;
 }
 
-.search-input:focus {
-    outline: none;
-}
-
 .search-input::placeholder {
     color: var(--text-muted);
 }
