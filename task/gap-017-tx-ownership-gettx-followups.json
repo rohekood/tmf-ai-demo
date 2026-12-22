@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:33:21Z",
@@ -53,5 +53,11 @@
       "decision": "POSTGRES_STANDARDS s.2: replaced only the 'Nested Run' sentence; claims verified against code: join branch catalog transaction_manager.go:52-53, customer tx_manager.go:23-24, party transaction_manager.go:32-33, POCV transaction_manager.go:72-73 (RunAs, Run delegates at :60-61), qualification tx_manager.go:56-57 (RunAs, Run :44-45); each returns fn(ctx) before any .Transaction call (no second connection, no savepoint) and before set_config (catalog :56 after :52-54, customer :28 after :23-25, POCV/qualification set after the join return), so the outer audit user stays; party's manager sets none, withUser (party_repository.go:697-722) reuses the ctx tx at :712-715; party GetIndividual/GetOrganization still savepoint at :83 and :171 (unchanged sentence, now tested nested); error or failed statement aborts the unit of work: join tests.",
       "rationale": "Every sentence touched was checked against the cited lines; untouched sentences of s.2 and s.5 were left as #475 wrote them (s.5 already lists the audit user per service, still accurate)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-017-tx-ownership-gettx-followups",
+    "pr_number": 479,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/479",
+    "pushed_at": "2026-12-22T15:40:21Z"
+  }
 }
