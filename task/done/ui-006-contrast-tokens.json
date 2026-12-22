@@ -101,5 +101,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 after CodeQL fix (e376dc93). Escape /[.*+?^${}()|[\\]\\\\-]/g covers all regex metacharacters incl. backslash; verified on a selector containing backslash/parens/hyphen. Mutations fail the guard: --text-muted back to #64748b (7 tests), literal #64748b appended to a stylesheet (1 test). gh pr checks all pass incl. CodeQL; 0 open code-scanning alerts for refs/pull/457/merge. tsc, lint, vitest, coverage-gate ui 100%, board validator clean; no root yarn.lock. Diff since last accept is only the one-line escape plus task JSON. No visible surface change since the last smoke. Existing 3 follow-ups remain open."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T10:22:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran tsc -b, lint, vitest (139 files/1182 tests), coverage-gate ui (100%), board validator (clean). Skimmed diff; CodeQL fix e376dc93 escapes all regex metacharacters. gh pr checks all pass incl. CodeQL, no open code-scanning alerts on refs/pull/457/merge, mergeStateStatus CLEAN."
   }
 }
