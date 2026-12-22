@@ -47,7 +47,7 @@ To solve the "dual-write" problem (writing to DB and publishing to Broker atomic
 2.  **Business Operation**: Create/Update/Delete the domain entity.
 3.  **Outbox Record**: Insert an event record into the `outbox_events` table within the **same** transaction.
 4.  **Commit**: Commit the transaction. If this fails, neither the entity nor the event is persisted.
-5.  **Async Publication**: A background `OutboxWorker` polls the `outbox_events` table for "PENDING" events, publishes them to RabbitMQ, and marks them as "PUBLISHED".
+5.  **Async Publication**: A background `OutboxWorker` polls the `outbox_events` table for "PENDING" events, publishes them to RabbitMQ, and marks them as "PUBLISHED". Each batch (10 events, oldest first) is claimed in one transaction (`OutboxRepository.Relay`) with `SELECT ... FOR UPDATE SKIP LOCKED`, and the row locks are held until each published row is marked, so several replicas take disjoint rows and never publish the same event at once. A failed publish leaves its row "PENDING"; if the transaction cannot commit, the batch is published again (at-least-once).
 
 ## 3. Interface Definition (AsyncAPI)
 
