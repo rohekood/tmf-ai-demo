@@ -38,7 +38,7 @@
     },
     {
       "step": "useCartId.test 'removes its listeners on unmount' also proves the same-tab listener is dropped from the store: after unmount, setCartId/clearCartId must not call the subscribed callback (mutation removing `cartIdListeners.delete(onChange)` in storage.ts must fail the test)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -52,13 +52,19 @@
       "timestamp": "2026-12-22T18:42:54Z",
       "recorded_by": "task-worker",
       "decision": "Same-tab reactivity via a module-level listener set in storage.ts (getCartId/setCartId/clearCartId/subscribeCartId); useCartId is useSyncExternalStore over it. Cross-tab via the window `storage` event, filtered to key === CART_ID_KEY or null (clear-all).",
-      "rationale": "The storage event does not fire in the writing tab, so writes must notify. A tiny store keeps notify next to the write and needs no event-name contract; a custom DOM event was rejected as a global string contract that any direct localStorage write would silently bypass anyway. Subscription (listener + storage handler) is per subscriber and fully removed on unsubscribe."
+      "rationale": "The storage event does not fire in the writing tab, so writes must notify. A tiny store keeps notify next to the write and needs no event-name contract; a custom DOM event was rejected as a global string contract that any direct localStorage write would silently bypass anyway. Subscription (same-tab listener in the Set + window storage handler) is per subscriber; unsubscribe removes both, pinned by useCartId tests that spy on a subscribed callback and on an unmounted consumer (mutating out cartIdListeners.delete fails them)."
     },
     {
       "timestamp": "2026-12-22T18:42:54Z",
       "recorded_by": "task-worker",
       "decision": "The `cartId!` that remained was in CheckoutPage.handleCheckout (CartPage.handleRemove was already narrowed by ui-012/ui-001 via its isEmpty guard). Removed it by moving handleCheckout below the empty-cart and loading guards so cartId is a narrowed string.",
       "rationale": "Plain function (not a hook), so moving it after early returns is safe; adding a defensive `if (!cartId) return` was rejected as an unreachable branch that would break 100% coverage. OrderStatusPage also used localStorage directly (get/remove); moved to getCartId/clearCartId so its clear notifies the badge."
+    },
+    {
+      "timestamp": "2026-12-22T18:52:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Pinned listener removal with two new useCartId tests: a direct subscribeCartId spy (unsubscribe, then setCartId/clearCartId/storage events must not call it) and an unmounted consumer test asserting no localStorage.getItem re-read on changes.",
+      "rationale": "Unmount-only observation of result.current cannot detect a leaked listener since a stale hook value never changes; a getItem spy detects the leaked onChange re-reading the snapshot. A store listener-count export was rejected to avoid test-only API. Confirmed both tests fail with the delete line removed."
     }
   ],
   "git": {
@@ -81,5 +87,5 @@
     ],
     "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1378) and coverage-gate ui (100%) pass; yarn smoke passed (cart, checkout, qualify-offers[-narrow], order-status looked at, sidebar badge shows 2, no visible change). Mutations: dropping clear/set notify and the null-key branch are caught; dropping the Set delete on unsubscribe survives (follow-up). Hooks all precede the early returns in CheckoutPage; getSnapshot returns a primitive. Branch is 1 commit behind main, scratch merge is clean. CI green, 0 open code-scanning alerts. Non-blocking findings in ui-018-cart-id-hook-followups. pr-decision override (2026-12-22T18:51:06Z): review finding 2 (unmount test does not prove same-tab listener removal) is promoted to blocking because the leak is new behaviour from this PR and our standard is that new behaviour is pinned by a test; confirmed by own mutation. The QualifyPage mis-indent (finding 1) was fixed by pr-decision in a minimal commit. Everything else re-checked is not disputed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

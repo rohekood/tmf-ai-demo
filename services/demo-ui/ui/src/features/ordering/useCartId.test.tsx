@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CART_ID_KEY, clearCartId, setCartId } from './storage';
+import { CART_ID_KEY, clearCartId, setCartId, subscribeCartId } from './storage';
 import { useCartId } from './useCartId';
 
 function fireStorage(key: string | null) {
@@ -92,5 +92,32 @@ describe('useCartId', () => {
         act(() => setCartId('cart-6'));
         fireStorage(CART_ID_KEY);
         expect(result.current).toBe(last);
+    });
+
+    it('drops the same-tab and storage listeners of an unsubscribed callback', () => {
+        const spy = vi.fn();
+        const unsubscribe = subscribeCartId(spy);
+        act(() => setCartId('cart-7'));
+        fireStorage(CART_ID_KEY);
+        expect(spy).toHaveBeenCalledTimes(2);
+
+        unsubscribe();
+        spy.mockClear();
+        act(() => setCartId('cart-8'));
+        act(() => clearCartId());
+        fireStorage(CART_ID_KEY);
+        fireStorage(null);
+        expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('stops reading the store for an unmounted consumer on same-tab and storage changes', () => {
+        const { unmount } = renderHook(() => useCartId());
+        unmount();
+        // A leaked listener would re-read the snapshot (localStorage.getItem) on every notification.
+        const getItem = vi.spyOn(Storage.prototype, 'getItem');
+        act(() => setCartId('cart-9'));
+        act(() => clearCartId());
+        fireStorage(CART_ID_KEY);
+        expect(getItem).not.toHaveBeenCalled();
     });
 });
