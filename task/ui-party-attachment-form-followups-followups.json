@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-party-attachment-form-followups review",
   "description": "Non-blocking findings from the review of PR #452 (https://github.com/rohekood/tmf-ai-demo/pull/452), parent task ui-party-attachment-form-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "PartyFormPage.tsx: a stored attachment's read-only URL input looks identical to an editable one (no read-only styling, no hint). Add a read-only style (e.g. input[readonly]) and/or a short hint so users see why it cannot be edited; add a test.",
-      "done": false
+      "done": true
     },
     {
       "step": "party-management transport/rabbitmq: add an integration test (real Postgres, like integration_references_attachments_test.go) that creates a party with a url attachment, resends the stored row unchanged and renamed (must succeed, no url), then sends a url on the stored id (ErrAttachmentURLOnStored) and a new source-less attachment (ErrAttachmentSourceRequired). Today only mock-repo tests cover this round trip.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T07:56:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Read-only URL: dashed transparent input via input[readonly] in PartyFormPage.css plus a visible hint (aria-describedby, joined with the error id when both apply) saying to remove the attachment and add a new one.",
+      "rationale": "Verified the form: removeAttachment exists and the server rejects a url on a stored id, so remove-and-re-add is the real way to change a link. Rejected disabled (drops out of tab order, worse a11y) and a tooltip-only title (not visible or announced reliably)."
+    },
+    {
+      "timestamp": "2026-12-22T07:56:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Integration test reuses setupTestSuite (shared testcontainers Postgres) with a uuid-suffixed party id instead of creating a new database.",
+      "rationale": "A per-test database would need a second container or migrations run per test for no extra isolation; the uuid id makes -count>1 safe (verified with -count=3). Rejected fixed ids, which collide across runs."
     }
   ]
 }
