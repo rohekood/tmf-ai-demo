@@ -19,10 +19,6 @@
     {
       "step": "catalog, party and customer transaction managers ignore a transaction already in ctx (tm.db.Transaction), so a nested Run opens a second independent transaction on another connection; make them join like POCV/qualification RunAs, then restore the 'Run joins' sentence in POSTGRES_STANDARDS s.2",
       "done": false
-    },
-    {
-      "step": "POSTGRES_STANDARDS s.2 says party's repository 'opens a transaction directly' in GetIndividual/GetOrganization/withUser; precisely, the first two call GetTx(ctx, db).Transaction (a nested savepoint when ctx already has a tx) and withUser reuses the ctx transaction when present. Reword to say they open one only when none is in ctx / nest",
-      "done": false
     }
   ]
 }

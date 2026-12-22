@@ -88,5 +88,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 re-review. Every sentence of the changed s.2 transaction bullet and s.5 application-logic bullet checked against the code: manager presence and names (Run / RunInTransaction in customer / RunAs only pocv+qualification); audit user first statement with system fallback in catalog, pocv, qualification; customer sets it only when domain.UserContextKey is on ctx, else no set_config; party manager sets none, repo withUser does; nested Run joins only in pocv (DBFromContext) and qualification (txContextKey), catalog/party/customer call db.Transaction without reading ctx; shopping-cart has no manager, exported WithUser opens tx and sets user, outbox_worker.go:82 opens tx with no set_config; direct-tx relays/workers in catalog (:136 Begin), customer, party, shopping-cart; party GetIndividual :83, GetOrganization :171, withUser :720; pocv/qualification outbox workers use RunAs(SystemUser) (pocv worker :70, qualification :161,:190), so not 'direct'. Diff 8d8bc63c..221b63a6 is only the doc and task JSON. gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/475/merge, mergeStateStatus CLEAN. No Go change, so earlier test/coverage/check results stand. Board validator run. One wording nit filed as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T14:32:09Z",
+    "verdict": "merge",
+    "notes": "On head 8683d6e0 (not behind main): gofmt, go vet, golangci-lint (9 modules), coverage-gate.sh go 100%, check-modules-standalone, e2e TestE2ESuite all pass. Mutation: qualification check_eligibility.go without tm.Run -> 'failing outbox write rolls the session back' test fails; restored. Skimmed code diff (pocv/qualification tx managers: audit user first statement, RunAs system user for relays, nested Run joins). Fixed the party wording nit in POSTGRES_STANDARDS s.2 (GetIndividual/GetOrganization call GetTx(ctx,db).Transaction; withUser reuses ctx tx) in a docs-only commit and removed it from the follow-ups file."
   }
 }
