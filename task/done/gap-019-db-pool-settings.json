@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Reviewed against a scratch merge of origin/main (#468 merged cleanly; PR is CLEAN). gofmt/vet/golangci-lint (9 modules), coverage-gate go (100% all modules), check-modules-standalone, e2e TestE2ESuite, helm lint + template of all six charts (env rendered, overrides work, defaults equal code defaults), CodeQL green, 0 open code-scanning alerts. Mutations killed: SetMaxOpenConns removed (pkg test), Configure call removed in cart and qualification (per-service tests), env parsing broken (pkg test), pocv applyPool removed (pocv tests). Deadlock analysis: one relay worker per service holding one tx connection; all RunInTransaction/Transaction bodies use the tx from ctx (GetTx/WithTx/getDB) so no request needs two connections at once; migrations use their own connection via migrate.New(url); min 2 / default 10 cannot starve. Invalid-env fallback to default with a warn log is acceptable for a tuning knob (documented in code, docs, task decision). Smoke: no visible surface. Non-blocking findings in gap-019-db-pool-settings-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T13:20:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head aecd8972: gofmt, vet and golangci-lint (all modules) clean; coverage-gate go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite ok; helm lint and template of the six charts ok (dbPool override renders DB_MAX_OPEN_CONNS); board validator clean. Mutation: dropping the n < minimum clamp in pkg/dbpool failed the dbpool tests (restored). Diff skimmed; docs/comments describe the min-2 clamp as the env path. The programmatic pocv Config.DBPool gap is real but already tracked in gap-019-db-pool-settings-followups; ARCHITECTURE wording is env-scoped, acceptable. mergeStateStatus CLEAN, merge-tree clean with current main, all checks incl. CodeQL pass, 0 open code-scanning alerts."
   }
 }
