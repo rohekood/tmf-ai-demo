@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T16:56:10Z",
@@ -21,5 +21,11 @@
       "decision": "Added one table-driven test TestOutboxWorker_StepCommandPublishedOnlyInIssuingStep: each of reserve/authorize/order.create with a saga IN_PROGRESS in each of INIT/INVENTORY/PAYMENT/ORDER_CREATION; published only in the issuing step, SKIPPED_STALE otherwise. Test-only, no production change.",
       "rationale": "Covers live-saga publish and wrong-step skip for every issuingStep entry in one matrix rather than three near-duplicate tests. Mutation check (each restored with git checkout): authorize->INVENTORY fails only the new test; order.create->PAYMENT fails only the new test; reserve->PAYMENT fails the new test plus PreMigrationFailedRowForTerminalSagaNotReplayed and ValidAndNonStepRowsStillPublished. All are worker unit tests, not e2e."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-013-outbox-skip-locked-followups-followups",
+    "pr_number": 486,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/486",
+    "pushed_at": "2026-12-22T17:09:44Z"
+  }
 }
