@@ -44,6 +44,9 @@ type OutboxTable struct {
 	Payload   []byte `gorm:"type:jsonb;not null"`
 	Status    string `gorm:"default:'PENDING'"` // must equal domain.OutboxStatusPending (tags cannot hold consts; guarded by a test)
 	CreatedAt time.Time
+	// Headers is the JSON object of identity/correlation keys the relay re-attaches (see
+	// outboxHeaders); NULL when the request carried none. Never an Authorization.
+	Headers []byte `gorm:"type:jsonb"`
 }
 
 func (OutboxTable) TableName() string {
@@ -125,7 +128,7 @@ func toDAOCart(d *domain.Cart) *CartTable {
 	}
 }
 
-func toDAOOutbox(events []domain.OutboxEvent) []OutboxTable {
+func toDAOOutbox(events []domain.OutboxEvent, headers []byte) []OutboxTable {
 	tables := make([]OutboxTable, len(events))
 	for i, e := range events {
 		tables[i] = OutboxTable{
@@ -134,6 +137,7 @@ func toDAOOutbox(events []domain.OutboxEvent) []OutboxTable {
 			Payload:   e.Payload,
 			Status:    e.Status,
 			CreatedAt: e.CreatedAt,
+			Headers:   headers,
 		}
 	}
 	return tables

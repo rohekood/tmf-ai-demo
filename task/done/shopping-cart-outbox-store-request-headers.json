@@ -1,0 +1,52 @@
+{
+  "title": "shopping-cart: store request headers (user, correlation) on outbox rows",
+  "description": "Found in the review of coverage-100-shopping-cart-followups (PR #312). shopping-cart's consumed X-User-ID/X-Correlation-ID now reach app.current_user (audit rows) but not published events: OutboxEventModel.Headers is gorm:\"-\" (outbox_model.go), the outbox_events table has no headers column, and the production path (postgresCartRepo.Save with domain.OutboxEvent plus the OutboxWorker) carries no headers. Same class as pocv-outbox-store-request-headers (pocv) and gap-012-outbox-token-storage (security decision on what to store: user id/claims vs raw Authorization). Decision recorded in review: kept as a separate per-service task (different area/files and a schema change in a different service) rather than widening the pocv task, to avoid two workers colliding in one task; the three tasks share the gap-012 decision and should reuse one header-storage contract. Must not persist a raw bearer token if gap-012 decides against it. No consumer currently reads evt.cart.updated headers (grep of services/), so the standard X-User-ID/X-Correlation-ID names used by the PR are safe.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-012-outbox-token-storage",
+    "coverage-100-shopping-cart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Following gap-012-outbox-token-storage's decision, decide which headers (user id, correlation id, Authorization only if allowed) are stored and in what column/format, align with pocv-outbox-store-request-headers, and record the decision.",
+      "done": true
+    },
+    {
+      "step": "Add a headers column to outbox_events (schema/migration in scripts/db-init.sql or the service migration path) and persist domain.OutboxEvent headers from the request context in Save; failing-first test that a consumed message's user/correlation land on the outbox row.",
+      "done": true
+    },
+    {
+      "step": "Test end to end that the relayed message (OutboxWorker + rabbitmq publisher) carries the headers, keeping services/shopping-cart at 100% coverage.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T12:36:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart outbox rows store user, X-User-ID and X-Correlation-ID in a new nullable JSONB outbox_events.headers column (golang-migrate 000003_outbox_headers, the service's real migration path; scripts/db-init.sql has no cart schema), never Authorization; Save stamps them from the request ctx (consumed X-User-ID via ContextKeyUserID, else ContextKeyUser, written under both user and X-User-ID; correlation via ContextKeyCorrelationID), and the relay re-attaches only that allow-list. Same keys and allow-list approach as pocv (PR #467) and gap-012.",
+      "rationale": "Follows gap-012 and docs/design/01 s.4.2 exactly. Rejected: storing Authorization or claims (replayable at rest, unverifiable); adding headers to domain.OutboxEvent and building them in each use case (Save is the single writer and the task asks for ctx in Save, so one place cannot be forgotten); relaying every stored key (an old or injected Authorization would be replayed). The task's premise about OutboxEventModel.Headers gorm:\"-\" was pocv's; cart's OutboxTable simply had no headers column. #462 SKIP LOCKED claim and created_at ordering are untouched."
+    }
+  ],
+  "questions": [],
+  "git": {
+    "branch": "task/shopping-cart-outbox-store-request-headers",
+    "pr_number": 468,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/468",
+    "pushed_at": "2026-12-22T12:50:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T12:56:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/468",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean on all modules; coverage gate 100%; check-modules-standalone ok; cart cmd/server tests (incl. new relay test) pass twice, no containers left; e2e TestE2ESuite ok. Mutations (drop stored headers, relay all keys) are caught. Migration 000003 follows 000002 on main, nullable JSONB, down drops the column, run by golang-migrate at boot. Keys/allow-list match pocv #467; docs s.4.2 is service-agnostic and already names shopping-cart. No consumer relies on other headers (BFF hub routes on user/X-User-ID only). #462 SKIP LOCKED and created_at ordering intact. CodeQL green, no open alerts, merge state CLEAN. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:59:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, cart cmd/server suite (incl. relay test), board validator: all pass. Mutation (storing Authorization in outboxHeaders) fails 4 TestSave_ tests; restored. Read full diff and migration 000003 up/down (nullable JSONB, IF NOT EXISTS / DROP IF EXISTS); matches design 01 s.4.2 GAP-012 and merged pocv #467. Checks incl. CodeQL pass, no open alerts, merge state CLEAN."
+  }
+}

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -49,9 +50,35 @@ func (r *postgresCartRepo) Get(ctx context.Context, id string) (*domain.Cart, er
 	return toDomainCart(&dao), nil
 }
 
+// outboxHeaders returns the headers stored on the outbox rows Save writes, per the GAP-012
+// contract (docs/design/01_architecture_eda.md s.4.2): a JSON object with the keys user,
+// X-User-ID (the acting user, from the consumed X-User-ID or the BFF's user) and X-Correlation-ID
+// (of the message being handled). The Authorization bearer token is never stored, because the row
+// sits at rest in the database; the relay re-attaches only these keys. nil when ctx holds none.
+func outboxHeaders(ctx context.Context) []byte {
+	headers := map[string]string{}
+	user, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	if user == "" {
+		user, _ = ctx.Value(rabbitmq.ContextKeyUser).(string)
+	}
+	if user != "" {
+		headers[rabbitmq.HeaderUser] = user
+		headers[rabbitmq.HeaderUserID] = user
+	}
+	if corr, _ := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); corr != "" {
+		headers[rabbitmq.HeaderCorrelationID] = corr
+	}
+	if len(headers) == 0 {
+		return nil
+	}
+	// Marshalling a map[string]string cannot fail.
+	b, _ := json.Marshal(headers)
+	return b
+}
+
 func (r *postgresCartRepo) Save(ctx context.Context, cart *domain.Cart, events []domain.OutboxEvent) error {
 	dao := toDAOCart(cart)
-	outboxDAOs := toDAOOutbox(events)
+	outboxDAOs := toDAOOutbox(events, outboxHeaders(ctx))
 
 	return r.WithUser(ctx, func(tx *gorm.DB) error {
 		// UPSERT Strategy using Clauses to ensure Parent exists before Children
