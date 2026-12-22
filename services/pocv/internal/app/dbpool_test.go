@@ -3,16 +3,20 @@ package app_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
 	"tmf/pkg/dbpool"
 	"tmf/services/pocv/internal/app"
+
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 // runForPool runs the service against a real Postgres and an unreachable broker (so Run returns
 // right after the pool is configured) and returns the pool config Run applied.
-func runForPool(t *testing.T, pool dbpool.Config) dbpool.Config {
+func runForPool(t *testing.T, pool dbpool.Config) (dbpool.Config, int) {
 	t.Helper()
 	pgConnStr := setupPGForApp(t)
 	if pgConnStr == "" {
@@ -41,21 +45,51 @@ func runForPool(t *testing.T, pool dbpool.Config) dbpool.Config {
 	if appliedTo == nil {
 		t.Fatal("Run did not apply pool limits to the database")
 	}
-	if got := appliedTo.Stats().MaxOpenConnections; got != applied.MaxOpenConns {
-		t.Fatalf("MaxOpenConnections = %d, want %d", got, applied.MaxOpenConns)
-	}
-	return applied
+	return applied, appliedTo.Stats().MaxOpenConnections
 }
 
 func TestRun_AppliesConfiguredPoolLimits(t *testing.T) {
 	want := dbpool.Config{MaxOpenConns: 7, MaxIdleConns: 3, ConnMaxLifetime: time.Minute, ConnMaxIdleTime: time.Second}
-	if got := runForPool(t, want); got != want {
-		t.Fatalf("applied %+v, want %+v", got, want)
+	got, open := runForPool(t, want)
+	if got != want || open != 7 {
+		t.Fatalf("applied %+v (open %d), want %+v (open 7)", got, open, want)
 	}
 }
 
 func TestRun_ZeroPoolConfigUsesDefaultsNotUnbounded(t *testing.T) {
-	if got := runForPool(t, dbpool.Config{}); got != dbpool.DefaultConfig() {
-		t.Fatalf("applied %+v, want defaults", got)
+	got, open := runForPool(t, dbpool.Config{})
+	if got != dbpool.DefaultConfig() || open != dbpool.DefaultConfig().MaxOpenConns {
+		t.Fatalf("applied %+v (open %d), want defaults", got, open)
 	}
 }
+
+// A programmatic pool below the minimum gets the same treatment as the environment path:
+// the default, never a pool the outbox relay could starve.
+func TestRun_PoolBelowMinimumFallsBackToDefault(t *testing.T) {
+	_, open := runForPool(t, dbpool.Config{MaxOpenConns: 1, MaxIdleConns: 1})
+	if open != dbpool.DefaultConfig().MaxOpenConns {
+		t.Fatalf("MaxOpenConnections = %d, want the default %d", open, dbpool.DefaultConfig().MaxOpenConns)
+	}
+}
+
+func TestOpenDB_FailsWhenPoolCannotBeBounded(t *testing.T) {
+	dialector := gormPostgres.New(gormPostgres.Config{Conn: notSQLPool{}})
+	db, sqlDB, err := app.OpenDB(dialector, dbpool.DefaultConfig())
+	if !errors.Is(err, gorm.ErrInvalidDB) {
+		t.Fatalf("OpenDB error = %v, want gorm.ErrInvalidDB", err)
+	}
+	if db != nil || sqlDB != nil {
+		t.Fatal("OpenDB must not return a handle whose pool is unbounded")
+	}
+}
+
+func TestOpenDB_ConnectError(t *testing.T) {
+	dialector := gormPostgres.Open("postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable")
+	if _, _, err := app.OpenDB(dialector, dbpool.Config{}); err == nil {
+		t.Fatal("expected a connect error")
+	}
+}
+
+// notSQLPool is a gorm.ConnPool that is not a *sql.DB: gorm opens on it but db.DB() reports
+// gorm.ErrInvalidDB.
+type notSQLPool struct{ gorm.ConnPool }

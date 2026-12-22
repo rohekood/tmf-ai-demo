@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"time"
@@ -78,21 +79,35 @@ func DefaultConfig() Config {
 	}
 }
 
-// Run wires up all application components and runs until ctx is cancelled.
-// Returns an error if any component fails to initialize.
-func Run(ctx context.Context, cfg Config) error {
-	db, err := gorm.Open(gormPostgres.Open(cfg.DatabaseURL), &gorm.Config{})
+// openDB opens the database and bounds its pool. The zero pool means the dbpool defaults; any
+// other value is sanitized by dbpool.Apply (minimum of 2, idle at most open), the same rules as
+// the environment. It fails, rather than running with an unbounded pool, if gorm has no
+// *sql.DB underneath.
+func openDB(dialector gorm.Dialector, pool dbpool.Config) (*gorm.DB, *sql.DB, error) {
+	db, err := gorm.Open(dialector, &gorm.Config{})
 	if err != nil {
-		return fmt.Errorf("failed to connect to database: %w", err)
+		return nil, nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
-	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
-	// the database's connection limit. DB() cannot fail for the postgres driver's *sql.DB pool.
-	sqlDB, _ := db.DB()
-	pool := cfg.DBPool
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to bound database pool: %w", err)
+	}
 	if pool == (dbpool.Config{}) {
 		pool = dbpool.DefaultConfig()
 	}
 	applyPool(sqlDB, pool)
+	return db, sqlDB, nil
+}
+
+// Run wires up all application components and runs until ctx is cancelled.
+// Returns an error if any component fails to initialize.
+func Run(ctx context.Context, cfg Config) error {
+	db, sqlDB, err := openDB(gormPostgres.Open(cfg.DatabaseURL), cfg.DBPool)
+	if err != nil {
+		return err
+	}
+	// Close the pool when run returns, so repeated runs in one process (tests) do not exhaust
+	// the database's connection limit.
 	defer func() { _ = sqlDB.Close() }()
 
 	// Database schema: SQL migrations (golang-migrate), never gorm AutoMigrate.
