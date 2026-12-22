@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "PartyFormPage.tsx: aria-describedby joins the error id and hint id, but a stored attachment is never in missingUrls, so the joined case is unreachable. Simplify to the hint id for stored and the error id for new.",
-      "done": false
-    },
-    {
       "step": "PartyFormPage.css: input[readonly] is scoped only as .form-group input[readonly] and the file is imported app-wide; today only the stored attachment URL matches, but scope it (e.g. a modifier class) so a future readonly field is not silently restyled.",
       "done": false
     },

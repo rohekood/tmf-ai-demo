@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-party-attachment-form-followups review",
   "description": "Non-blocking findings from the review of PR #452 (https://github.com/rohekood/tmf-ai-demo/pull/452), parent task ui-party-attachment-form-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -40,8 +40,15 @@
   "review": {
     "reviewed_at": "2026-12-22T08:03:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/454",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran tsc -b, lint, build, coverage-gate ui (100%), yarn smoke, party-management race/count=1/p2 coverage (100% all pkgs), gofmt, modules-standalone, e2e TestE2ESuite: all pass. Contrast #94a3b8 on #161f33 card/#0b1120 app is >=6.2:1 (AA). Both server rules mutation-checked: integration test fails when either is removed; -count=2 passes. Non-blocking findings filed in followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "PartyFormPage.tsx:730: aria-describedby joins the error id and hint id, but missingUrls only ever holds new (non-stored) attachments (handleSubmit line 147 filters !isStoredAttachment), so the error-id part can never be true when stored is true and the join is dead, misleading code introduced by this PR. Fix: replace the filter/join expression with aria-describedby={stored ? `attachment-url-hint-${index}` : urlMissing ? `attachment-url-error-${index}` : undefined}. Keep the existing tests; they still pass.",
+        "file": "services/demo-ui/ui/src/features/parties/PartyFormPage.tsx",
+        "line": 730
+      }
+    ],
+    "notes": "Ran tsc -b, lint, build, coverage-gate ui (100%), yarn smoke, party-management race/count=1/p2 coverage (100% all pkgs), gofmt, modules-standalone, e2e TestE2ESuite: all pass. Contrast #94a3b8 on #161f33 card/#0b1120 app is >=6.2:1 (AA). Both server rules mutation-checked: integration test fails when either is removed; -count=2 passes. Non-blocking findings filed in followups. pr-decision override: the unreachable joined aria-describedby is dead code added by this PR and its decision entry claims both ids apply together; simplify before merge. Border contrast (1.4:1) judged non-blocking: editable inputs use the same --color-border, so it is not a regression; stays a follow-up."
+  },
+  "stage": "needs_work"
 }
