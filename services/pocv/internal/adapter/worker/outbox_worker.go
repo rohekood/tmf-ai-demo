@@ -189,9 +189,10 @@ var compensationCommands = map[string]bool{
 // backoff (up to ~10 min) longer than the timeout, or a FAILED row left over from before the
 // retry migration. Publishing such a command after the saga TIMED_OUT, was compensated or moved
 // on would trigger a provider side effect that was already given up on (the timeout released the
-// inventory; a late success reply is compensated only after the command was published). So when the saga (read in the claim transaction itself, no second connection) is
-// terminal, TIMED_OUT, COMPENSATING or at another step, the row is saved SKIPPED_STALE, logged
-// and not published. It applies to every attempt, first ones included, since a PENDING row can
+// inventory; a late success reply is compensated only after the command was published). So when
+// the saga (read in the claim transaction itself, no second connection) is terminal, TIMED_OUT,
+// COMPENSATING or at another step, the row is saved SKIPPED_STALE, logged and not published. It
+// applies to every attempt, first ones included, since a PENDING row can
 // be just as old. A saga that is not found, or a row without a parsable sagaId, is published:
 // the guard only skips on positive evidence. It reports whether the row was skipped.
 func (w *OutboxWorker) skipIfStale(ctx context.Context, tx *gorm.DB, evt *repository.OutboxEventModel) (bool, error) {

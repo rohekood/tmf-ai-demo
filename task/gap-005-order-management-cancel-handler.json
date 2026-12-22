@@ -1,6 +1,6 @@
 {
   "title": "Order Management: handle cmd.order.management.cancel idempotently",
-  "description": "Split from gap-005-late-success-compensation (no order-management service existed when it was implemented). pocv already queues cmd.order.management.cancel {sagaId, orderId, reason} for a late evt.order.management.created on a TIMED_OUT saga, and the contract with its idempotency outcomes is in docs/interfaces/order-management.json. The real Order Management service (gap-002-order-management-step) must consume it from its own queue (declared in scripts/rabbitmq/definitions.json with the DLX arguments, bound to ex.domain.order with cmd.order.management.cancel; tmf-gitops topology is a follow-up on that board) and answer evt.order.management.cancelled {sagaId, orderId, result}: cancelled (existing order cancelled), already_cancelled (redelivery, no change), not_found (unknown orderId, no-op, no tombstone). Update the 'Not covered' note in services/pocv/docs/ARCHITECTURE.md section 6.2 and the e2e Test8 stand-in to use the real service.",
+  "description": "Split from gap-005-late-success-compensation (no order-management service existed when it was implemented). pocv already queues cmd.order.management.cancel {sagaId, orderId, reason} for a late evt.order.management.created on a TIMED_OUT saga, and the contract with its idempotency outcomes is in docs/interfaces/order-management.json. The real Order Management service (gap-002-order-management-step) must consume it from its own queue (declared in scripts/rabbitmq/definitions.json with the DLX arguments, bound to ex.domain.order with cmd.order.management.cancel; tmf-gitops topology is a follow-up on that board) and answer evt.order.management.cancelled {sagaId, orderId, result}: cancelled (existing order cancelled), already_cancelled (redelivery, no change), not_found (unknown orderId, no-op, no tombstone). Update the 'Not covered' note in services/pocv/docs/ARCHITECTURE.md section 6.2 and the e2e Test8 stand-in to use the real service. Also decide the open question from task/gap-005-late-success-compensation-followups.json: cancels queued before this queue exists are lost today (pocv's own '#' queue q.pocv.saga receives and discards them, no queue holds them), so either declare the queue early in definitions.json so cancels accumulate, or reconcile orders of TIMED_OUT sagas; record the decision here.",
   "status": "open",
   "milestone": "M2",
   "area": "services/order-management, scripts/rabbitmq",
@@ -23,6 +23,10 @@
     },
     {
       "step": "Drop the 'Not covered' note about the missing cancel consumer in services/pocv/docs/ARCHITECTURE.md section 6.2 and design/04 s.4.4",
+      "done": false
+    },
+    {
+      "step": "Decide and implement handling of cancels queued before this queue exists (declare the queue early so they accumulate, or reconcile orders for TIMED_OUT sagas); record it in decisions and close the item in gap-005-late-success-compensation-followups.json",
       "done": false
     }
   ]

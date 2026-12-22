@@ -110,10 +110,10 @@ sequenceDiagram
     participant Bill as Billing
     POM-->>POCV: evt.order.management.created {sagaId, orderId}
     POCV->>POM: cmd.order.management.cancel {sagaId, orderId, reason: SagaTimedOut}
-    POM-->>POCV: evt.order.management.cancelled {sagaId, orderId, result} (not consumed)
+    POM-->>POCV: evt.order.management.cancelled {sagaId, orderId, result} (no pocv handler; discarded)
     Bill-->>POCV: evt.payment.transaction.authorized {sagaId}
     POCV->>Bill: cmd.payment.void {sagaId, reason: SagaTimedOut}
-    Bill-->>POCV: evt.payment.voided {sagaId, result} (not consumed)
+    Bill-->>POCV: evt.payment.voided {sagaId, result} (no pocv handler; discarded)
 ```
 
 The command is queued through the outbox in the same transaction (under the saga's row lock) as the ignored reply; it carries the saga's `X-User-ID` and is never skipped by the outbox stale-command guard (the guard covers only the forward step commands; the compensation commands are a separate, never-guarded set). Contracts and provider idempotency requirements: `docs/interfaces/order-management.json` and `docs/interfaces/billing.json`.
@@ -121,7 +121,7 @@ The command is queued through the outbox in the same transaction (under the saga
 *   **Payment void idempotency**: a repeated void, or a void for a `sagaId` that has no authorisation (never authorised, declined), is a no-op that is still answered (`evt.payment.voided` with `result` `already_voided` / `not_authorized`). The authorisation is keyed by `sagaId`, so the command carries no other reference.
 *   **Redelivery**: a redelivered late reply queues the command again; the provider-side idempotency makes that harmless.
 *   **No compensation needed**: a late `evt.inventory.resource.failed`, `evt.payment.transaction.declined` or `released` leaves nothing behind. A late `evt.inventory.resource.reserved` is covered by the release queued at the timeout (whatever the step) and by the outbox stale guard for a reserve that was never published; it queues no payment command.
-*   **Gaps** (follow-ups): a payment authorised in a saga that timed out in `ORDER_CREATION` is voided only if a late reply arrives (`gap-005-void-payment-on-order-step-timeout`); no service consumes `cmd.order.management.cancel` until Order Management exists (`gap-005-order-management-cancel-handler`, after `gap-002-order-management-step`).
+*   **Gaps** (follow-ups): a payment authorised in a saga that timed out in `ORDER_CREATION` is voided only if a late reply arrives (`gap-005-void-payment-on-order-step-timeout`); no service consumes `cmd.order.management.cancel` until Order Management exists (`gap-005-order-management-cancel-handler`, after `gap-002-order-management-step`). It is not unroutable: `q.pocv.saga` is bound to `ex.domain.order` with `#`, so the command lands in pocv's own queue, where `HandleSagaEvent` acks and discards unknown routing keys (a Debug log line, no `WithMandatory`), the outbox row goes `PUBLISHED` and the compensation is silently lost. The same applies to `cmd.order.management.create`, and to the two `evt.*` confirmations, which pocv also receives and discards.
 
 ## 5. Idempotency
 Because RabbitMQ guarantees "At Least Once" delivery, the Orchestrator might receive `evt.inventory.resource.reserved` twice.

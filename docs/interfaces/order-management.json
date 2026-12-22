@@ -15,7 +15,7 @@
     }
   },
   "cmd.order.management.cancel": {
-    "description": "Compensation command: cancel an order that Order Management created after its saga TIMED_OUT (the saga's inventory was released and the order is not recorded on it). Provider requirement (idempotency): cancelling an order that is already cancelled, or an orderId that is unknown, is a no-op that is still answered; the reply tells which. Delivery is at-least-once, so a redelivered late created event can queue the command more than once. An unknown orderId is not remembered (no tombstone): the command is only queued after evt.order.management.created, so it cannot overtake the creation.",
+    "description": "Compensation command: cancel an order that Order Management created after its saga TIMED_OUT (the saga's inventory was released and the order is not recorded on it). Provider requirement (idempotency): cancelling an order that is already cancelled, or an orderId that is unknown, is a no-op that is still answered; the reply tells which. Until the Order Management queue exists the command is not held by any queue: it is routed to pocv's own q.pocv.saga ('#' binding) and discarded there. Delivery is at-least-once, so a redelivered late created event can queue the command more than once. An unknown orderId is not remembered (no tombstone): the command is only queued after evt.order.management.created, so it cannot overtake the creation.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",
@@ -23,7 +23,7 @@
     }
   },
   "evt.order.management.cancelled": {
-    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. POCV does not consume it; it is for operators and audit.",
+    "description": "Reply to cmd.order.management.cancel, always published once the command is processed. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit.",
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid",

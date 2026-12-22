@@ -1,9 +1,9 @@
 {
   "title": "Compensate late successes after a saga TIMED_OUT (order cancel, payment void)",
-  "description": "Split from gap-005-saga-timeout-monitor-followups (owner Q1=D: order-to-cash is a real target). When the TimeoutMonitor marks a saga TIMED_OUT, a reply may still arrive: a late evt.order.management.created leaves an orphan order in Order Management (the orderId is not recorded on the saga and the inventory was already released), and a late payment authorisation is never voided. Today both are only logged at Error in pocv (inLockedTx). Design: (1) order-management gets a command cmd.order.management.cancel {orderId, sagaId, reason} handled idempotently (cancelling an already cancelled or unknown order is a no-op) and answering evt.order.management.cancelled; (2) payment gets cmd.payment.void {sagaId, paymentId/authorisationRef, reason}, idempotent, answering evt.payment.voided; (3) pocv, in inLockedTx for a TIMED_OUT saga, queues the matching compensation through the outbox in the same transaction when a late evt.order.management.created (carries orderId) or late payment-authorised reply arrives, then keeps ignoring the reply for saga state (TIMED_OUT stays terminal); each compensation is logged at Info with sagaId/orderId. Touches pkg/rabbitmq (topic constants), services/order-management, the payment service and services/pocv, so it needs its own PR and docs/interfaces updates. Remove the 'Not covered' notes in services/pocv/docs/ARCHITECTURE.md section 6.2 when done.",
+  "description": "Split from gap-005-saga-timeout-monitor-followups (owner Q1=D: order-to-cash is a real target). When the TimeoutMonitor marks a saga TIMED_OUT, a reply may still arrive: a late evt.order.management.created leaves an orphan order in Order Management (the orderId is not recorded on the saga and the inventory was already released), and a late payment authorisation is never voided. Before this task both were only logged at Error in pocv (inLockedTx). Delivered here (no services/order-management or services/payment module exists, so the work was split, see decisions): (1) the contracts and topics for cmd.order.management.cancel / evt.order.management.cancelled (docs/interfaces/order-management.json, pkg/rabbitmq) with the provider idempotency requirements; (2) cmd.payment.void / evt.payment.voided handled idempotently by the Billing provider services/pocv/cmd/mock-billing (in-memory ledger keyed by sagaId); (3) pocv, in inLockedTx for a TIMED_OUT saga, queues the matching compensation through the outbox in the same transaction (the stale-command guard never skips it), then keeps ignoring the reply for saga state (TIMED_OUT stays terminal); each compensation is logged at Info with sagaId/orderId. NOT delivered here: the Order Management handler for cmd.order.management.cancel (split to gap-005-order-management-cancel-handler, after gap-002-order-management-step); until then the cancel is routed into pocv's own q.pocv.saga ('#' binding) and discarded, so that compensation is lost. Touches pkg/rabbitmq, services/pocv, scripts/rabbitmq and docs/interfaces.",
   "status": "inprogress",
   "milestone": "M2",
-  "area": "services/pocv, services/order-management, services/payment, pkg/rabbitmq",
+  "area": "services/pocv, pkg/rabbitmq, scripts/rabbitmq, docs",
   "depends_on": [
     "gap-005-saga-timeout-monitor-followups"
   ],
@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T17:50:56Z",
@@ -90,6 +90,12 @@
       "recorded_by": "task-worker",
       "decision": "The e2e (Test8) ages the saga row by an hour and starts pocv with SAGA_TIMEOUT_INTERVAL=1s rather than shortening SAGA_TIMEOUT.",
       "rationale": "A short SAGA_TIMEOUT would time out sagas of the other suite tests (flaky); ageing one cart's saga leaves the default 5m timeout in place for everything else."
+    },
+    {
+      "timestamp": "2026-12-22T18:18:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs state that cmd.order.management.cancel (and cmd.order.management.create, evt.order.management.cancelled, evt.payment.voided) are routed into pocv's own q.pocv.saga, not dropped by the broker, and that HandleSagaEvent acks and discards them; the discard is now logged at Debug (routing_key).",
+      "rationale": "Review round 1 found the 'no queue bound and dropped by the broker' wording false: q.pocv.saga is bound to ex.domain.order with '#' in scripts/rabbitmq/definitions.json and pocv subscribes '#'; the outbox does not use WithMandatory, so the row goes PUBLISHED and the compensation is silently lost until Order Management has a queue. The earlier Topology decision's 'receives and ignores' is read in that light. Rejected: making pocv return an error or dead-letter unknown keys (it would dead-letter every legitimate non-pocv message on the shared exchange); using WithMandatory (the '#' binding makes it never unroutable). Handling of cancels queued before the Order Management queue exists stays in the follow-up task."
     }
   ],
   "git": {

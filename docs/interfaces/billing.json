@@ -33,7 +33,7 @@
     }
   },
   "evt.payment.voided": {
-    "description": "Reply to cmd.payment.void, always published once the command is processed. POCV does not consume it (a timed-out saga stays TIMED_OUT); it is for operators and audit.",
+    "description": "Reply to cmd.payment.void, always published once the command is processed. POCV has no handler for it (a timed-out saga stays TIMED_OUT): it is received through q.pocv.saga's '#' binding and discarded (Debug log); it is for operators and audit.",
     "payload": {
       "sagaId": "uuid",
       "result": "string: voided (the authorisation existed and is now void) | already_voided (redelivered void, nothing changed) | not_authorized (no authorisation is known for the saga, nothing to void)"

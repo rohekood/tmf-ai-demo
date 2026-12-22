@@ -41,6 +41,10 @@ func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) e
 	case rabbitmq.EvtOrderManagementCreated:
 		return h.HandleOrderCreated(ctx, payload)
 	}
+	// q.pocv.saga is bound "#", so it also receives messages pocv sends or does not consume
+	// (cmd.order.management.create / .cancel, cmd.payment.void, evt.payment.voided, ...). They
+	// are acked and discarded; the Debug line makes that visible.
+	slog.Debug("POCV: ignoring message with unhandled routing key", "routing_key", routingKey)
 	return nil
 }
 
