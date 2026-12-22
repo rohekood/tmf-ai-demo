@@ -19,17 +19,30 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
+)
+
+// Connection names the broker UI lists, so the service's connections can be told apart.
+const (
+	connectionName          = "tmf-shopping-cart"
+	publisherConnectionName = "tmf-shopping-cart-publisher"
+	rpcConnectionName       = "tmf-shopping-cart-qualification-rpc"
 )
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
-	exit            = os.Exit
-	newPublisher    = rabbitmq.NewPublisher
+	exit       = os.Exit
+	dialRabbit = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
+	rabbitRetryDelay = 2 * time.Second
+	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
 	newRPCClient    = rabbitmq.NewRPCClient
-	newConsumerFunc = rabbitmq.NewConsumer
+	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 )
 
 func main() {
@@ -86,7 +99,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	repo := repository.NewCartRepository(db)
 
 	// 5.1 Create RPC client for qualification service
-	rpcClient, err := newRPCClient(rabbitURL, rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	rpcClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(rpcConnectionName), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -105,46 +118,77 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// 6. Workers
 	outboxWorker := worker.NewOutboxWorker(db, pub, "ex.domain.commerce")
 
-	// 7. Listener (Commands)
-	consumer, err := newConsumerFunc(rabbitURL, "ex.domain.commerce", "q.cart.commands", rabbitmq.WithMessageTimeout(30*time.Second))
+	// 7. Listeners (commands, catalog replication, RPC queries). They run on the broker
+	// connection and die with it: the shared consumer's delivery loop ends silently and never
+	// resubscribes. The supervisor builds them on the first connection and rebuilds them on
+	// every reconnect.
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		var consumers []rabbitmq.Consumer
+		stop := func() {
+			for _, c := range consumers {
+				_ = c.Close()
+			}
+		}
+
+		// Literal queue names at each newConsumerFunc call: pkg/rabbitmq's
+		// TestDefinitionsMatchConsumerTopology scans for them.
+		consumer, err := newConsumerFunc(conn, "ex.domain.commerce", "q.cart.commands", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create consumer: %w", err)
+		}
+		consumers = append(consumers, consumer)
+
+		if err := consumer.Subscribe(rabbitmq.CmdCartItemAdd, h.HandleAddItem); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe cmds: %w", err)
+		}
+
+		if err := consumer.Subscribe(rabbitmq.CmdCartItemRemove, h.HandleRemoveItem); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe remove cmd: %w", err)
+		}
+
+		catalogConsumer, err := newConsumerFunc(conn, "catalog_events", "q.cart.catalog.sync", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create catalog consumer: %w", err)
+		}
+		consumers = append(consumers, catalogConsumer)
+
+		if err := catalogConsumer.Subscribe("evt.catalog.offering.#", h.HandleCatalogEvent); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe catalog events: %w", err)
+		}
+
+		rpcConsumer, err := newConsumerFunc(conn, "ex.domain.commerce", "q.cart.rpc.v2", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create rpc consumer: %w", err)
+		}
+		consumers = append(consumers, rpcConsumer)
+
+		if err := rpcConsumer.Subscribe("query.cart.session.get", h.HandleGetCart); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe rpc: %w", err)
+		}
+
+		if err := rpcConsumer.Subscribe(rabbitmq.QueryCartGet, h.HandleGetCart); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe query.cart.get rpc: %w", err)
+		}
+		return stop, nil
+	}
+	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
-		return fmt.Errorf("failed to create consumer: %w", err)
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
 	}
-	defer func() { _ = consumer.Close() }()
-
-	if err := consumer.Subscribe(rabbitmq.CmdCartItemAdd, h.HandleAddItem); err != nil {
-		return fmt.Errorf("failed to subscribe cmds: %w", err)
-	}
-
-	if err := consumer.Subscribe(rabbitmq.CmdCartItemRemove, h.HandleRemoveItem); err != nil {
-		return fmt.Errorf("failed to subscribe remove cmd: %w", err)
-	}
-
-	// 8. Listener (Catalog Replication)
-	catalogConsumer, err := newConsumerFunc(rabbitURL, "catalog_events", "q.cart.catalog.sync", rabbitmq.WithMessageTimeout(30*time.Second))
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
 	if err != nil {
-		return fmt.Errorf("failed to create catalog consumer: %w", err)
+		_ = conn.Close()
+		return err
 	}
-	defer func() { _ = catalogConsumer.Close() }()
-
-	if err := catalogConsumer.Subscribe("evt.catalog.offering.#", h.HandleCatalogEvent); err != nil {
-		return fmt.Errorf("failed to subscribe catalog events: %w", err)
-	}
-
-	// 9. Listener (RPC Queries)
-	rpcConsumer, err := newConsumerFunc(rabbitURL, "ex.domain.commerce", "q.cart.rpc.v2", rabbitmq.WithMessageTimeout(30*time.Second))
-	if err != nil {
-		return fmt.Errorf("failed to create rpc consumer: %w", err)
-	}
-	defer func() { _ = rpcConsumer.Close() }()
-
-	if err := rpcConsumer.Subscribe("query.cart.session.get", h.HandleGetCart); err != nil {
-		return fmt.Errorf("failed to subscribe rpc: %w", err)
-	}
-
-	if err := rpcConsumer.Subscribe(rabbitmq.QueryCartGet, h.HandleGetCart); err != nil {
-		return fmt.Errorf("failed to subscribe query.cart.get rpc: %w", err)
-	}
+	defer func() { _ = sup.Close() }()
 
 	// 10. Start
 	go outboxWorker.Start(ctx)

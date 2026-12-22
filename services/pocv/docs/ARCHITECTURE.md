@@ -126,6 +126,7 @@ Standard Outbox table for reliable messaging.
 ### 6.1 Retry Strategy
 *   **Transient Errors** (DB timeout, Broker down): The RabbitMQ Consumer (`pkg/rabbitmq`) retries in-process with exponential backoff (3 retries) and then dead-letters the message to `<queue>.dlq`; permanent errors (`rabbitmq.Permanent`, invalid JSON) are dead-lettered at once. The Saga state remains unchanged until the message is successfully processed.
 *   **Domain Errors** (Stock Out, Insufficient Funds): These result in explicit "Failed" events (`evt.inv.failed`) which trigger the **Compensation Logic**.
+*   **Broker connection loss**: The saga consumer (`q.pocv.saga`) and the RPC consumer (`q.pocv.rpc`) run under `rabbitmq.Supervise` on one named connection (`tmf-pocv`): when the broker drops it they are rebuilt on a fresh connection with exponential backoff, so the process never stays up without consumers. The publisher (`tmf-pocv-publisher`) and the cart RPC client redial on their own. `mock-billing` is supervised the same way. `TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss` (app and mock-billing) proves it against a broker that is told to `close_all_connections`.
 
 ### 6.2 The "Stuck Saga" Problem
 If a downstream service accepts a command but crashes before sending a reply, the Saga hangs.

@@ -46,6 +46,9 @@ The service emits events to broadcast state changes.
 *   **Request**: `{"cartId": "uuid"}`
 *   **Response**: `Cart` JSON.
 
+### 2.4 Broker connection loss
+The three consumers (`q.cart.commands`, `q.cart.catalog.sync`, `q.cart.rpc.v2`) run under `rabbitmq.Supervise` on one named connection (`tmf-shopping-cart`): when the broker drops it they are rebuilt on a fresh connection with exponential backoff, so the process never stays up without consumers. The publisher (`tmf-shopping-cart-publisher`) and the qualification RPC client redial on their own. `TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss` proves it against a broker that is told to `close_all_connections`.
+
 ## 3. Internal Architecture (Hexagonal)
 
 ```text

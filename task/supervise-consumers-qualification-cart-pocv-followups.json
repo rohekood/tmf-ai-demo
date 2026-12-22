@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from supervise-consumers-qualification-cart-pocv review",
+  "description": "Non-blocking findings from the review of task supervise-consumers-qualification-cart-pocv (PR #445, https://github.com/rohekood/tmf-ai-demo/pull/445).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/qualification",
+  "depends_on": [
+    "supervise-consumers-qualification-cart-pocv"
+  ],
+  "checklist": [
+    {
+      "step": "mock-gis and mock-inventory (services/qualification/cmd) exit 1 immediately when the broker is down and compose (no backoff on this Podman) restarts them in a tight loop, about 36 restarts in 14s during a rabbitmq restart, with an error log line each. Add a short retry-dial on startup (or a brief sleep before exit) so an outage does not spin, with a test.",
+      "done": true
+    },
+    {
+      "step": "mock-gis and mock-inventory still connect with amqpconn.Dial, so the broker UI lists their connections with a null name. Give them a connection name (tmf-mock-gis, tmf-mock-inventory) like the other services.",
+      "done": false
+    },
+    {
+      "step": "When gap-028-mock-provider-charts adds charts for the mocks, note in its docs that the mocks fail fast on connection loss and rely on the Deployment restart (CrashLoopBackOff gives the backoff compose lacks).",
+      "done": false
+    },
+    {
+      "step": "Cross-test hygiene: the qualification, shopping-cart and pocv integration tests that create databases or brokers should be checked together for fixed names (newDatabase callers) so -count>1 runs stay repeatable.",
+      "done": true
+    },
+    {
+      "step": "shopping-cart cmd/server run() never closes its gorm/sql pool on return (the process exits, so only tests see it); running the whole package with -count=5 -race exhausts Postgres max_connections ('too many clients already', SQLSTATE 53300) in TestRun_ConsumerFailures and later tests. Close the pool in run() (defer sqlDB.Close()) so the package is repeatable at -count>1; -count=2 passes today.",
+      "done": false
+    }
+  ]
+}
