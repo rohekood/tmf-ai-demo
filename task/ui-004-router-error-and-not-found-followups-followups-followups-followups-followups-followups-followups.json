@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups (PR #444, https://github.com/rohekood/tmf-ai-demo/pull/444).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -42,8 +42,11 @@
   "review": {
     "reviewed_at": "2026-12-22T05:46:17Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Full coverage 100% (party-management, product-catalog-management, demo-ui), gofmt/vet/golangci-lint clean, check-modules-standalone OK, TestE2ESuite OK, yarn lint/lint:classes/build/smoke OK. Echo rule traced against every persisted field in both services: no bypass found. Real UI echo works (API returns no url for party attachments; the form resends server objects unchanged). Docker containers before/after identical."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "BLOCKING (pr-decision): this PR adds docs that wrongly say party attachments are validated on cmd.party.patch. services/party-management/docs/ARCHITECTURE.md:9 says 'Attachments on cmd.party.create, cmd.party.update and cmd.party.patch are validated', and services/party-management/docs/RELEASE_NOTES.md:10 has the heading 'Rejected inputs (create, update and patch of Individual and Organization)'. PatchPartyPayload (services/party-management/internal/transport/rabbitmq/handlers.go:180) has only id/givenName/familyName/status and HandlePatchParty never validates attachments. Fix: state that attachments are validated on create and update only, and that patch does not touch attachments (both lines are new in this PR, so the fix is required before merge)."
+    ],
+    "notes": "pr-decision override of accepted: the security claim holds (echo rule compared against every persisted field in both services, no bypass), but the PR itself introduced an inaccurate doc claim about cmd.party.patch (follow-up 1 of the review), which must be fixed in this PR, not deferred. Full gates were not re-run for this override; re-run them after the doc fix. Original review notes: Full coverage 100% (party-management, product-catalog-management, demo-ui), gofmt/vet/golangci-lint clean, check-modules-standalone OK, TestE2ESuite OK, yarn lint/lint:classes/build/smoke OK. Echo rule traced against every persisted field in both services: no bypass found. Real UI echo works (API returns no url for party attachments; the form resends server objects unchanged). Docker containers before/after identical."
+  },
+  "stage": "needs_work"
 }
