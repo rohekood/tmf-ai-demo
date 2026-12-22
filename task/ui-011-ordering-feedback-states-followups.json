@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "OrderStepTracker: the visible 'In progress...' hint and the sr-only '<label>: in progress' text are both read by screen readers; hide the hint from AT (aria-hidden) or drop the duplicate",
-      "done": false
-    },
-    {
       "step": "CartBadge keeps showing the old count after OrderStatusPage clears CART_ID_KEY on COMPLETED until something re-renders it; covered by ui-018 useCartId (storage event/same-tab notify): verify it in ui-018 with a test for the clear in OrderStatusPage",
       "done": false
     },
