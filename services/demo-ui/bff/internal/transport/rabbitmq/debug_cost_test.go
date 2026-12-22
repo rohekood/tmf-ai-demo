@@ -280,8 +280,10 @@ func TestNewDebugSubscriber(t *testing.T) {
 }
 
 // Many goroutines toggle the wanted state and Reconcile concurrently (run with
-// -race): at most one consumer is open at any time, and after the final Stop
-// none is left (every channel opened was closed exactly once).
+// -race): at most one consumer is running at any time (plus at most one that
+// was just detached and whose close is still in progress outside the mutex),
+// and after the final Stop none is left (every channel opened was closed
+// exactly once).
 func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
 	var active atomic.Bool
 	f := &subFake{}
@@ -303,8 +305,9 @@ func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
 		newConsumer: f.newConsumer,
 		start: func(dc *DebugConsumer, ex string) error {
 			err := f.start(dc, ex)
-			// This consumer is open; any other open one is a second consumer.
-			if open() > 1 {
+			// This consumer is open; more than one other open consumer means a
+			// second running one (one being closed outside the lock is fine).
+			if open() > 2 {
 				overlap.Add(1)
 			}
 			return err
@@ -405,4 +408,190 @@ func TestDebugSubscriber_ClientLeavesDuringStart(t *testing.T) {
 	if s.cur != nil {
 		t.Error("consumer kept although no client is connected")
 	}
+}
+
+// slowCloseChannel is a fakeChannel whose Close blocks until released.
+type slowCloseChannel struct {
+	*fakeChannel
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c *slowCloseChannel) Close() error {
+	close(c.entered)
+	<-c.release
+	return c.fakeChannel.Close()
+}
+
+// A client that registers while a start is in flight and then sees that start
+// fail is not left without a consumer: the starter retries once.
+func TestDebugSubscriber_RegistrationDuringFailingStart_IsRetried(t *testing.T) {
+	f := &subFake{}
+	active := true
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	s := newTestSubscriber(f, &active)
+	s.start = func(dc *DebugConsumer, ex string) error {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+			return errors.New("broker blip")
+		}
+		return f.start(dc, ex)
+	}
+	done := make(chan struct{})
+	go func() { s.Reconcile(); close(done) }()
+	<-entered
+	s.Reconcile() // a second client registers: skipped, remembered
+	close(release)
+	<-done
+	if calls.Load() != 2 || s.cur == nil {
+		t.Fatalf("calls=%d cur=%v, want the failed start retried once", calls.Load(), s.cur)
+	}
+	s.Stop()
+}
+
+// With the broker down the retry is bounded: one extra attempt per Reconcile
+// call, never a loop.
+func TestDebugSubscriber_FailingStartRetryIsBounded(t *testing.T) {
+	active := true
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	s := newTestSubscriber(&subFake{}, &active)
+	s.start = func(*DebugConsumer, string) error {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return errors.New("broker down")
+	}
+	done := make(chan struct{})
+	go func() { s.Reconcile(); close(done) }()
+	<-entered
+	s.Reconcile()
+	close(release)
+	<-done
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("start attempts = %d, want 2", n)
+	}
+	if s.cur != nil || s.starting {
+		t.Errorf("cur=%v starting=%v after failed starts", s.cur, s.starting)
+	}
+}
+
+// A panic in start is recovered: the subscriber is not wedged, the half-built
+// consumer is stopped, and the next Reconcile starts normally.
+func TestDebugSubscriber_PanickingStart_DoesNotWedge(t *testing.T) {
+	f := &subFake{}
+	active := true
+	s := newTestSubscriber(f, &active)
+	s.start = func(*DebugConsumer, string) error { panic("boom") }
+	s.Reconcile() // must neither panic nor unlock an unlocked mutex
+	if s.starting || s.cur != nil {
+		t.Fatalf("starting=%v cur=%v after a panicking start", s.starting, s.cur)
+	}
+	s.start = f.start
+	s.Reconcile()
+	if s.cur == nil {
+		t.Fatal("subscriber wedged after a panicking start")
+	}
+	s.Stop()
+}
+
+// A client that leaves and rejoins while the start is blocked leaves exactly
+// one running consumer when the start returns.
+func TestDebugSubscriber_ClientLeavesAndRejoinsDuringStart(t *testing.T) {
+	f := &subFake{}
+	active := true
+	entered, release := make(chan struct{}), make(chan struct{})
+	s := newTestSubscriber(f, &active)
+	s.start = func(dc *DebugConsumer, ex string) error {
+		close(entered)
+		<-release
+		return f.start(dc, ex)
+	}
+	done := make(chan struct{})
+	go func() { s.Reconcile(); close(done) }()
+	<-entered
+	s.mu.Lock()
+	active = false
+	s.mu.Unlock()
+	s.Reconcile() // the last client left: skipped while starting
+	s.mu.Lock()
+	active = true
+	s.mu.Unlock()
+	s.Reconcile() // a client rejoined: skipped too
+	close(release)
+	<-done
+	if s.cur == nil || len(f.chans) != 1 || f.starts != 1 {
+		t.Fatalf("cur=%v chans=%d starts=%d, want one running consumer", s.cur, len(f.chans), f.starts)
+	}
+	if c := f.chans[0].closes.Load(); c != 0 {
+		t.Errorf("running consumer's channel closed %d times", c)
+	}
+	s.Stop()
+	waitCloses(t, f.chans[0], 1)
+}
+
+// A slow broker channel close is done outside the mutex: Stop (shutdown) and
+// Reconcile return without waiting for it.
+func TestDebugSubscriber_SlowCloseDoesNotBlockShutdown(t *testing.T) {
+	active := true
+	slow := &slowCloseChannel{
+		fakeChannel: &fakeChannel{deliveries: make(chan amqp.Delivery)},
+		entered:     make(chan struct{}),
+		release:     make(chan struct{}),
+	}
+	s := newTestSubscriber(&subFake{}, &active)
+	s.newConsumer = func() *DebugConsumer {
+		return &DebugConsumer{broadcaster: newRecordingBroadcaster(), openChannel: func() (debugChannel, error) { return slow, nil }}
+	}
+	s.Reconcile()
+	if s.cur == nil {
+		t.Fatal("consumer not started")
+	}
+	active = false
+	leaving := make(chan struct{})
+	go func() { s.Reconcile(); close(leaving) }() // blocks in the slow close
+	<-slow.entered
+
+	stopped := make(chan struct{})
+	go func() { s.Stop(); s.Reconcile(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop waited for a slow close")
+	}
+	close(slow.release)
+	<-leaving
+	waitCloses(t, slow.fakeChannel, 1)
+}
+
+// Stop itself closes its consumer's channel outside the mutex, so a
+// concurrent Reconcile is not held up by the slow close.
+func TestDebugSubscriber_StopSlowClose_DoesNotBlockReconcile(t *testing.T) {
+	active := true
+	slow := &slowCloseChannel{
+		fakeChannel: &fakeChannel{deliveries: make(chan amqp.Delivery)},
+		entered:     make(chan struct{}),
+		release:     make(chan struct{}),
+	}
+	s := newTestSubscriber(&subFake{}, &active)
+	s.newConsumer = func() *DebugConsumer {
+		return &DebugConsumer{broadcaster: newRecordingBroadcaster(), openChannel: func() (debugChannel, error) { return slow, nil }}
+	}
+	s.Reconcile()
+	stopping := make(chan struct{})
+	go func() { s.Stop(); close(stopping) }()
+	<-slow.entered
+	reconciled := make(chan struct{})
+	go func() { s.Reconcile(); close(reconciled) }()
+	select {
+	case <-reconciled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Reconcile waited for Stop's slow close")
+	}
+	close(slow.release)
+	<-stopping
+	waitCloses(t, slow.fakeChannel, 1)
 }

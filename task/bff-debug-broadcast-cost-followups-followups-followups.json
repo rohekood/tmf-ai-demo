@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from bff-debug-broadcast-cost-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #429 (https://github.com/rohekood/tmf-ai-demo/pull/429) for task bff-debug-broadcast-cost-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
+  "depends_on": [
+    "bff-debug-broadcast-cost-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "DebugSubscriber: document (Reconcile/detachLocked comment and the decision) that a just-detached consumer keeps forwarding until its Stop closes its stop channel, so debug messages can briefly be broadcast twice (old and new consumer) when a client leaves and rejoins; the decision only calls the exclusive queue harmless",
+      "done": false
+    },
+    {
+      "step": "DebugSubscriber.Stop returns nil-detach immediately if another Reconcile already detached the consumer and is still closing it, so shutdown can return before that channel close finishes (documented but unasserted); consider whether main should wait, or add a test asserting the intended behaviour",
+      "done": false
+    }
+  ]
+}

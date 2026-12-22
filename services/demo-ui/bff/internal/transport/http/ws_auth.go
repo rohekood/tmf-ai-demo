@@ -49,7 +49,8 @@ var (
 // set Origin and Host themselves and every request still needs a valid token;
 // a non-browser client can send any Host but is not a hijacking vector. If the
 // BFF is ever served over TLS directly, add a scheme check. A reverse proxy in
-// front (the ui-020 nginx /ws location) must pass Host ($host), Origin and
+// front (the ui-020 nginx /ws location) must pass Host (nginx.conf sets it
+// from $http_host, which keeps the port; $host would drop it), Origin and
 // Sec-WebSocket-Protocol through unchanged, or same-origin requests are
 // rejected.
 //
