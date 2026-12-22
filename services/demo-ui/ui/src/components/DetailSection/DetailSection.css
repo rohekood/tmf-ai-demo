@@ -1,0 +1,27 @@
+/* Card + header of a detail-page section (see DetailSection.tsx). Colours come from tokens only. */
+.detail-section__header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.detail-section__title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 1rem;
+    color: var(--text);
+}
+
+.detail-section__title svg {
+    color: var(--text-muted);
+}
+
+.detail-section__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+}

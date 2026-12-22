@@ -8,6 +8,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -63,8 +64,7 @@ export default function CategoryDetailPage() {
 
             <div className="detail-grid mt-4">
                 <div className="main-content">
-                    <div className="card detail-section">
-                        <h3>Overview</h3>
+                    <DetailSection title="Overview">
                         <div className="overview-content">
                             <p className="description-text">
                                 {category.description || <span className="text-muted">No description provided.</span>}
@@ -93,12 +93,11 @@ export default function CategoryDetailPage() {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
                 </div>
 
                 <div className="sidebar-content">
-                    <div className="card info-card">
-                        <h3>Quick Stats</h3>
+                    <DetailSection title="Quick Stats">
                         <div className="stats-list">
                             <div className="stat-item">
                                 <span className="stat-label">Root Category</span>
@@ -109,11 +108,10 @@ export default function CategoryDetailPage() {
                                 <span className="stat-value">{category.lifecycleStatus}</span>
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
 
                     {!category.isRoot && parent && (
-                        <div className="card info-card">
-                            <h3>Parent Category</h3>
+                        <DetailSection title="Parent Category">
                             <div className="stats-list">
                                 <div className="stat-item">
                                     <span className="stat-label">
@@ -128,7 +126,7 @@ export default function CategoryDetailPage() {
                             >
                                 View Parent
                             </ButtonLink>
-                        </div>
+                        </DetailSection>
                     )}
                 </div>
             </div>

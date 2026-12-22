@@ -40,14 +40,6 @@
     min-width: 0;
 }
 
-/* Section + info cards */
-.detail-section h3,
-.info-card h3 {
-    margin: 0 0 1rem 0;
-    font-size: 1rem;
-    color: var(--text);
-}
-
 .section-header {
     display: flex;
     align-items: center;
@@ -194,18 +186,7 @@
     font-weight: 500;
 }
 
-.empty-text {
-    margin: 0;
-    color: var(--text-muted);
-}
-
 /* Extra badge variants used by the detail markup */
-.badge-secondary {
-    background: var(--surface-3);
-    color: var(--text-muted);
-    border-color: var(--border);
-}
-
 .badge-info-outline {
     background: var(--info-soft);
     color: #7dd3fc;

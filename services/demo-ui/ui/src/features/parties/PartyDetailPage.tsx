@@ -16,6 +16,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { Button, ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 export default function PartyDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -77,6 +78,10 @@ export default function PartyDetailPage() {
         );
     }
 
+    const contactMediums = party.contactMediums ?? [];
+    const identifications = party.identifications ?? [];
+    const relatedParties = party.relatedParties ?? [];
+
     return (
         <div className="party-detail-page">
             <PageHeader
@@ -108,8 +113,7 @@ export default function PartyDetailPage() {
 
             <div className="detail-grid">
                 {/* Basic Info Card */}
-                <div className="card detail-card">
-                    <h3>Basic Information</h3>
+                <DetailSection title="Basic Information">
                     <dl className="detail-list">
                         <div className="detail-item">
                             <dt>ID</dt>
@@ -161,97 +165,73 @@ export default function PartyDetailPage() {
                             </>
                         )}
                     </dl>
-                </div>
+                </DetailSection>
 
                 {/* Contact Mediums Card */}
-                <div className="card detail-card">
-                    <h3>
-                        <span>Contact Mediums</span>
-                        <span className="count-badge">{party.contactMediums?.length || 0}</span>
-                    </h3>
-                    {party.contactMediums && party.contactMediums.length > 0 ? (
-                        <ul className="contact-list">
-                            {party.contactMediums.map((contact) => (
-                                <li key={contact.id} className="contact-item">
-                                    <div className="contact-icon">
-                                        {contact.mediumType === 'email' && <Mail size={18} />}
-                                        {contact.mediumType === 'phone' && <Phone size={18} />}
-                                        {contact.mediumType === 'postal' && <MapPin size={18} />}
-                                    </div>
-                                    <div className="contact-content">
-                                        <span className="contact-type">{contact.mediumType}</span>
-                                        {contact.value && <span className="contact-value">{contact.value}</span>}
-                                        {contact.mediumType === 'postal' && (
-                                            <span className="contact-address">
-                                                {[contact.street1, contact.city, contact.country].filter(Boolean).join(', ')}
-                                            </span>
-                                        )}
-                                    </div>
-                                    {contact.preferred && <span className="preferred-badge">Preferred</span>}
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="empty-text">No contact mediums</p>
-                    )}
-                </div>
+                <DetailSection title="Contact Mediums" count={contactMediums.length} emptyText="No contact mediums">
+                    <ul className="contact-list">
+                        {contactMediums.map((contact) => (
+                            <li key={contact.id} className="contact-item">
+                                <div className="contact-icon">
+                                    {contact.mediumType === 'email' && <Mail size={18} />}
+                                    {contact.mediumType === 'phone' && <Phone size={18} />}
+                                    {contact.mediumType === 'postal' && <MapPin size={18} />}
+                                </div>
+                                <div className="contact-content">
+                                    <span className="contact-type">{contact.mediumType}</span>
+                                    {contact.value && <span className="contact-value">{contact.value}</span>}
+                                    {contact.mediumType === 'postal' && (
+                                        <span className="contact-address">
+                                            {[contact.street1, contact.city, contact.country].filter(Boolean).join(', ')}
+                                        </span>
+                                    )}
+                                </div>
+                                {contact.preferred && <span className="preferred-badge">Preferred</span>}
+                            </li>
+                        ))}
+                    </ul>
+                </DetailSection>
 
                 {/* Identifications Card */}
-                <div className="card detail-card">
-                    <h3>
-                        <span>Identifications</span>
-                        <span className="count-badge">{party.identifications?.length || 0}</span>
-                    </h3>
-                    {party.identifications && party.identifications.length > 0 ? (
-                        <ul className="id-list">
-                            {party.identifications.map((ident) => (
-                                <li key={ident.id} className="id-item">
-                                    <CreditCard size={18} className="id-icon" />
-                                    <div className="id-content">
-                                        <span className="id-type">{ident.identificationType}</span>
-                                        <span className="id-value">{ident.identificationId}</span>
-                                        {ident.issuingAuthority && (
-                                            <span className="id-issuer">Issued by: {ident.issuingAuthority}</span>
-                                        )}
-                                    </div>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="empty-text">No identifications</p>
-                    )}
-                </div>
+                <DetailSection title="Identifications" count={identifications.length} emptyText="No identifications">
+                    <ul className="id-list">
+                        {identifications.map((ident) => (
+                            <li key={ident.id} className="id-item">
+                                <CreditCard size={18} className="id-icon" />
+                                <div className="id-content">
+                                    <span className="id-type">{ident.identificationType}</span>
+                                    <span className="id-value">{ident.identificationId}</span>
+                                    {ident.issuingAuthority && (
+                                        <span className="id-issuer">Issued by: {ident.issuingAuthority}</span>
+                                    )}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </DetailSection>
 
                 {/* Related Parties Card */}
-                <div className="card detail-card">
-                    <h3>
-                        <span>Related Parties</span>
-                        <span className="count-badge">{party.relatedParties?.length || 0}</span>
-                    </h3>
-                    {party.relatedParties && party.relatedParties.length > 0 ? (
-                        <ul className="related-list">
-                            {party.relatedParties.map((related) => (
-                                <li key={related.id} className="related-item">
-                                    <Users size={18} className="related-icon" />
-                                    <div className="related-content">
-                                        <span className="related-name">{related.relatedPartyName || related.relatedPartyId}</span>
-                                        <span className="related-role">
-                                            {related.role}
-                                            {related.permissions && related.permissions.length > 0 && (
-                                                <span className="related-permissions"> • {related.permissions.join(', ')}</span>
-                                            )}
-                                        </span>
-                                    </div>
-                                    <ButtonLink variant="link" to={`/parties/${related.relatedPartyId}`}>
-                                        View
-                                    </ButtonLink>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="empty-text">No related parties</p>
-                    )}
-                </div>
+                <DetailSection title="Related Parties" count={relatedParties.length} emptyText="No related parties">
+                    <ul className="related-list">
+                        {relatedParties.map((related) => (
+                            <li key={related.id} className="related-item">
+                                <Users size={18} className="related-icon" />
+                                <div className="related-content">
+                                    <span className="related-name">{related.relatedPartyName || related.relatedPartyId}</span>
+                                    <span className="related-role">
+                                        {related.role}
+                                        {related.permissions && related.permissions.length > 0 && (
+                                            <span className="related-permissions"> • {related.permissions.join(', ')}</span>
+                                        )}
+                                    </span>
+                                </div>
+                                <ButtonLink variant="link" to={`/parties/${related.relatedPartyId}`}>
+                                    View
+                                </ButtonLink>
+                            </li>
+                        ))}
+                    </ul>
+                </DetailSection>
 
                 {/* New Sections */}
                 <ExternalReferencesSection references={party.externalReferences} />

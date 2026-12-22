@@ -230,6 +230,15 @@ summary:focus-visible {
   background: rgba(255, 255, 255, 0.02);
 }
 
+/* Placeholder line of an empty list or section (DetailSection's emptyText, list/form fallbacks). */
+.empty-text {
+  color: var(--text-muted);
+  font-style: italic;
+  margin: 0;
+  text-align: center;
+  padding: 1rem;
+}
+
 /* =======================  Buttons  ======================= */
 
 button {

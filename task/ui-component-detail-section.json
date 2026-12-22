@@ -1,7 +1,7 @@
 {
   "title": "Extract a DetailSection with count badge and empty text",
   "description": "Detail pages repeat a section header with title, count-badge and an `empty-text` fallback (empty-text in 33 lines / 22 files incl. `.css` (31 / 20 in `.tsx`), defined twice: CatalogDetail.css:224 and PartyDetailPage.css:335; count-badge e.g. CustomerDetailPage.tsx:153,179, TaxExemptionsSection.tsx:15, ExternalReferencesSection.tsx:14; REUSABLE_COMPONENTS.md D8). Recommendation: `<DetailSection title count? actions? emptyText?>`. Whether the customer/party list+form pairs can be generalised was not verified: investigate and record in decisions, do not force it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D8. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -11,43 +11,43 @@
   "checklist": [
     {
       "step": "DetailSection created (count via StatusBadge, empty text, optional actions)",
-      "done": false
+      "done": true
     },
     {
       "step": "Detail pages and parties/customers section components migrated; .empty-text has one definition",
-      "done": false
+      "done": true
     },
     {
       "step": "Decision recorded on a generic list+form section editor",
-      "done": false
+      "done": true
     },
     {
       "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
-      "done": false
+      "done": true
     },
     {
       "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
-      "done": false
+      "done": true
     },
     {
       "step": "Section titles in the detail pages use h2 under the PageHeader h1 (axe `heading-order`: PartyDetailPage.tsx:143,199,232,258 use h3 directly under h1; UI_ISSUES UI-023); test asserts heading levels",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -56,6 +56,31 @@
       "recorded_by": "task-worker",
       "decision": "Added heading-order fix to this task (UI-023).",
       "rationale": "DetailSection owns the section title markup, so the heading level is set once there rather than in a separate task."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Investigated a generic list+form section editor (customers MarketSegments/PaymentMethods/RelatedParties forms+lists, parties *Section components); not extracted.",
+      "rationale": "The three customer forms share only the header (title + Add button), the empty text and the remove button; the fields differ (two text inputs; two inputs plus a Default checkbox; a PartyPicker plus role), as do the add defaults and update types. A generic editor would need a render prop per field and generic item types, saving little and hiding the fields. The read-only lists differ in markup (tags, rows, cards). The shared part is the card/header/empty text, which DetailSection now covers (actions slot included, used for Log Interaction). The edit forms are not DetailSections: they are form-sections with h3 titles (a separate heading-order issue under their h1, not in this task's detail-page scope)."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "DetailSection API: title, icon?, count?, countLabel?, actions?, emptyText?, isEmpty? (defaults to count===0), className?. The empty text replaces the children only when emptyText is given.",
+      "rationale": "The customer list components (RelatedPartiesList, ...) keep their own empty text and tests, so DetailSection wraps them without emptyText rather than duplicating the text. Rejected: a children-render API (more ceremony) and an always-on empty fallback (would double the lists' own text)."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Count badge is a StatusBadge (neutral tone) showing the number plus a visually hidden ' items', or a visible countLabel ('2 Prices', keeping the catalog's existing text). Section is a <section aria-labelledby> with an h2.",
+      "rationale": "A bare number is meaningless to a screen reader. The badge sits beside the h2, not inside it, so the heading's accessible name stays the title. Info cards (Quick Stats, Specification, Parent Category) also became h2 DetailSections so the whole outline is h1 then h2 with no h3."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "`.empty-text` has one definition, in index.css (the party style: centered, italic, padded); the per-page copies, .count-badge, .badge-secondary, and the .detail-card/.info-card/.detail-section h3 rules were deleted. Customer Log Interaction button moved from the page header into the Interactions section actions.",
+      "rationale": "Forms and lists outside DetailSection also use .empty-text, so a global class avoids relying on whichever page stylesheet happened to be loaded. The section header divider line of the party cards was dropped to match the catalog cards."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

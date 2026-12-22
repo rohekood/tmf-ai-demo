@@ -8,6 +8,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 function getStatusIcon(status: string) {
     switch (status) {
@@ -57,8 +58,7 @@ export default function CatalogDetailPage() {
 
             <div className="detail-grid mt-4">
                 <div className="main-content">
-                    <div className="card detail-section">
-                        <h3>Overview</h3>
+                    <DetailSection title="Overview">
                         <div className="overview-content">
                             <p className="description-text">
                                 {catalog.description || <span className="text-muted">No description provided.</span>}
@@ -87,12 +87,11 @@ export default function CatalogDetailPage() {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
                 </div>
 
                 <div className="sidebar-content">
-                    <div className="card info-card">
-                        <h3>Quick Stats</h3>
+                    <DetailSection title="Quick Stats">
                         <div className="stats-list">
                             <div className="stat-item">
                                 <span className="stat-label">Status</span>
@@ -103,7 +102,7 @@ export default function CatalogDetailPage() {
                                 <span className="stat-value">{formatDate(catalog.lastUpdate)}</span>
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
                 </div>
             </div>
         </div>

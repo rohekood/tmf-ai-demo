@@ -17,6 +17,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { Button, ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 export default function CustomerDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -60,6 +61,10 @@ export default function CustomerDetailPage() {
         }
     };
 
+    const creditProfile = customer.creditProfiles?.[0];
+    const accounts = customer.accounts ?? [];
+    const privacyConsents = customer.privacyConsents ?? [];
+
     return (
         <div className="customer-detail-page">
             <PageHeader
@@ -74,13 +79,6 @@ export default function CustomerDetailPage() {
                 backTo={{ to: '/customers', label: 'Back to Customers' }}
                 actions={
                     <>
-                        <Button
-                            variant="secondary"
-                            onClick={() => setShowLogInteraction(true)}
-                        >
-                            <MessageSquarePlus size={18} />
-                            <span>Log Interaction</span>
-                        </Button>
                         <ButtonLink variant="secondary" to={`/customers/${id}/edit`} >
                             <Edit size={18} />
                             <span>Edit</span>
@@ -99,8 +97,7 @@ export default function CustomerDetailPage() {
 
             <div className="detail-grid">
                 {/* Basic Info */}
-                <div className="card detail-card">
-                    <h3>Basic Information</h3>
+                <DetailSection title="Basic Information">
                     <dl className="detail-list">
                         <div className="detail-item">
                             <dt>Customer ID</dt>
@@ -126,105 +123,89 @@ export default function CustomerDetailPage() {
                             </dd>
                         </div>
                     </dl>
-                </div>
+                </DetailSection>
 
                 {/* Credit Profile */}
-                <div className="card detail-card">
-                    <h3>
-                        <CreditCard size={18} />
-                        <span>Credit Profile</span>
-                    </h3>
-                    {customer.creditProfiles && customer.creditProfiles.length > 0 ? (
-                        <dl className="detail-list">
-                            <div className="detail-item">
-                                <dt>Credit Score</dt>
-                                <dd className="score-value">{customer.creditProfiles[0].creditScore}</dd>
-                            </div>
-                            <div className="detail-item">
-                                <dt>Risk Score</dt>
-                                <dd className="score-value">{customer.creditProfiles[0].creditRiskScore}</dd>
-                            </div>
-                        </dl>
-                    ) : (
-                        <p className="empty-text">No credit profile</p>
-                    )}
-                </div>
+                <DetailSection
+                    title="Credit Profile"
+                    icon={<CreditCard size={18} aria-hidden="true" />}
+                    isEmpty={!creditProfile}
+                    emptyText="No credit profile"
+                >
+                    <dl className="detail-list">
+                        <div className="detail-item">
+                            <dt>Credit Score</dt>
+                            <dd className="score-value">{creditProfile?.creditScore}</dd>
+                        </div>
+                        <div className="detail-item">
+                            <dt>Risk Score</dt>
+                            <dd className="score-value">{creditProfile?.creditRiskScore}</dd>
+                        </div>
+                    </dl>
+                </DetailSection>
 
                 {/* Customer Accounts */}
-                <div className="card detail-card">
-                    <h3>
-                        <span>Customer Accounts</span>
-                        <span className="count-badge">{customer.accounts?.length || 0}</span>
-                    </h3>
-                    {customer.accounts && customer.accounts.length > 0 ? (
-                        <ul className="account-list">
-                            {customer.accounts.map((account) => (
-                                <li key={account.id} className="account-item">
-                                    <div className="account-content">
-                                        <span className="account-name">{account.name}</span>
-                                        <span className="account-type">{account.accountType}</span>
-                                    </div>
-                                    <StatusBadge status={account.accountStatus} />
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="empty-text">No customer accounts</p>
-                    )}
-                </div>
+                <DetailSection title="Customer Accounts" count={accounts.length} emptyText="No customer accounts">
+                    <ul className="account-list">
+                        {accounts.map((account) => (
+                            <li key={account.id} className="account-item">
+                                <div className="account-content">
+                                    <span className="account-name">{account.name}</span>
+                                    <span className="account-type">{account.accountType}</span>
+                                </div>
+                                <StatusBadge status={account.accountStatus} />
+                            </li>
+                        ))}
+                    </ul>
+                </DetailSection>
 
                 {/* Privacy Consents */}
-                <div className="card detail-card">
-                    <h3>
-                        <Shield size={18} />
-                        <span>Privacy Consents</span>
-                        <span className="count-badge">{customer.privacyConsents?.length || 0}</span>
-                    </h3>
-                    {customer.privacyConsents && customer.privacyConsents.length > 0 ? (
-                        <ul className="consent-list">
-                            {customer.privacyConsents.map((consent) => (
-                                <li key={consent.id} className="consent-item">
-                                    <div className="consent-content">
-                                        <span className="consent-type">{consent.consentType}</span>
-                                    </div>
-                                    <span className={`consent-status consent-status--${consent.status}`}>
-                                        {consent.status}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="empty-text">No privacy consents</p>
-                    )}
-                </div>
+                <DetailSection title="Privacy Consents" icon={<Shield size={18} aria-hidden="true" />} count={privacyConsents.length} emptyText="No privacy consents">
+                    <ul className="consent-list">
+                        {privacyConsents.map((consent) => (
+                            <li key={consent.id} className="consent-item">
+                                <div className="consent-content">
+                                    <span className="consent-type">{consent.consentType}</span>
+                                </div>
+                                <span className={`consent-status consent-status--${consent.status}`}>
+                                    {consent.status}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </DetailSection>
 
 
 
                 {/* Related Parties */}
-                <div className="card detail-card">
-                    <h3>Related Parties</h3>
+                <DetailSection title="Related Parties">
                     <RelatedPartiesList items={customer.relatedParties || []} />
-                </div>
+                </DetailSection>
 
                 {/* Payment Methods */}
-                <div className="card detail-card">
-                    <h3>Payment Methods</h3>
+                <DetailSection title="Payment Methods">
                     <PaymentMethodsList items={customer.paymentMethods || []} />
-                </div>
+                </DetailSection>
 
                 {/* Market Segments */}
-                <div className="card detail-card">
-                    <h3>Market Segments</h3>
+                <DetailSection title="Market Segments">
                     <MarketSegmentsList items={customer.marketSegments || []} />
-                </div>
+                </DetailSection>
 
 
 
                 {/* Interactions */}
-                <div className="card detail-card">
-                    <h3>Interactions</h3>
+                <DetailSection
+                    title="Interactions"
+                    actions={
+                        <Button variant="secondary" size="sm" onClick={() => setShowLogInteraction(true)}>
+                            <MessageSquarePlus size={16} aria-hidden="true" />
+                            <span>Log Interaction</span>
+                        </Button>
+                    }
+                >
                     <InteractionsList items={customer.customerInteractions || []} />
-                </div>
+                </DetailSection>
             </div>
 
             {

@@ -144,3 +144,32 @@ describe('one h1 per page', () => {
         }
     }, SLOW)
 })
+
+// axe `heading-order` (UI-023): the whole outline of a detail page is the h1 followed by its
+// section titles (h2, DetailSection); a level may only go one deeper than the previous heading.
+describe('detail pages keep a sequential heading outline', () => {
+    const detailRoutes: Record<string, string[]> = {
+        '/parties/1': ['Basic Information', 'Contact Mediums', 'Identifications', 'Related Parties', 'External References', 'Tax Exemptions', 'Attachments'],
+        '/customers/1': ['Basic Information', 'Credit Profile', 'Customer Accounts', 'Privacy Consents', 'Related Parties', 'Payment Methods', 'Market Segments', 'Interactions'],
+        '/catalog/catalogs/1': ['Overview', 'Quick Stats'],
+        '/catalog/categories/1': ['Overview', 'Quick Stats'],
+        '/catalog/specifications/1': ['Overview', 'Characteristics', 'Quick Stats'],
+        '/catalog/offerings/1': ['Overview', 'Pricing', 'Quick Stats'],
+    }
+
+    it.each(Object.entries(detailRoutes))('%s: h1, then only h2 sections, no skipped level', async (path, expectedSections) => {
+        renderAt(path)
+        await waitFor(() => expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1), { timeout: SLOW - 2000 })
+        // Wait for the first section: the page rendered, not just its loading state.
+        await screen.findByRole('heading', { level: 2, name: expectedSections[0] })
+        // Only the page content (inside <main>) is checked: the app chrome has its own landmarks.
+        const main = screen.getByRole('main')
+        const own = Array.from(main.querySelectorAll('h1,h2,h3,h4,h5,h6'))
+        const ownLevels = own.map((h) => Number(h.tagName.slice(1)))
+        expect(ownLevels[0]).toBe(1)
+        ownLevels.slice(1).forEach((level, i) => expect(level, `heading ${i + 1} follows level ${ownLevels[i]}`).toBeLessThanOrEqual(ownLevels[i] + 1))
+        expect(ownLevels).not.toContain(3)
+        const sections = own.filter((h) => h.tagName === 'H2').map((h) => h.textContent)
+        expect(sections).toEqual(expect.arrayContaining(expectedSections))
+    }, SLOW)
+})
