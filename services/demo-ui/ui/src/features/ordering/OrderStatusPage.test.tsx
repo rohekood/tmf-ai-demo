@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OrderStatusPage from './OrderStatusPage';
 import * as api from './api';
@@ -75,7 +75,9 @@ describe('OrderStatusPage', () => {
             </MemoryRouter>
         );
 
-        expect(screen.getByText('Order processing failed')).toBeInTheDocument();
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Order processing failed');
+        expect(within(alert).getByRole('link', { name: 'Modify Cart' })).toHaveAttribute('href', '/order/cart');
         expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'failed');
         expect(screen.getByText('FAILED')).toHaveClass('badge-danger');
         const modifyCartLink = screen.getByRole('link', { name: /Modify Cart/i });

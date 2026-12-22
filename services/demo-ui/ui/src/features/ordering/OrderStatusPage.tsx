@@ -7,10 +7,11 @@ import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
 
-// Danger alert for a terminal saga status, with the way back to the cart.
-function TerminalAlert({ title, role, children }: { title: string; role?: 'alert'; children?: ReactNode }) {
+// Danger alert for a terminal saga status, with the way back to the cart. role="alert" so
+// assistive tech announces a terminal failure the moment it appears.
+function TerminalAlert({ title, children }: { title: string; children?: ReactNode }) {
     return (
-        <div className="alert alert-danger" role={role} style={{ marginTop: '1.5rem', display: 'block' }}>
+        <div className="alert alert-danger" role="alert" style={{ marginTop: '1.5rem', display: 'block' }}>
             <p style={{ fontWeight: 700 }}>{title}</p>
             {children}
             <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
@@ -80,7 +81,7 @@ export default function OrderStatusPage() {
                 )}
 
                 {statusData?.status === 'TIMED_OUT' && (
-                    <TerminalAlert title="Order timed out" role="alert">
+                    <TerminalAlert title="Order timed out">
                         <p>We could not confirm your order in time. Check your orders before trying again, then review your cart if you need to retry.</p>
                     </TerminalAlert>
                 )}

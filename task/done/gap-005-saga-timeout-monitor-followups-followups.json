@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-005-saga-timeout-monitor-followups review",
+  "description": "Non-blocking findings from the review of gap-005-saga-timeout-monitor-followups (PR #431).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, services/demo-ui",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor-followups"
+  ],
+  "checklist": [
+    {
+      "step": "OrderStatusPage FAILED alert is only covered by badge/step assertions: assert its title text and Modify Cart link in OrderStatusPage.test.tsx now that it shares TerminalAlert with TIMED_OUT; consider role=\"alert\" for FAILED too (a11y consistency, currently only TIMED_OUT announces)",
+      "done": true
+    },
+    {
+      "step": "smoke order-status-timed-out hard-codes the 3s poll interval (waitForTimeout 3500); export the interval as a constant from services/demo-ui/ui/src/features/ordering/api.ts or comment the coupling so a change to the interval does not silently weaken the no-poll check",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:31:08Z",
+      "recorded_by": "task-worker",
+      "decision": "FAILED TerminalAlert gets role=\"alert\" (the role prop is removed; TerminalAlert always sets it).",
+      "rationale": "A terminal failure should be announced like TIMED_OUT. Rejected: keeping the optional prop and leaving FAILED silent (inconsistent a11y); role=\"status\" (polite, too weak for a terminal failure). COMPENSATING stays role=\"status\" as it is transient. Tested via getByRole('alert') with title and Modify Cart link."
+    },
+    {
+      "timestamp": "2026-12-22T04:31:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Export SAGA_POLL_INTERVAL_MS from api.ts and have smoke/run.mjs read its value from api.ts source with a regex, waiting interval + 500ms.",
+      "rationale": "Node cannot import the .ts module (it pulls in axios/react-query and needs a TS loader). Rejected: duplicating the number with comments at both sites (can drift silently) and adding a loader dependency. The regex throws if the constant is renamed/reshaped, so the check cannot silently weaken; the format is noted in a comment in api.ts."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-saga-timeout-monitor-followups-followups",
+    "pr_number": 440,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/440",
+    "pushed_at": "2026-12-22T04:31:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T04:33:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/440",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate ui 100%, lint/lint:classes/build pass, yarn smoke passed twice. role=alert on FAILED is announced once on mount (polling stops on terminal states); COMPENSATING keeps role=status. Regex read throws loudly on rename, expression, numeric separator, type annotation, decimal; picks up a changed value. Two non-blocking follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:35:30Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 4a147cc: yarn install --immutable, coverage-gate ui 100%, yarn lint, build, yarn smoke (all 6 scenarios incl. order-status-timed-out) all pass; no root yarn.lock; diff has no go.work.sum or humanMergePaths. Read full diff: role=alert on TerminalAlert, tests assert alert title and Modify Cart href, SAGA_POLL_INTERVAL_MS exported and used by refetchInterval and read by smoke regex. Two non-blocking follow-ups are filed as an open task."
+  }
+}

@@ -79,6 +79,11 @@ export const useCheckout = () => {
 // The BFF returns 202 before POCV has created the saga, so the first polls may
 // legitimately get a 404; keep retrying those for a while before giving up.
 const SAGA_NOT_FOUND_RETRIES = 10;
+// Poll interval for a pending saga. The browser smoke (smoke/run.mjs) reads this constant from
+// this file's source to size its "no polling after a terminal status" wait: keep the
+// `export const SAGA_POLL_INTERVAL_MS = <number>;` form.
+export const SAGA_POLL_INTERVAL_MS = 3000;
+
 const DEFAULT_RETRIES = 3;
 
 export const shouldRetrySagaStatus = (failureCount: number, error: unknown): boolean => {
@@ -95,7 +100,7 @@ export const useSagaStatus = (sagaId?: string) => {
         retryDelay: 1000,
         refetchInterval: (query) => {
             const status = query.state.data?.status;
-            return status === 'COMPLETED' || status === 'FAILED' || status === 'TIMED_OUT' ? false : 3000;
+            return status === 'COMPLETED' || status === 'FAILED' || status === 'TIMED_OUT' ? false : SAGA_POLL_INTERVAL_MS;
         },
     });
 };
