@@ -43,5 +43,10 @@
       }
     ],
     "notes": "Mutation (Suspense fallback null) fails 26 router tests incl. all PageLoader-pending ones; 63 tests before and after; router.test.tsx shuffled seeds 1,22,333 pass; full suite shuffled seeds 7,808,90909 pass (1428 each); lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest, coverage gate 100%, smoke, CI green, 0 code-scanning alerts, merge state CLEAN."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T23:17:38Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (2 commits) into branch. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (153 files/1428 tests), coverage-gate ui 100%, yarn smoke passed; router.test.tsx shuffled seeds 4242 and 98765 pass 63/63; mutation Suspense fallback=null in LazyRoute.tsx failed 26 router tests incl. PageLoader-pending, restored. Diff skimmed: test-only plus test:shuffle script and follow-up task; no tests weakened."
   }
 }
