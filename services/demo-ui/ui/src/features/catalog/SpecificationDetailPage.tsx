@@ -9,6 +9,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 export default function SpecificationDetailPage() {
     const { id } = useParams<{ id: string }>();
@@ -62,8 +63,7 @@ export default function SpecificationDetailPage() {
 
             <div className="detail-grid mt-4">
                 <div className="main-content">
-                    <div className="card detail-section">
-                        <h3>Overview</h3>
+                    <DetailSection title="Overview">
                         <div className="overview-content">
                             <p className="description-text">
                                 {spec.description || <span className="text-muted">No description provided.</span>}
@@ -92,48 +92,39 @@ export default function SpecificationDetailPage() {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
 
-                    <div className="card detail-section mt-4">
-                        <div className="section-header">
-                            <h3>Characteristics</h3>
-                            <span className="badge badge-secondary">{characteristicEntries.length} Items</span>
-                        </div>
-                        {characteristicEntries.length === 0 ? (
-                            <p className="empty-text">No characteristics defined for this specification.</p>
-                        ) : (
-                            <div className="characteristics-list mt-3">
-                                {characteristicEntries.map(([name, char]) => (
-                                    <div key={name} className="char-item card">
-                                        <div className="char-header">
-                                            <div className="char-title">
-                                                <Tag size={16} />
-                                                <strong>{char.name}</strong>
-                                                <span className="char-type-badge">{char.valueType}</span>
-                                            </div>
-                                            {char.configurable && <span className="badge badge-info-outline">Configurable</span>}
+                    <DetailSection title="Characteristics" count={characteristicEntries.length} countLabel="Items" emptyText="No characteristics defined for this specification." className="mt-4">
+                        <div className="characteristics-list">
+                            {characteristicEntries.map(([name, char]) => (
+                                <div key={name} className="char-item card">
+                                    <div className="char-header">
+                                        <div className="char-title">
+                                            <Tag size={16} />
+                                            <strong>{char.name}</strong>
+                                            <span className="char-type-badge">{char.valueType}</span>
                                         </div>
-                                        {char.description && (
-                                            <p className="char-desc text-muted mt-2">{char.description}</p>
-                                        )}
-                                        {char.validValues && char.validValues.length > 0 && (
-                                            <div className="char-values mt-2">
-                                                <span className="label">Valid Values:</span>
-                                                <div className="values-cloud">
-                                                    {char.validValues.map(v => <span key={v} className="value-tag">{v}</span>)}
-                                                </div>
-                                            </div>
-                                        )}
+                                        {char.configurable && <span className="badge badge-info-outline">Configurable</span>}
                                     </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                                    {char.description && (
+                                        <p className="char-desc text-muted mt-2">{char.description}</p>
+                                    )}
+                                    {char.validValues && char.validValues.length > 0 && (
+                                        <div className="char-values mt-2">
+                                            <span className="label">Valid Values:</span>
+                                            <div className="values-cloud">
+                                                {char.validValues.map(v => <span key={v} className="value-tag">{v}</span>)}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </DetailSection>
                 </div>
 
                 <div className="sidebar-content">
-                    <div className="card info-card">
-                        <h3>Quick Stats</h3>
+                    <DetailSection title="Quick Stats">
                         <div className="stats-list">
                             <div className="stat-item">
                                 <span className="stat-label">Product SKU</span>
@@ -144,7 +135,7 @@ export default function SpecificationDetailPage() {
                                 <span className="stat-value">{spec.isBundle ? 'Yes' : 'No'}</span>
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
                 </div>
             </div>
         </div>

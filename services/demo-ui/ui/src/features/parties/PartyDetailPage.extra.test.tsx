@@ -45,6 +45,21 @@ describe('PartyDetailPage extras', () => {
         expect(screen.getByText(/Party not found/)).toBeInTheDocument()
     })
 
+    it('shows every list section as empty, with a zero count, when the party has none of them', () => {
+        const bare = { id: 'p3', '@type': 'Individual', givenName: 'Bare', familyName: 'Party', status: 'Active' }
+        vi.mocked(api.useParty).mockReturnValue({ data: bare, isLoading: false, error: null } as never)
+        renderPage()
+        for (const [title, empty] of [
+            ['Contact Mediums', 'No contact mediums'], ['Identifications', 'No identifications'],
+            ['Related Parties', 'No related parties'], ['External References', 'No external references'],
+            ['Tax Exemptions', 'No tax exemptions'], ['Attachments', 'No attachments'],
+        ]) {
+            const section = screen.getByRole('region', { name: title })
+            expect(section).toHaveTextContent(empty)
+            expect(section).toHaveTextContent('0 items')
+        }
+    })
+
     it('falls back to the related party id when it has no name', () => {
         vi.mocked(api.useParty).mockReturnValue({ data: person, isLoading: false, error: null } as never)
         renderPage()

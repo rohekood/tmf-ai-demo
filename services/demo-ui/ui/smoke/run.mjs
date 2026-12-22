@@ -77,6 +77,7 @@ const apiRoutes = {
     '/api/parties/p-3': partyWithAttachment,
     '/api/categories': [],
     '/api/catalogs': catalogs,
+    '/api/catalogs/cat-1': catalogs[0],
     '/api/customers': customers,
     '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
     '/api/orders/saga/saga-1': saga,
@@ -118,13 +119,39 @@ async function checkFormFields(page, problems) {
     for (const u of unnamed) problems.push(`form control without a label: ${u}`);
 }
 
+// Detail pages (DetailSection): the outline is the h1 followed by h2 section titles only, and the
+// count badges say what they count ("1 items" for a screen reader), not just a bare number.
+async function checkDetailOutline(page, problems, sections) {
+    const levels = await page.evaluate(() => [...globalThis.document.querySelectorAll('main h1, main h2, main h3, main h4')]
+        .map((h) => ({ level: Number(h.tagName[1]), text: h.textContent.trim() })));
+    if (levels[0]?.level !== 1) problems.push(`first heading is not an h1: ${JSON.stringify(levels[0])}`);
+    for (const h of levels.slice(1)) if (h.level !== 2) problems.push(`heading "${h.text}" is h${h.level}, expected h2`);
+    const names = levels.filter((h) => h.level === 2).map((h) => h.text);
+    for (const want of sections) if (!names.includes(want)) problems.push(`section "${want}" missing (have ${names.join(', ')})`);
+    for (const badge of await page.locator('main .detail-section__header .badge').all()) {
+        const text = (await badge.textContent())?.trim() ?? '';
+        if (!/^\d+ \w+/.test(text)) problems.push(`count badge without a meaning: "${text}"`);
+    }
+}
+
 // ---- Scenarios -------------------------------------------------------------
 // `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
-    { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com' },
+    { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com',
+        check: (page, problems) => checkDetailOutline(page, problems, ['Basic Information', 'Contact Mediums', 'Identifications', 'Related Parties', 'External References', 'Tax Exemptions', 'Attachments']) },
+    { name: 'party-detail-narrow', path: '/parties/p-1', expect: 'ada@example.com', viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkDetailOutline(page, problems, ['Contact Mediums']) },
+    { name: 'customer-detail', path: '/customers/c-1', expect: 'Main account',
+        check: (page, problems) => checkDetailOutline(page, problems, ['Basic Information', 'Credit Profile', 'Customer Accounts', 'Interactions']) },
+    { name: 'customer-detail-narrow', path: '/customers/c-1', expect: 'Main account', viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkDetailOutline(page, problems, ['Customer Accounts']) },
+    { name: 'catalog-detail', path: '/catalog/catalogs/cat-1', expect: 'Fixed broadband offerings',
+        check: (page, problems) => checkDetailOutline(page, problems, ['Overview', 'Quick Stats']) },
+    { name: 'catalog-detail-narrow', path: '/catalog/catalogs/cat-1', expect: 'Fixed broadband offerings', viewport: { width: 390, height: 800 },
+        check: (page, problems) => checkDetailOutline(page, problems, ['Overview']) },
     { name: 'party-form-new', path: '/parties/new', expect: 'Personal Information',
         check: (page, problems) => checkFormFields(page, problems) },
     { name: 'party-form-new-narrow', path: '/parties/new', expect: 'Personal Information', viewport: { width: 390, height: 800 },

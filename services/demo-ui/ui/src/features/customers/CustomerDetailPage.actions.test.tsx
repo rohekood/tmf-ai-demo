@@ -67,6 +67,16 @@ describe('CustomerDetailPage actions and empty states', () => {
         expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
     })
 
+    it('keeps Log Interaction in the page header actions, next to Edit and Delete, not in a section', () => {
+        const { container } = renderWith(base)
+        const actions = container.querySelector('.page-header .page-actions') as HTMLElement
+        const logButtons = screen.getAllByRole('button', { name: /Log Interaction/ })
+        expect(logButtons).toHaveLength(1)
+        expect(actions).toContainElement(logButtons[0])
+        expect(actions).toContainElement(screen.getByRole('link', { name: /Edit/ }))
+        expect(screen.getByRole('region', { name: 'Interactions' })).not.toContainElement(logButtons[0])
+    })
+
     it('deletes after confirmation and navigates to the list on success', async () => {
         renderWith(base)
         fireEvent.click(screen.getByRole('button', { name: /Delete/ }))

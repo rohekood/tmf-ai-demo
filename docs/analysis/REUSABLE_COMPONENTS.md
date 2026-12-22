@@ -159,6 +159,8 @@ follow the same "empty text or list" shape (e.g. `MarketSegmentsList.tsx:8-10`,
 (**Unverified** that a generic editor would fit).
 On current `main` the `title-with-badge` grep returns 0 (it was absorbed by the shared `PageHeader`, #250, which replaced those four heading blocks), while `empty-text` is unchanged (33 / 22 files, 31 / 20 in `.tsx`).
 
+**Status (ui-component-detail-section):** done. `src/components/DetailSection/` renders the card, an h2 title, a count badge (`StatusBadge`, announced as "N items" or "N <countLabel>"), optional actions and an empty text; the detail pages of parties, customers and the four catalog entities use it, and `.empty-text` is defined once, in `index.css`. The list+form pairs were investigated and not generalised (see the task's decisions).
+
 ### D9. Route wrapper
 `src/router.tsx` contains 31 `<Suspense fallback={<PageLoader />}>` wrappers (`src/router.tsx:61-172`;
 `grep -c '<Suspense fallback={<PageLoader />}>' src/router.tsx`) around 26 `lazy()` page imports

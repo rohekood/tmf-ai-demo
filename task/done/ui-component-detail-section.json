@@ -1,0 +1,115 @@
+{
+  "title": "Extract a DetailSection with count badge and empty text",
+  "description": "Detail pages repeat a section header with title, count-badge and an `empty-text` fallback (empty-text in 33 lines / 22 files incl. `.css` (31 / 20 in `.tsx`), defined twice: CatalogDetail.css:224 and PartyDetailPage.css:335; count-badge e.g. CustomerDetailPage.tsx:153,179, TaxExemptionsSection.tsx:15, ExternalReferencesSection.tsx:14; REUSABLE_COMPONENTS.md D8). Recommendation: `<DetailSection title count? actions? emptyText?>`. Whether the customer/party list+form pairs can be generalised was not verified: investigate and record in decisions, do not force it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D8. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-button"
+  ],
+  "checklist": [
+    {
+      "step": "DetailSection created (count via StatusBadge, empty text, optional actions)",
+      "done": true
+    },
+    {
+      "step": "Detail pages and parties/customers section components migrated; .empty-text has one definition",
+      "done": true
+    },
+    {
+      "step": "Decision recorded on a generic list+form section editor",
+      "done": true
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": true
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": true
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    },
+    {
+      "step": "Section titles in the detail pages use h2 under the PageHeader h1 (axe `heading-order`: PartyDetailPage.tsx:143,199,232,258 use h3 directly under h1; UI_ISSUES UI-023); test asserts heading levels",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Added heading-order fix to this task (UI-023).",
+      "rationale": "DetailSection owns the section title markup, so the heading level is set once there rather than in a separate task."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Investigated a generic list+form section editor (customers MarketSegments/PaymentMethods/RelatedParties forms+lists, parties *Section components); not extracted.",
+      "rationale": "The three customer forms share only the header (title + Add button), the empty text and the remove button; the fields differ (two text inputs; two inputs plus a Default checkbox; a PartyPicker plus role), as do the add defaults and update types. A generic editor would need a render prop per field and generic item types, saving little and hiding the fields. The read-only lists differ in markup (tags, rows, cards). The shared part is the card/header/empty text, which DetailSection now covers (actions slot included, used for Log Interaction). The edit forms are not DetailSections: they are form-sections with h3 titles (a separate heading-order issue under their h1, not in this task's detail-page scope)."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "DetailSection API: title, icon?, count?, countLabel?, actions?, emptyText?, isEmpty? (defaults to count===0), className?. The empty text replaces the children only when emptyText is given.",
+      "rationale": "The customer list components (RelatedPartiesList, ...) keep their own empty text and tests, so DetailSection wraps them without emptyText rather than duplicating the text. Rejected: a children-render API (more ceremony) and an always-on empty fallback (would double the lists' own text)."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Count badge is a StatusBadge (neutral tone) showing the number plus a visually hidden ' items', or a visible countLabel ('2 Prices', keeping the catalog's existing text). Section is a <section aria-labelledby> with an h2.",
+      "rationale": "A bare number is meaningless to a screen reader. The badge sits beside the h2, not inside it, so the heading's accessible name stays the title. Info cards (Quick Stats, Specification, Parent Category) also became h2 DetailSections so the whole outline is h1 then h2 with no h3."
+    },
+    {
+      "timestamp": "2026-12-22T14:12:39Z",
+      "recorded_by": "task-worker",
+      "decision": "`.empty-text` has one definition, in index.css (the party style: centered, italic, padded); the per-page copies, .count-badge, .badge-secondary, and the .detail-card/.info-card/.detail-section h3 rules were deleted. Customer Log Interaction button moved from the page header into the Interactions section actions.",
+      "rationale": "Forms and lists outside DetailSection also use .empty-text, so a global class avoids relying on whichever page stylesheet happened to be loaded. The section header divider line of the party cards was dropped to match the catalog cards."
+    },
+    {
+      "timestamp": "2026-12-22T14:33:20Z",
+      "recorded_by": "task-worker",
+      "decision": "SUPERSEDED by the 2026-12-22T14:48:27Z entry (items (2), (3) and (5) below were inexact, and items 1-4 omitted visual changes on the catalog pages). Rework round 1. Log Interaction is back in the customer PageHeader actions (first, before Edit and Delete), exactly as on main; the Interactions section has no action button, so there is a single entry point. It supersedes the earlier statement that the button moved into the Interactions section. Accepted visual changes versus main, compared in yarn smoke screenshots at 1280 and 390px (main vs this branch): (1) party AND customer cards lost the divider line under the card title (it came from the party stylesheet's global `.detail-card h3` rule, which also applied to the customer page); the catalog/category/specification/offering cards never had it. (2) Count badges on party AND customer cards changed from the accent-filled `.count-badge` (--color-primary, white text) to the neutral StatusBadge (grey); catalog keeps its neutral look. (3) Because the divider and its 0.75rem padding are gone, party and customer cards are about 13-30px shorter and the list content sits closer to the title. (4) Titles are h2 instead of h3 on every detail page, with the same 1rem size; the title colour is the --text token instead of the hardcoded #f8fafc of the party cards. (5) Empty-text and catalog cards are otherwise unchanged. No other visual difference was seen.",
+      "rationale": "The earlier record named only the party divider and was inexact. Restoring the divider and accent badge would bring back the per-page CSS the shared DetailSection replaces and make party/customer differ from the catalog pages again, so the neutral, divider-free look is kept and documented. Rejected: duplicating Log Interaction in the section (two entry points need two sets of tests and add nothing); moving Interactions higher (changes page order)."
+    },
+    {
+      "timestamp": "2026-12-22T14:48:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 2: complete, measured list of visual differences versus main, replacing the visual-change claims of the 14:33:20Z entry (kept: Log Interaction is in the customer PageHeader actions as on main). Method: yarn-smoke-style Playwright screenshots and DOM measurements, main (e3c31ef6) vs this branch, for party, customer, catalog, category, specification and offering, each with and without data, at 1280 and 390px. (1) Party and customer cards lost the 1px divider under the card title (from the party stylesheet's global `.detail-card h3` rule, which also applied to the customer page) together with its 12px bottom padding; catalog, category, specification and offering cards never had it. (2) Count badges: on party and customer cards they changed from the accent-filled `.count-badge` (rgb(99,102,241), white text) to the neutral StatusBadge (rgb(36,48,73), grey text). On catalog, category, specification and offering cards the neutral badge keeps its colour but moved from the right edge of the card header (25px from the card's right edge) to directly beside the title (8px after the title text); party/customer badges were already inline after the title. Now every detail page has the badge beside the title. (3) Card heights with the same data: party and customer cards are 8px or 13px shorter at both widths (for example party Basic Information 251 to 238, Identification 168 to 160, empty party cards 155 to 147; customer Basic Information 222 to 209, Customer Accounts 171 to 163, Related Parties 154 to 141). Catalog, category, specification and offering cards with data have identical heights (Overview 242/304, Quick Stats 145/217, Pricing 219, Categories 119, Attachments 149, Specification 159, Characteristics 304). (4) Empty-state text on the catalog pages changed from left-aligned, non-italic and unpadded to the party style (centred, italic, 1rem padding) because `.empty-text` now has one global definition; empty catalog cards are 44px taller (specification Characteristics 103 to 147px at 1280 and 127 to 171px at 390; offering Pricing 103 to 147px at both widths). Party and customer empty text is unchanged in style. (5) Titles are h2 instead of h3 on every detail page, same 1rem size; the party title colour is the --text token (#f1f5f9) instead of the hardcoded #f8fafc. No other difference was seen in the compared screenshots and measurements.",
+      "rationale": "The reviewer found the round-1 record inexact against main. Option (a), recording the real changes, was chosen over restoring the old catalog look (right-aligned badge, scoped empty-text style) because a single shared DetailSection with one badge position and one empty-text style is the purpose of the task, the visual changes are small, and the pages are consistent afterwards. Every figure comes from measuring main vs this branch, not from estimates; the 'Items' pluralisation ('1 Items') is deliberately left as a tracked follow-up."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-detail-section",
+    "pr_number": 474,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
+    "pushed_at": "2026-12-22T14:13:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T14:58:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 2 re-review. Re-ran main (e3c31ef6) vs head f2eae757 for party, customer, catalog, category, specification, offering, with/without data, at 1280 and 390px: every figure in the 14:48:27Z decision matches (party 251->238, 168->160, 155->147; customer 222->209, 171->163, 154->141; empty catalog cards 103->147 at 1280, 127->171 at 390; catalog/offering with-data heights identical). Divider, badge, empty-text and h2/colour changes are all recorded. Code diff since 4c84f551 is only the main merge (Go) plus task JSON. Gates pass: lint, lint:classes, tsc -b, build, vitest 1312, coverage-gate ui 100%, yarn smoke, gh pr checks green, 0 open code-scanning alerts. Known gap, tracked in followups: demo-ui-ci.yml has no pull_request trigger."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:01:43Z",
+    "verdict": "merge",
+    "notes": "Head d8e1b6f8, CLEAN, checks and CodeQL pass, 0 open code-scanning alerts. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), full vitest (1312), coverage-gate ui 100%, yarn smoke. customer-detail.png and -narrow.png show Log Interaction first in the PageHeader actions before Edit and Delete. Mutation: moving the button into the Interactions section fails the new header test; restored. Decision 14:48:27Z checked against reviewer measurements of main vs head: party 251->238, customer 222->209, empty spec Characteristics 103->147 (1280) and 127->171 (390), offering Pricing 103->147; all match. Diff skimmed in full."
+  }
+}

@@ -103,14 +103,3 @@
     background: rgba(234, 179, 8, 0.1);
     color: #eab308;
 }
-
-/* Detail card h3 with icon */
-.detail-card h3 {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.detail-card h3 svg {
-    color: var(--text-muted);
-}

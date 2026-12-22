@@ -11,6 +11,7 @@ import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 const PRICE_TYPE_LABELS: Record<ProductOfferingPrice['priceType'], string> = {
     recurring: 'Recurring',
@@ -86,8 +87,7 @@ export default function OfferingDetailPage() {
 
             <div className="detail-grid mt-4">
                 <div className="main-content">
-                    <div className="card detail-section">
-                        <h3>Overview</h3>
+                    <DetailSection title="Overview">
                         <div className="overview-content">
                             <p className="description-text">
                                 {offering.description || <span className="text-muted">No description provided.</span>}
@@ -116,60 +116,44 @@ export default function OfferingDetailPage() {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
 
-                    <div className="card detail-section mt-4">
-                        <div className="section-header">
-                            <h3>Pricing</h3>
-                            <span className="badge badge-secondary">{prices.length} Prices</span>
-                        </div>
-                        {prices.length === 0 ? (
-                            <p className="empty-text">No prices defined for this offering.</p>
-                        ) : (
-                            <div className="characteristics-list mt-3">
-                                {prices.map((price, idx) => (
-                                    <div key={price.id ?? idx} className="char-item card">
-                                        <div className="char-header">
-                                            <div className="char-title">
-                                                <Coins size={16} />
-                                                <strong>{formatMoney(price)}</strong>
-                                                <span className="char-type-badge">{PRICE_TYPE_LABELS[price.priceType]}</span>
-                                            </div>
-                                            {price.priceAlteration && (
-                                                <span className="badge badge-info-outline">
-                                                    {price.priceAlteration.type === 'discount' ? 'Discount' : 'Fee'}: {price.priceAlteration.name}
-                                                </span>
-                                            )}
+                    <DetailSection title="Pricing" count={prices.length} countLabel="Prices" emptyText="No prices defined for this offering." className="mt-4">
+                        <div className="characteristics-list">
+                            {prices.map((price, idx) => (
+                                <div key={price.id ?? idx} className="char-item card">
+                                    <div className="char-header">
+                                        <div className="char-title">
+                                            <Coins size={16} />
+                                            <strong>{formatMoney(price)}</strong>
+                                            <span className="char-type-badge">{PRICE_TYPE_LABELS[price.priceType]}</span>
                                         </div>
+                                        {price.priceAlteration && (
+                                            <span className="badge badge-info-outline">
+                                                {price.priceAlteration.type === 'discount' ? 'Discount' : 'Fee'}: {price.priceAlteration.name}
+                                            </span>
+                                        )}
                                     </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </DetailSection>
 
                     {categories.length > 0 && (
-                        <div className="card detail-section mt-4">
-                            <div className="section-header">
-                                <h3>Categories</h3>
-                                <span className="badge badge-secondary">{categories.length} Items</span>
-                            </div>
-                            <div className="values-cloud mt-3">
+                        <DetailSection title="Categories" count={categories.length} countLabel="Items" className="mt-4">
+                            <div className="values-cloud">
                                 {categories.map(cat => (
                                     <span key={cat.id} className="value-tag">
                                         <Layers size={14} /> {cat.name}
                                     </span>
                                 ))}
                             </div>
-                        </div>
+                        </DetailSection>
                     )}
 
                     {attachments.length > 0 && (
-                        <div className="card detail-section mt-4">
-                            <div className="section-header">
-                                <h3>Attachments</h3>
-                                <span className="badge badge-secondary">{attachments.length} Items</span>
-                            </div>
-                            <div className="characteristics-list mt-3">
+                        <DetailSection title="Attachments" count={attachments.length} countLabel="Items" className="mt-4">
+                            <div className="characteristics-list">
                                 {attachments.map(att => (
                                     <div key={att.id} className="char-item card">
                                         <div className="char-header">
@@ -189,13 +173,12 @@ export default function OfferingDetailPage() {
                                     </div>
                                 ))}
                             </div>
-                        </div>
+                        </DetailSection>
                     )}
                 </div>
 
                 <div className="sidebar-content">
-                    <div className="card info-card">
-                        <h3>Quick Stats</h3>
+                    <DetailSection title="Quick Stats">
                         <div className="stats-list">
                             <div className="stat-item">
                                 <span className="stat-label">Sellable</span>
@@ -214,11 +197,10 @@ export default function OfferingDetailPage() {
                                 <span className="stat-value">{categories.length}</span>
                             </div>
                         </div>
-                    </div>
+                    </DetailSection>
 
                     {offering.productSpecification && (
-                        <div className="card info-card mt-4">
-                            <h3>Specification</h3>
+                        <DetailSection title="Specification" className="mt-4">
                             <div className="stats-list">
                                 <div className="stat-item">
                                     <span className="stat-label">
@@ -233,7 +215,7 @@ export default function OfferingDetailPage() {
                             >
                                 View Specification
                             </ButtonLink>
-                        </div>
+                        </DetailSection>
                     )}
                 </div>
             </div>
