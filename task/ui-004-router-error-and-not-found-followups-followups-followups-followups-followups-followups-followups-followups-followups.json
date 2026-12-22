@@ -35,5 +35,11 @@
       "decision": "Removed the dead criteria[\"id\"] branch from PartyRepository.SearchParties and added a clarifying sentence to ARCHITECTURE.md 7.1 (snippet now shows only type).",
       "rationale": "The only caller is HandleSearchParty (handlers.go), which sets search/name/given_name/family_name/trading_name/type/externalReference/email/status, never id; domain.Repository has no other caller. Keeping it only to document it was rejected. Tests: TestSearchParties_ByID now exercises the id match via the search filter, and TestSearchParties_IDKeyIgnored pins that an id key is ignored."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 451,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/451",
+    "pushed_at": "2026-12-22T06:56:13Z"
+  }
 }
