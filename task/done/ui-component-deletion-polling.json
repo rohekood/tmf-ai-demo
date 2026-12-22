@@ -1,5 +1,5 @@
 {
-  "title": "Replace hand-rolled party deletion polling with a TanStack Query hook",
+  "title": "Replace hand-rolled party deletion polling with a shared useDeletionPolling hook",
   "description": "PartyListPage.tsx:57-100 and PartyDetailPage.tsx:25-72 each implement the same recursive setTimeout poll (10 attempts, 1 s, Deleted/Active/DeletionPending/404 branches) via a dynamic import of the API client (UI_ANALYSIS F4, REUSABLE_COMPONENTS.md D6). Recommendation: a `useDeletionPolling` hook using refetchInterval, modelled on useSagaStatus (src/features/ordering/api.ts:94-), keeping the toast texts and the differing post-actions (list invalidates `parties`, detail navigates). Not under src/components/, but it edits pages touched by neighbouring tasks, hence the chain.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D6. Stories need a working Storybook (see ui-component-storybook-repair).",
   "status": "closed",
   "milestone": "M2",
@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. D6 note now matches the code (imperative app-owned loop, per-party dedupe, onOutcome vs onSettled, maxAttempts 11/16, isPolling). Mutation isPolling->false fails 3 detail tests. useSyncExternalStore subscription is cleaned up on unmount and is StrictMode safe; mounted ref reset in effect. Smoke 4/4 fully green incl. party-delete-list, -detail, -detail-leave. lint, lint:classes, tsc -b, build, stories 73, vitest 1256, coverage-gate ui 100%, CodeQL green, 0 open alerts. Non-blocking: list page rows do not use isPolling after remount (same as main); stale task title; both in followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T13:04:03Z",
+    "verdict": "merge",
+    "notes": "Re-ran at head e337cc45: lint, lint:classes, tsc -b, build, test:stories (73), full vitest (1256), coverage-gate ui 100%, smoke (party-delete-list/-detail/-detail-leave all ok; looked at leave-toast and detail-pending screenshots). Mutation: gating onOutcome and onSettled on mounted failed the parties tests (restored). Skimmed full diff; D6 doc note matches code. CodeQL and 5 analyze checks pass, 0 open code-scanning alerts. Followups (list row isPolling after remount, same gap on main) are tracked in ui-component-deletion-polling-followups. Bookkeeping: task title corrected (was 'TanStack Query hook'; implementation is an imperative hook, as documented in D6)."
   }
 }
