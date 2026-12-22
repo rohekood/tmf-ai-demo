@@ -167,13 +167,17 @@ func NewPublisherWithConnection(conn *amqp.Connection) (Publisher, error) {
 	return newRabbitPublisher(conn)
 }
 
+// waitDeferredConfirm is the default confirm wait. It must stay free of shared state or locks:
+// publishes overlap their confirm waits.
+func waitDeferredConfirm(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) {
+	return dc.WaitContext(ctx)
+}
+
 func newRabbitPublisher(conn *amqp.Connection) (*rabbitPublisher, error) {
 	p := &rabbitPublisher{
 		inflight:       make(chan struct{}, maxInFlight),
 		confirmTimeout: confirmTimeout,
-		waitConfirm: func(ctx context.Context, dc *amqp.DeferredConfirmation) (bool, error) {
-			return dc.WaitContext(ctx)
-		},
+		waitConfirm:    waitDeferredConfirm,
 	}
 	p.conn.Store(conn)
 	if err := p.openChannel(conn); err != nil {

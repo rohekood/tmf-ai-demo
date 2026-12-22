@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/448).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -14,7 +14,7 @@
     },
     {
       "step": "tests/e2e: buildService writes binaries to os.TempDir()/<name> after os.Remove, so two e2e runs on one host race (observed: 'fork/exec /tmp/customer-management: no such file' on a first run, passing on retry); build into t.TempDir()/s.T().TempDir() instead",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg/rabbitmq publisher.go: the returnBuffer comment says the connection reader 'can never block' on a return, but amqp091 notifyAll blocks the reader up to 5s and then drops the return when the listener is full; with the finish() drain and 128 slots vs 64 in flight this is not reachable in practice, so reword the comment (and note that a dropped return would surface as success)",
@@ -30,11 +30,37 @@
     },
     {
       "step": "pkg/rabbitmq test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld: the seam replaces the whole confirm waiter, so a lock added inside the default waiter closure (around dc.WaitContext) is not caught (verified by mutation); harmless today since that closure is a one-line passthrough, but keep it that way or move the held-hold hook to wrap the default waiter instead of replacing it",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg/rabbitmq test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld: if require.NoError on B's result fails, A's goroutine stays blocked on <-release (leaked until process exit); register close(release) via sync.Once/t.Cleanup so every failure path releases A",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T07:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Default confirm waiter is now the named function waitDeferredConfirm; the test seam WrapConfirmWaiter wraps it (calls through) instead of replacing it. A second test, TestPublisher_DefaultWaiterDoesNotSerialisePublishes, uses the stall proxy so the real dc.WaitContext is the held point.",
+      "rationale": "Wrapping alone does not catch a lock inside the default waiter, because the hold happens before the lock is taken (mutation passed the first test). Holding inside the real wait via frozen confirms catches it (mutation fails). Rejected: only recording a decision, since the cheap stall-proxy test proves the property. e2e binaries go to s.T().TempDir() (per-run, auto-removed); release of A is a sync.Once via t.Cleanup registered after pub.Close cleanup so it runs first."
+    }
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups",
+    "pr_number": 453,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/453",
+    "pushed_at": "2026-12-22T07:52:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T08:00:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/453",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg go test -race -count=1 -p 2 -coverprofile: 100%. New test 30/30 under -race with 2 other pkg suites running in parallel. Inner-mutex mutation in waitDeferredConfirm fails the new test ('A returned before B gave up') while the old overlap test still passes. gofmt/vet/golangci-lint/check-modules-standalone clean; e2e TestE2ESuite passes. Follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T08:04:53Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: pkg go test -race -count=1 -p 2 -cover 100%; gofmt clean; check-modules-standalone ok; e2e TestE2ESuite ok; board validator clean; no go.work.sum or humanMergePaths. Reproduced inner-mutex mutation in waitDeferredConfirm: new DefaultWaiter test fails, old overlap test passes. 500ms sleep precondition judged a non-blocking follow-up (already filed): it can only make the test pass vacuously, never fail falsely; a wrapper-entry signal would not close the gap and a proxy frame signal is not trivial."
+  }
 }

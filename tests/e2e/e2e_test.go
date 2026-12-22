@@ -33,6 +33,7 @@ type E2ESuite struct {
 	dbURL        string
 	rabbitURL    string
 	binaries     map[string]string
+	binDir       string
 	sourceDirs   map[string]string // NEW: Map service name to source dir
 	processes    map[string]*exec.Cmd
 }
@@ -44,6 +45,9 @@ func TestE2ESuite(t *testing.T) {
 func (s *E2ESuite) SetupSuite() {
 	s.ctx = context.Background()
 	s.binaries = make(map[string]string)
+	// Per-run directory (removed with the test), so concurrent e2e runs on one host never share
+	// or delete each other's binaries.
+	s.binDir = s.T().TempDir()
 	s.sourceDirs = make(map[string]string)
 	s.processes = make(map[string]*exec.Cmd)
 
@@ -125,8 +129,7 @@ func (s *E2ESuite) setupDatabases() {
 }
 
 func (s *E2ESuite) buildService(name, path, srcDir string) {
-	outPath := filepath.Join(os.TempDir(), name)
-	_ = os.Remove(outPath) // Force delete to ensure rebuild
+	outPath := filepath.Join(s.binDir, name)
 	cmd := exec.Command("go", "build", "-o", outPath, path)
 	out, err := cmd.CombinedOutput()
 	s.Require().NoError(err, "Failed to build %s: %s", name, string(out))
