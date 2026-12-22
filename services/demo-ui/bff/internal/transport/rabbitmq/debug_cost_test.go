@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -275,5 +276,133 @@ func TestNewDebugSubscriber(t *testing.T) {
 	s.Reconcile()
 	if called != 1 {
 		t.Errorf("start called %d times", called)
+	}
+}
+
+// Many goroutines toggle the wanted state and Reconcile concurrently (run with
+// -race): at most one consumer is open at any time, and after the final Stop
+// none is left (every channel opened was closed exactly once).
+func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
+	var active atomic.Bool
+	f := &subFake{}
+	open := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		n := 0
+		for _, fc := range f.chans {
+			if fc.closes.Load() == 0 {
+				n++
+			}
+		}
+		return n
+	}
+	var overlap atomic.Int32
+	s := &DebugSubscriber{
+		active:      active.Load,
+		exchange:    "tmf.events",
+		newConsumer: f.newConsumer,
+		start: func(dc *DebugConsumer, ex string) error {
+			err := f.start(dc, ex)
+			// This consumer is open; any other open one is a second consumer.
+			if open() > 1 {
+				overlap.Add(1)
+			}
+			return err
+		},
+		lost: make(chan error, 1),
+	}
+	var wg sync.WaitGroup
+	for g := 0; g < 32; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				active.Store((g+i)%2 == 0)
+				s.Reconcile()
+			}
+		}(g)
+	}
+	wg.Wait()
+	s.Stop()
+
+	if n := overlap.Load(); n != 0 {
+		t.Errorf("%d starts overlapped a running consumer", n)
+	}
+	if n := open(); n != 0 {
+		t.Errorf("%d consumer channel(s) still open after Stop", n)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.chans) == 0 {
+		t.Fatal("no consumer was ever built")
+	}
+	for _, fc := range f.chans {
+		if c := fc.closes.Load(); c != 1 {
+			t.Errorf("channel closed %d times, want 1", c)
+		}
+	}
+	if s.cur != nil || s.starting {
+		t.Errorf("after Stop: cur=%v starting=%v", s.cur, s.starting)
+	}
+}
+
+// Stop must not wait for a slow broker start, and the consumer that start
+// finally builds is stopped (not leaked) once it returns.
+func TestDebugSubscriber_StopDoesNotWaitForSlowStart(t *testing.T) {
+	f := &subFake{}
+	active := true
+	entered, release := make(chan struct{}), make(chan struct{})
+	s := newTestSubscriber(f, &active)
+	s.start = func(dc *DebugConsumer, ex string) error {
+		close(entered)
+		<-release
+		return f.start(dc, ex)
+	}
+	done := make(chan struct{})
+	go func() { s.Reconcile(); close(done) }()
+	<-entered
+
+	s.Reconcile() // a start is in flight: returns at once, starts nothing else
+	stopped := make(chan struct{})
+	go func() { s.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop waited for the slow start")
+	}
+	close(release)
+	<-done
+	if len(f.chans) != 1 {
+		t.Fatalf("chans = %d, want 1", len(f.chans))
+	}
+	waitCloses(t, f.chans[0], 1)
+	if s.cur != nil {
+		t.Error("consumer leaked after Stop during start")
+	}
+}
+
+// A client leaving while a start is in flight stops the new consumer when the
+// start returns.
+func TestDebugSubscriber_ClientLeavesDuringStart(t *testing.T) {
+	f := &subFake{}
+	active := true
+	entered, release := make(chan struct{}), make(chan struct{})
+	s := newTestSubscriber(f, &active)
+	s.start = func(dc *DebugConsumer, ex string) error {
+		close(entered)
+		<-release
+		return f.start(dc, ex)
+	}
+	done := make(chan struct{})
+	go func() { s.Reconcile(); close(done) }()
+	<-entered
+	s.mu.Lock()
+	active = false
+	s.mu.Unlock()
+	close(release)
+	<-done
+	waitCloses(t, f.chans[0], 1)
+	if s.cur != nil {
+		t.Error("consumer kept although no client is connected")
 	}
 }

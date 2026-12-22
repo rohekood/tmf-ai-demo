@@ -14,6 +14,25 @@ Per BFF replica that is two connections, plus the channels on them. Neither dock
 the bff or RabbitMQ charts configure a connection limit, so none is enforced; size the broker's
 `max_connections`/file descriptors for `2 x replicas` plus the other services if you add one.
 
+## Debug feed (`/ws/debug`): no replay, failed start, observability
+
+- **No replay.** The debug consumer exists only while a `/ws/debug` client is connected, and the
+  hub's 50-message buffer only fills while a client is connected. A client that connects therefore
+  sees **no traffic from before it connected**; the page starts empty and shows only what happens
+  afterwards. This is by design (no permanent copy of all broker traffic).
+- **Failed start.** If starting the debug consumer fails (logged `debug subscriber: failed to
+  start the debug consumer`), the page shows "live" but stays empty. The start is retried on the
+  **next client registration** (every `/ws/debug` connect, not only the first) and when the last
+  client leaves. A user who sees an empty feed and that log line can reload the page, or connect a
+  second client, to trigger a retry; the BFF has no timer-based retry and does not send the client
+  an error message.
+- **Visibility.** `debug subscriber: debug consumer started` / `stopped` log lines show whether the
+  consumer runs. When the hub's broadcast queue is full it drops messages and logs
+  `debug hub: broadcast queue full, N message(s) dropped so far` for the first drop and then each
+  power of two. There is no metrics registry yet, so no gauge or counter is exported.
+- **Shutdown.** A slow broker start never blocks shutdown: the consumer it builds is stopped as
+  soon as the start returns.
+
 ## Broker loss: fail fast, restart
 
 The debug consumer (the `#` bindings feeding `/ws/debug`) runs only while at least one debug client is connected: it is started when the first `/ws/debug` client registers and stopped, with its queue, when the last one leaves; with no client the BFF also skips all debug broadcast work for RPCs. The events consumer and a running debug consumer have no in-process reconnect. When the broker drops

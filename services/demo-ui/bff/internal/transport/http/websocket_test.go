@@ -424,8 +424,8 @@ func TestHub_Active_FollowsClientsAndFiresHook(t *testing.T) {
 	b := &Client{hub: hub, send: make(chan []byte, 4)}
 	hub.register <- a
 	waitHook(true)
-	hub.register <- b // not a transition: no hook
-	syncHub(hub)
+	hub.register <- b // every registration fires the hook (retries a failed consumer start)
+	waitHook(true)
 	hub.unregister <- a
 	syncHub(hub)
 	if !hub.Active() {
@@ -433,7 +433,7 @@ func TestHub_Active_FollowsClientsAndFiresHook(t *testing.T) {
 	}
 	select {
 	case <-hooks:
-		t.Fatal("hook called for a non-transition")
+		t.Fatal("hook called for a non-final departure")
 	default:
 	}
 	hub.unregister <- b
