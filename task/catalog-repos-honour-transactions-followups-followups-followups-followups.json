@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T06:12:06Z",
@@ -47,5 +47,11 @@
       "decision": "outbox processBatch (product-catalog-management, the service with batchSize 10 and batchTimeout 2m): no code change; documented on batchTimeout why the window is acceptable.",
       "rationale": "Healthy confirms take about 1ms so a batch holds locks and one pooled connection for ~10ms; only a stalled broker stretches it, to at most 10 x 5s and capped at 2m. Publish-then-save in short transactions was rejected because releasing the row locks defeats SKIP LOCKED and lets replicas publish the same event twice; a lower cap would abort a batch the stalled broker is already failing. party-management and pocv were not touched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups",
+    "pr_number": 448,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/448",
+    "pushed_at": "2026-12-22T06:12:20Z"
+  }
 }
