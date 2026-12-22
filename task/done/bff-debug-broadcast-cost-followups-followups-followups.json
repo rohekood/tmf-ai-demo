@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-broadcast-cost-followups-followups review",
   "description": "Non-blocking findings from the review of PR #429 (https://github.com/rohekood/tmf-ai-demo/pull/429) for task bff-debug-broadcast-cost-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T04:41:21Z",
@@ -45,21 +44,10 @@
     "pushed_at": "2026-12-22T04:41:30Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T04:47:15Z",
+    "reviewed_at": "2026-12-22T05:04:23Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/441",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "TestDebugSubscriber_StopWaitsForInFlightDetachClose is racy: close(slow.release) runs right after starting Stop, so the in-flight close can finish and be deleted from s.closing before Stop reads it. Then the wait is not exercised. Removing the wait loop from Stop makes the test fail only ~56/200 runs (-race, -count=200), so it does not reliably prove the wait. Make the release happen only once Stop is provably blocked (test hook or a channel signalled inside Stop's wait) without sleeps.",
-        "file": "services/demo-ui/bff/internal/transport/rabbitmq/debug_cost_test.go",
-        "line": 559
-      },
-      {
-        "summary": "Coverage gate flaky: in the full `go test -race -count=1 -p 2 -coverprofile ./...` run the rabbitmq package reported 99.0% (Stop 83.3%; debug_subscriber.go lines 148-150 and 156-158, the others/wait path, uncovered) because of the same race. Three later runs showed 100%. The 100% gate must hold on every run.",
-        "file": "services/demo-ui/bff/internal/transport/rabbitmq/debug_subscriber.go",
-        "line": 148
-      }
-    ],
-    "notes": "Deadlock trace clean: Stop never holds mu while waiting; stopDetached takes mu only briefly then closes fin; nil fin never in the map; startUnlocked panic path stops dc untracked and relocks. Only unclosed-fin path is a panic inside dc.Stop (not recovered; DebugConsumer.Stop does not panic), non-blocking. Duplicate-window comment accurate. gofmt, vet, golangci-lint (0 issues), check-modules-standalone clean; go.work.sum clean; -count=30 DebugSubscriber passed. No visible surface, so no smoke run."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Diff contains debug_subscriber.go, debug_cost_test.go and task file. Mutation (wait '<-c' replaced by '_ = c'): StopWaitsForInFlightDetachClose fails 200/200 under -race -count=200; with the wait present passes 200/200. Lock order: Stop releases mu before dc.Stop and before waiting; stopDetached takes mu only in the deferred cleanup, never while dc.Stop runs; nil fin never tracked. Full BFF coverage run twice: 100% every package both times; -count=30 DebugSubscriber passes. gofmt, vet, golangci-lint 0 issues, check-modules-standalone clean; go.work.sum clean. No visible surface, no smoke run."
   }
 }
