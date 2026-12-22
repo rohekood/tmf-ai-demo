@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook-followups review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/505).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/storage.unavailable.test.tsx, services/demo-ui/ui/src/auth/LocalAuthProvider.tsx, services/demo-ui/ui/src/api/client.ts, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Guard the other unguarded Web Storage users the same way cart id is now guarded: auth/LocalAuthProvider.tsx (sessionStorage get at line 17, set at 38, remove at 61), api/client.ts (sessionStorage login-redirect throttle, lines 140 and 145), features/ordering/QualifyPage.tsx (sessionStorage QUALIFY_RESUME_KEY, lines 31, 47, 49, 76); decide per site whether a shared safe-storage helper or per-site try/catch fits, record it in decisions, and add tests that make storage throw",
+      "done": false
+    },
+    {
+      "step": "Mutation survivor: changing the catch in getCartId to `return undefined` instead of `return memoryCartId` passes all tests. Add a test where a successful setCartId is followed by getItem alone throwing (memoryOnly still false) and expect the last set id",
+      "done": false
+    },
+    {
+      "step": "Mutation survivor: removing `memoryOnly = false` from the success path of clearCartId passes all tests. Add a test: write fails (memoryOnly true), storage recovers, clearCartId succeeds, then another-tab style localStorage.setItem must be visible through getCartId",
+      "done": false
+    },
+    {
+      "step": "Document (comment or test) the accepted edge cases of the fallback: while memoryOnly, a `storage` event from another tab notifies subscribers but getCartId still returns the in-memory id; and after a successful write, a later throwing getItem can return a memory id that another tab has since changed",
+      "done": false
+    }
+  ]
+}

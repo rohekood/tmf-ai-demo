@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook (PR https://github.com/rohekood/tmf-ai-demo/pull/492).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:35:53Z",
@@ -27,5 +26,12 @@
     "pr_number": 505,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/505",
     "pushed_at": "2026-12-22T21:37:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T21:47:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/505",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head af64523d, mergeStateStatus CLEAN. Gate: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1410), coverage-gate ui 100%, yarn smoke passed; gh pr checks green; 0 open code-scanning alerts. Diff reviewed: getSnapshot returns strings/undefined so it stays stable; getItem throwing (and window.localStorage getter throwing) covered; memoryOnly handoff verified. Own mutations: killed memoryOnly read short-circuit, setCartId memoryOnly=true/false, clearCartId memoryOnly=true, memory set/clear, clear notify. Survivors: getCartId catch returning undefined, clearCartId success memoryOnly=false (tracked as follow-ups). Comments and decision text accurate. Non-blocking findings in ui-018-cart-id-hook-followups-followups."
   }
 }
