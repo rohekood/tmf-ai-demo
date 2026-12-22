@@ -17,8 +17,10 @@ type SagaTable struct {
 	Status      string `gorm:"not null"`
 	Payload     []byte `gorm:"type:jsonb"`
 	History     []byte `gorm:"type:jsonb"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// CompensationAttempts: release re-sends by the TimeoutMonitor (migration 000009).
+	CompensationAttempts int `gorm:"type:integer;not null;default:0"`
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 func (SagaTable) TableName() string {
@@ -53,33 +55,35 @@ func (OutboxTable) TableName() string {
 // Mappers
 func toDomainSaga(t *SagaTable) *domain.SagaInstance {
 	return &domain.SagaInstance{
-		ID:          t.ID,
-		CartID:      t.CartID,
-		CustomerID:  t.CustomerID,
-		UserID:      t.UserID,
-		OrderID:     t.OrderID,
-		CurrentStep: domain.SagaStep(t.CurrentStep),
-		Status:      domain.SagaStatus(t.Status),
-		Payload:     t.Payload,
-		History:     t.History,
-		CreatedAt:   t.CreatedAt,
-		UpdatedAt:   t.UpdatedAt,
+		ID:                   t.ID,
+		CartID:               t.CartID,
+		CustomerID:           t.CustomerID,
+		UserID:               t.UserID,
+		OrderID:              t.OrderID,
+		CurrentStep:          domain.SagaStep(t.CurrentStep),
+		Status:               domain.SagaStatus(t.Status),
+		Payload:              t.Payload,
+		History:              t.History,
+		CompensationAttempts: t.CompensationAttempts,
+		CreatedAt:            t.CreatedAt,
+		UpdatedAt:            t.UpdatedAt,
 	}
 }
 
 func toDAOSaga(d *domain.SagaInstance) *SagaTable {
 	return &SagaTable{
-		ID:          d.ID,
-		CartID:      d.CartID,
-		CustomerID:  d.CustomerID,
-		UserID:      d.UserID,
-		OrderID:     d.OrderID,
-		CurrentStep: string(d.CurrentStep),
-		Status:      string(d.Status),
-		Payload:     d.Payload,
-		History:     d.History,
-		CreatedAt:   d.CreatedAt,
-		UpdatedAt:   d.UpdatedAt,
+		ID:                   d.ID,
+		CartID:               d.CartID,
+		CustomerID:           d.CustomerID,
+		UserID:               d.UserID,
+		OrderID:              d.OrderID,
+		CurrentStep:          string(d.CurrentStep),
+		Status:               string(d.Status),
+		Payload:              d.Payload,
+		History:              d.History,
+		CompensationAttempts: d.CompensationAttempts,
+		CreatedAt:            d.CreatedAt,
+		UpdatedAt:            d.UpdatedAt,
 	}
 }
 

@@ -48,6 +48,9 @@ func TestSagaStatus_IsPending(t *testing.T) {
 			t.Errorf("%s.IsPending() = %v, want %v", st, got, want)
 		}
 	}
+	if got := MonitoredStatuses(); len(got) != 3 || got[2] != SagaStatusCompensating || !got[0].IsPending() || !got[1].IsPending() {
+		t.Errorf("MonitoredStatuses() = %v, want the pending states and COMPENSATING", got)
+	}
 	if got := PendingStatuses(); len(got) != 2 || !got[0].IsPending() || !got[1].IsPending() {
 		t.Errorf("PendingStatuses() = %v, want the two pending states", got)
 	}

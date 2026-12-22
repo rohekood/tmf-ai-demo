@@ -35,6 +35,9 @@ type Config struct {
 	// TimeoutMonitor times it out; TimeoutInterval is how often it looks.
 	SagaTimeout     time.Duration
 	TimeoutInterval time.Duration
+	// CompensationMaxAttempts is how many times the monitor re-sends the inventory
+	// release of a COMPENSATING saga before it marks the saga FAILED.
+	CompensationMaxAttempts int
 }
 
 // DefaultConfig returns a Config with default local values.
@@ -47,6 +50,8 @@ func DefaultConfig() Config {
 
 		SagaTimeout:     usecase.DefaultSagaTimeout,
 		TimeoutInterval: usecase.DefaultTimeoutInterval,
+
+		CompensationMaxAttempts: usecase.DefaultCompensationMaxAttempts,
 	}
 }
 
@@ -90,7 +95,8 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Saga timeout monitor: stops with ctx, and Run waits for it before returning
 	// so no tick is left running against a closed publisher or database.
-	monitor := usecase.NewTimeoutMonitor(repo, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now)
+	monitor := usecase.NewTimeoutMonitor(repo, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now,
+		usecase.WithCompensationMaxAttempts(cfg.CompensationMaxAttempts))
 	monitorDone := make(chan struct{})
 	go func() {
 		defer close(monitorDone)
