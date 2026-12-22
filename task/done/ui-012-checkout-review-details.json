@@ -1,7 +1,7 @@
 {
   "title": "Checkout: group payment options, show what is being ordered and where",
   "description": "Checkout offers two radios in no fieldset/legend (CheckoutPage.tsx:56-75), a fixed token `tok_visa_demo` (:32) and no review of the qualified address, service or terms (UX_ANALYSIS H2, L3). Payment entry is probably intentionally stubbed in the demo; the task must not invent a payment form but must make the stub explicit and add the review data that is available. The native alert() calls are replaced by ui-component-confirm-dialog.\n\nSource: docs/analysis/UI_ISSUES.md (UI-012). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "skill": "ui-architecture-review",
@@ -73,7 +73,6 @@
       "rationale": "Reviewer (rework round 1) measured that decision 4 misrecorded the visible changes. Re-measured main vs this head at 1280 and 390 with a probe appended to smoke/run.mjs; the figures above are the raw probe output."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-012-checkout-review-details",
     "pr_number": 483,
@@ -81,16 +80,10 @@
     "pushed_at": "2026-12-22T16:20:31Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T16:33:20Z",
+    "reviewed_at": "2026-12-22T16:44:31Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/483",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Recorded visible changes (decision 4) are inaccurate: heading font-weight is not unchanged. Measured on main (scratch worktree, same checkout smoke scenario) the card h2 is 20px/600; on the PR it is 16px/700 (DetailSection title inherits the global h2 weight 700, .section-title set 600). Record it (16px/700, was 20px/600), and also the other measured shifts: line-height 24px -> 19.2px, so content starts 5px higher; Order Summary card 262 -> 257px tall; Payment card 143 -> 222px tall at 1280 and 143 -> 242px at 390; note sits 8px (form gap) under the radios; radio pitch 30 -> 35px.",
-        "file": "task/ui-012-checkout-review-details.json",
-        "line": 1
-      }
-    ],
-    "notes": "Everything else verified: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1348), coverage gate 100%, smoke 2x green, no page overflow at 390, notice text accurate (tok_visa_demo sent for both methods), headings h1>h2 sequential and router.headings passes, checkout payload assertions untouched, PR checks green, 0 open code-scanning alerts. Mutations (fieldset->div, radio value, role=note removed) each fail the new test. Fix: update decision 4 with the measured figures (or restore 600 weight in CSS if not intended) and re-request review. Follow-ups filed in ui-012-checkout-review-details-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 re-review. Re-ran the probe myself on origin/main 2c630667 (scratch worktree, removed) and on head 3fd94e21 at 1280 and 390: output identical to the worker figures. Measured decision matches: h2 20/600/24 -> 16/700/19.2 (margin 0 on h2, 16px on header wrapper), content 5px higher, Payment card 143 -> 222 (1280) / 242 (390), Order Summary 262 -> 257, radio pitch 30 -> 35, legend 14/600 103x21, note 13/400 481x39 (1280) / 276x59 (390), no overflow. Nothing visible unrecorded. Code diff since last review is only the main merge and task JSON. lint, lint:classes, tsc -b, build, vitest 1348, coverage gate ui 100%, smoke passed, PR checks green, 0 open code-scanning alerts. Existing follow-ups kept (heading weight decision, aria-describedby, address review)."
   }
 }
