@@ -99,5 +99,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 re-review at 79c7cf03. With 0.0.0.0:8080 held by a listener I started and stopped by pid, go test ./... -count=1 passes in qualification, pocv, shopping-cart and product-catalog-management. Mutations (restored): removing qualification TestMain_StopsOnSigterm HTTP_PORT=0, pocv topology HealthPort 0, cart TestMain defaultHealthPort=0, catalog useInfra HTTP_PORT=0 each fail with 'address already in use'. Empty pocv HealthPort gives ':' which net.Listen binds ephemerally; production keeps 8080 (DefaultConfig, qualification/cart/catalog defaults, charts set HTTP_PORT from health.port). Merge resolution of #475 in pocv app.go and qualification main.go is clean (no tx manager leftovers, probe server after Supervise). gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate go (100%), e2e TestE2ESuite, helm lint and template (probes on/off) pass; gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/473/merge. Non-blocking follow-ups tracked in gap-020-health-endpoints-probes-followups (fixed-port item removed, new item: redundant HTTP_PORT=0 in ExitsNonZeroOnFailure)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:09:29Z",
+    "verdict": "merge",
+    "notes": "Head was BEHIND by #475; merged origin/main cleanly (pocv app.go and qualification main.go only gain tx manager wiring, no health regressions). Re-ran on merged head: gofmt, vet, golangci-lint (all modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, helm lint and template probes true/false for 4 charts (HTTP_PORT from health.port=8080, 3 probes on / 0 off), board validator. With :8080 held by a short-lived listener, go test ./... passed in qualification, pocv, shopping-cart, product-catalog-management. Mutation: dropping conn.IsClosed() in pocv health.go makes TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss fail (/readyz never answered 503); restored. Package docs and comments accurate."
   }
 }
