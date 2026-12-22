@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups (PR #444, https://github.com/rohekood/tmf-ai-demo/pull/444).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -42,8 +42,15 @@
   "review": {
     "reviewed_at": "2026-12-22T05:55:45Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Round 2: party docs now say create/update only and patch does not touch attachments (matches PatchPartyPayload, which has no attachments); no other patch attachment claim in docs; merge of main brought only expected files; party-management and product-catalog-management 100% under -race; UI gate 100%; yarn smoke passed; gofmt and module check clean."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/interfaces/ATTACHMENTS.md:9 (new in this PR) says 'Party (cmd.party.*, TMF632)', naming patch and delete as carrying attachments. Change to 'cmd.party.create' and 'cmd.party.update' (patch carries no attachments). Fix in this PR, do not defer.",
+        "file": "docs/interfaces/ATTACHMENTS.md",
+        "line": 9
+      }
+    ],
+    "notes": "Round 2: party docs now say create/update only and patch does not touch attachments (matches PatchPartyPayload, which has no attachments); no other patch attachment claim in docs; merge of main brought only expected files; party-management and product-catalog-management 100% under -race; UI gate 100%; yarn smoke passed; gofmt and module check clean. PR-decision override: the reviewer's non-blocking follow-up about ATTACHMENTS.md cmd.party.* is a PR-introduced inaccuracy, so blocking."
+  },
+  "stage": "needs_work"
 }
