@@ -15,6 +15,10 @@
     {
       "step": "qualification TestComposedRepositoryCallsAreAtomic composes the two repository calls by hand; add a use-case level atomicity test (CheckEligibility.store failing on the outbox insert leaves no session) against Postgres, as pocv has",
       "done": false
+    },
+    {
+      "step": "catalog, party and customer transaction managers ignore a transaction already in ctx (tm.db.Transaction), so a nested Run opens a second independent transaction on another connection; make them join like POCV/qualification RunAs, then restore the 'Run joins' sentence in POSTGRES_STANDARDS s.2",
+      "done": false
     }
   ]
 }

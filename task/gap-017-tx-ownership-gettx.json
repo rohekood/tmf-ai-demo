@@ -70,7 +70,7 @@
       "rationale": "Reviewer found 'every service has a transaction manager' false. Grep showed further overclaims (audit user set by manager in all, rollback tests everywhere), so those were narrowed or dropped rather than just patching one sentence."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-017-tx-ownership-gettx",
     "pr_number": 475,
@@ -78,16 +78,31 @@
     "pushed_at": "2026-12-22T14:16:17Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T14:23:30Z",
+    "reviewed_at": "2026-12-22T14:26:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/475",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "POSTGRES_STANDARDS s.2 says 'Every service has a transaction manager (Run(ctx, fn), plus RunAs ...)'. shopping-cart has none (repository and outbox worker open gorm Transaction themselves), so the sentence introduced by this PR is false. Scope it to the services that have one (catalog, party, customer, POCV, qualification), or state that shopping-cart is pending.",
+        "summary": "s.2 says 'Where a manager exists, a `Run` inside a running transaction joins it (no savepoint)'. False for catalog, party and customer: their Run/RunInTransaction call tm.db.Transaction(...) without checking ctx for an existing tx, so a nested call opens a second, independent transaction on another connection. Only POCV (RunAs: DBFromContext) and qualification (RunAs: txContextKey) join. Scope the sentence to POCV and qualification.",
+        "file": "docs/architecture/POSTGRES_STANDARDS.md",
+        "line": 21
+      },
+      {
+        "summary": "s.2 says shopping-cart's 'repository and outbox worker open the GORM transaction themselves (and set the audit user there)'. Only the repository (WithUser, exported, postgres_repo.go:26) sets app.current_user; the outbox worker (adapter/worker/outbox_worker.go:82) does not. Say the repository sets it.",
+        "file": "docs/architecture/POSTGRES_STANDARDS.md",
+        "line": 21
+      },
+      {
+        "summary": "s.2 lists party's direct transactions as '(`GetIndividual`, `withUser`)'. GetOrganization (party_repository.go:171) also opens GetTx(ctx, r.db).Transaction like GetIndividual; add it. Also in s.5 shopping-cart's method is the exported `WithUser`, not `withUser`.",
+        "file": "docs/architecture/POSTGRES_STANDARDS.md",
+        "line": 21
+      },
+      {
+        "summary": "s.2 says catalog, customer, POCV and qualification set the audit user 'as its first statement'. Customer's RunInTransaction sets it only if domain.UserContextKey is present on ctx (tx_manager.go:21), otherwise no set_config at all (unlike catalog/POCV/qualification, which fall back to the system user). State that.",
         "file": "docs/architecture/POSTGRES_STANDARDS.md",
         "line": 21
       }
     ],
-    "notes": "Everything else verified: gofmt, vet, golangci-lint on all 9 modules clean; coverage-gate go 100% on every module; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL green, no open code-scanning alerts; merge state CLEAN. Mutations: removing tm.Run from POCV inLockedTx fails TestSagaUseCase_RollsBackAStepThatFailsAfterWriting, TestSagaHandlers_ConcurrentRedelivery_EmitOneCommand and TestSagaHandlers_LockSagaInsideTransaction; a qualification TxManager that opens no transaction fails TestComposedRepositoryCallsAreAtomic, TestSaveResultAtomic, TestTxManagerRunAsAndNestedRun and the audit tests; dropping the !inserted short circuit in CheckEligibility.store fails TestCheckEligibilityUseCase_Check (redelivery idempotency). No swallowed inner error keeps using a tx (StartSaga aliases in a fresh Run after the first rolled back); every repository statement inside Run goes through GetTx (no pool deadlock); outbox SKIP LOCKED/claim lease unchanged and tx not held across publish; timeout monitor tx is per saga. Re-review only the doc fix."
+    "notes": "Code diff 77b6d319..fea91c3c is only main's UI merge (#472) plus the doc edit and task JSON; no Go change, so gofmt on pocv/qualification is clean and the earlier Go gate results stand (coverage-gate not re-run, no Go delta). gh pr checks incl. CodeQL green; 0 open code-scanning alerts for refs/pull/475/merge. Verified correct: manager presence per service; method names (Run; RunInTransaction in customer; RunAs only pocv/qualification); catalog/pocv/qualification/customer set the user in the manager, party in withUser; relays/workers in catalog, customer, party, shopping-cart open their own tx. Remaining claims above are inaccurate; re-review only the doc text."
   }
 }
