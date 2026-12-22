@@ -31,6 +31,12 @@ const pollMatch = /export const SAGA_POLL_INTERVAL_MS\s*=\s*(\d+)\s*;/.exec(
 );
 if (!pollMatch) throw new Error('SAGA_POLL_INTERVAL_MS not found in src/features/ordering/api.ts');
 const SAGA_POLL_INTERVAL_MS = Number(pollMatch[1]);
+// Same for the party deletion poll (useDeletionPolling.ts).
+const delMatch = /export const DELETION_POLL_INTERVAL_MS\s*=\s*(\d+)\s*;/.exec(
+    readFileSync(join(uiDir, 'src', 'features', 'parties', 'useDeletionPolling.ts'), 'utf8'),
+);
+if (!delMatch) throw new Error('DELETION_POLL_INTERVAL_MS not found in src/features/parties/useDeletionPolling.ts');
+const DELETION_POLL_INTERVAL_MS = Number(delMatch[1]);
 
 const CLIENT_ID = 'smoke-client';
 const AUDIENCE = 'https://smoke.example/api';
@@ -205,6 +211,75 @@ const scenarios = [
             if (!(await opener.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Log Interaction button');
         },
     },
+    {
+        // Party delete from the list: confirm, then the status poll (DeletionPending x2, then Deleted)
+        // clears the spinner, toasts, and refreshes the list. A second confirm dialog opened while the poll
+        // runs must still show the incoming toast, and polling stops once the party is Deleted.
+        name: 'party-delete-list', path: '/parties', expect: 'Ada',
+        deletes: ['/api/parties/p-1'],
+        afterDelete: {
+            '/api/parties/p-1': [{ ...party, status: 'DeletionPending' }, { ...party, status: 'DeletionPending' }, { ...party, status: 'Deleted' }],
+            // the delete mutation refreshes the list once (still listed, now pending), the finished poll again
+            '/api/parties': [[{ ...party, status: 'DeletionPending' }, org], [org]],
+        },
+        async check(page, problems, requests, shot) {
+            const row = page.getByRole('row', { name: /Ada/ });
+            await row.getByTitle('Delete').click();
+            const dialog = page.getByRole('dialog', { name: 'Delete party' });
+            await dialog.waitFor({ timeout: 5_000 });
+            await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+            await page.getByText('Deletion initiated...').waitFor({ timeout: 5_000 });
+            if (!(await row.getByTitle('Delete').isDisabled())) problems.push('row Delete is not disabled while the deletion is pending');
+            await shot('party-delete-list-pending');
+            // Open the next row's confirm dialog while the poll is still running.
+            await page.getByRole('row', { name: /Analytical Engines/ }).getByTitle('Delete').click();
+            const second = page.getByRole('dialog', { name: 'Delete party' });
+            await second.waitFor({ timeout: 5_000 });
+            const toast = page.getByText('Party deleted successfully');
+            await toast.waitFor({ timeout: 10_000 });
+            if (!(await toast.isVisible())) problems.push('success toast is not visible');
+            if (!(await second.isVisible())) problems.push('the second confirm dialog was closed by the poll');
+            // Radix makes the page inert while a dialog is open, so the toast cannot be clicked, but it must
+            // stay readable: fully inside the viewport and not hidden behind the dialog.
+            const [tb, db] = [await toast.boundingBox(), await second.boundingBox()];
+            const vp = page.viewportSize();
+            if (!tb || !db) problems.push('toast or dialog has no box');
+            else {
+                if (tb.x < 0 || tb.y < 0 || tb.x + tb.width > vp.width || tb.y + tb.height > vp.height) problems.push('the toast is outside the viewport');
+                if (tb.x < db.x + db.width && db.x < tb.x + tb.width && tb.y < db.y + db.height && db.y < tb.y + tb.height) problems.push('the toast overlaps the confirm dialog');
+            }
+            await shot('party-delete-list-toast-over-dialog');
+            await second.getByRole('button', { name: 'Cancel' }).click();
+            if (await page.getByText('Ada').count()) problems.push('the deleted party is still listed');
+            // requests also holds the DELETE itself under the same path, so count the GETs only
+            const polls = () => requests.filter((r) => r === '/api/parties/p-1').length - requests.filter((r) => r === 'DELETE /api/parties/p-1').length;
+            if (polls() !== 3) problems.push(`expected 3 status checks, saw ${polls()}`);
+            await page.waitForTimeout(DELETION_POLL_INTERVAL_MS * 2 + 300);
+            if (polls() !== 3) problems.push(`status polled again after Deleted (${polls() - 3} request(s))`);
+            await shot('party-delete-list-done');
+        },
+    },
+    {
+        // Party delete from the detail page: the same poll, ending with navigation back to the list.
+        name: 'party-delete-detail', path: '/parties/p-1', expect: 'ada@example.com',
+        deletes: ['/api/parties/p-1'],
+        afterDelete: {
+            '/api/parties/p-1': [{ ...party, status: 'DeletionPending' }, { ...party, status: 'Deleted' }],
+            '/api/parties': [[org]],
+        },
+        expectUrl: /\/parties$/,
+        async check(page, problems, requests, shot) {
+            const button = page.getByRole('button', { name: 'Delete', exact: true });
+            await button.click();
+            await page.getByRole('dialog', { name: 'Delete party' }).getByRole('button', { name: 'Delete', exact: true }).click();
+            await page.getByText('Deletion initiated...').waitFor({ timeout: 5_000 });
+            if (!(await button.isDisabled())) problems.push('Delete button is not disabled while the deletion is pending');
+            await shot('party-delete-detail-pending');
+            await page.getByText('Party deleted successfully').waitFor({ timeout: 10_000 });
+            await page.getByText('Analytical Engines Ltd').first().waitFor({ timeout: 5_000 });
+            await shot('party-delete-detail-done');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
 ];
 
@@ -263,6 +338,7 @@ async function startVite() {
 }
 
 async function newContext(browser, baseURL, problems, requests, scenario = {}) {
+    let deleted = false;
     const context = await browser.newContext({ baseURL, viewport: scenario.viewport ?? { width: 1280, height: 800 } });
     const host = new URL(baseURL).hostname;
     await context.addCookies([{ name: `auth0.${CLIENT_ID}.is.authenticated`, value: 'true', domain: host, path: '/' }]);
@@ -285,6 +361,13 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         const { pathname } = new URL(route.request().url());
         requests.push(pathname);
         if (route.request().method() === 'DELETE') requests.push(`DELETE ${pathname}`);
+        if (route.request().method() === 'DELETE' && scenario.deletes?.includes(pathname)) {
+            deleted = true;
+            return route.fulfill({ status: 202, json: {} });
+        }
+        // After a mocked delete, GETs of these paths answer from a queue; the last entry repeats.
+        const queue = deleted && route.request().method() === 'GET' ? scenario.afterDelete?.[pathname] : undefined;
+        if (queue) return route.fulfill({ json: queue.length > 1 ? queue.shift() : queue[0] });
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         if (route.request().method() === 'GET' && pathname in apiRoutes) return route.fulfill({ json: apiRoutes[pathname] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);

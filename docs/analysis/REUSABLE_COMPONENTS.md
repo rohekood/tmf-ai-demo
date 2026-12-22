@@ -135,6 +135,8 @@ in `src/index.css:173,181`.
 list invalidates the `parties` query and clears `deletingId`; detail calls `navigate('/parties')`
 and has an initial 500 ms delay (`PartyDetailPage.tsx:30-33`). No `setTimeout` polling exists in the customers or catalog pages (grep), whose deletes do not poll.
 
+Resolved by `ui-component-deletion-polling`: both pages now use `useDeletionPolling` (`src/features/parties/useDeletionPolling.ts`, TanStack Query `refetchInterval`); the toast texts are unchanged, each page passes its own `maxAttempts` (list 11, detail 16 checks), the detail's 500 ms initial delay and its `onSettled` post-action (list invalidates `parties`, detail navigates).
+
 ### D7. Forms: label+input groups and buttons
 - `form-group` appears in 110 lines / 15 files (101 / 14 in `.tsx`), `form-field` in 14 lines / 3 files (12 / 2 in `.tsx`), `.css` included: two names for
   the same idea (`.form-group` defined in `PartyFormPage.css:95`, `.form-field` in `index.css:340`).

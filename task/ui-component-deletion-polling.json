@@ -1,7 +1,7 @@
 {
   "title": "Replace hand-rolled party deletion polling with a TanStack Query hook",
   "description": "PartyListPage.tsx:57-100 and PartyDetailPage.tsx:25-72 each implement the same recursive setTimeout poll (10 attempts, 1 s, Deleted/Active/DeletionPending/404 branches) via a dynamic import of the API client (UI_ANALYSIS F4, REUSABLE_COMPONENTS.md D6). Recommendation: a `useDeletionPolling` hook using refetchInterval, modelled on useSagaStatus (src/features/ordering/api.ts:94-), keeping the toast texts and the differing post-actions (list invalidates `parties`, detail navigates). Not under src/components/, but it edits pages touched by neighbouring tasks, hence the chain.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D6. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
   "skill": "ui-architecture-review",
@@ -11,23 +11,44 @@
   "checklist": [
     {
       "step": "useDeletionPolling hook created with tests for Deleted, Active, DeletionPending, 404, timeout and error (fake timers)",
-      "done": false
+      "done": true
     },
     {
       "step": "PartyListPage and PartyDetailPage use it; no recursive setTimeout polling or `await import('../../api/client')` remains there (grep)",
-      "done": false
+      "done": true
     },
     {
       "step": "Existing delete tests (PartyListPage.actions, PartyDetailPage.delete) updated, not weakened",
-      "done": false
+      "done": true
     },
     {
       "step": "`yarn lint`, `yarn build` pass; UI coverage stays 100/100/100/100 (`scripts/coverage-gate.sh ui`)",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run of delete flow on list and detail pages with screenshots looked at",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T12:25:19Z",
+      "recorded_by": "task-worker",
+      "decision": "useDeletionPolling is party-specific (features/parties), owns the outcome toasts, and hands each page an onSettled(outcome) callback for the differing post-action; maxAttempts counts total status checks (list 11, detail 16).",
+      "rationale": "Both pages share every toast text, so the hook shows them once; the post-actions (list invalidates parties except on timeout/error, detail navigates except on active/error) stay in the pages. The docs' generic fetchStatus/isDone signature was rejected: only parties poll and the texts are party-specific. maxAttempts of 11/16 reproduces the old 'attempts > 10/15' limits."
+    },
+    {
+      "timestamp": "2026-12-22T12:25:19Z",
+      "recorded_by": "task-worker",
+      "decision": "The timeout toast now appears right after the last pending check instead of one interval later; polling stops on unmount, so leaving the page mid-poll no longer shows a late toast or invalidates the list.",
+      "rationale": "refetchInterval stops as soon as the final check is pending; the old code waited one more second to notice. The unmount behaviour is requested (no polling after unmount); the list refetches on next mount, so keeping the old orphaned poll was rejected."
+    },
+    {
+      "timestamp": "2026-12-22T12:25:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Page tests now wrap in a QueryClientProvider and advance timers through a shared test helper (src/test/advancePolling.ts); smoke gained party-delete-list and party-delete-detail scenarios with mocked DELETE and status sequences.",
+      "rationale": "TanStack Query notifies through 0 ms timers and React flushes per act(), so fake-timer tests need several zero ticks. Assertions were not weakened; new ones were added for unmount, cancel, and post-action differences."
     }
   ]
 }

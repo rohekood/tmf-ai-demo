@@ -4,9 +4,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PartyDetailPage from './PartyDetailPage';
 import * as api from './api';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
+import { createQueryWrapper } from '../../test/queryWrapper';
+import { advancePolling } from '../../test/advancePolling';;
 import type { Individual, Organization } from './types';
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
-import { acceptConfirm } from '../../test/confirmDialog'
+import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -59,7 +61,8 @@ const renderPage = (route = '/parties/p1') =>
                     <Route path="/parties/:id" element={<ConfirmProvider><PartyDetailPage /></ConfirmProvider>} />
                 </Routes>
             </NotificationProvider>
-        </MemoryRouter>
+        </MemoryRouter>,
+        { wrapper: createQueryWrapper().wrapper },
     );
 
 beforeEach(() => {
@@ -107,7 +110,7 @@ describe('PartyDetailPage deletion polling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -118,7 +121,7 @@ describe('PartyDetailPage deletion polling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).not.toHaveBeenCalled();
     });
 
@@ -131,8 +134,8 @@ describe('PartyDetailPage deletion polling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600); // first poll -> DeletionPending
-        await vi.advanceTimersByTimeAsync(1000); // second poll -> Deleted
+        await advancePolling(600); // first poll -> DeletionPending
+        await advancePolling(1010); // second poll -> Deleted (the interval runs from when the first result landed)
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -142,7 +145,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -152,7 +155,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -163,7 +166,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(errorSpy).toHaveBeenCalledWith('Error checking status', expect.any(Error));
         expect(mockNavigate).not.toHaveBeenCalled();
         errorSpy.mockRestore();
@@ -175,11 +178,59 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         for (let i = 0; i < 17; i++) {
-            await vi.advanceTimersByTimeAsync(1000);
+            await advancePolling(1000);
         }
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
+    });
+
+    it('does not navigate after unmounting mid-poll, and stops polling', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } });
+        setup(individual, mutateImpl('success'));
+        const { unmount } = renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        await advancePolling(600);
+        expect(getMock).toHaveBeenCalledTimes(1);
+        unmount();
+        await advancePolling(30000);
+        expect(getMock).toHaveBeenCalledTimes(1);
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('unmounting during the initial delay makes no request', async () => {
+        setup(individual, mutateImpl('success'));
+        const { unmount } = renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        unmount();
+        await advancePolling(5000);
+        expect(getMock).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('declining the confirm starts no polling', async () => {
+        setup(individual, mutateImpl('success'));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await cancelConfirm();
+        await advancePolling(5000);
+        expect(getMock).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('disables the Delete button while the status is being polled and re-enables it after Active', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } });
+        setup(individual, mutateImpl('success'));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled();
+        getMock.mockResolvedValue({ data: { status: 'Active' } });
+        await advancePolling(1600);
+        expect(screen.getByRole('button', { name: /delete/i })).not.toBeDisabled();
+        expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it('surfaces a delete mutation error', async () => {
