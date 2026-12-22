@@ -271,26 +271,22 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 // rejected without requeue so the broker routes it to the queue's dead-letter exchange.
 // The message stays unacked while it is being retried, so a crash redelivers it.
 func (c *rabbitConsumer) process(d amqp.Delivery, handler ConsumerHandler, topic string) {
-	for attempt := 0; ; attempt++ {
-		err := c.invoke(d, handler)
-		if err == nil {
-			_ = d.Ack(false)
-			return
-		}
-		if IsPermanent(err) || attempt >= c.maxRetries {
-			slog.Error("Failed to process message, dead-lettering", "error", err, "topic", topic,
-				"queue", c.queueName, "attempts", attempt+1, "permanent", IsPermanent(err))
-			_ = d.Nack(false, false)
-			return
-		}
-		delay := c.retryBackoff << attempt
-		slog.Warn("Transient failure processing message, retrying", "error", err, "topic", topic,
-			"queue", c.queueName, "attempt", attempt+1, "retryIn", delay.String())
-		select {
-		case <-time.After(delay):
-		case <-c.done:
-			return // closing: leave unacked, the broker redelivers it
-		}
+	policy := RetryPolicy{MaxRetries: c.maxRetries, Backoff: c.retryBackoff}
+	attempts, err := Retry(context.Background(), c.done, policy,
+		func() error { return c.invoke(d, handler) },
+		func(attempt int, err error, delay time.Duration) {
+			slog.Warn("Transient failure processing message, retrying", "error", err, "topic", topic,
+				"queue", c.queueName, "attempt", attempt, "retryIn", delay.String())
+		})
+	switch {
+	case err == nil:
+		_ = d.Ack(false)
+	case errors.Is(err, ErrRetryAborted):
+		// closing: leave unacked, the broker redelivers it
+	default:
+		slog.Error("Failed to process message, dead-lettering", "error", err, "topic", topic,
+			"queue", c.queueName, "attempts", attempts, "permanent", IsPermanent(err))
+		_ = d.Nack(false, false)
 	}
 }
 

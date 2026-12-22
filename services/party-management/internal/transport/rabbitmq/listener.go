@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"tmf/pkg/rabbitmq"
 )
 
 type Listener struct {
@@ -15,10 +18,13 @@ type Listener struct {
 	// autoDeclare creates exchanges/queues on startup (dev/local). When false
 	// (production) the topology must already exist and is only verified/bound.
 	autoDeclare bool
+	// retry bounds how often a transient handler error is retried in-process before the message is
+	// dead-lettered: the shared gap-006 policy of pkg/rabbitmq. The zero value makes a single attempt.
+	retry rabbitmq.RetryPolicy
 }
 
 func NewListener(conn *amqp.Connection, autoDeclare bool) (*Listener, error) {
-	return &Listener{conn: conn, autoDeclare: autoDeclare}, nil
+	return &Listener{conn: conn, autoDeclare: autoDeclare, retry: rabbitmq.DefaultRetryPolicy}, nil
 }
 
 // declareQueue creates the queue (durable) when autoDeclare is on, otherwise
@@ -144,9 +150,10 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 		}
 	}
 
-	// Bind to Event Queue
+	// Bind to Event Queue. Like the command queue it dead-letters to the DLX when auto-declared
+	// (definitions.json and the gitops Queue objects carry the same argument).
 	eventQueueName := "party.events"
-	if _, err = l.declareQueue(ch, eventQueueName, nil); err != nil {
+	if _, err = l.declareQueue(ch, eventQueueName, partyQueueArgs); err != nil {
 		return fmt.Errorf("failed to declare event queue: %w", err)
 	}
 
@@ -209,22 +216,60 @@ type replyPublisher interface {
 	PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
 }
 
-// handleEvent processes one delivery from the event queue and acknowledges it:
-// ack on success (or an ignored event), nack without requeue on failure.
-func (l *Listener) handleEvent(ctx context.Context, h *Handlers, d amqp.Delivery) {
-	var err error
-	switch d.RoutingKey {
-	case EvtCustomerCreated:
-		err = h.HandleCustomerCreated(ctx, d)
-	default:
-		slog.Warn("ignoring unknown event", "routingKey", d.RoutingKey)
+// markPermanent classifies err for the retry policy. Besides what rabbitmq.IsPermanent already
+// recognises (a rabbitmq.Permanent mark, malformed JSON) every error that classifyError maps to
+// something other than INTERNAL (validation, not found, already exists, conflict, missing
+// Authorization) is permanent: redelivering the same message cannot change the outcome. Only an
+// INTERNAL error (a database or broker failure, anything unclassified) is transient.
+func markPermanent(err error) error {
+	if err == nil || rabbitmq.IsPermanent(err) {
+		return err
 	}
+	if code, _ := classifyError(err); code != CodeInternal {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
 
-	if err != nil {
-		slog.Error("failed to handle event", "routingKey", d.RoutingKey, "error", err)
-		if ackErr := d.Nack(false, false); ackErr != nil {
-			slog.Error("failed to nack message", "error", ackErr)
+// settleFailure nacks a delivery whose handler failed for good (a permanent error, or a transient
+// one that outlasted the retry policy) so the broker dead-letters it. When the retry was aborted
+// because the listener is stopping the delivery is left unacknowledged: the broker redelivers it.
+func settleFailure(d amqp.Delivery, err error, attempts int) {
+	if errors.Is(err, rabbitmq.ErrRetryAborted) {
+		return
+	}
+	slog.Error("dead-lettering message", "routing_key", d.RoutingKey, "correlation_id", d.CorrelationId,
+		"attempts", attempts, "permanent", rabbitmq.IsPermanent(err), "error", err)
+	if ackErr := d.Nack(false, false); ackErr != nil {
+		slog.Error("failed to nack message", "error", ackErr)
+	}
+}
+
+// retryDelivery runs handle under the listener's retry policy: a transient error is retried with
+// exponential backoff (the delivery stays unacknowledged meanwhile), a permanent one stops at once.
+func retryDelivery(ctx context.Context, policy rabbitmq.RetryPolicy, d amqp.Delivery, handle func() error) (int, error) {
+	return rabbitmq.Retry(ctx, nil, policy, func() error { return markPermanent(handle()) },
+		func(attempt int, err error, delay time.Duration) {
+			slog.Warn("transient failure handling message, retrying", "routing_key", d.RoutingKey,
+				"correlation_id", d.CorrelationId, "attempt", attempt, "retry_in", delay.String(), "error", err)
+		})
+}
+
+// handleEvent processes one delivery from the event queue and settles it: ack on success (or an
+// ignored event); a transient failure is retried under the retry policy; a permanent one, or one
+// that outlasts the policy, is nacked without requeue so it dead-letters.
+func (l *Listener) handleEvent(ctx context.Context, h *Handlers, d amqp.Delivery) {
+	attempts, err := retryDelivery(ctx, l.retry, d, func() error {
+		switch d.RoutingKey {
+		case EvtCustomerCreated:
+			return h.HandleCustomerCreated(ctx, d)
+		default:
+			slog.Warn("ignoring unknown event", "routingKey", d.RoutingKey)
+			return nil
 		}
+	})
+	if err != nil {
+		settleFailure(d, err, attempts)
 		return
 	}
 	if ackErr := d.Ack(false); ackErr != nil {
@@ -232,9 +277,15 @@ func (l *Listener) handleEvent(ctx context.Context, h *Handlers, d amqp.Delivery
 	}
 }
 
-// handleCommand processes one delivery from the command queue. A failing
-// handler answers an RPC caller (ReplyTo set) with an error body and acks;
-// otherwise the message is nacked without requeue so it dead-letters.
+// handleCommand processes one delivery from the command queue.
+//
+//   - A message without ReplyTo is retried under the retry policy when its error is transient
+//     (see markPermanent); a permanent error, or one that outlasts the policy, is nacked without
+//     requeue so it dead-letters.
+//   - An RPC request (ReplyTo set) is attempted once and a failure is answered at once with the
+//     error envelope, then acked. It is not retried: the caller waits under its own deadline (a
+//     retry with backoff would outlast it) and the envelope's code tells it whether to retry
+//     itself (INTERNAL is transient, the others are not).
 func (l *Listener) handleCommand(ctx context.Context, ch replyPublisher, h *Handlers, d amqp.Delivery) {
 	targetHandler, valid := l.GetHandler(d.RoutingKey, h)
 	if !valid {
@@ -255,7 +306,11 @@ func (l *Listener) handleCommand(ctx context.Context, ch replyPublisher, h *Hand
 	}
 	wrappedHandler := Chain(targetHandler, middlewares...)
 
-	err := wrappedHandler(ctx, d)
+	policy := l.retry
+	if d.ReplyTo != "" {
+		policy = rabbitmq.RetryPolicy{}
+	}
+	attempts, err := retryDelivery(ctx, policy, d, func() error { return wrappedHandler(ctx, d) })
 	if err == nil {
 		if ackErr := d.Ack(false); ackErr != nil {
 			slog.Error("failed to ack message", "error", ackErr)
@@ -265,11 +320,8 @@ func (l *Listener) handleCommand(ctx context.Context, ch replyPublisher, h *Hand
 
 	slog.ErrorContext(ctx, "error handling message", "routing_key", d.RoutingKey, "correlation_id", d.CorrelationId, "error", err)
 
-	// If it's an RPC call (ReplyTo set), send error response
 	if d.ReplyTo == "" {
-		if ackErr := d.Nack(false, false); ackErr != nil {
-			slog.Error("failed to nack message (dlx)", "error", ackErr)
-		}
+		settleFailure(d, err, attempts)
 		return
 	}
 

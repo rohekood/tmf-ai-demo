@@ -18,8 +18,8 @@ import (
 // A party whose base row exists but whose individual/organization row is missing (or whose read
 // fails) must produce an error, never a nil dereference. A missing row is marked
 // rabbitmq.Permanent (retrying cannot create it) and a database error is returned unmarked; the
-// party listener does not act on the marker yet, so this only pins the classification. No status
-// update and no event may happen on either path.
+// listener acts on the marker (see listener_retry_test.go). No status update and no event may
+// happen on either path.
 
 type partyHandlerCall func(h *Handlers, ctx context.Context, partyID string) error
 

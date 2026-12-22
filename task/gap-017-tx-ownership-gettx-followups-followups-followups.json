@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx-followups-followups review",
   "description": "Non-blocking findings from the review of PR #482 (gap-017-tx-ownership-gettx-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management, services/customer-management, docs/architecture",
   "depends_on": [
@@ -10,11 +10,38 @@
   "checklist": [
     {
       "step": "party-management listener (handleCommand/handleEvent) never consults rabbitmq.IsPermanent: every handler error is nacked without requeue (DLQ) or answered and acked, so the rabbitmq.Permanent marking added in loadIndividual/loadOrganization is only a classification (comments now say so). Make the listener honour it (e.g. permanent errors dead-letter at once, transient ones are retried) and update those comments",
-      "done": false
+      "done": true
     },
     {
       "step": "customer-management PartyCheckerRPC.CheckParty maps any error envelope from query.party.get (now also the new sub-resource error reply) to ErrPartyNotFound because it only reads status: check the envelope's code so a transient INTERNAL reply is not reported as 'party not found'",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T16:43:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Party listener retries transient errors with a new pkg/rabbitmq.Retry helper (RetryPolicy, DefaultRetryPolicy, ErrRetryAborted) that the shared Consumer's process() is refactored onto; permanent = rabbitmq.IsPermanent or any error classifyError maps to a code other than INTERNAL.",
+      "rationale": "The party listener reads raw amqp.Delivery and replies to RPC callers, so it cannot be moved onto Consumer (payload-only handlers, per-queue DLX naming differs: tmf.dlx/party.dlq). Extracting the loop into pkg keeps one policy (3 retries, 500ms doubling, abort leaves the message unacked). Rejected: a hand-rolled loop in the service (policy drift) and migrating party to Consumer (would change queue topology/DLX names and the reply path). Treating non-INTERNAL classified errors (validation, not found, conflict, missing Authorization) as permanent avoids retrying 3.5s for errors that can never succeed."
+    },
+    {
+      "timestamp": "2026-12-22T16:43:40Z",
+      "recorded_by": "task-worker",
+      "decision": "RPC requests (ReplyTo set) are attempted once and answered immediately with the error envelope (then acked); they are not retried before replying.",
+      "rationale": "The waiting caller owns a deadline (customer-management uses 5s) that the 3.5s backoff would eat; the envelope code (INTERNAL = transient) lets the caller retry the idempotent read itself. Rejected: retry before reply (holds the reply and the unacked message while the caller may have given up)."
+    },
+    {
+      "timestamp": "2026-12-22T16:43:40Z",
+      "recorded_by": "task-worker",
+      "decision": "In auto-declare mode the listener now declares party.events with x-dead-letter-exchange=tmf.dlx, like party.commands.",
+      "rationale": "Dead-lettering after retries needs the DLX argument; definitions.json and the gitops Queue objects already carry it for both queues, only the dev auto-declare path omitted it (docs said a nacked event was dropped). No definitions.json / gitops change needed."
+    },
+    {
+      "timestamp": "2026-12-22T16:43:40Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management CheckParty treats only an error envelope with code NOT_FOUND as ErrPartyNotFound; any other envelope (INTERNAL, INVALID_INPUT, unknown code, no code such as missing Authorization) is a plain 'party lookup failed' error.",
+      "rationale": "HandleOnboardCustomer classifies unknown errors as INTERNAL, which the BFF maps to a retryable 5xx, so a transient party-management failure is no longer shown to the user as 'the party was not found' (INVALID_INPUT). A new domain sentinel was not needed because the default classification already yields INTERNAL."
     }
   ]
 }
