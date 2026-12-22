@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:09:43Z",
@@ -25,5 +25,11 @@
       "decision": "Qualification's tag guard keeps the standard message ('keep it in internal/infrastructure/postgres') but its comment states persistence there is pgx with hand-written SQL, no GORM; product-catalog uses internal/adapter/repository. Neither domain had existing gorm/db/sql tags, so nothing was moved. New files use package domain_test (product-catalog's other tests are internal-package, qualification's external; mixing is legal and avoids identifier clashes).",
       "rationale": "Rejected rewording the message for qualification: the directory is still where persistence code belongs, and the self-test strings stay uniform across copies. Rejected loosening any check: none was needed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-pocv-followups-followups-followups",
+    "pr_number": 503,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/503",
+    "pushed_at": "2026-12-22T21:26:24Z"
+  }
 }
