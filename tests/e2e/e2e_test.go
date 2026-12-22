@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -140,6 +141,16 @@ func (s *E2ESuite) buildService(name, path, srcDir string) {
 	}
 }
 
+// freePort returns a TCP port nothing listens on at the moment.
+func (s *E2ESuite) freePort() string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	s.Require().NoError(err)
+	defer func() { _ = ln.Close() }()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	s.Require().NoError(err)
+	return port
+}
+
 func (s *E2ESuite) startService(name, dbName, waitForLog string) {
 	binPath := s.binaries[name]
 	cmd := exec.Command(binPath)
@@ -150,6 +161,9 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string) {
 	}
 	cmd.Env = os.Environ()
 	cmd.Env = append(cmd.Env, fmt.Sprintf("RABBITMQ_URL=%s", s.rabbitURL))
+	// Every service answers its probes on its own port: they all run on this host, and their
+	// defaults (8080, 8081) would collide.
+	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
 
 	if dbName != "" {
 		host, _ := s.pgContainer.Host(s.ctx)

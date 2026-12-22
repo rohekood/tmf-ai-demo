@@ -12,6 +12,7 @@ import (
 	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/handler"
+	"tmf/services/shopping-cart/internal/adapter/health"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/adapter/rpc"
 	"tmf/services/shopping-cart/internal/adapter/worker"
@@ -46,6 +47,17 @@ var (
 	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 )
+
+// defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
+// tests bind a free port instead of fighting over it.
+var defaultHealthPort = "8080"
+
+func portOf(getEnv func(string) string) string {
+	if p := getEnv("HTTP_PORT"); p != "" {
+		return p
+	}
+	return defaultHealthPort
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -194,6 +206,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	defer func() { _ = sup.Close() }()
+
+	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
+	// database and the supervisor's current broker connection.
+	probes, err := health.Listen(":"+portOf(getEnv), health.New(sqlDB.PingContext, sup.Conn).Handler())
+	if err != nil {
+		return fmt.Errorf("failed to start health server: %w", err)
+	}
+	defer probes.Close()
 
 	// 10. Start
 	// Run waits for the worker before returning, so no tick is left running against the

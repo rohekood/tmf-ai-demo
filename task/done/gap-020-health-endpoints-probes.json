@@ -1,0 +1,108 @@
+{
+  "title": "Add health endpoints and Kubernetes probes to BFF, catalog, qualification, cart and POCV",
+  "description": "Major (operability, analyst recommendation: no doc requires it; customer and party already set the pattern). /health exists only in customer-management and party-management; charts with probes: customer, party, demo-ui only (releases/charts/*/templates/deployment.yaml). BFF, catalog, qualification, cart and pocv have no health handler, so Kubernetes cannot detect a hung consumer or a lost RabbitMQ connection and rollouts proceed on process start only. Source: docs/analysis/GAP_ANALYSIS.md GAP-020. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/bff, services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-024-catalog-entrypoint",
+    "gap-019-db-pool-settings",
+    "gap-022-slog-migration",
+    "gap-028-mock-provider-charts"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: /health reports unhealthy when the database or RabbitMQ connection is down (liveness vs readiness decided and recorded)",
+      "done": true
+    },
+    {
+      "step": "Handler in each of the five services following customer-management's health.go; no pkg edit unless gap-045 is closed",
+      "done": true
+    },
+    {
+      "step": "Chart liveness/readinessProbe added for the five charts; helm lint passes; tmf-platform umbrella values only touched after gap-028-mock-provider-charts",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill) shows the affected flow working; screenshots saved under .smoke/ and inspected, console and compose logs free of errors/panics; docker compose down afterwards (health endpoints answer in compose)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: shared paths: BFF/catalog main.go (GAP-022/024/019) and releases/charts/tmf-platform (GAP-028 charts).",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-22T13:46:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Liveness and readiness are split. GET /healthz (liveness) answers 200 while the process serves HTTP and checks nothing external. GET /readyz (readiness) is 200 only when the database ping (2 s bound) succeeds and the RabbitMQ connection is open, else 503 with a JSON body per check. GET /health is kept as an alias of /readyz so it matches customer-management and party-management.",
+      "rationale": "A single /health used for liveness (customer's chart does this) restarts every pod during a broker or database outage, which only amplifies it. The supervisor reconnects by itself, so a lost broker should take the pod out of rotation (readiness), not kill it. Rejected: one combined endpoint for both probes. The /healthz and /readyz names follow the BFF, which already serves them."
+    },
+    {
+      "timestamp": "2026-12-22T13:46:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The broker check reads rabbitmq.Supervisor.Conn() (the connection the supervisor currently holds, closed while it reconnects) at request time; no probe dials a connection. The probe server is started after Supervise succeeds.",
+      "rationale": "Reuses the supervise-consumers state, so the probe turns 503 during a reconnect and 200 once the consumers are rebuilt, verified by the broker-loss integration tests and in compose. Rejected: dialling or declaring on a channel per probe (cost and a new failure mode under broker load)."
+    },
+    {
+      "timestamp": "2026-12-22T13:46:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The handler lives in a new internal/adapter/health package copied into each of catalog, qualification, cart and pocv, not in pkg/.",
+      "rationale": "gap-045-testcontainers-cleanup is still open, so no pkg/ edit is allowed. A shared pkg/health can replace the four copies once gap-045 closes. Reuse of customer-management's transport/http package is impossible across modules (internal/)."
+    },
+    {
+      "timestamp": "2026-12-22T13:46:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF is left as is: it already serves /healthz (liveness) and /readyz (readiness = RPC connection; it has no database) and its chart has startup/liveness/readiness probes behind probes.enabled.",
+      "rationale": "Both exist since the BFF probes work (PR #402). The five-service scope is therefore four code changes plus four charts. Rejected: adding a DB check to the BFF, it has no database."
+    },
+    {
+      "timestamp": "2026-12-22T13:46:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart probes are opt-in (probes.enabled=false), mirroring the BFF chart, with a startupProbe (60 s) plus liveness on /healthz and readiness on /readyz, via a named containerPort health. HTTP_PORT (default 8080, health.port in values) configures the port; the probe server fails startup if the port cannot be bound. tmf-platform umbrella values are not touched.",
+      "rationale": "An image older than the endpoints does not listen, so enabling liveness unconditionally would CrashLoop pods deployed from a previously pinned tag (the BFF chart documents the same hazard). The umbrella needs no change since defaults are off; gap-028 is closed so it could be touched later by gitops once images are rolled. Rejected: default-on probes."
+    },
+    {
+      "timestamp": "2026-12-22T13:46:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests: handler unit tests cover DB down, broker missing and open connection, liveness independence; each service's broker-loss integration test asserts /readyz 200 -> 503 (with /health 503 and /healthz 200) -> 200 around close_all_connections, with the reconnect delay raised to 750 ms so the 503 window is observable; a port-taken test covers the startup failure. Tests bind a free port (HTTP_PORT=0 or a seam) so packages never fight over 8080.",
+      "rationale": "A real broker connection loss is the only honest check of the supervisor-state wiring."
+    },
+    {
+      "timestamp": "2026-12-22T14:38:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests that start the real server bind a free port: qualification main() tests set HTTP_PORT=0, pocv topology test sets HealthPort 0 (other pocv configs leave it empty, which binds an ephemeral port), cart's package TestMain sets defaultHealthPort to 0, catalog's useInfra sets HTTP_PORT=0. TestRun_TwoInstancesCoexistOnFreeProbePorts runs two qualification services concurrently.",
+      "rationale": "Rework round 1: the earlier decision claimed free ports but several tests bound :8080. Verified by holding 0.0.0.0:8080 and running all four modules' tests green. Rejected: changing production defaults, which must stay 8080."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-020-health-endpoints-probes",
+    "pr_number": 473,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/473",
+    "pushed_at": "2026-12-22T14:02:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T14:54:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/473",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 re-review at 79c7cf03. With 0.0.0.0:8080 held by a listener I started and stopped by pid, go test ./... -count=1 passes in qualification, pocv, shopping-cart and product-catalog-management. Mutations (restored): removing qualification TestMain_StopsOnSigterm HTTP_PORT=0, pocv topology HealthPort 0, cart TestMain defaultHealthPort=0, catalog useInfra HTTP_PORT=0 each fail with 'address already in use'. Empty pocv HealthPort gives ':' which net.Listen binds ephemerally; production keeps 8080 (DefaultConfig, qualification/cart/catalog defaults, charts set HTTP_PORT from health.port). Merge resolution of #475 in pocv app.go and qualification main.go is clean (no tx manager leftovers, probe server after Supervise). gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate go (100%), e2e TestE2ESuite, helm lint and template (probes on/off) pass; gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/473/merge. Non-blocking follow-ups tracked in gap-020-health-endpoints-probes-followups (fixed-port item removed, new item: redundant HTTP_PORT=0 in ExitsNonZeroOnFailure)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:09:29Z",
+    "verdict": "merge",
+    "notes": "Head was BEHIND by #475; merged origin/main cleanly (pocv app.go and qualification main.go only gain tx manager wiring, no health regressions). Re-ran on merged head: gofmt, vet, golangci-lint (all modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, helm lint and template probes true/false for 4 charts (HTTP_PORT from health.port=8080, 3 probes on / 0 off), board validator. With :8080 held by a short-lived listener, go test ./... passed in qualification, pocv, shopping-cart, product-catalog-management. Mutation: dropping conn.IsClosed() in pocv health.go makes TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss fail (/readyz never answered 503); restored. Package docs and comments accurate."
+  }
+}
