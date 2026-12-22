@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook-followups-followups review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/507).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/router.test.tsx",
   "depends_on": [
@@ -10,7 +10,22 @@
   "checklist": [
     {
       "step": "services/demo-ui/ui/src/router.test.tsx fails 12 tests under `yarn vitest run --sequence.shuffle` (file untouched by PR #507): make its tests order-independent, then run the full suite with --sequence.shuffle to confirm no other order dependence",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:56:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix router.test.tsx test-side: vi.resetModules() in beforeEach and dynamic import of ./router and ToastProvider per test.",
+      "rationale": "Root cause: router.tsx declares every page with module-level lazy(); a lazy component stays resolved once loaded, so the PageLoader-pending tests only passed when they ran first. Production code is correct (that is how lazy works), so no production change. Rejected pinning sequence.shuffle false or skipping. NotificationProvider must also be imported from the fresh graph or its context differs from the pages'; node_modules deps are externalised so React stays a single instance."
+    },
+    {
+      "timestamp": "2026-12-22T22:56:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Do not make shuffle permanent in vitest.config; add a `test:shuffle` yarn script instead.",
+      "rationale": "Full suite passed under seeds 11, 222, 3333, 44444, 555555 (153 files, 1428 tests each) plus router.test.tsx alone under 3 seeds, so no other order dependence was found. But file-level shuffle only reorders within a file and a permanent random order makes CI failures non-reproducible unless the seed is surfaced; vitest already prints 'Running tests with seed ...' so test:shuffle logs it and a failure is replayable with --sequence.seed. Rejected enabling by default: risk of intermittent CI red for little extra signal; can be revisited."
     }
   ]
 }
