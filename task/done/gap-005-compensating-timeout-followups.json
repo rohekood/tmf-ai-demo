@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: round-1 finding fixed. docs/design/04 4.3 'A provider that needs its own reservation id...' sentence is back at the end of the Reservation key paragraph; idempotency paragraph ends at the inventory.json reference. Round-2 diff touches only that paragraph plus deletion of the redundant -followups-followups task (acceptable). Section 6 unchanged since round 1, where it was verified against timeout_monitor.go. Docs-only, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:57:27Z",
+    "verdict": "merge",
+    "notes": "Round 2. Verified reservation-id sentence is back at end of the Reservation key paragraph in design/04 4.3, idempotency in its own paragraph; read full diff (docs, ARCHITECTURE 000009 note, SQL comment only); merge-tree with origin/main clean; no go.work.sum, no humanMergePaths touched; pocv postgres tests pass with -count=1; board validator clean."
   }
 }
