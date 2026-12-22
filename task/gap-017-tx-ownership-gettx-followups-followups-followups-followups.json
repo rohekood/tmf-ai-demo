@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #484 (gap-017-tx-ownership-gettx-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/party-management, services/customer-management, docs/architecture",
   "depends_on": [
@@ -9,12 +9,21 @@
   ],
   "checklist": [
     {
-      "step": "Process note: PR #484 worker commits carry a wrong Co-Authored-By trailer (Sonnet 5.5, no Claude-Session); make sure task-worker uses the trailers from the attribution reminder.",
-      "done": false
+      "step": "Process note: PR #484 worker commits carry a wrong Co-Authored-By trailer (Sonnet 5.5, no Claude-Session); make sure task-worker uses the trailers from the attribution reminder. Resolved: the merge commit of #484 carried the correct trailers and every commit of this PR ends with the Opus 5.5 Co-Authored-By and Claude-Session lines from the attribution reminder.",
+      "done": true
     },
     {
-      "step": "listener_retry_test.go: the unauthenticated, malformed-payload (handleCommand) and malformed-event (handleEvent) no-retry cases assert only one nack, not an attempt count, so a retry there would still pass at handler level (classification is pinned only by TestMarkPermanent). Add a call-count/attempt assertion (e.g. a counting handler or onRetry hook) for those paths.",
-      "done": false
+      "step": "listener_retry_test.go: the unauthenticated, malformed-payload (handleCommand) and malformed-event (handleEvent) no-retry cases assert only one nack, not an attempt count, so a retry there would still pass at handler level (classification is pinned only by TestMarkPermanent). Add a call-count/attempt assertion (e.g. a counting handler or onRetry hook) for those paths. Done: the three no-retry cases now run with a policy of 3 retries and a 1h backoff under a 300ms context; a wrongly retried delivery is aborted and left unacked, so the single-nack assertion fails (no production hook needed). Mutation checks: markPermanent made non-permanent for non-INTERNAL fails unauthenticated and not-found; additionally dropping the JSON decoder classification in pkg/rabbitmq IsPermanent fails the malformed-payload and malformed-event cases; each fails by assertion in 0.3s; files restored with git checkout.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T18:20:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Pinned no-retry by behaviour (1h backoff + 300ms context, assert nack) instead of a counting hook.",
+      "rationale": "Observes real Retry behaviour with no production seam; rejected a counting handler (cannot reach the middleware/decoder failures that happen before the handler) and slog capture (global state). Malformed JSON is classified at two layers (markPermanent via classifyError and pkg IsPermanent), so the malformed cases only fail when both are mutated. No production bug found; test-only."
     }
   ]
 }
