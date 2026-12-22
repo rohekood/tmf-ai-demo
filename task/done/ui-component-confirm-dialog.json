@@ -1,0 +1,101 @@
+{
+  "title": "Replace confirm()/alert() with Modal, ConfirmDialog and toasts",
+  "description": "confirm() is used in 9 places (CategoryListPage.tsx:44, CatalogListPage.tsx:30, PartyListPage.tsx:104,124, CustomerListPage.tsx:45, CustomerDetailPage.tsx:47, SpecificationListPage.tsx:29, OfferingListPage.tsx:29, PartyDetailPage.tsx:72) and alert() in 3 (CheckoutPage.tsx:22,39, CustomerOnboardPage.tsx:42) although a toast system exists (UI_ANALYSIS F7); the only modal, LogInteractionModal.tsx:39, has no dialog role or focus handling and @radix-ui/react-dialog is an unused dependency (F9). Recommendation: Modal, ConfirmDialog and useConfirm(), toasts for alert(). Check task/analysis-ui-issues.json outputs first and link rather than duplicate any ui-NNN task for F7.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D5. Stories need a working Storybook (see ui-component-storybook-repair).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-list-scaffold"
+  ],
+  "checklist": [
+    {
+      "step": "Modal (focus trap, Escape, role=dialog, aria-labelledby) and ConfirmDialog/useConfirm created; decision recorded on using @radix-ui/react-dialog vs a hand-made dialog",
+      "done": true
+    },
+    {
+      "step": "All 9 confirm() call sites migrated; no `confirm(` left in non-test src (grep)",
+      "done": true
+    },
+    {
+      "step": "All 3 alert() call sites replaced by showToast; no `alert(` left in non-test src (grep)",
+      "done": true
+    },
+    {
+      "step": "LogInteractionModal rebuilt on Modal",
+      "done": true
+    },
+    {
+      "step": "Stories for the new component(s) cover every variant/state (requires Storybook repaired by ui-component-storybook-repair; `yarn build-storybook` passes)",
+      "done": true
+    },
+    {
+      "step": "Unit tests for the new component(s) added and every migrated call site's tests updated",
+      "done": true
+    },
+    {
+      "step": "Old duplicated markup/CSS removed (grep of the old class/pattern shows no remaining non-test use, or the remainder is listed and justified)",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 (statements/branches/functions/lines) under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    },
+    {
+      "step": "LogInteractionModal (UI_ISSUES UI-021): on submit failure show an error inside the modal (today only console.error, LogInteractionModal.tsx:33-35) and give its close button an accessible name (:43)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Added LogInteractionModal submit-error display and close-button name to this task (UI-021).",
+      "rationale": "The modal is rebuilt here, so fixing it in a parallel task (ui-003, ui-005) would conflict. The five other silent-save forms are in ui-003-form-save-errors-visible."
+    },
+    {
+      "timestamp": "2026-12-22T11:42:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Built Modal on @radix-ui/react-dialog (already a dependency) rather than a hand-made dialog; added a Promise-based useConfirm()/ConfirmProvider mounted in main.tsx; Modal remembers the opener itself to restore focus.",
+      "rationale": "Radix supplies role=dialog, aria-labelledby/describedby, focus trap, Escape, aria-hidden of the page behind and scroll lock, which a hand-made dialog would have to reimplement and test across browsers; no new dependency or licence. Rejected hand-made (more code, a11y risk). Radix only restores focus to a Dialog.Trigger and there is none (open state is app state), so Modal records document.activeElement in onOpenAutoFocus and refocuses it in onCloseAutoFocus; pinned by tests."
+    },
+    {
+      "timestamp": "2026-12-22T11:42:03Z",
+      "recorded_by": "task-worker",
+      "decision": "useConfirm() throws outside a ConfirmProvider (like useNotification) and the local handle is named confirmAction; page tests wrap pages in ConfirmProvider/NotificationProvider and use src/test/confirmDialog.ts helpers (fireEvent+act, fake-timer safe).",
+      "rationale": "A silent fallback to window.confirm would hide a missing provider. The name confirmAction keeps the `confirm(` grep of non-test src empty. The CustomerOnboardPage validation message became an error toast (task asks for showToast), not an inline form error."
+    },
+    {
+      "timestamp": "2026-12-22T11:53:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Toast container gets aria-live=\"off\" so aria-hidden (used by Radix Modal) skips it while a dialog is open; ToastItem keeps role=\"alert\" as the single announcement channel.",
+      "rationale": "Verified in node_modules/aria-hidden: it keeps every [aria-live] element and its ancestors (keep chain) and hides only siblings, so #root's other content is hidden but the toast container chain is not. aria-live=\"off\" matches the [aria-live] selector but adds no live region of its own, so role=alert children are not announced twice. Rejected aria-live=\"polite/assertive\" on the container (double announcement with role=alert) and portaling the toast container (larger change, z-index/CSS risk). Regression test in Toast.test.tsx fails when the attribute is removed (verified)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog",
+    "pr_number": 464,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/464",
+    "pushed_at": "2026-12-22T11:42:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T12:06:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/464",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. aria-live=\"off\" on the toast container keeps it out of Radix hideOthers (aria-hidden 1.2.6 keeps querySelectorAll(\"[aria-live], script\"), index.js:131-133); role=alert on ToastItem stays the announcement channel; toast is outside Radix focus scope but its close button is not blocked by pointer-events. Mutation (remove aria-live) fails the new Toast.test case. yarn smoke passed 3/3. All gates green after main merge: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1229, coverage-gate ui 100%, CodeQL + 5 checks pass, 0 open code-scanning alerts. Non-blocking: missing explanatory code comment recorded as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:09:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran at head 7e1a67da: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories (73), vitest (1229), coverage-gate ui 100%, yarn smoke passed (looked at confirm-dialog-open and log-interaction-error-open screenshots). Mutation: removing aria-live=off from the toast container fails the new Toast.test case; restored. Skimmed full diff: no regressions or doc/a11y inaccuracies. CodeQL and all PR checks pass, 0 open code-scanning alerts."
+  }
+}

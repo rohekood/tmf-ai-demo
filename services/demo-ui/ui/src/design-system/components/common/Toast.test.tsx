@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import { useNotification } from './Toast';
+import { Modal } from '../../../components/dialogs/Modal';
 import { NotificationProvider } from './ToastProvider';
 
 const TestComponent = () => {
@@ -67,6 +68,30 @@ describe('Toast Component', () => {
 
         // Toast should be gone
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+});
+
+describe('Toast while a Modal is open', () => {
+    it('stays exposed to assistive technology (not aria-hidden, nor any ancestor)', async () => {
+        const user = userEvent.setup();
+        render(
+            <NotificationProvider>
+                <main>page</main>
+                <Modal open onClose={() => {}} title="Delete?">
+                    <TestComponent />
+                </Modal>
+            </NotificationProvider>
+        );
+        // Radix hides every other body subtree, so the page itself must be inaccessible here.
+        expect(screen.queryByRole('main')).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /show success/i }));
+
+        const toast = screen.getByRole('alert');
+        expect(toast).toHaveTextContent('Success Message');
+        for (let el: HTMLElement | null = toast; el; el = el.parentElement) {
+            expect(el).not.toHaveAttribute('aria-hidden', 'true');
+        }
     });
 });
 

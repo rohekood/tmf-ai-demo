@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import LogInteractionModal from './LogInteractionModal'
 import * as api from '../api'
@@ -29,14 +29,33 @@ describe('LogInteractionModal extras', () => {
         expect(onClose).toHaveBeenCalled()
     })
 
-    it('logs the error and keeps the modal open when saving fails', async () => {
-        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    it('shows the failure inside the modal, keeps it open and clears the error on the next attempt', async () => {
+        mutateAsync.mockRejectedValueOnce(Object.assign(new Error('boom'), { response: { status: 502, data: { error: 'Interaction store unavailable' } } }))
+        render(<LogInteractionModal customerId="c1" onClose={onClose} />)
+        fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'called' } })
+        fireEvent.submit(screen.getByLabelText('Description').closest('form')!)
+        const alert = await screen.findByRole('alert')
+        expect(alert).toHaveTextContent('Interaction store unavailable')
+        expect(within(screen.getByRole('dialog')).getByRole('alert')).toBe(alert)
+        expect(onClose).not.toHaveBeenCalled()
+
+        mutateAsync.mockResolvedValueOnce(undefined)
+        fireEvent.submit(screen.getByLabelText('Description').closest('form')!)
+        await waitFor(() => expect(onClose).toHaveBeenCalled())
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('uses a generic message when the server gives no reason', async () => {
         mutateAsync.mockRejectedValue(new Error('fail'))
         render(<LogInteractionModal customerId="c1" onClose={onClose} />)
         fireEvent.submit(screen.getByLabelText('Description').closest('form')!)
-        await waitFor(() => expect(err).toHaveBeenCalledWith('Failed to log interaction', expect.any(Error)))
-        expect(onClose).not.toHaveBeenCalled()
-        err.mockRestore()
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to log interaction.')
+    })
+
+    it('closes on Escape', () => {
+        render(<LogInteractionModal customerId="c1" onClose={onClose} />)
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+        expect(onClose).toHaveBeenCalled()
     })
 
     it('disables submit while pending', () => {

@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import * as api from './api';
 import * as partyApi from '../parties/api';
 import { type Individual, type Organization } from '../parties/types';
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 // Mock hooks
 vi.mock('./api');
@@ -57,7 +58,7 @@ describe('CustomerOnboardPage', () => {
     it('renders correctly', () => {
         render(
             <MemoryRouter>
-                <CustomerOnboardPage />
+                <NotificationProvider><CustomerOnboardPage /></NotificationProvider>
             </MemoryRouter>
         );
         expect(screen.getByRole('heading', { name: 'Onboard Customer' })).toBeInTheDocument();
@@ -73,7 +74,7 @@ describe('CustomerOnboardPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerOnboardPage />
+                <NotificationProvider><CustomerOnboardPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -100,7 +101,7 @@ describe('CustomerOnboardPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerOnboardPage />
+                <NotificationProvider><CustomerOnboardPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -126,7 +127,7 @@ describe('CustomerOnboardPage', () => {
 
         render(
             <MemoryRouter>
-                <CustomerOnboardPage />
+                <NotificationProvider><CustomerOnboardPage /></NotificationProvider>
             </MemoryRouter>
         );
 

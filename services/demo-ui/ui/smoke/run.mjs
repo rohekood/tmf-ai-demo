@@ -66,6 +66,7 @@ const apiRoutes = {
     '/api/parties/p-2': org,
     '/api/catalogs': catalogs,
     '/api/customers': customers,
+    '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
     '/api/orders/saga/saga-1': saga,
     '/api/orders/saga/saga-timed-out': { id: 'saga-timed-out', cartId: 'cart-2', status: 'TIMED_OUT', currentStep: 'PAYMENT' },
 };
@@ -156,6 +157,54 @@ const scenarios = [
         check: (page, problems) => checkCustomersTable(page, problems, { narrow: false }) },
     { name: 'customers-list-narrow', path: '/customers', expect: 'Zed Communications', viewport: { width: 390, height: 800 },
         check: (page, problems) => checkCustomersTable(page, problems, { narrow: true }) },
+    {
+        // ConfirmDialog (replaces window.confirm): a labelled modal dialog with focus inside, Escape and
+        // Cancel close it without deleting, and focus returns to the row's Delete button.
+        name: 'confirm-dialog', path: '/customers', expect: 'Zed Communications',
+        async check(page, problems, requests, shot) {
+            const del = page.getByTitle('Delete').first();
+            await del.click();
+            const dialog = page.getByRole('dialog', { name: 'Delete customer' });
+            await dialog.waitFor({ timeout: 5_000 });
+            if (!(await dialog.textContent())?.includes('Zed Communications')) problems.push('dialog does not name the customer');
+            if (!(await dialog.evaluate((el) => el.contains(globalThis.document.activeElement)))) problems.push('focus did not move into the dialog');
+            // Tab never leaves the dialog (focus trap).
+            for (let i = 0; i < 5; i++) {
+                await page.keyboard.press('Tab');
+                if (!(await dialog.evaluate((el) => el.contains(globalThis.document.activeElement)))) { problems.push('Tab moved focus out of the dialog'); break; }
+            }
+            await shot('confirm-dialog-open');
+            await page.keyboard.press('Escape');
+            if (await dialog.count()) problems.push('Escape did not close the dialog');
+            if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Escape');
+            await del.click();
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+            if (await dialog.count()) problems.push('Cancel did not close the dialog');
+            if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Cancel');
+            if (requests.some((r) => r.startsWith('DELETE '))) problems.push('a cancelled confirmation still sent DELETE');
+        },
+    },
+    {
+        // LogInteractionModal: a dialog whose save failure is shown inside it (role=alert), not only logged.
+        name: 'log-interaction-error', path: '/customers/c-1', expect: 'Zed Communications',
+        failing: ['/api/customers/c-1/interactions'],
+        async check(page, problems, requests, shot) {
+            const opener = page.getByRole('button', { name: /Log Interaction/ });
+            await opener.click();
+            const dialog = page.getByRole('dialog', { name: 'Log Interaction' });
+            await dialog.waitFor({ timeout: 5_000 });
+            await dialog.getByLabel('Description').fill('Customer called about billing');
+            await dialog.getByRole('button', { name: 'Log Interaction' }).click();
+            const alert = dialog.getByRole('alert');
+            await alert.waitFor({ timeout: 5_000 });
+            if (!(await alert.textContent())?.includes('smoke: forced failure')) problems.push(`error text: ${await alert.textContent()}`);
+            if (!(await dialog.count())) problems.push('dialog closed after a failed save');
+            await shot('log-interaction-error-open');
+            await page.keyboard.press('Escape');
+            if (await dialog.count()) problems.push('Escape did not close the log-interaction dialog');
+            if (!(await opener.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Log Interaction button');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
 ];
 
@@ -235,6 +284,7 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
     await context.route((url) => url.pathname.startsWith('/api/'), (route) => {
         const { pathname } = new URL(route.request().url());
         requests.push(pathname);
+        if (route.request().method() === 'DELETE') requests.push(`DELETE ${pathname}`);
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         if (route.request().method() === 'GET' && pathname in apiRoutes) return route.fulfill({ json: apiRoutes[pathname] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
@@ -284,7 +334,7 @@ async function main() {
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
-                if (s.check) await s.check(page, problems, requests);
+                if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));
                 if (pageW.sw > pageW.iw) problems.push(`page is wider than the viewport (${pageW.sw} > ${pageW.iw})`);

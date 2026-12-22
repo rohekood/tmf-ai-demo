@@ -8,6 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { Plus, Eye, Edit, Trash2, ExternalLink, UserPlus } from 'lucide-react';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCustomers, useDeleteCustomer } from './api';
@@ -33,12 +34,19 @@ export default function CustomerListPage() {
     );
 
     const deleteMutation = useDeleteCustomer();
+    const confirmAction = useConfirm();
 
-    const handleDelete = useCallback((id: string, name: string) => {
-        if (confirm(`Are you sure you want to delete customer "${name}"?`)) {
+    const handleDelete = useCallback(async (id: string, name: string) => {
+        const confirmed = await confirmAction({
+            title: 'Delete customer',
+            message: `Are you sure you want to delete customer "${name}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             deleteMutation.mutate(id);
         }
-    }, [deleteMutation]);
+    }, [deleteMutation, confirmAction]);
 
     const columns = useMemo(
         () => [

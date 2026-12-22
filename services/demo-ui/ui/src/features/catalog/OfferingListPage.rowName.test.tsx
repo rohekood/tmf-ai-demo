@@ -3,13 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import Page from './OfferingListPage'
 import * as api from './api'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 
 vi.mock('./api')
 
 function renderRows(rows: unknown[]) {
     vi.mocked(api.useOfferings).mockReturnValue({ data: rows, isLoading: false, error: null } as never)
     vi.mocked(api.useDeleteOffering).mockReturnValue({ mutate: vi.fn(), isPending: false } as never)
-    return render(<MemoryRouter><Page /></MemoryRouter>)
+    return render(<MemoryRouter><ConfirmProvider><Page /></ConfirmProvider></MemoryRouter>)
 }
 
 beforeEach(() => vi.clearAllMocks())

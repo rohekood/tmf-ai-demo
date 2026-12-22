@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import CategoryListPage from './CategoryListPage'
 import * as api from './api'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
 const mockNavigate = vi.fn()
 vi.mock('react-router-dom', async () => ({
@@ -22,7 +24,7 @@ beforeEach(() => {
     vi.mocked(api.useCategories).mockReturnValue({ data: cats, isLoading: false, isError: false } as never)
     vi.mocked(api.useDeleteCategory).mockReturnValue({ mutateAsync } as never)
 })
-const renderPage = () => render(<MemoryRouter><CategoryListPage /></MemoryRouter>)
+const renderPage = () => render(<MemoryRouter><ConfirmProvider><CategoryListPage /></ConfirmProvider></MemoryRouter>)
 
 describe('CategoryListPage extras', () => {
     it('shows description, expands and collapses children', () => {
@@ -41,13 +43,13 @@ describe('CategoryListPage extras', () => {
 
     it('deletes a leaf after confirmation only', async () => {
         vi.mocked(api.useCategories).mockReturnValue({ data: [cats[0]], isLoading: false, isError: false } as never)
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
         renderPage()
         fireEvent.click(screen.getByTitle('Delete category'))
+        await cancelConfirm()
         expect(mutateAsync).not.toHaveBeenCalled()
         fireEvent.click(screen.getByTitle('Delete category'))
+        await acceptConfirm()
         await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith('1'))
-        confirmSpy.mockRestore()
     })
 
     it('New Category navigates to the create page', () => {

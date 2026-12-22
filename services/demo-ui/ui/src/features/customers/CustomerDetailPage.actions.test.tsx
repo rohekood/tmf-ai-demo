@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import CustomerDetailPage from './CustomerDetailPage'
 import * as api from './api'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
 vi.mock('./api')
 vi.mock('./components/LogInteractionModal', () => ({
@@ -23,7 +25,7 @@ function renderWith(customer: unknown, error: unknown = null) {
     vi.mocked(api.useCustomer).mockReturnValue({ data: customer, isLoading: false, error } as never)
     return render(
         <MemoryRouter initialEntries={['/customers/c1']}>
-            <Routes><Route path="/customers/:id" element={<CustomerDetailPage />} /></Routes>
+            <Routes><Route path="/customers/:id" element={<ConfirmProvider><CustomerDetailPage /></ConfirmProvider>} /></Routes>
         </MemoryRouter>,
     )
 }
@@ -65,15 +67,15 @@ describe('CustomerDetailPage actions and empty states', () => {
         expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
     })
 
-    it('deletes after confirmation and navigates to the list on success', () => {
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    it('deletes after confirmation and navigates to the list on success', async () => {
         renderWith(base)
         fireEvent.click(screen.getByRole('button', { name: /Delete/ }))
+        await cancelConfirm()
         expect(mutate).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole('button', { name: /Delete/ }))
+        await acceptConfirm()
         expect(mutate).toHaveBeenCalledWith('c1', expect.objectContaining({ onSuccess: expect.any(Function) }))
         mutate.mock.calls[0][1].onSuccess()
         expect(mockNavigate).toHaveBeenCalledWith('/customers')
-        confirmSpy.mockRestore()
     })
 })

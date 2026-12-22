@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 import * as api from './api';
 import { type Individual, type Organization } from './types';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
 // Mock hooks
 vi.mock('./api');
@@ -71,7 +73,7 @@ describe('PartyListPage', () => {
             error: null
         } as unknown as ReturnType<typeof api.useParties>);
 
-        renderWithProviders(<PartyListPage />);
+        renderWithProviders(<ConfirmProvider><PartyListPage /></ConfirmProvider>);
         expect(screen.getByRole('status')).toHaveTextContent('Loading parties...');
     });
 
@@ -82,7 +84,7 @@ describe('PartyListPage', () => {
             error: null
         } as unknown as ReturnType<typeof api.useParties>);
 
-        renderWithProviders(<PartyListPage />);
+        renderWithProviders(<ConfirmProvider><PartyListPage /></ConfirmProvider>);
 
         // Headers
         expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
@@ -112,7 +114,7 @@ describe('PartyListPage', () => {
             error: null
         } as unknown as ReturnType<typeof api.useParties>);
 
-        renderWithProviders(<PartyListPage />);
+        renderWithProviders(<ConfirmProvider><PartyListPage /></ConfirmProvider>);
 
         expect(screen.getByRole('status')).toHaveTextContent('No parties found.');
         expect(screen.getByRole('link', { name: /create your first party/i })).toBeInTheDocument();
@@ -133,14 +135,12 @@ describe('PartyListPage', () => {
             error: null
         } as unknown as ReturnType<typeof api.useParties>);
 
-        window.confirm = vi.fn(() => true);
-
-        renderWithProviders(<PartyListPage />);
+        renderWithProviders(<ConfirmProvider><PartyListPage /></ConfirmProvider>);
 
         const deleteBtn = screen.getAllByTitle('Delete')[0];
         await user.click(deleteBtn);
 
-        expect(window.confirm).toHaveBeenCalled();
+        await acceptConfirm();
         expect(mutateMock).toHaveBeenCalledWith('p1', expect.any(Object));
     });
 
@@ -159,14 +159,12 @@ describe('PartyListPage', () => {
             error: null
         } as unknown as ReturnType<typeof api.useParties>);
 
-        window.confirm = vi.fn(() => false);
-
-        renderWithProviders(<PartyListPage />);
+        renderWithProviders(<ConfirmProvider><PartyListPage /></ConfirmProvider>);
 
         const deleteBtn = screen.getAllByTitle('Delete')[0];
         await user.click(deleteBtn);
 
-        expect(window.confirm).toHaveBeenCalled();
+        await cancelConfirm();
         expect(mutateMock).not.toHaveBeenCalled();
     });
 });

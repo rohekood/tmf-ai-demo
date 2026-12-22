@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import CustomerOnboardPage from './CustomerOnboardPage'
 import * as api from './api'
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api')
 const mockNavigate = vi.fn()
@@ -21,7 +22,7 @@ vi.mock('../parties/components/PartyPicker', () => ({
 }))
 
 const mutateAsync = vi.fn()
-const renderPage = () => render(<MemoryRouter><CustomerOnboardPage /></MemoryRouter>)
+const renderPage = () => render(<MemoryRouter><NotificationProvider><CustomerOnboardPage /></NotificationProvider></MemoryRouter>)
 
 beforeEach(() => {
     vi.resetAllMocks()
@@ -30,11 +31,12 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('CustomerOnboardPage extras', () => {
-    it('refuses to submit without a party and name', () => {
+    it('refuses to submit without a party and name, explaining why in a toast (not alert())', () => {
         const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
         const { container } = renderPage()
         fireEvent.submit(container.querySelector('form')!)
-        expect(alertSpy).toHaveBeenCalledWith('Please select a party and enter a customer name')
+        expect(screen.getByRole('alert')).toHaveTextContent('Please select a party and enter a customer name')
+        expect(alertSpy).not.toHaveBeenCalled()
         expect(mutateAsync).not.toHaveBeenCalled()
     })
 

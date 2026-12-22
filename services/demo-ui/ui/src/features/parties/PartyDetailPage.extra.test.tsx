@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import PartyDetailPage from './PartyDetailPage'
 import * as api from './api'
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm } from '../../test/confirmDialog'
 
 const mockNavigate = vi.fn()
 vi.mock('react-router-dom', async () => ({
@@ -22,7 +24,7 @@ const person = {
 const renderPage = () => render(
     <MemoryRouter initialEntries={['/parties/p1']}>
         <NotificationProvider>
-            <Routes><Route path="/parties/:id" element={<PartyDetailPage />} /></Routes>
+            <Routes><Route path="/parties/:id" element={<ConfirmProvider><PartyDetailPage /></ConfirmProvider>} /></Routes>
         </NotificationProvider>
     </MemoryRouter>,
 )
@@ -30,7 +32,6 @@ const renderPage = () => render(
 beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(api.useDeleteParty).mockReturnValue({ mutate: (_id: string, o: { onSuccess: () => void }) => o.onSuccess(), isPending: false } as never)
-    window.confirm = vi.fn(() => true)
 })
 afterEach(() => vi.useRealTimers())
 
@@ -54,6 +55,7 @@ describe('PartyDetailPage extras', () => {
         vi.mocked(api.useParty).mockReturnValue({ data: person, isLoading: false, error: null } as never)
         renderPage()
         fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+        await acceptConfirm()
         await vi.advanceTimersByTimeAsync(600)
         expect(err).toHaveBeenCalledWith('Error checking status', { response: { status: 500 } })
         expect(mockNavigate).not.toHaveBeenCalled()

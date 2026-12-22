@@ -6,6 +6,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import * as api from './api';
 import { type Individual, type Organization } from './types';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
 vi.mock('./api');
 vi.mock('@tanstack/react-query', async () => {
@@ -70,7 +72,7 @@ describe('PartyDetailPage', () => {
             error: null,
         } as unknown as ReturnType<typeof api.useParty>);
 
-        renderWithProviders(<PartyDetailPage />);
+        renderWithProviders(<ConfirmProvider><PartyDetailPage /></ConfirmProvider>);
 
         expect(screen.getByRole('status')).toHaveTextContent('Loading party details...');
     });
@@ -82,7 +84,7 @@ describe('PartyDetailPage', () => {
             error: null,
         } as unknown as ReturnType<typeof api.useParty>);
 
-        renderWithProviders(<PartyDetailPage />);
+        renderWithProviders(<ConfirmProvider><PartyDetailPage /></ConfirmProvider>);
 
         expect(screen.getByRole('heading', { level: 1, name: 'John Doe' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Back to Parties' })).toHaveAttribute('href', '/parties');
@@ -97,7 +99,7 @@ describe('PartyDetailPage', () => {
             error: null,
         } as unknown as ReturnType<typeof api.useParty>);
 
-        renderWithProviders(<PartyDetailPage />, { route: '/parties/p2' });
+        renderWithProviders(<ConfirmProvider><PartyDetailPage /></ConfirmProvider>, { route: '/parties/p2' });
 
         expect(screen.getByRole('heading', { name: 'Acme Corp' })).toBeInTheDocument();
         expect(screen.getAllByText('Organization')[0]).toBeVisible();
@@ -119,14 +121,14 @@ describe('PartyDetailPage', () => {
             error: null,
         } as unknown as ReturnType<typeof api.useParty>);
 
-        window.confirm = vi.fn(() => true);
-
-        renderWithProviders(<PartyDetailPage />);
+        renderWithProviders(<ConfirmProvider><PartyDetailPage /></ConfirmProvider>);
 
         const deleteBtn = screen.getByRole('button', { name: /delete/i });
         await user.click(deleteBtn);
 
-        expect(window.confirm).toHaveBeenCalledWith('Are you sure you want to delete "John Doe"?');
+        expect(await findConfirmDialog()).toHaveTextContent('Are you sure you want to delete "John Doe"?');
+        expect(mutateMock).not.toHaveBeenCalled();
+        await acceptConfirm();
         expect(mutateMock).toHaveBeenCalledWith('p1', expect.any(Object));
     });
 
@@ -145,14 +147,12 @@ describe('PartyDetailPage', () => {
             error: null,
         } as unknown as ReturnType<typeof api.useParty>);
 
-        window.confirm = vi.fn(() => false);
-
-        renderWithProviders(<PartyDetailPage />);
+        renderWithProviders(<ConfirmProvider><PartyDetailPage /></ConfirmProvider>);
 
         const deleteBtn = screen.getByRole('button', { name: /delete/i });
         await user.click(deleteBtn);
 
-        expect(window.confirm).toHaveBeenCalled();
+        await cancelConfirm();
         expect(mutateMock).not.toHaveBeenCalled();
     });
 
@@ -168,7 +168,7 @@ describe('PartyDetailPage', () => {
             error: null,
         } as unknown as ReturnType<typeof api.useParty>);
 
-        renderWithProviders(<PartyDetailPage />);
+        renderWithProviders(<ConfirmProvider><PartyDetailPage /></ConfirmProvider>);
 
         const deleteBtn = screen.getByRole('button', { name: /delete/i });
         expect(deleteBtn).toBeDisabled();

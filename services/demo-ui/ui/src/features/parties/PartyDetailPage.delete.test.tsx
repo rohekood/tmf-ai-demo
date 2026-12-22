@@ -5,6 +5,8 @@ import PartyDetailPage from './PartyDetailPage';
 import * as api from './api';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
 import type { Individual, Organization } from './types';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
+import { acceptConfirm } from '../../test/confirmDialog'
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -54,7 +56,7 @@ const renderPage = (route = '/parties/p1') =>
         <MemoryRouter initialEntries={[route]}>
             <NotificationProvider>
                 <Routes>
-                    <Route path="/parties/:id" element={<PartyDetailPage />} />
+                    <Route path="/parties/:id" element={<ConfirmProvider><PartyDetailPage /></ConfirmProvider>} />
                 </Routes>
             </NotificationProvider>
         </MemoryRouter>
@@ -63,7 +65,6 @@ const renderPage = (route = '/parties/p1') =>
 beforeEach(() => {
     mockNavigate.mockClear();
     getMock.mockReset();
-    window.confirm = vi.fn(() => true);
 });
 
 describe('PartyDetailPage rendering branches', () => {
@@ -105,6 +106,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
@@ -115,6 +117,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600);
         expect(mockNavigate).not.toHaveBeenCalled();
     });
@@ -127,6 +130,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600); // first poll -> DeletionPending
         await vi.advanceTimersByTimeAsync(1000); // second poll -> Deleted
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
@@ -137,6 +141,7 @@ describe('PartyDetailPage deletion polling', () => {
         setup(individual, mutateImpl('success'));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
@@ -146,6 +151,7 @@ describe('PartyDetailPage deletion polling', () => {
         setup(individual, mutateImpl('success'));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
@@ -156,6 +162,7 @@ describe('PartyDetailPage deletion polling', () => {
         setup(individual, mutateImpl('success'));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600);
         expect(errorSpy).toHaveBeenCalledWith('Error checking status', expect.any(Error));
         expect(mockNavigate).not.toHaveBeenCalled();
@@ -167,6 +174,7 @@ describe('PartyDetailPage deletion polling', () => {
         setup(individual, mutateImpl('success'));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         await vi.advanceTimersByTimeAsync(600);
         for (let i = 0; i < 17; i++) {
             await vi.advanceTimersByTimeAsync(1000);
@@ -178,6 +186,7 @@ describe('PartyDetailPage deletion polling', () => {
         setup(individual, mutateImpl('error'));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         // onError path runs synchronously; no polling expected
         expect(getMock).not.toHaveBeenCalled();
         expect(mockNavigate).not.toHaveBeenCalled();
@@ -192,22 +201,25 @@ describe('PartyDetailPage deletion polling', () => {
         setup(individual, failWith(err));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         expect(screen.getByText('party has 2 linked customers')).toBeInTheDocument();
         expect(screen.queryByText(/Request failed with status code/)).not.toBeInTheDocument();
     });
 
-    it('falls back to a linked-customers message on a 409 without a body reason', () => {
+    it('falls back to a linked-customers message on a 409 without a body reason', async () => {
         const err = Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: '' } });
         setup(individual, failWith(err));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         expect(screen.getByText('Cannot delete: party has linked customers.')).toBeInTheDocument();
     });
 
-    it('falls back to the error message for other failures without a body reason', () => {
+    it('falls back to the error message for other failures without a body reason', async () => {
         setup(individual, failWith(new Error('Network Error')));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
         expect(screen.getByText('Failed to delete: Network Error')).toBeInTheDocument();
     });
 });

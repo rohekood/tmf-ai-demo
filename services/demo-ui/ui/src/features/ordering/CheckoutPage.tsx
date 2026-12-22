@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCart, useCheckout } from './api';
+import { useNotification } from '../../design-system/components/common/Toast';
 import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
@@ -18,13 +19,14 @@ export default function CheckoutPage() {
     const { mutate: submitCheckout, isPending } = useCheckout();
     // The provisioning gate guarantees a real customer before checkout is reached.
     const { customerId } = useProvisioning();
+    const { showToast } = useNotification();
 
     const [paymentMethod, setPaymentMethod] = useState('credit_card');
 
     const handleCheckout = (e: React.FormEvent) => {
         e.preventDefault();
         if (!customerId) {
-            alert('Your customer account is not ready yet. Please try again in a moment.');
+            showToast('Your customer account is not ready yet. Please try again in a moment.', 'error');
             return;
         }
         submitCheckout(
@@ -42,7 +44,7 @@ export default function CheckoutPage() {
                     navigate(`/order/status/${data.sagaId}`);
                 },
                 onError: (err) => {
-                    alert('Checkout failed: ' + err.message);
+                    showToast('Checkout failed: ' + err.message, 'error');
                 }
             }
         );

@@ -8,6 +8,7 @@ import {
     type SortingState,
 } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
+import { useConfirm } from '../../components/dialogs/Confirm';
 import { Plus, Eye, Edit, Trash2, Book } from 'lucide-react';
 import { EmptyState } from '../../components/state/EmptyState';
 import { formatDate } from '../../lib/date';
@@ -31,13 +32,20 @@ export default function CatalogListPage() {
 
     const { data: catalogs = [], isLoading, error } = useCatalogs();
     const deleteMutation = useCatalogDelete();
+    const confirmAction = useConfirm();
     const search = useListSearch({ items: catalogs, getSearchText: searchText });
 
-    const handleDelete = useCallback((id: string, name: string) => {
-        if (confirm(`Are you sure you want to delete catalog "${name}"?`)) {
+    const handleDelete = useCallback(async (id: string, name: string) => {
+        const confirmed = await confirmAction({
+            title: 'Delete catalog',
+            message: `Are you sure you want to delete catalog "${name}"?`,
+            confirmLabel: 'Delete',
+            tone: 'danger',
+        });
+        if (confirmed) {
             deleteMutation.mutate(id);
         }
-    }, [deleteMutation]);
+    }, [deleteMutation, confirmAction]);
 
     const columns = useMemo(
         () => [

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import CartPage from './CartPage'
@@ -8,6 +8,7 @@ import { OfferingCard } from './OfferingCard'
 import OrderStatusPage from './OrderStatusPage'
 import OrderStepTracker from './OrderStepTracker'
 import * as api from './api'
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api', () => ({
     useCart: vi.fn(), useRemoveCartItem: vi.fn(), useCheckout: vi.fn(), useSagaStatus: vi.fn(),
@@ -66,7 +67,7 @@ describe('CheckoutPage', () => {
 
     it('shows only a loader while the cart loads', () => {
         setup(vi.fn(), false, true)
-        wrap(<CheckoutPage />)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
         expect(screen.getByText('Loading...')).toBeInTheDocument()
         expect(screen.queryByText('Checkout')).not.toBeInTheDocument()
     })
@@ -76,16 +77,17 @@ describe('CheckoutPage', () => {
         const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
         prov.customerId = undefined
         setup(mutate)
-        wrap(<CheckoutPage />)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
-        expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('not ready'))
+        expect(screen.getByRole('alert')).toHaveTextContent('not ready')
+        expect(alertSpy).not.toHaveBeenCalled()
         expect(mutate).not.toHaveBeenCalled()
     })
 
     it('submits the chosen payment method, then navigates to the saga status', () => {
         const mutate = vi.fn()
         setup(mutate)
-        wrap(<CheckoutPage />)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
         fireEvent.click(screen.getByRole('radio', { name: /PayPal/ }))
         fireEvent.click(screen.getByRole('radio', { name: /Credit Card/i }))
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
@@ -97,19 +99,20 @@ describe('CheckoutPage', () => {
         expect(mockNavigate).toHaveBeenCalledWith('/order/status/sg-1')
     })
 
-    it('alerts on checkout failure', () => {
+    it('toasts (not alerts) on checkout failure', () => {
         const mutate = vi.fn()
         const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
         setup(mutate)
-        wrap(<CheckoutPage />)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
-        mutate.mock.calls[0][1].onError(new Error('declined'))
-        expect(alertSpy).toHaveBeenCalledWith('Checkout failed: declined')
+        act(() => mutate.mock.calls[0][1].onError(new Error('declined')))
+        expect(screen.getByRole('alert')).toHaveTextContent('Checkout failed: declined')
+        expect(alertSpy).not.toHaveBeenCalled()
     })
 
     it('shows processing state while pending', () => {
         setup(vi.fn(), true)
-        wrap(<CheckoutPage />)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
         expect(screen.getByRole('button', { name: /Processing/ })).toBeDisabled()
         expect(screen.getByText('Loading...')).toBeInTheDocument()
     })
