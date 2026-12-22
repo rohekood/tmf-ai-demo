@@ -1,7 +1,7 @@
 {
   "title": "Configure database connection pools in every DB service",
   "description": "Minor. docs/architecture/POSTGRES_STANDARDS.md s.4 (SetMaxIdleConns, SetMaxOpenConns) and docs/ARCHITECTURE.md s.1.3. grep finds no SetMaxOpenConns/SetMaxIdleConns in non-test code in services/ or pkg/; gorm.Open/sql.Open use defaults (pocv/internal/app/app.go:42, qualification/cmd/server/main.go:64). Unbounded connections can exhaust Postgres max_connections when replicas scale. Source: docs/analysis/GAP_ANALYSIS.md GAP-019. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/*/cmd, services/pocv/internal/app",
   "skill": "service-architecture-review",
@@ -53,11 +53,17 @@
       "rationale": "Charts already expose env.extra but an explicit documented value is discoverable and linted. pocv's Run takes a Config rather than reading env, so the main builds it via dbpool.ConfigFromEnv; Run normalises a zero Config to defaults so existing callers cannot get an unbounded pool. Cart change kept to an openDB helper appended at file end plus one call site to minimise conflicts with the concurrent outbox-header work."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-019-db-pool-settings",
     "pr_number": 469,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/469",
     "pushed_at": "2026-12-22T12:59:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T13:18:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/469",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed against a scratch merge of origin/main (#468 merged cleanly; PR is CLEAN). gofmt/vet/golangci-lint (9 modules), coverage-gate go (100% all modules), check-modules-standalone, e2e TestE2ESuite, helm lint + template of all six charts (env rendered, overrides work, defaults equal code defaults), CodeQL green, 0 open code-scanning alerts. Mutations killed: SetMaxOpenConns removed (pkg test), Configure call removed in cart and qualification (per-service tests), env parsing broken (pkg test), pocv applyPool removed (pocv tests). Deadlock analysis: one relay worker per service holding one tx connection; all RunInTransaction/Transaction bodies use the tx from ctx (GetTx/WithTx/getDB) so no request needs two connections at once; migrations use their own connection via migrate.New(url); min 2 / default 10 cannot starve. Invalid-env fallback to default with a warn log is acceptable for a tuning knob (documented in code, docs, task decision). Smoke: no visible surface. Non-blocking findings in gap-019-db-pool-settings-followups."
   }
 }
