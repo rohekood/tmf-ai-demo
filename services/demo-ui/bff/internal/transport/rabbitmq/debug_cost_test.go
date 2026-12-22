@@ -533,9 +533,10 @@ func TestDebugSubscriber_ClientLeavesAndRejoinsDuringStart(t *testing.T) {
 	waitCloses(t, f.chans[0], 1)
 }
 
-// A slow broker channel close is done outside the mutex: Stop (shutdown) and
-// Reconcile return without waiting for it.
-func TestDebugSubscriber_SlowCloseDoesNotBlockShutdown(t *testing.T) {
+// A slow broker channel close is done outside the mutex, so Reconcile is not
+// held up; but Stop waits for a close another Reconcile already started, so
+// shutdown never finishes before the old consumer's channel is closed.
+func TestDebugSubscriber_StopWaitsForInFlightDetachClose(t *testing.T) {
 	active := true
 	slow := &slowCloseChannel{
 		fakeChannel: &fakeChannel{deliveries: make(chan amqp.Delivery)},
@@ -555,16 +556,22 @@ func TestDebugSubscriber_SlowCloseDoesNotBlockShutdown(t *testing.T) {
 	go func() { s.Reconcile(); close(leaving) }() // blocks in the slow close
 	<-slow.entered
 
+	s.Reconcile() // not held up by the in-flight close
+
 	stopped := make(chan struct{})
-	go func() { s.Stop(); s.Reconcile(); close(stopped) }()
-	select {
-	case <-stopped:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Stop waited for a slow close")
-	}
+	go func() { s.Stop(); close(stopped) }()
 	close(slow.release)
+	<-stopped
+	// slowCloseChannel counts a close only after release, so a Stop that did
+	// not wait for the in-flight close could return before this is 1.
+	if got := slow.closes.Load(); got != 1 {
+		t.Fatalf("Stop returned with %d channel closes finished, want 1", got)
+	}
 	<-leaving
 	waitCloses(t, slow.fakeChannel, 1)
+	if len(s.closing) != 0 {
+		t.Fatalf("closing set not drained: %d", len(s.closing))
+	}
 }
 
 // Stop itself closes its consumer's channel outside the mutex, so a

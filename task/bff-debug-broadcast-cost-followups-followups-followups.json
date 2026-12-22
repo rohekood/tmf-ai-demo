@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-broadcast-cost-followups-followups review",
   "description": "Non-blocking findings from the review of PR #429 (https://github.com/rohekood/tmf-ai-demo/pull/429) for task bff-debug-broadcast-cost-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "DebugSubscriber: document (Reconcile/detachLocked comment and the decision) that a just-detached consumer keeps forwarding until its Stop closes its stop channel, so debug messages can briefly be broadcast twice (old and new consumer) when a client leaves and rejoins; the decision only calls the exclusive queue harmless",
-      "done": false
+      "done": true
     },
     {
       "step": "DebugSubscriber.Stop returns nil-detach immediately if another Reconcile already detached the consumer and is still closing it, so shutdown can return before that channel close finishes (documented but unasserted); consider whether main should wait, or add a test asserting the intended behaviour",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:41:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Duplicate window documented, not fixed: a just-detached consumer keeps forwarding until its Stop closes its stop channel, so a message can be broadcast by both the old and a new consumer when a client leaves and another joins.",
+      "rationale": "Documented in the Reconcile comment. Rejected an atomic 'detached' flag checked before each broadcast: it adds a synchronisation point on the per-message path, and cannot remove a message the old loop already took, so the window would remain. Impact is a possible duplicate in the debug feed only; the queues are exclusive and separate."
+    },
+    {
+      "timestamp": "2026-12-22T04:41:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Stop now waits for consumers a concurrent Reconcile already detached and is still closing, via a per-detach done channel tracked in a set under the mutex.",
+      "rationale": "Chose waiting over documenting the early return so shutdown never finishes before an old consumer stops. Rejected a WaitGroup: Add after a concurrent Wait at zero is a misuse and flagged by -race. Stop still does not wait for a start in flight. Test TestDebugSubscriber_StopWaitsForInFlightDetachClose is deterministic (no sleeps): the fake counts a close only after release, so Stop returning with the count at 1 proves it waited; replaces the test that asserted the early return."
     }
   ]
 }

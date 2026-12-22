@@ -32,6 +32,9 @@ type DebugSubscriber struct {
 	// pending is set by a Reconcile skipped because a start was in flight.
 	pending bool
 	lost    chan error
+	// closing holds one channel per detached consumer whose Stop has not yet
+	// returned; Stop waits for them so shutdown ends after every close.
+	closing map[chan struct{}]struct{}
 }
 
 // NewDebugSubscriber builds a subscriber over client that broadcasts to b while
@@ -62,7 +65,18 @@ func (s *DebugSubscriber) Lost() <-chan error { return s.lost }
 // start is retried once more, so a client that registered during a failing
 // start is not left with nothing running; the retry is bounded to one per
 // Reconcile call, so a broker that stays down never causes a hot loop. Stop
-// therefore never waits for a slow start or a slow close.
+// therefore never waits for a slow start.
+//
+// Duplicate window: detachLocked forgets the consumer at once, but the
+// consumer keeps forwarding deliveries until its own Stop closes its stop
+// channel, which happens after the mutex is released. If a client leaves and
+// another joins in that window, the new consumer starts while the old one still
+// forwards, so a debug message can be broadcast twice (the queues are
+// exclusive and separate, so each consumer receives its own copy). This is
+// accepted: the window is the length of one Stop call, the duplicate only
+// reaches the debug feed, and a "detached" flag checked before each broadcast
+// could not remove a message the old loop already took, so it would add
+// synchronisation to the per-message path without closing the window.
 func (s *DebugSubscriber) Reconcile() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,9 +104,9 @@ func (s *DebugSubscriber) Reconcile() {
 			go s.forwardLost(dc, s.done)
 			// Loop: a client may have left, or Stop run, during the start.
 		case !want && s.cur != nil:
-			dc := s.detachLocked()
+			dc, fin := s.detachLocked()
 			s.mu.Unlock()
-			stopDetached(dc)
+			s.stopDetached(dc, fin)
 			s.mu.Lock()
 			return
 		default:
@@ -122,36 +136,56 @@ func (s *DebugSubscriber) startUnlocked(dc *DebugConsumer) (err error) {
 
 // Stop ends the running consumer and makes every later Reconcile a no-op. It
 // does not wait for a start in flight (that Reconcile sees closed when its
-// start returns and stops the consumer it just built), nor for other callers'
-// slow closes; it returns once its own consumer's channel is closed.
+// start returns and stops the consumer it just built), but it does wait for
+// every consumer a Reconcile had already detached and is still closing, so
+// when Stop returns none of those is still forwarding.
 func (s *DebugSubscriber) Stop() {
 	s.mu.Lock()
 	s.closed = true
-	dc := s.detachLocked()
+	dc, fin := s.detachLocked()
+	others := make([]chan struct{}, 0, len(s.closing))
+	for c := range s.closing {
+		if c != fin {
+			others = append(others, c)
+		}
+	}
 	s.mu.Unlock()
 	if dc != nil {
-		stopDetached(dc)
+		s.stopDetached(dc, fin)
+	}
+	for _, c := range others {
+		<-c
 	}
 }
 
 // stopDetached stops a consumer that is no longer reachable from s, with s.mu
-// released.
-func stopDetached(dc *DebugConsumer) {
+// released, then signals fin so a waiting Stop can return.
+func (s *DebugSubscriber) stopDetached(dc *DebugConsumer, fin chan struct{}) {
 	dc.Stop()
 	slog.Info("debug subscriber: debug consumer stopped")
+	s.mu.Lock()
+	delete(s.closing, fin)
+	s.mu.Unlock()
+	close(fin)
 }
 
 // detachLocked forgets the running consumer and returns it for the caller to
-// Stop after releasing the mutex (the broker channel close can be slow), or a
-// nil consumer when none runs. s.mu is held.
-func (s *DebugSubscriber) detachLocked() *DebugConsumer {
+// pass to stopDetached after releasing the mutex (the broker channel close can
+// be slow), with the channel stopDetached closes when done; both are nil when
+// none runs. s.mu is held.
+func (s *DebugSubscriber) detachLocked() (*DebugConsumer, chan struct{}) {
 	dc := s.cur
 	if dc == nil {
-		return nil
+		return nil, nil
 	}
 	close(s.done)
 	s.cur, s.done = nil, nil
-	return dc
+	fin := make(chan struct{})
+	if s.closing == nil {
+		s.closing = make(map[chan struct{}]struct{})
+	}
+	s.closing[fin] = struct{}{}
+	return dc, fin
 }
 
 // forwardLost relays dc's broker-drop signal to Lost until done closes.
