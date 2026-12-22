@@ -314,7 +314,7 @@ func TestHandleCustomerCreated_PartyNotFound(t *testing.T) {
 	h, repo, _ := setupHandlerWithMocks()
 	ctx := context.Background()
 
-	repo.On("GetParty", ctx, "p-missing").Return(nil, errors.New("not found"))
+	repo.On("GetParty", ctx, "p-missing").Return(nil, domain.ErrNotFound)
 
 	body, _ := json.Marshal(map[string]string{"id": "c3", "partyId": "p-missing"})
 	err := h.HandleCustomerCreated(ctx, amqp.Delivery{Body: body})
