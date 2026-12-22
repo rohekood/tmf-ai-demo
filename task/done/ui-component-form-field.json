@@ -78,5 +78,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lint, lint:classes, tsc/build, build-storybook, test:stories (80), vitest (1266), coverage gate 100%, smoke x2 pass; CodeQL green, 0 open alerts on refs/pull/470/merge. Only DateInput.test.tsx changed among tests (.form-group -> .form-field). Attachment URL hint/error wiring equivalent to main (only the ids' naming differs); the single error use is submit-triggered, so no alert on mount. LogInteractionModal still on Modal with its modal-error alert. No .form-group left; dates all go through DateInput (own CSS) so dropping .form-group input styling does not affect them; 640px rule affects only .repeatable-item .form-grid (narrow). Row ids are index-suffixed. Mutations (drop aria-invalid, hint id, required marker) all killed. Non-blocking findings tracked in ui-component-form-field-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T13:29:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran in worktree: lint, lint:classes, tsc -b, build, build-storybook, test:stories (80), full vitest (1266), coverage-gate ui 100%, smoke passed (viewed customer-onboard and catalog-form-new-narrow screenshots), board validator clean. Mutation: dropping htmlFor in FormField.tsx fails 9 FormField tests (restored). Skimmed full diff: PartyFormPage attachment URL hint/error/aria-invalid wiring equivalent to main (stored hint, required marker, submit-triggered alert), submit payloads untouched, .form-group CSS moved/removed consistently. Duplicated 'a' typo in DateInput comment is tracked in ui-component-form-field-followups. CodeQL pass, 0 open alerts, mergeStateStatus CLEAN."
   }
 }
