@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/393).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -60,20 +60,10 @@
     "pushed_at": "2026-12-22T06:12:20Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T06:35:59Z",
+    "reviewed_at": "2026-12-22T07:22:17Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/448",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "pkg/rabbitmq/publisher.go",
-        "summary": "Pipelining is not pinned by any test: a package-level mutex around send+confirm wait in publishConfirmed passes all pkg tests (reproduced independently at ad91b605). Add a deterministic overlap test (confirm-wait seam: publish A's confirm held while publish B completes write and confirm; or assert >=2 in flight via an internal counter), no timing ratios, and verify it fails under that mutation."
-      },
-      {
-        "file": "pkg/rabbitmq/publisher.go",
-        "summary": "maxInFlight/returnBuffer comments claim the reader 'can never block' on a return; amqp091 notifyAll blocks up to 5s then drops the return (which would surface as success). Reword to: listener is not expected to fill; if it did, the reader blocks up to 5s and the return is dropped; sizing makes this unreachable in practice. Also fix the matching decision text. Optional: document MessageId overwrite on mandatory publish, and that ErrNacked is retryable/consumers must be idempotent."
-      }
-    ],
-    "notes": "Full review: pkg 100% coverage under -race, new stress tests -count=20 -race pass, 7 service modules, lint/vet/fmt, standalone modules, e2e pass. Mutations: serialising the confirm wait was NOT caught by any test (follow-up); breaking return attribution was caught by two tests. amqp091 v1.17.0 reader dispatches basic.return before the following basic.ack serially, so the post-confirm drain cannot miss it (listener sends block up to 5s then drop, buffer 128 >= 64 in flight). Non-blocking findings filed in catalog-repos-honour-transactions-followups-followups-followups-followups-followups. PR-decision override: both blockers above found at final check; reviewer's own mutation finding was filed as a follow-up but is the PR's core behaviour (#441 standard), and the returnBuffer comment is PR-introduced and inaccurate."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at 751896d3. Overlap test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld fails (10s, bounded) under mutation 1 (package mutex held across send+confirm wait) and mutation 2 (mutex around the p.waitConfirm call); passes -count=20 -race. A lock inside the default waiter closure is not caught (follow-up, harmless). Seam is set before use, no production change. returnBuffer/maxInFlight comments and WithMandatory/ErrNacked docs match amqp091 v1.17.0 (notifyAll 5s block-then-drop). pkg 100% under -race, 7 service modules, fmt/vet/lint, standalone modules, e2e pass; go.work.sum clean. Follow-ups filed in the -followups task."
+  }
 }

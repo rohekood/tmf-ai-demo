@@ -27,6 +27,14 @@
     {
       "step": "pkg/rabbitmq docs: ErrNacked now also covers a sibling in-flight publish whose confirm was lost because another publish's timeout discarded the shared channel; the broker may already have routed it, so retries can duplicate (same as the old timeout path). Document that consumers must be idempotent and that ErrNacked is retryable",
       "done": true
+    },
+    {
+      "step": "pkg/rabbitmq test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld: the seam replaces the whole confirm waiter, so a lock added inside the default waiter closure (around dc.WaitContext) is not caught (verified by mutation); harmless today since that closure is a one-line passthrough, but keep it that way or move the held-hold hook to wrap the default waiter instead of replacing it",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq test TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld: if require.NoError on B's result fails, A's goroutine stays blocked on <-release (leaked until process exit); register close(release) via sync.Once/t.Cleanup so every failure path releases A",
+      "done": false
     }
   ]
 }
