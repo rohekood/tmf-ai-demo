@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-017-tx-ownership-gettx review",
   "description": "Non-blocking findings from the review of PR #475 (gap-017-tx-ownership-gettx).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv, services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T15:33:21Z",
@@ -59,5 +58,12 @@
     "pr_number": 479,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/479",
     "pushed_at": "2026-12-22T15:40:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T15:45:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/479",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt, vet, golangci-lint (all modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL green, no open code-scanning alerts. Mutation checks: removing the join from each of catalog, party and customer managers fails the new join tests; bypassing tm.Run in CheckEligibility fails TestCheckEligibilityIsAtomicOnPostgres. Audit of every production Run/RunInTransaction in catalog, party, customer: none is nested (use cases and handlers call it once at the top, bodies only use repo/publisher on the context tx; outbox relays open their own transactions outside Run), so no path relied on independent commit or swallows an inner error. Party read savepoints do not affect app.current_user: every write calls set_config inside withUser right before the write. No Run body uses a second connection. qualification Create/Update/Delete have no caller in any module; no production UPDATE/DELETE on qualification_sessions exists. Doc claims verified against the cited lines. 5 non-blocking findings tracked in gap-017-tx-ownership-gettx-followups-followups. No visible surface, smoke run not applicable."
   }
 }
