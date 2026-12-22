@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Fix the mis-indented `addToCart(` call in QualifyPage.tsx (~line 89, left over from removing the existingCartId line)",
-      "done": false
-    },
-    {
-      "step": "useCartId.test 'removes its listeners on unmount' only proves the window listener is removed; add an assertion that the same-tab listener is dropped from the store (mutation removing cartIdListeners.delete survives)",
-      "done": false
-    },
-    {
       "step": "getCartId/setCartId/clearCartId call localStorage without try/catch (unchanged from before, throws if storage is disabled); decide whether to guard them",
       "done": false
     }

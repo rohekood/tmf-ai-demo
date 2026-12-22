@@ -1,7 +1,7 @@
 {
   "title": "Read the stored cart id through one reactive hook",
   "description": "CartBadge, CartPage and QualifyPage read localStorage directly during render (CartBadge.tsx:6, CartPage.tsx:14, QualifyPage.tsx:80,86), so a cart created or cleared elsewhere does not re-render the badge (UI_ANALYSIS F14). A single `useCartId()` over storage.ts (useSyncExternalStore with the `storage` event) removes the duplication and is what ui-001 and CheckoutPage should share.\n\nSource: docs/analysis/UI_ISSUES.md (UI-018). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
   "skill": "ui-architecture-review",
@@ -35,6 +35,10 @@
     {
       "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
       "done": true
+    },
+    {
+      "step": "useCartId.test 'removes its listeners on unmount' also proves the same-tab listener is dropped from the store: after unmount, setCartId/clearCartId must not call the subscribed callback (mutation removing `cartIdListeners.delete(onChange)` in storage.ts must fail the test)",
+      "done": false
     }
   ],
   "decisions": [
@@ -66,8 +70,14 @@
   "review": {
     "reviewed_at": "2026-12-22T18:50:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/492",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1378) and coverage-gate ui (100%) pass; yarn smoke passed (cart, checkout, qualify-offers[-narrow], order-status looked at, sidebar badge shows 2, no visible change). Mutations: dropping clear/set notify and the null-key branch are caught; dropping the Set delete on unsubscribe survives (follow-up). Hooks all precede the early returns in CheckoutPage; getSnapshot returns a primitive. Branch is 1 commit behind main, scratch merge is clean. CI green, 0 open code-scanning alerts. Non-blocking findings in ui-018-cart-id-hook-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "author": "pr-decision",
+        "comment": "storage.ts subscribeCartId: the same-tab unsubscribe (`cartIdListeners.delete(onChange)`) is not pinned by any test. Removing that line leaves all 9 useCartId tests green (re-ran the mutation), so a listener leak per unmount would ship. This is behaviour the PR introduces and the task decision explicitly claims the subscription is fully removed on unsubscribe. Add the assertion (spy callback via subscribeCartId, unsubscribe, setCartId/clearCartId, expect not called, or a store listener-count check)."
+      }
+    ],
+    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1378) and coverage-gate ui (100%) pass; yarn smoke passed (cart, checkout, qualify-offers[-narrow], order-status looked at, sidebar badge shows 2, no visible change). Mutations: dropping clear/set notify and the null-key branch are caught; dropping the Set delete on unsubscribe survives (follow-up). Hooks all precede the early returns in CheckoutPage; getSnapshot returns a primitive. Branch is 1 commit behind main, scratch merge is clean. CI green, 0 open code-scanning alerts. Non-blocking findings in ui-018-cart-id-hook-followups. pr-decision override (2026-12-22T18:51:06Z): review finding 2 (unmount test does not prove same-tab listener removal) is promoted to blocking because the leak is new behaviour from this PR and our standard is that new behaviour is pinned by a test; confirmed by own mutation. The QualifyPage mis-indent (finding 1) was fixed by pr-decision in a minimal commit. Everything else re-checked is not disputed."
+  },
+  "stage": "needs_work"
 }

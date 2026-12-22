@@ -86,7 +86,7 @@ export default function QualifyPage() {
             return;
         }
 
-                addToCart(
+        addToCart(
             { cartId: existingCartId, offeringId, quantity: 1, qualificationSessionId: sessionId },
             {
                 onSuccess: (response) => {
