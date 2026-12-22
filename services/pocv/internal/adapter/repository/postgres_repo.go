@@ -148,16 +148,21 @@ func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, 
 // re-checks each saga under SELECT ... FOR UPDATE, which is what keeps two
 // replicas from timing out the same saga twice.
 func (r *SagaRepository) ListStalePendingIDs(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error) {
+	var ids []string
+	err := stalePendingQuery(r.getDB(ctx), statuses, cutoff, limit).Pluck("id", &ids).Error
+	return ids, err
+}
+
+// stalePendingQuery is the ListStalePendingIDs query without its terminal call,
+// shared with the test that EXPLAINs it so the two cannot drift apart.
+func stalePendingQuery(db *gorm.DB, statuses []domain.SagaStatus, cutoff time.Time, limit int) *gorm.DB {
 	names := make([]string, len(statuses))
 	for i, s := range statuses {
 		names[i] = string(s)
 	}
-	var ids []string
-	err := r.getDB(ctx).Model(&SagaTable{}).
+	return db.Model(&SagaTable{}).
 		Where("status IN ? AND updated_at < ?", names, cutoff).
-		Order("updated_at ASC").Limit(limit).
-		Pluck("id", &ids).Error
-	return ids, err
+		Order("updated_at ASC").Limit(limit)
 }
 
 func (r *SagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {

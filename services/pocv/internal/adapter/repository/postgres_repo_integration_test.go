@@ -500,3 +500,50 @@ func TestSagaRepository_UserAndHeadersRoundTrip(t *testing.T) {
 		t.Errorf("worker model headers = %q", model.Headers)
 	}
 }
+
+// TestListStalePendingIDs_UsesPartialIndex guards the monitor's query against
+// predicate/query drift: it must be answerable from the partial index
+// idx_saga_instances_pending_updated (migration 000008), not a table scan.
+// The statement is the production one (stalePendingQuery, built in DryRun mode).
+// Most rows are terminal so the partial index is the cheap path; enable_seqscan
+// is also turned off (SET LOCAL) so the plan does not depend on planner cost
+// estimates and the test is deterministic.
+func TestListStalePendingIDs_UsesPartialIndex(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	if err := db.Exec(`INSERT INTO saga_instances (id, cart_id, current_step, status, payload, history, created_at, updated_at)
+		SELECT gen_random_uuid(), gen_random_uuid(), 'INVENTORY',
+		       CASE WHEN g % 100 = 0 THEN 'IN_PROGRESS' ELSE 'COMPLETED' END,
+		       '{}', '[]', now() - interval '1 day', now() - interval '1 day'
+		FROM generate_series(1, 5000) g`).Error; err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := db.Exec("ANALYZE saga_instances").Error; err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+
+	pending := []domain.SagaStatus{domain.SagaStatusPending, domain.SagaStatusInProgress}
+	stmt := stalePendingQuery(db.Session(&gorm.Session{DryRun: true}), pending, time.Now().UTC(), 100).
+		Pluck("id", &[]string{}).Statement
+	sql, vars := stmt.SQL.String(), stmt.Vars
+
+	var plan []string
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL enable_seqscan = off").Error; err != nil {
+			return err
+		}
+		return tx.Raw("EXPLAIN "+sql, vars...).Scan(&plan).Error
+	})
+	if err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	out := strings.Join(plan, "\n")
+	if !strings.Contains(out, "idx_saga_instances_pending_updated") {
+		t.Errorf("ListStalePendingIDs does not use idx_saga_instances_pending_updated:\n%s", out)
+	}
+	if strings.Contains(out, "Seq Scan") {
+		t.Errorf("ListStalePendingIDs scans the table:\n%s", out)
+	}
+}

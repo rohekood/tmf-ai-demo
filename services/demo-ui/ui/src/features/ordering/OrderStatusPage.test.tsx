@@ -126,7 +126,10 @@ describe('OrderStatusPage', () => {
     it('tells the user the order timed out and offers the cart again', () => {
         renderPage({ data: { status: 'TIMED_OUT', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(screen.getByText('TIMED_OUT')).toHaveClass('badge-danger');
-        expect(screen.getByText('Order timed out')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Order timed out');
+        expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm your order in time/i);
+        expect(screen.getByRole('alert')).toHaveTextContent(/check your orders before trying again/i);
+        expect(screen.getByRole('alert')).not.toHaveTextContent(/cancel/i);
         expect(screen.getByRole('link', { name: 'Modify Cart' })).toHaveAttribute('href', '/order/cart');
         expect(screen.getByTestId('step-payment')).toHaveAttribute('data-status', 'failed');
     });

@@ -1,0 +1,32 @@
+{
+  "title": "Compensate late successes after a saga TIMED_OUT (order cancel, payment void)",
+  "description": "Split from gap-005-saga-timeout-monitor-followups (owner Q1=D: order-to-cash is a real target). When the TimeoutMonitor marks a saga TIMED_OUT, a reply may still arrive: a late evt.order.management.created leaves an orphan order in Order Management (the orderId is not recorded on the saga and the inventory was already released), and a late payment authorisation is never voided. Today both are only logged at Error in pocv (inLockedTx). Design: (1) order-management gets a command cmd.order.management.cancel {orderId, sagaId, reason} handled idempotently (cancelling an already cancelled or unknown order is a no-op) and answering evt.order.management.cancelled; (2) payment gets cmd.payment.void {sagaId, paymentId/authorisationRef, reason}, idempotent, answering evt.payment.voided; (3) pocv, in inLockedTx for a TIMED_OUT saga, queues the matching compensation through the outbox in the same transaction when a late evt.order.management.created (carries orderId) or late payment-authorised reply arrives, then keeps ignoring the reply for saga state (TIMED_OUT stays terminal); each compensation is logged at Info with sagaId/orderId. Touches pkg/rabbitmq (topic constants), services/order-management, the payment service and services/pocv, so it needs its own PR and docs/interfaces updates. Remove the 'Not covered' notes in services/pocv/docs/ARCHITECTURE.md section 6.2 when done.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, services/order-management, services/payment, pkg/rabbitmq",
+  "depends_on": [
+    "gap-005-saga-timeout-monitor-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add cmd.order.management.cancel + evt.order.management.cancelled topics and an idempotent handler in order-management, documented in docs/interfaces",
+      "done": false
+    },
+    {
+      "step": "Add cmd.payment.void + evt.payment.voided topics and an idempotent handler in the payment service, documented in docs/interfaces",
+      "done": false
+    },
+    {
+      "step": "pocv inLockedTx queues the order cancel for a late order-created and the payment void for a late payment authorisation on a TIMED_OUT saga, in the same transaction; saga stays TIMED_OUT",
+      "done": false
+    },
+    {
+      "step": "Tests at 100% coverage in every touched module; e2e covers a late order-created after timeout ending with the order cancelled",
+      "done": false
+    },
+    {
+      "step": "Update services/pocv/docs/ARCHITECTURE.md section 6.2 (drop the two 'Not covered' notes) and docs/design/04",
+      "done": false
+    }
+  ]
+}

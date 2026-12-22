@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useSagaStatus } from './api';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
@@ -6,6 +6,19 @@ import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
+
+// Danger alert for a terminal saga status, with the way back to the cart.
+function TerminalAlert({ title, role, children }: { title: string; role?: 'alert'; children?: ReactNode }) {
+    return (
+        <div className="alert alert-danger" role={role} style={{ marginTop: '1.5rem', display: 'block' }}>
+            <p style={{ fontWeight: 700 }}>{title}</p>
+            {children}
+            <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
+                Modify Cart
+            </Link>
+        </div>
+    );
+}
 
 export default function OrderStatusPage() {
     const { sagaId } = useParams<{ sagaId: string }>();
@@ -67,23 +80,12 @@ export default function OrderStatusPage() {
                 )}
 
                 {statusData?.status === 'TIMED_OUT' && (
-                    <div className="alert alert-danger" role="alert" style={{ marginTop: '1.5rem', display: 'block' }}>
-                        <p style={{ fontWeight: 700 }}>Order timed out</p>
-                        <p>We did not get an answer in time, so the order was cancelled. You can review your cart and try again.</p>
-                        <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
-                            Modify Cart
-                        </Link>
-                    </div>
+                    <TerminalAlert title="Order timed out" role="alert">
+                        <p>We could not confirm your order in time. Check your orders before trying again, then review your cart if you need to retry.</p>
+                    </TerminalAlert>
                 )}
 
-                {statusData?.status === 'FAILED' && (
-                    <div className="alert alert-danger" style={{ marginTop: '1.5rem', display: 'block' }}>
-                        <p style={{ fontWeight: 700 }}>Order processing failed</p>
-                        <Link to="/order/cart" className="btn-link" style={{ display: 'inline-block', marginTop: '0.75rem', color: 'inherit', textDecoration: 'underline' }}>
-                            Modify Cart
-                        </Link>
-                    </div>
-                )}
+                {statusData?.status === 'FAILED' && <TerminalAlert title="Order processing failed" />}
             </div>
         </div>
     );
