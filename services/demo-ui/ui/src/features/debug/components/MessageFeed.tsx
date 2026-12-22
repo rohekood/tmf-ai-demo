@@ -23,10 +23,26 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
     const focusedId = useRef<string | null>(null);
     const prevIds = useRef<string[]>([]);
 
+    // A blur is also fired for the option being removed (Chromium after disconnecting it, other engines
+    // possibly before). Decide after the current task's synchronous work, i.e. after React has committed
+    // the eviction: only an option still in the document, and not superseded by a focus elsewhere in the
+    // feed, was really left by the user.
+    const forgetFocus = (id: string) => {
+        queueMicrotask(() => {
+            if (focusedId.current === id && feedRef.current !== null && findMessageElement(feedRef.current, id)?.isConnected) {
+                focusedId.current = null;
+            }
+        });
+    };
+
+    // Removing the focused node leaves focus on <body>; focus that sits on some other element was moved
+    // there by the user (its blur may not have been processed yet), so it must not be taken back.
+    const focusWasDropped = () => document.activeElement === document.body;
+
     useLayoutEffect(() => {
         const ids = messages.map((m) => m.id);
         const lost = focusedId.current;
-        if (lost !== null && !ids.includes(lost) && !feedRef.current?.contains(document.activeElement)) {
+        if (lost !== null && !ids.includes(lost) && focusWasDropped()) {
             const at = prevIds.current.indexOf(lost);
             const alive = new Set(ids);
             let next: string | undefined;
@@ -105,7 +121,7 @@ export function MessageFeed({ messages, selectedId, onSelect }: MessageFeedProps
                         onSelect(msg);
                     }}
                     onFocus={() => { focusedId.current = msg.id; }}
-                    onBlur={(e) => { if (e.target.isConnected) focusedId.current = null; }}
+                    onBlur={() => forgetFocus(msg.id)}
                     onKeyDown={(e) => onKeyDown(e, msg, index)}
                     role="option"
                     aria-selected={selectedId === msg.id}

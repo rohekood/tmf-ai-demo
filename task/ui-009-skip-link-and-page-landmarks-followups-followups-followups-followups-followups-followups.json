@@ -1,12 +1,29 @@
 {
   "title": "Follow-ups from ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #360 (task ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/components/MessageFeed.tsx",
-  "depends_on": ["ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups-followups"],
+  "depends_on": [
+    "ui-009-skip-link-and-page-landmarks-followups-followups-followups-followups-followups"
+  ],
   "checklist": [
-    {"step": "MessageFeed onBlur ignores a blur only when e.target.isConnected is false (Chromium blur-on-removal). A browser that fires blur while the element is still connected would clear focusedId and skip the eviction refocus (focus drops to BODY, no crash). Verify in Firefox/WebKit and make the tracking independent of blur timing (e.g. check relatedTarget or defer the clear), with a test", "done": false},
-    {"step": "No StrictMode test for useInertAppChrome (effect mount/cleanup/mount must leave exactly one request): add one to Layout.chromeInert.test.tsx; behaviour is correct by reading, unit coverage is not explicit", "done": false}
+    {
+      "step": "MessageFeed onBlur ignores a blur only when e.target.isConnected is false (Chromium blur-on-removal). A browser that fires blur while the element is still connected would clear focusedId and skip the eviction refocus (focus drops to BODY, no crash). Verify in Firefox/WebKit and make the tracking independent of blur timing (e.g. check relatedTarget or defer the clear), with a test",
+      "done": true
+    },
+    {
+      "step": "No StrictMode test for useInertAppChrome (effect mount/cleanup/mount must leave exactly one request): add one to Layout.chromeInert.test.tsx; behaviour is correct by reading, unit coverage is not explicit",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:47:00Z",
+      "recorded_by": "task-worker",
+      "decision": "MessageFeed onBlur defers the focus-tracking clear to a microtask that clears only if the option is still in the document and still the tracked one; the eviction path refocuses only when document.activeElement is body.",
+      "rationale": "Blur order differs per engine; by the microtask React has committed the eviction, so a removed option is detected by its absence, whatever the blur timing. The activeElement===body guard keeps a user's explicit move to another element (blur not yet processed) from being overridden. Rejected: relatedTarget (null on removal and on moving to body, so it cannot separate the cases) and requestAnimationFrame (a frame of latency and a window where a real blur followed by eviction misfires)."
+    }
   ]
 }
