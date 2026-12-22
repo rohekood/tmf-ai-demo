@@ -170,7 +170,9 @@ describe('shared form-control styles (UI-010)', () => {
 });
 
 describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
-    const focusRule = /(?:^|\n)((?:[^{}\n]*:focus-visible,\s*)*input:focus-visible[^{]*)\{([^}]*)\}/.exec(indexCss);
+    // Split into `selector { body` chunks instead of one backtracking regex.
+    const focusChunk = indexCss.split('}').map((c) => c.split('{')).find(([sel]) => sel?.includes('input:focus-visible'));
+    const focusRule = focusChunk ? [focusChunk.join('{'), focusChunk[0], focusChunk[1] ?? ''] : null;
     const body = focusRule?.[2] ?? '';
 
     it('input, select and textarea get a :focus-visible outline instead of dropping it', () => {
