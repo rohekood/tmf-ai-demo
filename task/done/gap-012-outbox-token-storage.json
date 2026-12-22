@@ -80,5 +80,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "gofmt/vet/golangci-lint clean in all 9 modules; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL green, 0 open alerts. Mutations verified: re-adding the Authorization copy in the party publisher fails TestOutboxPublisher; no-op'ing migration 000015 fails TestMigration000015_StripsStoredAuthorization. Relaxed consumer auth: on main JWTMiddleware only checked header presence (no signature/claims/user use), so removing it for the two saga commands and the party event consumer drops no real validation; all other commands/queries still require it (TestBearerRequired). Migration numbers do not collide with origin/main. User value in rows comes from the BFF's validated token subject (unverified downstream, pre-existing)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:05:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; board validator clean. Mutation: re-adding Authorization copy in catalog publisher fails TestOutboxPublisher_CarriesCallerIdentityHeaders. Saga chain traced in code (no single e2e test exists; added as follow-up): party outbox stores user only -> customer-management party consumer runs AuthMiddleware only (partyEventHandler; test TestPartyEventHandler_DoesNotRequireABearerToken, real-broker TestUseCase_PartyEvent_* pass) -> publisher forwards ctx headers, no Authorization -> party listener bearerRequired=false for finalize/cancel (TestListener_HandleCommand_SagaCommandsDoNotRequireABearerToken, TestBearerRequired pass). origin/main JWTMiddleware confirmed presence-only (no signature/claims check). Docs/comments match code. CodeQL and all checks pass, 0 open alerts, mergeStateStatus CLEAN."
   }
 }

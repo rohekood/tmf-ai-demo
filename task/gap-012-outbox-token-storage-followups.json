@@ -19,6 +19,10 @@
     {
       "step": "Unreachable header keys remain: pkg/rabbitmq/context.go still copies an Authorization ctx value into outgoing headers; confirm no service sets it from a stored row and consider dropping it for outbox relays",
       "done": false
+    },
+    {
+      "step": "Add an end-to-end test of the party deletion saga (party delete -> outbox -> evt.party.deletion_initiated -> customer-management consumer -> cmd.party.finalize_deletion/cancel_deletion -> party Deleted/Active) across both services; today each hop is tested separately (pr-decision gap, GAP-012)",
+      "done": false
     }
   ]
 }
