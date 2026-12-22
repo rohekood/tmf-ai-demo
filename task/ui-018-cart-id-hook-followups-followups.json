@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:13:44Z",
@@ -49,5 +49,28 @@
     "pr_number": 507,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/507",
     "pushed_at": "2026-12-22T22:17:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:26:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/507",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "QualifyPage.storageUnavailable.test.tsx is order-dependent: the module-level qualifyResume item keeps its in-memory copy between tests, so the anonymous add-to-cart test leaves a saved address that the authenticated 'renders an empty form' test then resumes (checkQualify called once). Fails under `vitest run --sequence.shuffle` (2 of 3 runs). Reset the module per test (vi.resetModules + dynamic import) or otherwise clear the memory copy.",
+        "file": "services/demo-ui/ui/src/features/ordering/QualifyPage.storageUnavailable.test.tsx",
+        "line": 35
+      },
+      {
+        "summary": "safeStorage tests miss two behaviours (mutations survive): (a) key isolation - making memory/memoryOnly shared across items keeps all 192 tests green; add a test with two keys, one broken-write and the other not; (b) a write that fails while reads still work - forcing memoryOnly=false in set's catch keeps tests green; add a test where only setItem throws and get must return the memory value rather than the stale stored one.",
+        "file": "services/demo-ui/ui/src/lib/safeStorage.test.ts",
+        "line": 1
+      },
+      {
+        "summary": "Comment and test name overclaim: 'the redirect cannot loop' / 'so it cannot loop'. With unusable sessionStorage every page load starts with fresh memory, so after the login round-trip the throttle is empty again and a persistently rejected token redirects login->401->login across loads. Before the PR the storage throw escaped redirectToLogin (no redirect at all, the storage error rejected the request). Reword to say the throttle only holds within one page load, state the cross-reload residual and why it is accepted (record it in decisions), and fix the test title.",
+        "file": "services/demo-ui/ui/src/api/client.ts",
+        "line": 121
+      }
+    ],
+    "notes": "Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1424, twice), coverage-gate ui 100%, smoke on head c45cce62, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Working-storage behaviour unchanged at every site (same keys/values/timing). LocalAuthProvider is dev-only (gated by VITE_DEV_LOCAL_AUTH and MODE!=='production' in auth/client.tsx); no token persisted anywhere new; logout clears memory. Mutation testing: 7 of 9 killed; survivors are the two safeStorage gaps above. Non-blocking findings in ui-018-cart-id-hook-followups-followups-followups."
   }
 }
