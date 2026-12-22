@@ -45,5 +45,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3, head 833d9213. Section 3.3 verified against constants.go/listener.go/handlers.go: party events arrive on tmf.events via queue customer.events (bindings evt.party.updated/deleted/deletion_initiated), saga answers cmd.party.cancel_deletion/finalize_deletion go to tmf.party. Independently verified every exchange/queue/routing-key/command name added in both ARCHITECTURE docs, the fixture README, code comments and tests (tmf.events, tmf.party, tmf.customer, customer.events, party.commands, query.customer.search, evt.party.stateChange, etc.): all match. Mutation '!= 1' -> '< 1' at the multi-value const guard fails TestCustomerStatusConstValues_RejectsUnscannableSpecs (restored). Deleted followups-followups file leaves board valid. gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite pass; CI/CodeQL green, 0 open code-scanning alerts on refs/pull/504/merge, mergeStateStatus CLEAN. No visible surface (docs and tests only), no smoke run. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:04:11Z",
+    "verdict": "merge",
+    "notes": "Head a067ba55 current with main. Re-ran gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, board validator: all pass. Mutations: Suspended flipped to blocking in statuses.json fails both services' contract tests; dropping Suspended from customer-management's rule fails its contract test; all restored. Read full diff; every exchange/queue/routing-key/command name in section 3.3 verified against constants.go, listener.go, handlers.go. Checks incl. CodeQL pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
