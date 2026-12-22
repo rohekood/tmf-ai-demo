@@ -64,5 +64,11 @@
       "rationale": "It concerns the catalog service, which this task does not touch."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-017-tx-ownership-gettx",
+    "pr_number": 475,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/475",
+    "pushed_at": "2026-12-22T14:16:17Z"
+  }
 }
