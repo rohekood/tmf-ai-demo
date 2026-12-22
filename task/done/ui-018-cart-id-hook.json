@@ -79,5 +79,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified at head 1979d0e9. Mutation removing cartIdListeners.delete(onChange) now fails both new tests; removing window.removeEventListener fails the old unmount test plus both new ones. The getItem-spy test is not vacuous: only a leaked onChange triggers React's snapshot re-read, setCartId/clearCartId use setItem/removeItem so nothing else calls getItem. Diff since e109e11a is tests + task JSON + main merge (unrelated Go listener_retry_test). Decision wording accurate. Full gate on merged head: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1380), coverage-gate ui 100%, yarn smoke passed; gh pr checks green; 0 open code-scanning alerts for refs/pull/492/merge. Non-blocking findings remain in ui-018-cart-id-hook-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T19:07:50Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirm at e6ec52a1 (up to date with origin/main). Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1380 pass), coverage-gate ui 100%, smoke (cart-narrow, checkout-narrow, qualify-offers-narrow viewed, fine). Mutation: removing cartIdListeners.delete makes the two new useCartId unsubscribe/unmount tests fail; restored. Diff skimmed: CheckoutPage hooks all precede the early returns, checkout payload unchanged apart from dropping the non-null assertion. Board validator clean; CodeQL checks pass, no open code-scanning alerts."
   }
 }
