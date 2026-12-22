@@ -1090,10 +1090,10 @@ func (s *E2ESuite) newSagaParty() (*sagaParty, func()) {
 }
 
 // seedActiveCustomer links an active customer to the party in the customer database.
-func (s *E2ESuite) seedActiveCustomer(partyID string) { s.seedCustomer(partyID, "active") }
+func (s *E2ESuite) seedActiveCustomer(partyID string) { s.seedPartyCustomer(partyID, "active") }
 
-// seedCustomer links a customer with the given status to the party in the customer database.
-func (s *E2ESuite) seedCustomer(partyID, status string) {
+// seedPartyCustomer links a customer with the given status to the party in the customer database.
+func (s *E2ESuite) seedPartyCustomer(partyID, status string) {
 	custDB := s.dbConn("customer")
 	defer func() { _ = custDB.Close(s.ctx) }()
 	_, err := custDB.Exec(s.ctx, `
@@ -1187,7 +1187,7 @@ func (s *E2ESuite) Test11_PartyDeletionSaga_CancelledByCustomerActiveAfterPreChe
 func (s *E2ESuite) Test12_PartyDelete_ClosedCustomerDoesNotBlock() {
 	p, cleanup := s.newSagaParty()
 	defer cleanup()
-	s.seedCustomer(p.id, "Closed")
+	s.seedPartyCustomer(p.id, "Closed")
 	finalizes := s.bindQueue(p.ch, "tmf.party", "cmd.party.finalize_deletion")
 
 	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), "")
