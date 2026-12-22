@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T17:50:56Z",
@@ -91,5 +91,11 @@
       "decision": "The e2e (Test8) ages the saga row by an hour and starts pocv with SAGA_TIMEOUT_INTERVAL=1s rather than shortening SAGA_TIMEOUT.",
       "rationale": "A short SAGA_TIMEOUT would time out sagas of the other suite tests (flaky); ageing one cart's saga leaves the default 5m timeout in place for everything else."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-late-success-compensation",
+    "pr_number": 489,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/489",
+    "pushed_at": "2026-12-22T18:06:32Z"
+  }
 }
