@@ -1090,12 +1090,15 @@ func (s *E2ESuite) newSagaParty() (*sagaParty, func()) {
 }
 
 // seedActiveCustomer links an active customer to the party in the customer database.
-func (s *E2ESuite) seedActiveCustomer(partyID string) {
+func (s *E2ESuite) seedActiveCustomer(partyID string) { s.seedCustomer(partyID, "active") }
+
+// seedCustomer links a customer with the given status to the party in the customer database.
+func (s *E2ESuite) seedCustomer(partyID, status string) {
 	custDB := s.dbConn("customer")
 	defer func() { _ = custDB.Close(s.ctx) }()
 	_, err := custDB.Exec(s.ctx, `
 		INSERT INTO customers (id, name, status, party_id, party_type, created_at, updated_at)
-		VALUES ($1, 'Saga Customer', 'active', $2, 'Individual', NOW(), NOW())`, uuid.New().String(), partyID)
+		VALUES ($1, 'Saga Customer', $3, $2, 'Individual', NOW(), NOW())`, uuid.New().String(), partyID, status)
 	s.Require().NoError(err)
 }
 
@@ -1154,8 +1157,13 @@ func (s *E2ESuite) Test11_PartyDeletionSaga_CancelledByCustomerActiveAfterPreChe
 
 	const customerEvents, exchange, key = "customer.events", "tmf.events", "evt.party.deletion_initiated"
 	s.Require().NoError(p.ch.QueueUnbind(customerEvents, key, exchange, nil))
-	rebind := func() { _ = p.ch.QueueBind(customerEvents, key, exchange, false, nil) }
-	defer rebind()
+	rebind := func() error { return p.ch.QueueBind(customerEvents, key, exchange, false, nil) }
+	defer func() {
+		// Report a failed rebind: a lost binding would silently break later runs on a reused broker.
+		if err := rebind(); err != nil {
+			s.T().Errorf("rebinding %s to %s failed: %v", customerEvents, key, err)
+		}
+	}()
 
 	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), "")
 	event := s.next(initiated, "evt.party.deletion_initiated")
@@ -1163,7 +1171,7 @@ func (s *E2ESuite) Test11_PartyDeletionSaga_CancelledByCustomerActiveAfterPreChe
 	s.Equal("DeletionPending", s.partyStatus(p.partyDB, p.id), "the pre-check passed and the saga started")
 
 	s.seedActiveCustomer(p.id)
-	rebind()
+	s.Require().NoError(rebind())
 	s.Require().NoError(p.ch.PublishWithContext(s.ctx, exchange, key, false, false, amqp.Publishing{
 		ContentType: "application/json", Body: event.Body, Headers: event.Headers,
 	}))
@@ -1172,6 +1180,21 @@ func (s *E2ESuite) Test11_PartyDeletionSaga_CancelledByCustomerActiveAfterPreChe
 	s.Contains(string(d.Body), p.id)
 	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "the saga command carries no token")
 	s.awaitPartyStatus(p.partyDB, p.id, "Active")
+}
+
+// Test12: only an active customer blocks the delete. A party whose only customer is Closed passes
+// the pre-check (which counts what the saga counts) and the saga finalizes the deletion.
+func (s *E2ESuite) Test12_PartyDelete_ClosedCustomerDoesNotBlock() {
+	p, cleanup := s.newSagaParty()
+	defer cleanup()
+	s.seedCustomer(p.id, "Closed")
+	finalizes := s.bindQueue(p.ch, "tmf.party", "cmd.party.finalize_deletion")
+
+	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), "")
+
+	d := s.next(finalizes, "cmd.party.finalize_deletion")
+	s.Contains(string(d.Body), p.id)
+	s.awaitPartyStatus(p.partyDB, p.id, "Deleted")
 }
 
 // replyQueue is an exclusive queue for RPC replies.

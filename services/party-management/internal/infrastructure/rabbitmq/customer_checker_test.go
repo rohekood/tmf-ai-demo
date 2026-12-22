@@ -118,3 +118,44 @@ func TestNewCustomerCheckerRPC_NotNil(t *testing.T) {
 	checker := NewCustomerCheckerRPC(nil)
 	assert.NotNil(t, checker)
 }
+
+// Only customers the customer-management saga counts as active block the delete: every status
+// except exactly "Closed" and "Suspended" (case-sensitive, so an empty or unknown status counts).
+func TestCustomerCheckerRPC_HasCustomers_OnlyActiveBlocks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"closed only":         {`[{"id":"c1","status":"Closed"}]`, false},
+		"suspended only":      {`[{"id":"c1","status":"Suspended"}]`, false},
+		"closed and suspend":  {`[{"status":"Closed"},{"status":"Suspended"}]`, false},
+		"active":              {`[{"id":"c1","status":"Active"}]`, true},
+		"mixed closed active": {`[{"status":"Closed"},{"status":"Active"}]`, true},
+		"mixed suspended act": {`[{"status":"Suspended"},{"status":"Active"}]`, true},
+		"lowercase closed":    {`[{"status":"closed"}]`, true},
+		"empty status":        {`[{"id":"c1"}]`, true},
+		"unknown status":      {`[{"status":"Pending"}]`, true},
+		"null element":        {`[null]`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checker := &CustomerCheckerRPC{rpcClient: &mockRPCRequester{response: []byte(tc.body)}}
+			has, err := checker.HasCustomers(context.Background(), "p1")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, has)
+		})
+	}
+}
+
+func TestCustomerCheckerRPC_HasCustomers_MalformedElementFailsClosed(t *testing.T) {
+	for name, body := range map[string]string{
+		"scalar element":      `[42]`,
+		"status not a string": `[{"status":5}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			checker := &CustomerCheckerRPC{rpcClient: &mockRPCRequester{response: []byte(body)}}
+			has, err := checker.HasCustomers(context.Background(), "p1")
+			require.Error(t, err)
+			assert.False(t, has)
+		})
+	}
+}

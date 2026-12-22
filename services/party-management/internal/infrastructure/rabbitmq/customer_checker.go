@@ -14,6 +14,11 @@ const (
 	customerExchange    = "tmf.customer"
 	queryCustomerSearch = "query.customer.search"
 	customerRPCTimeout  = 5 * time.Second
+
+	// Customer statuses that do not block a party deletion; keep in step with
+	// customer-management's domain.CustomerStatusClosed / CustomerStatusSuspended.
+	statusClosed    = "Closed"
+	statusSuspended = "Suspended"
 )
 
 // rpcRequester is a narrow interface satisfied by *pkgrmq.RPCClient.
@@ -30,8 +35,11 @@ func NewCustomerCheckerRPC(rpcClient *pkgrmq.RPCClient) *CustomerCheckerRPC {
 	return &CustomerCheckerRPC{rpcClient: rpcClient}
 }
 
-// HasCustomers returns true if customer-management reports at least one customer for the given
-// partyID. It fails closed: a failed RPC, an error envelope (for instance a rejected token) or any
+// HasCustomers returns true if customer-management reports at least one active customer for the
+// given partyID. "Active" is defined exactly as customer-management's handlePartyDeletionInitiated
+// (the saga) defines it: any status other than "Closed" and "Suspended" (exact, case-sensitive; an
+// empty or unknown status counts as active). The filter is applied here, on the reply, because
+// query.customer.search only supports an equality status filter, not "not in". It fails closed: a failed RPC, an error envelope (for instance a rejected token) or any
 // reply that is not a JSON array of customers is an error, never "no customers".
 //
 // The caller's Authorization (stored by the handler under domain.AuthContextKey) is forwarded as an
@@ -53,12 +61,19 @@ func (c *CustomerCheckerRPC) HasCustomers(ctx context.Context, partyID string) (
 		return false, fmt.Errorf("customer check RPC failed: %w", err)
 	}
 
-	var result []any
+	var result []struct {
+		Status string `json:"status"`
+	}
 	if err := json.Unmarshal(responseBytes, &result); err != nil || result == nil {
 		return false, fmt.Errorf("customer check got an unexpected reply: %s", describeReply(responseBytes))
 	}
 
-	return len(result) > 0, nil
+	for _, c := range result {
+		if c.Status != statusClosed && c.Status != statusSuspended {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // describeReply names the error text of an error envelope, or says the reply is not one. Used in

@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "implementing",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:31:00Z",
@@ -54,10 +54,10 @@
       "rationale": "A null array decodes to a nil slice with no error and would read as 'no customers'; only a real array of customers may answer the check."
     },
     {
-      "timestamp": "2026-12-22T20:31:00Z",
+      "timestamp": "2026-12-22T20:54:33Z",
       "recorded_by": "task-worker",
-      "decision": "Pre-check semantics unchanged: any customer linked to the party (whatever status) blocks the delete, while the saga only cancels for non-closed, non-suspended customers.",
-      "rationale": "Pre-existing documented behaviour ('linked customers'); the task is token and fail-closed. Now that the check works, a party whose customers are all closed or suspended is refused by the pre-check although the saga would approve it. Documented in party ARCHITECTURE and reported for a follow-up; rejected adding a status filter here (scope, duplicates the saga rule)."
+      "decision": "Pre-check semantics (corrected in rework round 1): only ACTIVE customers block the delete, using exactly the saga's rule from customer-management handlePartyDeletionInitiated: a customer counts unless its status is exactly \"Closed\" or \"Suspended\" (case-sensitive, so an empty or unknown status counts). The filter is client-side in HasCustomers, on the reply.",
+      "rationale": "The specs (party ANALYSIS s8, customer-management ANALYSIS s6, plan 06 Issue 4) say only active customers block; the earlier 'any linked customer blocks' decision made a party with only closed/suspended customers undeletable. Rejected filtering in the query: query.customer.search supports only equality on status (status = ?), so 'not Closed and not Suspended' would need several queries or a customer-management change. Reply fields other than status are ignored; a malformed element or non-string status fails closed. Added e2e Test12 (closed-only customer does not block, party reaches Deleted)."
     },
     {
       "timestamp": "2026-12-22T20:31:00Z",
