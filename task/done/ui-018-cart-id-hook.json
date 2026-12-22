@@ -1,7 +1,7 @@
 {
   "title": "Read the stored cart id through one reactive hook",
   "description": "CartBadge, CartPage and QualifyPage read localStorage directly during render (CartBadge.tsx:6, CartPage.tsx:14, QualifyPage.tsx:80,86), so a cart created or cleared elsewhere does not re-render the badge (UI_ANALYSIS F14). A single `useCartId()` over storage.ts (useSyncExternalStore with the `storage` event) removes the duplication and is what ui-001 and CheckoutPage should share.\n\nSource: docs/analysis/UI_ISSUES.md (UI-018). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/useCartId.ts, services/demo-ui/ui/src/features/ordering/storage.ts, services/demo-ui/ui/src/features/ordering/CartBadge.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/QualifyPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx",
   "skill": "ui-architecture-review",
@@ -57,11 +57,17 @@
       "rationale": "Plain function (not a hook), so moving it after early returns is safe; adding a defensive `if (!cartId) return` was rejected as an unreachable branch that would break 100% coverage. OrderStatusPage also used localStorage directly (get/remove); moved to getCartId/clearCartId so its clear notifies the badge."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-018-cart-id-hook",
     "pr_number": 492,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/492",
     "pushed_at": "2026-12-22T18:43:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T18:50:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/492",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), vitest (1378) and coverage-gate ui (100%) pass; yarn smoke passed (cart, checkout, qualify-offers[-narrow], order-status looked at, sidebar badge shows 2, no visible change). Mutations: dropping clear/set notify and the null-key branch are caught; dropping the Set delete on unsubscribe survives (follow-up). Hooks all precede the early returns in CheckoutPage; getSnapshot returns a primitive. Branch is 1 commit behind main, scratch merge is clean. CI green, 0 open code-scanning alerts. Non-blocking findings in ui-018-cart-id-hook-followups."
   }
 }
