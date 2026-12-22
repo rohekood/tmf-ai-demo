@@ -11,6 +11,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	testifymock "github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 // mockCustomerChecker satisfies the CustomerChecker interface.
@@ -107,29 +108,44 @@ func TestHandleDeleteParty_CustomerCheckerRejects(t *testing.T) {
 	repo.AssertNotCalled(t, "GetParty", testifymock.Anything, testifymock.Anything)
 }
 
-func TestHandleDeleteParty_CustomerCheckerError_Proceeds(t *testing.T) {
+// A failed pre-check fails closed: the delete is refused with an INTERNAL reply and nothing is
+// read or changed.
+func TestHandleDeleteParty_CustomerCheckerError_FailsClosed(t *testing.T) {
 	repo := new(MockRepository)
 	h := NewHandlers(repo, nil, nil, &NoOpTransactionManager{})
 	h.WithCustomerChecker(&mockCustomerChecker{err: errors.New("RPC down")})
 
-	ctx := context.Background()
-	// Checker fails → warn and proceed with saga → GetParty is called
-	repo.On("GetParty", ctx, "party-4").Return(&domain.Party{
-		ID:     "party-4",
-		Type:   domain.PartyTypeIndividual,
-		Status: string(domain.PartyStatusActive),
-	}, nil)
-	repo.On("GetIndividual", ctx, "party-4").Return(&domain.Individual{
-		Party: domain.Party{ID: "party-4", Status: string(domain.PartyStatusActive)},
-	}, nil)
-	repo.On("UpdateIndividual", ctx, testifymock.MatchedBy(func(ind *domain.Individual) bool {
-		return ind.Status == string(domain.PartyStatusDeletionPending)
-	})).Return(nil)
-
 	body, _ := json.Marshal(DeletePartyPayload{ID: "party-4"})
-	err := h.HandleDeleteParty(ctx, amqp.Delivery{Body: body})
-	assert.NoError(t, err)
-	repo.AssertCalled(t, "GetParty", ctx, "party-4")
+	err := h.HandleDeleteParty(context.Background(), amqp.Delivery{Body: body})
+	require.ErrorIs(t, err, errCustomerCheckFailed)
+	assert.ErrorContains(t, err, "RPC down")
+	repo.AssertNotCalled(t, "GetParty", testifymock.Anything, testifymock.Anything)
+
+	// What the RPC caller sees: INTERNAL (the BFF maps it to 502) with a clear, safe message.
+	reply := errorReply(err)
+	assert.Equal(t, CodeInternal, reply["code"])
+	assert.Equal(t, msgCustomerCheck, reply["error"])
+	assert.NotContains(t, reply["error"], "RPC down")
+}
+
+// The handler passes the caller's token on in the context key the checker reads.
+func TestHandleDeleteParty_PassesCallerTokenToChecker(t *testing.T) {
+	repo := new(MockRepository)
+	h := NewHandlers(repo, nil, nil, &NoOpTransactionManager{})
+	var seen any
+	h.WithCustomerChecker(&ctxCapturingChecker{seen: &seen})
+
+	body, _ := json.Marshal(DeletePartyPayload{ID: "party-6"})
+	d := amqp.Delivery{Body: body, Headers: amqp.Table{"Authorization": "Bearer caller"}}
+	require.NoError(t, h.HandleDeleteParty(context.Background(), d))
+	assert.Equal(t, "Bearer caller", seen)
+}
+
+type ctxCapturingChecker struct{ seen *any }
+
+func (c *ctxCapturingChecker) HasCustomers(ctx context.Context, _ string) (bool, error) {
+	*c.seen = ctx.Value(domain.AuthContextKey)
+	return true, nil
 }
 
 func TestHandleDeleteParty_NoCustomerChecker_Proceeds(t *testing.T) {

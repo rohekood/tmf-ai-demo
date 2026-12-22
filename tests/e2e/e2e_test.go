@@ -1050,84 +1050,164 @@ func (s *E2ESuite) awaitPartyStatus(conn *pgx.Conn, partyID, want string) {
 		"party %s must reach status %s (is %q)", partyID, want, s.partyStatus(conn, partyID))
 }
 
-// runPartyDeletionSaga creates a party, optionally gives it an active customer, deletes it and
-// returns the routing key of the command customer-management sent back (finalize or cancel).
-// Hops: cmd.party.delete -> party outbox -> evt.party.deletion_initiated on tmf.events ->
-// customer-management consumer -> cmd.party.<finalize|cancel>_deletion on tmf.party -> party-management.
-func (s *E2ESuite) runPartyDeletionSaga(withActiveCustomer bool) (partyID, command, finalStatus string) {
+// sagaParty is an Initialized party plus the plumbing the party deletion tests share.
+type sagaParty struct {
+	id      string
+	ch      *amqp.Channel
+	partyDB *pgx.Conn
+	// send publishes a party command with the Authorization header the party service requires
+	// (checked for presence only; the saga commands that follow carry none, by design, GAP-012).
+	send func(routingKey, payload string, replyTo string)
+}
+
+// newSagaParty creates a party through cmd.party.create and waits until it is Initialized. The
+// cleanup closes the channel, the connection and the database connection.
+func (s *E2ESuite) newSagaParty() (*sagaParty, func()) {
 	conn, err := amqp.Dial(s.rabbitURL)
 	s.Require().NoError(err)
-	defer func() { _ = conn.Close() }()
 	ch, err := conn.Channel()
 	s.Require().NoError(err)
-	defer func() { _ = ch.Close() }()
-
 	partyDB := s.dbConn("party")
-	defer func() { _ = partyDB.Close(s.ctx) }()
 
-	partyID = uuid.New().String()
-	// Observe the saga: the event party-management relays and the command customer-management answers.
-	initiated := s.bindQueue(ch, "tmf.events", "evt.party.deletion_initiated")
-	finalizes := s.bindQueue(ch, "tmf.party", "cmd.party.finalize_deletion")
-	cancels := s.bindQueue(ch, "tmf.party", "cmd.party.cancel_deletion")
-
-	// Party commands need an Authorization header (checked for presence only); the saga commands
-	// that follow carry none, by design (GAP-012).
-	send := func(routingKey, payload string) {
+	p := &sagaParty{id: uuid.New().String(), ch: ch, partyDB: partyDB}
+	p.send = func(routingKey, payload, replyTo string) {
 		s.Require().NoError(ch.PublishWithContext(s.ctx, "tmf.party", routingKey, false, false, amqp.Publishing{
 			ContentType:   "application/json",
 			Body:          []byte(payload),
 			CorrelationId: uuid.New().String(),
+			ReplyTo:       replyTo,
 			Headers:       amqp.Table{rabbitmq.HeaderAuthorization: "Bearer e2e", "user": "e2e-user"},
 		}))
 	}
-	send("cmd.party.create", fmt.Sprintf(`{"@type":"Individual","id":%q,"givenName":"Saga","familyName":"Subject"}`, partyID))
-	s.awaitPartyStatus(partyDB, partyID, "Initialized")
+	p.send("cmd.party.create", fmt.Sprintf(`{"@type":"Individual","id":%q,"givenName":"Saga","familyName":"Subject"}`, p.id), "")
+	s.awaitPartyStatus(partyDB, p.id, "Initialized")
 
-	if withActiveCustomer {
-		custDB := s.dbConn("customer")
-		defer func() { _ = custDB.Close(s.ctx) }()
-		_, err := custDB.Exec(s.ctx, `
-			INSERT INTO customers (id, name, status, party_id, party_type, created_at, updated_at)
-			VALUES ($1, 'Saga Customer', 'active', $2, 'Individual', NOW(), NOW())`, uuid.New().String(), partyID)
-		s.Require().NoError(err)
+	return p, func() {
+		_ = partyDB.Close(s.ctx)
+		_ = ch.Close()
+		_ = conn.Close()
 	}
+}
 
-	send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, partyID))
+// seedActiveCustomer links an active customer to the party in the customer database.
+func (s *E2ESuite) seedActiveCustomer(partyID string) { s.seedPartyCustomer(partyID, "active") }
+
+// seedPartyCustomer links a customer with the given status to the party in the customer database.
+func (s *E2ESuite) seedPartyCustomer(partyID, status string) {
+	custDB := s.dbConn("customer")
+	defer func() { _ = custDB.Close(s.ctx) }()
+	_, err := custDB.Exec(s.ctx, `
+		INSERT INTO customers (id, name, status, party_id, party_type, created_at, updated_at)
+		VALUES ($1, 'Saga Customer', $3, $2, 'Individual', NOW(), NOW())`, uuid.New().String(), partyID, status)
+	s.Require().NoError(err)
+}
+
+// Test9: the party deletion saga across party-management and customer-management, happy branch.
+// Hops: cmd.party.delete -> pre-check (query.customer.search with the caller's token) -> party outbox ->
+// evt.party.deletion_initiated on tmf.events -> customer-management consumer ->
+// cmd.party.finalize_deletion on tmf.party -> party-management.
+func (s *E2ESuite) Test9_PartyDeletionSaga_Finalized() {
+	p, cleanup := s.newSagaParty()
+	defer cleanup()
+	// Observe the saga: the event party-management relays and the command customer-management answers.
+	initiated := s.bindQueue(p.ch, "tmf.events", "evt.party.deletion_initiated")
+	finalizes := s.bindQueue(p.ch, "tmf.party", "cmd.party.finalize_deletion")
+
+	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), "")
 
 	d := s.next(initiated, "evt.party.deletion_initiated")
-	s.Contains(string(d.Body), partyID)
+	s.Contains(string(d.Body), p.id)
 	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "an outbox-relayed event never carries a token")
-	if withActiveCustomer {
-		d = s.next(cancels, "cmd.party.cancel_deletion")
-	} else {
-		d = s.next(finalizes, "cmd.party.finalize_deletion")
-	}
-	s.Contains(string(d.Body), partyID)
+	d = s.next(finalizes, "cmd.party.finalize_deletion")
+	s.Contains(string(d.Body), p.id)
 	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "the saga command carries no token either")
-	command = d.RoutingKey
-
-	if withActiveCustomer {
-		s.awaitPartyStatus(partyDB, partyID, "Active")
-	} else {
-		s.awaitPartyStatus(partyDB, partyID, "Deleted")
-	}
-	return partyID, command, s.partyStatus(partyDB, partyID)
+	s.awaitPartyStatus(p.partyDB, p.id, "Deleted")
 }
 
-// Test9: the party deletion saga across party-management and customer-management, both branches.
-func (s *E2ESuite) Test9_PartyDeletionSaga_Finalized() {
-	_, command, status := s.runPartyDeletionSaga(false)
-	s.Equal("cmd.party.finalize_deletion", command)
-	s.Equal("Deleted", status)
+// Test10: the delete pre-check works end to end. party-management asks customer-management
+// (query.customer.search) with the caller's Authorization, finds the active customer and refuses
+// the delete with a CONFLICT reply before any saga starts; the party keeps its Initialized status.
+func (s *E2ESuite) Test10_PartyDelete_RejectedByPreCheck() {
+	p, cleanup := s.newSagaParty()
+	defer cleanup()
+	s.seedActiveCustomer(p.id)
+
+	replies := s.bindReplyQueue(p.ch)
+	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), replies.name)
+
+	d := s.next(replies.msgs, "the cmd.party.delete reply")
+	var reply map[string]string
+	s.Require().NoError(json.Unmarshal(d.Body, &reply), string(d.Body))
+	s.Equal("CONFLICT", reply["code"], "the pre-check must find the customer and refuse: %s", d.Body)
+	s.Contains(reply["error"], "linked customers")
+	// The reply is sent before the saga would start: the party was never touched (still Initialized).
+	s.Equal("Initialized", s.partyStatus(p.partyDB, p.id))
 }
 
-// Test10: the saga is cancelled when the party has an active customer. NOTE: it reaches the cancel
-// path only because party-management's delete pre-check (HasCustomers) fails open today, so the
-// saga starts and customer-management then refuses; the pre-check itself is NOT exercised here
-// (gap-033-party-delete-precheck-fail-closed).
-func (s *E2ESuite) Test10_PartyDeletionSaga_CancelledByActiveCustomer() {
-	_, command, status := s.runPartyDeletionSaga(true)
-	s.Equal("cmd.party.cancel_deletion", command)
-	s.Equal("Active", status)
+// Test11: the saga's cancel branch, independent of the pre-check. The customer becomes active only
+// after the pre-check passed: the test unbinds customer-management's event queue, deletes the
+// party (pre-check sees no customer, the saga starts), seeds the active customer once the
+// deletion_initiated event was observed, then redelivers that event to customer-management, which
+// finds the active customer and cancels. Ordered by the observed event, no sleeps.
+func (s *E2ESuite) Test11_PartyDeletionSaga_CancelledByCustomerActiveAfterPreCheck() {
+	p, cleanup := s.newSagaParty()
+	defer cleanup()
+	initiated := s.bindQueue(p.ch, "tmf.events", "evt.party.deletion_initiated")
+	cancels := s.bindQueue(p.ch, "tmf.party", "cmd.party.cancel_deletion")
+
+	const customerEvents, exchange, key = "customer.events", "tmf.events", "evt.party.deletion_initiated"
+	s.Require().NoError(p.ch.QueueUnbind(customerEvents, key, exchange, nil))
+	rebind := func() error { return p.ch.QueueBind(customerEvents, key, exchange, false, nil) }
+	defer func() {
+		// Report a failed rebind: a lost binding would silently break later runs on a reused broker.
+		if err := rebind(); err != nil {
+			s.T().Errorf("rebinding %s to %s failed: %v", customerEvents, key, err)
+		}
+	}()
+
+	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), "")
+	event := s.next(initiated, "evt.party.deletion_initiated")
+	s.Contains(string(event.Body), p.id)
+	s.Equal("DeletionPending", s.partyStatus(p.partyDB, p.id), "the pre-check passed and the saga started")
+
+	s.seedActiveCustomer(p.id)
+	s.Require().NoError(rebind())
+	s.Require().NoError(p.ch.PublishWithContext(s.ctx, exchange, key, false, false, amqp.Publishing{
+		ContentType: "application/json", Body: event.Body, Headers: event.Headers,
+	}))
+
+	d := s.next(cancels, "cmd.party.cancel_deletion")
+	s.Contains(string(d.Body), p.id)
+	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "the saga command carries no token")
+	s.awaitPartyStatus(p.partyDB, p.id, "Active")
+}
+
+// Test12: only an active customer blocks the delete. A party whose only customer is Closed passes
+// the pre-check (which counts what the saga counts) and the saga finalizes the deletion.
+func (s *E2ESuite) Test12_PartyDelete_ClosedCustomerDoesNotBlock() {
+	p, cleanup := s.newSagaParty()
+	defer cleanup()
+	s.seedPartyCustomer(p.id, "Closed")
+	finalizes := s.bindQueue(p.ch, "tmf.party", "cmd.party.finalize_deletion")
+
+	p.send("cmd.party.delete", fmt.Sprintf(`{"id":%q}`, p.id), "")
+
+	d := s.next(finalizes, "cmd.party.finalize_deletion")
+	s.Contains(string(d.Body), p.id)
+	s.awaitPartyStatus(p.partyDB, p.id, "Deleted")
+}
+
+// replyQueue is an exclusive queue for RPC replies.
+type replyQueue struct {
+	name string
+	msgs <-chan amqp.Delivery
+}
+
+// bindReplyQueue declares an exclusive reply queue (default exchange routing by name).
+func (s *E2ESuite) bindReplyQueue(ch *amqp.Channel) replyQueue {
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	s.Require().NoError(err)
+	msgs, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	s.Require().NoError(err)
+	return replyQueue{name: q.Name, msgs: msgs}
 }

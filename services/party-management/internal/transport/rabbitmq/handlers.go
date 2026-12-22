@@ -691,12 +691,15 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 		return domain.ErrIDRequired
 	}
 
-	// Pre-check: reject immediately if the party has linked customers.
+	// Pre-check: reject immediately if the party has linked customers. It fails closed: when the
+	// check cannot be completed the delete is refused with an INTERNAL error reply, because
+	// proceeding would let a party with customers into the saga unchecked.
 	if h.customerChecker != nil {
 		hasCustomers, err := h.customerChecker.HasCustomers(ctx, payload.ID)
 		if err != nil {
-			slog.Warn("customer pre-check failed, proceeding with saga", "party_id", payload.ID, "error", err)
-		} else if hasCustomers {
+			return fmt.Errorf("%w for party %s: %w", errCustomerCheckFailed, payload.ID, err)
+		}
+		if hasCustomers {
 			return h.replyTo(ctx, d, map[string]string{"error": "party has linked customers and cannot be deleted", "code": CodeConflict})
 		}
 	}

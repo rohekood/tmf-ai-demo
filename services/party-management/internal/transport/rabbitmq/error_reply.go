@@ -29,10 +29,18 @@ const (
 	msgReferenced     = "the party is still referenced by other records"
 	msgInvalidPayload = "invalid payload"
 	msgInternal       = "internal error"
+	// msgCustomerCheck answers a delete whose customer pre-check could not be completed: the
+	// delete is refused (fail closed), nothing was changed, and a retry is safe.
+	msgCustomerCheck = "could not verify that the party has no linked customers; the party was not deleted, try again later"
 )
 
 // errMissingAuthorization is returned by JWTMiddleware; it carries no code.
 var errMissingAuthorization = errors.New("missing Authorization header")
+
+// errCustomerCheckFailed wraps a failed delete pre-check (customer-management unreachable, timing
+// out, rejecting the query or sending an unparsable reply). It is an INTERNAL (transient) error
+// with its own caller-safe message, so the BFF answers 502 as for any failed upstream.
+var errCustomerCheckFailed = errors.New("customer pre-check failed")
 
 // pgUniqueViolation is the PostgreSQL SQLSTATE for a unique constraint violation.
 const (
@@ -69,6 +77,8 @@ func classifyError(err error) (code, message string) {
 		return CodeAlreadyExists, msgAlreadyExists
 	case errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation:
 		return CodeConflict, msgReferenced
+	case errors.Is(err, errCustomerCheckFailed):
+		return CodeInternal, msgCustomerCheck
 	case errors.Is(err, errMissingAuthorization):
 		return "", errMissingAuthorization.Error()
 	default:
