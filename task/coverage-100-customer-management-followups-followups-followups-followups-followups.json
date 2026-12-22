@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:39:22Z",
@@ -31,5 +31,11 @@
       "decision": "Shortened TestRun_RealPublisherClose...: run's 1s exit pause became an injectable shutdownSettle (tests use 10ms) and the stall wait went 500ms to 200ms; the test went from about 4.6s to about 3.7s. The 2s publisher close deadline stays.",
       "rationale": "closeTimeout is a const in pkg/rabbitmq (shared area, out of scope for this customer-management task) and the test proves exactly that deadline unsticks Close; a too-short stall wait makes the final 'Failed to close publisher' assertion fail rather than pass falsely, so the proof is not weakened."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-customer-management-followups-followups-followups-followups-followups",
+    "pr_number": 410,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/410",
+    "pushed_at": "2026-12-22T00:39:40Z"
+  }
 }
