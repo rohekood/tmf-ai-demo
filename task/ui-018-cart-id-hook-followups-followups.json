@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:13:44Z",
@@ -43,5 +43,11 @@
       "decision": "Cart fallback edge cases are documented in a storage.ts comment and pinned by two tests in storage.unavailable.test.tsx; behaviour unchanged.",
       "rationale": "They only arise when storage is unusable, where cross-tab cart sharing cannot work anyway; changing them would need an authority model the review did not ask for."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups",
+    "pr_number": 507,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/507",
+    "pushed_at": "2026-12-22T22:17:30Z"
+  }
 }
