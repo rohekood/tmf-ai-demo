@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:31:00Z",
@@ -71,5 +71,18 @@
     "pr_number": 501,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/501",
     "pushed_at": "2026-12-22T20:46:46Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T20:53:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/501",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Pre-check blocks on ANY linked customer, contradicting the specs: party ANALYSIS section 8 ('a Party cannot be deleted if it is referenced by an active Customer'), customer-management ANALYSIS section 6 ('Checks if any Active linked customers exist') and plan 06 Issue 4 ('If any active customers are returned'). The saga approves when all customers are closed/suspended, but the now-working pre-check refuses with CONFLICT, and customers are only closed when the party is deleted, so such a party can never be deleted. Make HasCustomers (or the handler) count only customers the saga counts (non-closed, non-suspended, same rule as customer-management handlePartyDeletionInitiated), add tests (closed-only and suspended-only reply -> no conflict, active -> conflict), and correct the party ARCHITECTURE sentence and the 'Pre-check semantics unchanged' decision.",
+        "file": "services/party-management/internal/infrastructure/rabbitmq/customer_checker.go",
+        "line": 55
+      }
+    ],
+    "notes": "Gates all green on 6c7f191d: gofmt, vet, golangci-lint, coverage-gate 100%, check-modules-standalone, TestE2ESuite x2 plus Test11 alone, CodeQL and no open alerts. Mutations verified (null/nil acceptance, header forwarding, fail-closed handler) are all caught. Token forwarding is explicit-header only (domain.AuthContextKey is not the pkg/rabbitmq injection key), no leak onto replies/outbox. INTERNAL/502 matches the documented mapping (no UNAVAILABLE code exists). Test11 rebind is deferred. Only the semantics finding blocks."
   }
 }

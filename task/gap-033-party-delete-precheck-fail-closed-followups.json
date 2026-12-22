@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-033-party-delete-precheck-fail-closed review",
+  "description": "Non-blocking findings from the review of PR #501 (task gap-033-party-delete-precheck-fail-closed).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management, pkg/rabbitmq, tests/e2e",
+  "depends_on": [
+    "gap-033-party-delete-precheck-fail-closed"
+  ],
+  "checklist": [
+    {
+      "step": "e2e Test11 (tests/e2e/e2e_test.go): the deferred rebind of customer.events to evt.party.deletion_initiated ignores its error; assert or log a failed rebind so a lost binding cannot silently break later runs on a reused broker",
+      "done": false
+    }
+  ]
+}
