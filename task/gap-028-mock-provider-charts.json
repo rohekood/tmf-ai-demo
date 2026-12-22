@@ -64,5 +64,11 @@
       "rationale": "Owner moved gitops work to the tmf-gitops board (gap-028-mock-provider-gitops); tmf-gitops is out of scope for this task."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-028-mock-provider-charts",
+    "pr_number": 447,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/447",
+    "pushed_at": "2026-12-22T05:41:39Z"
+  }
 }
