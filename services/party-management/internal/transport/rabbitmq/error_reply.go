@@ -59,6 +59,10 @@ func classifyError(err error) (code, message string) {
 		return CodeInvalidInput, domain.ErrInvalidAttachmentURL.Error()
 	case errors.Is(err, domain.ErrInvalidAttachmentRef):
 		return CodeInvalidInput, domain.ErrInvalidAttachmentRef.Error()
+	case errors.Is(err, domain.ErrAttachmentSourceRequired):
+		return CodeInvalidInput, domain.ErrAttachmentSourceRequired.Error()
+	case errors.Is(err, domain.ErrAttachmentURLOnStored):
+		return CodeInvalidInput, domain.ErrAttachmentURLOnStored.Error()
 	case errors.Is(err, domain.ErrInvalidPayload), errors.As(err, &syntaxErr), errors.As(err, &typeErr):
 		return CodeInvalidInput, msgInvalidPayload
 	case errors.Is(err, gorm.ErrDuplicatedKey), errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation:

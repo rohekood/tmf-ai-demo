@@ -21,4 +21,9 @@ var (
 	// ErrInvalidAttachmentRef indicates an attachment refType other than Internal or S3, or a
 	// refId that is too long, has whitespace or control characters, or is a non-http(s) URI.
 	ErrInvalidAttachmentRef = errors.New("attachment refType must be Internal or S3 and refId a safe reference")
+	// ErrAttachmentSourceRequired indicates a new attachment with no url, no content and no refId.
+	ErrAttachmentSourceRequired = errors.New("a new attachment requires a url or content")
+	// ErrAttachmentURLOnStored indicates a url sent for an attachment that is already stored: its
+	// reference is fixed, so the url would be ignored.
+	ErrAttachmentURLOnStored = errors.New("an attachment that is already stored cannot be given a url; add a new attachment instead")
 )

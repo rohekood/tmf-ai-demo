@@ -287,9 +287,74 @@ describe('PartyFormPage repeatable sections', () => {
         expect(screen.getByLabelText('Attachment Type')).toHaveValue('Document');
         fireEvent.change(screen.getByLabelText('Attachment Type'), { target: { value: 'Invoice' } });
         fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'inv' } });
+        fireEvent.change(screen.getByLabelText('URL *'), { target: { value: 'https://example.com/inv.pdf' } });
         submit();
         await waitFor(() => expect(createMock).toHaveBeenCalled());
         expect(createMock.mock.calls[0][0].attachments).toEqual([expect.objectContaining({ name: 'inv', attachmentType: 'Invoice' })]);
+    });
+
+    it('does not submit a new attachment without a url and announces the error on the field', async () => {
+        const createMock = vi.fn().mockResolvedValue({});
+        setup(createMock);
+        renderNew();
+        fireEvent.change(screen.getByLabelText('Given Name *'), { target: { value: 'J' } });
+        fireEvent.change(screen.getByLabelText('Family Name *'), { target: { value: 'D' } });
+        fireEvent.click(screen.getByRole('button', { name: /add attachment/i }));
+        const url = screen.getByLabelText('URL *');
+        expect(url).toHaveAttribute('aria-required', 'true');
+        expect(url).not.toHaveAttribute('aria-invalid', 'true');
+        submit();
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('Enter a URL for this attachment.');
+        expect(url).toHaveAttribute('aria-invalid', 'true');
+        expect(url).toHaveAttribute('aria-describedby', alert.id);
+        expect(url).toHaveFocus();
+        expect(createMock).not.toHaveBeenCalled();
+
+        // A blank (whitespace) url is still missing; typing a url clears the error and submits.
+        fireEvent.change(url, { target: { value: '   ' } });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        submit();
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        fireEvent.change(url, { target: { value: 'https://example.com/a.pdf' } });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(url).not.toHaveAttribute('aria-invalid', 'true');
+        submit();
+        await waitFor(() => expect(createMock).toHaveBeenCalled());
+    });
+
+    it('only flags the attachments that lack a url, and clears the flags when one is removed', async () => {
+        const createMock = vi.fn().mockResolvedValue({});
+        setup(createMock);
+        renderNew();
+        fireEvent.change(screen.getByLabelText('Given Name *'), { target: { value: 'J' } });
+        fireEvent.change(screen.getByLabelText('Family Name *'), { target: { value: 'D' } });
+        fireEvent.click(screen.getByRole('button', { name: /add attachment/i }));
+        fireEvent.click(screen.getByRole('button', { name: /add attachment/i }));
+        fireEvent.change(screen.getAllByLabelText('URL *')[0], { target: { value: 'https://example.com/a.pdf' } });
+        submit();
+        expect(await screen.findAllByRole('alert')).toHaveLength(1);
+        expect(screen.getAllByLabelText('URL *')[1]).toHaveAttribute('aria-invalid', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Remove attachment 2' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(createMock).not.toHaveBeenCalled();
+    });
+
+    // The server rejects a url for an attachment it already stores, so the field is read-only
+    // and shows the stored reference; the attachment is resent as received.
+    it('shows the url of a stored attachment read-only and never requires one', async () => {
+        const updateMock = vi.fn().mockResolvedValue({});
+        const stored = { id: 'a1', ownerId: 'pf', name: 'N', mimeType: 'text/plain', attachmentType: 'Doc', refType: 'S3', refId: 'https://example.com/stored.pdf' };
+        setup(vi.fn(), updateMock, { id: 'pf', '@type': 'Individual', givenName: 'A', familyName: 'B', status: 'Active', attachments: [stored] });
+        renderEdit('pf');
+        const url = screen.getByLabelText('URL');
+        expect(url).toHaveAttribute('readonly');
+        expect(url).toHaveValue('https://example.com/stored.pdf');
+        expect(url).toHaveAttribute('aria-required', 'false');
+        submit();
+        await waitFor(() => expect(updateMock).toHaveBeenCalled());
+        expect(updateMock.mock.calls[0][0].attachments).toEqual([stored]);
     });
 
     it('creates an Organization with all sub-resources populated', async () => {
@@ -305,6 +370,7 @@ describe('PartyFormPage repeatable sections', () => {
         fireEvent.click(screen.getByRole('button', { name: /add exemption/i }));
         fireEvent.click(screen.getByRole('button', { name: /add reference/i }));
         fireEvent.click(screen.getByRole('button', { name: /add attachment/i }));
+        fireEvent.change(screen.getByLabelText('URL *'), { target: { value: 'https://example.com/d.pdf' } });
         fireEvent.click(screen.getByRole('button', { name: /add relationship/i }));
         submit();
 
@@ -314,7 +380,7 @@ describe('PartyFormPage repeatable sections', () => {
         expect(payload.identifications).toHaveLength(1);
         expect(payload.taxExemptions).toHaveLength(1);
         expect(payload.externalReferences).toHaveLength(1);
-        expect(payload.attachments).toEqual([{ name: '', mimeType: '', url: '', attachmentType: 'Document' }]);
+        expect(payload.attachments).toEqual([{ name: '', mimeType: '', url: 'https://example.com/d.pdf', attachmentType: 'Document' }]);
         expect(payload.relatedParties).toHaveLength(1);
     });
 

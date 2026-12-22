@@ -14,7 +14,7 @@ import (
 
 func TestValidateAttachmentURLs(t *testing.T) {
 	assert.NoError(t, validateAttachments(nil, nil))
-	assert.NoError(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {Name: "internal"}}, nil))
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {Name: "uploaded", Content: []byte("x")}}, nil))
 	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}, {URL: "javascript:alert(1)"}}, nil), domain.ErrInvalidAttachmentURL)
 	// refType S3 with a javascript: refId passes the url check (no url) but not the ref check.
 	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "javascript:alert(1)"}}, nil), domain.ErrInvalidAttachmentRef)
@@ -103,6 +103,67 @@ func TestHandleUpdateParty_EchoedLegacyAttachment(t *testing.T) {
 		t.Run("changed "+typ, func(t *testing.T) {
 			repo, err := run(changed)
 			assert.ErrorIs(t, err, domain.ErrInvalidAttachmentRef)
+			repo.AssertNotCalled(t, "UpdateIndividual", testifymock.Anything, testifymock.Anything)
+			repo.AssertNotCalled(t, "UpdateOrganization", testifymock.Anything, testifymock.Anything)
+		})
+	}
+}
+
+// A new attachment needs a url, content or a refId: without one the server would store an
+// Internal attachment with an empty refId that points at nothing.
+func TestValidateAttachments_NewAttachmentNeedsSource(t *testing.T) {
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{Name: "empty"}}, nil), domain.ErrAttachmentSourceRequired)
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{Name: "empty", RefType: "Internal"}}, nil), domain.ErrAttachmentSourceRequired)
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{URL: "https://example.com/a.pdf"}}, nil))
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{Content: []byte("x")}}, nil))
+	assert.NoError(t, validateAttachments([]AttachmentDTO{{RefType: "S3", RefID: "bucket/key"}}, nil))
+
+	// An id the party does not store is a new attachment too.
+	stored := []domain.Attachment{{ID: "a1", Name: "n", RefType: "Internal", RefID: ""}}
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{{ID: "other", Name: "n"}}, stored), domain.ErrAttachmentSourceRequired)
+}
+
+// A url on an attachment that is already stored is rejected (its reference is never rewritten);
+// the unchanged echo and an edit of its other fields still pass, even for a legacy empty refId.
+func TestValidateAttachments_URLOnStoredAttachment(t *testing.T) {
+	stored := []domain.Attachment{{ID: "a1", Name: "n", MimeType: "text/plain", AttachmentType: "Doc", RefType: "Internal", RefID: ""}}
+	echo := AttachmentDTO{ID: "a1", Name: "n", MimeType: "text/plain", AttachmentType: "Doc", RefType: "Internal"}
+	assert.NoError(t, validateAttachments([]AttachmentDTO{echo}, stored))
+
+	renamed := echo
+	renamed.Name = "renamed"
+	assert.NoError(t, validateAttachments([]AttachmentDTO{renamed}, stored))
+
+	withURL := echo
+	withURL.URL = "https://example.com/a.pdf"
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{withURL}, stored), domain.ErrAttachmentURLOnStored)
+	withURL.RefType, withURL.RefID = "S3", "bucket/key"
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{withURL}, stored), domain.ErrAttachmentURLOnStored)
+	// An invalid url is still reported as an invalid url.
+	withURL.URL = "javascript:alert(1)"
+	assert.ErrorIs(t, validateAttachments([]AttachmentDTO{withURL}, stored), domain.ErrInvalidAttachmentURL)
+}
+
+// Both rules reach the caller on create and update, before anything is persisted.
+func TestHandlers_RejectAttachmentWithoutSourceOrURLOnStored(t *testing.T) {
+	for _, typ := range []string{"Individual", "Organization"} {
+		t.Run("create without source "+typ, func(t *testing.T) {
+			h, repo, _ := setupHandlerWithMocks()
+			body, _ := json.Marshal(map[string]any{"@type": typ, "id": "p-1", "attachments": []map[string]any{{"name": "x"}}})
+			err := h.HandleCreateParty(context.Background(), amqp.Delivery{Body: body})
+			assert.ErrorIs(t, err, domain.ErrAttachmentSourceRequired)
+			repo.AssertNotCalled(t, "CreateIndividual", testifymock.Anything, testifymock.Anything)
+			repo.AssertNotCalled(t, "CreateOrganization", testifymock.Anything, testifymock.Anything)
+		})
+		t.Run("update url on stored "+typ, func(t *testing.T) {
+			h, repo, _ := setupHandlerWithMocks()
+			ctx := context.Background()
+			stored := domain.Attachment{ID: "a1", Name: "n", RefType: "S3", RefID: "bucket/key"}
+			repo.On("GetParty", ctx, "p-1").Return(&domain.Party{ID: "p-1", Type: domain.PartyType(typ), Attachments: []domain.Attachment{stored}}, nil)
+			att := map[string]any{"id": "a1", "name": "n", "refType": "S3", "refId": "bucket/key", "url": "https://example.com/new.pdf"}
+			body, _ := json.Marshal(map[string]any{"@type": typ, "id": "p-1", "attachments": []map[string]any{att}})
+			err := h.HandleUpdateParty(ctx, amqp.Delivery{Body: body})
+			assert.ErrorIs(t, err, domain.ErrAttachmentURLOnStored)
 			repo.AssertNotCalled(t, "UpdateIndividual", testifymock.Anything, testifymock.Anything)
 			repo.AssertNotCalled(t, "UpdateOrganization", testifymock.Anything, testifymock.Anything)
 		})

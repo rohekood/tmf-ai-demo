@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getPartyDisplayName, isIndividual, isOrganization, type PartyUnion } from './types'
+import { getPartyDisplayName, isIndividual, isOrganization, type PartyUnion, type NewAttachment } from './types'
 
 const person = { id: '1', '@type': 'Individual', givenName: 'Ann', familyName: 'Lee' } as PartyUnion
 const org = { id: '2', '@type': 'Organization', tradingName: 'Acme' } as PartyUnion
@@ -29,5 +29,15 @@ describe('getPartyDisplayName fallbacks', () => {
     it('never prints undefined for a partial individual name', () => {
         expect(getPartyDisplayName({ id: '7', '@type': 'Individual', givenName: 'Ann' } as unknown as PartyUnion)).toBe('Ann')
         expect(getPartyDisplayName({ id: '7', '@type': 'Individual', familyName: ' Lee ' } as unknown as PartyUnion)).toBe('Lee')
+    })
+})
+
+describe('NewAttachment', () => {
+    it('requires a url: leaving it out does not compile', () => {
+        const ok: NewAttachment = { name: 'n', mimeType: 'text/plain', attachmentType: 'Doc', url: 'https://example.com/a' }
+        // @ts-expect-error a new attachment without a url is a compile error
+        const missing: NewAttachment = { name: 'n', mimeType: 'text/plain', attachmentType: 'Doc' }
+        expect(ok.url).toBe('https://example.com/a')
+        expect(missing.name).toBe('n')
     })
 })

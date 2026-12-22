@@ -1203,7 +1203,10 @@ func (h *Handlers) mapTaxExemptions(dtos []TaxExemptionDTO, partyID string) []do
 // validateAttachments rejects any attachment whose url is not an absolute http(s) URL, or whose
 // refType/refId is not a safe reference. An attachment that echoes a stored one is not validated
 // again (see isStoredAttachment), so resending the stored attachments on an edit is not blocked
-// by a legacy value; pass nil on create.
+// by a legacy value; pass nil on create. Two more rules keep a request from being silently
+// reinterpreted: a url on an attachment that is already stored is rejected
+// (ErrAttachmentURLOnStored, the stored reference is never rewritten), and a new attachment must
+// carry a url, uploaded content or a refId (ErrAttachmentSourceRequired).
 func validateAttachments(dtos []AttachmentDTO, stored []domain.Attachment) error {
 	for _, dto := range dtos {
 		if isStoredAttachment(dto, stored) {
@@ -1214,6 +1217,13 @@ func validateAttachments(dtos []AttachmentDTO, stored []domain.Attachment) error
 		}
 		if err := domain.ValidateAttachmentRef(dto.RefType, dto.RefID); err != nil {
 			return err
+		}
+		if hasStoredID(dto, stored) {
+			if dto.URL != "" {
+				return domain.ErrAttachmentURLOnStored
+			}
+		} else if dto.URL == "" && len(dto.Content) == 0 && dto.RefID == "" {
+			return domain.ErrAttachmentSourceRequired
 		}
 	}
 	return nil
@@ -1231,6 +1241,11 @@ func isStoredAttachment(dto AttachmentDTO, stored []domain.Attachment) bool {
 		return a.ID == dto.ID && a.Name == dto.Name && a.MimeType == dto.MimeType &&
 			a.AttachmentType == dto.AttachmentType && a.RefType == dto.RefType && a.RefID == dto.RefID
 	})
+}
+
+// hasStoredID reports whether dto carries the id of a stored attachment (whatever else it changes).
+func hasStoredID(dto AttachmentDTO, stored []domain.Attachment) bool {
+	return dto.ID != "" && slices.ContainsFunc(stored, func(a domain.Attachment) bool { return a.ID == dto.ID })
 }
 
 func (h *Handlers) mapAttachments(dtos []AttachmentDTO, partyID string) []domain.Attachment {

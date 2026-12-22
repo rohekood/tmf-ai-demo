@@ -62,8 +62,9 @@ export interface TaxExemption {
 }
 
 // What the party API accepts for a new attachment: the server fills id, ownerId and, when only
-// a url is given, refType/refId.
-export type NewAttachment = Pick<Attachment, 'name' | 'mimeType' | 'attachmentType' | 'url'> & Partial<Pick<Attachment, 'refType' | 'refId'>>;
+// a url is given, refType/refId. A new attachment must have a url (the server rejects one with
+// neither a url nor content).
+export type NewAttachment = Pick<Attachment, 'name' | 'mimeType' | 'attachmentType'> & { url: string } & Partial<Pick<Attachment, 'refType' | 'refId'>>;
 
 export interface Attachment {
     id: string;
