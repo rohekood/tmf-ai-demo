@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-void-payment-on-order-step-timeout-followups review",
   "description": "Non-blocking findings from the review of PR 496 (task gap-005-void-payment-on-order-step-timeout-followups, https://github.com/rohekood/tmf-ai-demo/pull/496).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:42:46Z",
@@ -27,5 +26,12 @@
     "pr_number": 506,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/506",
     "pushed_at": "2026-12-22T21:57:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:04:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/506",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pure refactor, no wire change. Mutating the const to X fails 3 usecase tests. gofmt/vet/lint (9 modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL all green; no open code-scanning alerts. Cosmetic note: docs/interfaces/inventory.json documents the release reason only as 'string' (no value), unlike billing.json and order-management.json."
   }
 }
