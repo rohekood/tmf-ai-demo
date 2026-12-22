@@ -105,6 +105,35 @@ describe('useApiHealth', () => {
         unmount()
     })
 
+    it('aborts the in-flight probe when the component unmounts', async () => {
+        fetchMock.mockReturnValue(new Promise(() => {}))
+        const { unmount } = setup()
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+        const signal = fetchMock.mock.calls[0][1].signal as AbortSignal
+        expect(signal.aborted).toBe(false)
+        unmount()
+        await waitFor(() => expect(signal.aborted).toBe(true))
+    })
+
+    it('reads a body with surrounding whitespace as online', async () => {
+        fetchMock.mockResolvedValue(reply('ok\n'))
+        const { result } = setup()
+        await waitFor(() => expect(result.current).toBe('online'))
+    })
+
+    it('treats a successful verdict as stale at once: a remount probes again', async () => {
+        fetchMock.mockResolvedValue(reply('ok'))
+        const { queryClient, result, unmount } = setup()
+        await waitFor(() => expect(result.current).toBe('online'))
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        unmount()
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        )
+        renderHook(() => useApiHealth(), { wrapper })
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    })
+
     it('a success resets the failure count, so only consecutive failures flip it offline', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true })
         fetchMock

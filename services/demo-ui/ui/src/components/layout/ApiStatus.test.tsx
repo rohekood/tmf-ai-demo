@@ -12,4 +12,9 @@ describe('ApiStatus', () => {
         expect(screen.getByRole('status')).toHaveTextContent(text)
         expect(container.querySelector(`.sidebar-status-dot--${state}`)).not.toBeNull()
     })
+
+    it('hides the decorative dot from assistive technology', () => {
+        const { container } = render(<ApiStatus state="online" collapsed={false} />)
+        expect(container.querySelector('.sidebar-status-dot')).toHaveAttribute('aria-hidden', 'true')
+    })
 })
