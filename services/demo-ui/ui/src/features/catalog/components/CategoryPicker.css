@@ -129,7 +129,9 @@
 /* List Variant Styles */
 .category-picker-list {
     width: 100%;
-    min-width: 500px;
+    /* 500px keeps the list readable on wide forms, but never wider than the card it sits in: on a 390px phone a
+       fixed 500px pushed the picker (and its search box) 224px past the right edge of the card. */
+    min-width: min(500px, 100%);
 }
 
 .category-picker-list .section-header {

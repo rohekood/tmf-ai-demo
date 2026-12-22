@@ -1,0 +1,76 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups review",
+  "description": "Non-blocking findings from the review of PR #499 (https://github.com/rohekood/tmf-ai-demo/pull/499) for task ui-010-form-control-styles-tel-focus-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Harden focusRulesDroppingOutline (src/index.contrast.test.ts): it misses `outline: none !important` / `outline:0!important` (the `(;|$)` tail rejects `!important`), `outline-style: none`, `outline-width: 0`, uppercase `OUTLINE:NONE`/`:FOCUS`, and `:focus-within` rules (excluded by the lookahead); a CSS string containing `/*` (e.g. content: \"/*\") swallows the following rules in the comment strip. Verified by running the function in scratch; none occurs in the repo today. Add cases to the scanner unit test",
+      "done": true
+    },
+    {
+      "step": "Smoke runtime grew from 2m01s (main) to 3m23s (this PR), +68%, mostly from checkInputFocus (80 Tab presses with a 250 ms wait per focused control, in ~20 new scenarios). Cut it (stop once Tab wraps back to the first control, or wait on transitionend / only once per control) without weakening the assertions",
+      "done": true
+    },
+    {
+      "step": "The smoke does not assert or screenshot the debug drawer's new `.console-details:focus-visible` ring (only the CSS text is checked in index.contrast.test.ts) and has no 390px category-picker scenario; add a keyboard-open drawer focus check with a ring/clipping assertion and a narrow category-picker scenario",
+      "done": true
+    },
+    {
+      "step": "The decision's '204 resting control rows identical vs main' claim could not be reproduced from the repo (no script/artifact); the diff only removes :focus rules so resting styles are unaffected, but commit the comparison helper or drop the number from future records",
+      "done": true
+    },
+    {
+      "step": "At 390px the category picker search input was 464px wide (x=83 to 547) and overflowed its card/viewport (pre-existing on main, caused by `.category-picker-list { min-width: 500px }`). Fit it: `min-width: min(500px, 100%)`; smoke category-picker-narrow asserts the search box fits the viewport and checkFitsCards passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T21:03:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped the '204 resting control rows identical vs main' number instead of committing a comparison helper.",
+      "rationale": "PR #499 only removed :focus rules, so resting styles are unaffected by construction, and the unit test plus smoke now assert the ring and the shared control styles directly. A committed helper would need two checkouts and a screenshot/computed-style harness for a one-off claim; rejected as maintenance cost without a recurring use. Future records should not cite the number."
+    },
+    {
+      "timestamp": "2026-12-22T21:03:57Z",
+      "recorded_by": "task-worker",
+      "decision": "checkInputFocus stops when Tab wraps to an already visited element (a date input's repeated segment stops do not count) and waits for finite running animations in the measuring round trip instead of a fixed 250 ms sleep per control.",
+      "rationale": "Full smoke 3m24.8s -> 1m42.4s on this machine. Every control measured before (80 focus lines) is still measured with the same assertions; only the new scenarios add lines. Infinite animations are excluded from the wait (an unfiltered wait hung on a pulsing status dot). Rejected: lowering the 80-press cap or skipping controls, which would weaken coverage."
+    },
+    {
+      "timestamp": "2026-12-22T21:03:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Category picker overflow fixed in CategoryPicker.css with min-width: min(500px, 100%) rather than split into a task.",
+      "rationale": "One-line change; at 1280 the input is still 870px wide, at 390 it went from 464px (x=83, right edge 557 vs card content edge 333) to 240px inside the card. Measured before the change on the tree identical to main c4ec51d3 (no separate scratch worktree needed since the base commit is main). Guarded by a unit test and the narrow smoke scenario."
+    },
+    {
+      "timestamp": "2026-12-22T21:03:57Z",
+      "recorded_by": "task-worker",
+      "decision": "The drawer focus check is its own smoke scenario (keyboard Enter on a feed option, viewport 1000 and 390) that asserts focus-visible, solid 2px token ring, negative offset (inside the edge) and the viewport clip check for fixed elements.",
+      "rationale": "The drawer only applies at <=1024px so the existing 1280 debug scenarios cannot reach it. Mutation: flipping the offset to +2px fails both viewports. Added SMOKE_ONLY=<regex> to run a subset of scenarios."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups-followups",
+    "pr_number": 502,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/502",
+    "pushed_at": "2026-12-22T21:04:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T21:22:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/502",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review at ba55baf6: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1404), coverage-gate ui 100%, smoke passed twice (first run 108s) and main smoke passed. All 80 focus lines measured on main are identical on head (incl. border/shadow after transitions); 8 new lines (picker-narrow x6, drawer 1000/390). Picker unchanged at 1280, usable at 390; drawer ring visible at 1000 and 390. Mutation: reverting min-width fails smoke category-picker-narrow and the unit test. Main was 1 commit ahead (#501, Go) at review time. Non-blocking findings tracked in ui-010-form-control-styles-tel-focus-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T21:27:46Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (#501, Go only). Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (105), full vitest (1404), coverage-gate ui 100%, yarn smoke passed (1m46s). Viewed category picker screenshots at 390 (fits card, search focused ring) and 1280 (unchanged) and drawer focus at 1000 and 390 (ring inside edge). Mutation: min-width back to 500px fails the unit test and smoke category-picker-narrow (search at x=83, 464px wide); restored. Skimmed full diff. Added missing SMOKE_ONLY row to ui README env table and dropped that item from the followups-followups-followups task. Board validator clean."
+  }
+}

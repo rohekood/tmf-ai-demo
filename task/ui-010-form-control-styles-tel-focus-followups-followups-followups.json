@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #502 (https://github.com/rohekood/tmf-ai-demo/pull/502) for task ui-010-form-control-styles-tel-focus-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "focusRulesDroppingOutline (src/index.contrast.test.ts) still misses multi-token shorthands such as `outline: 0 none` / `outline: none 0` and reports `:not(:focus)` rules (false positive); also the reported selector has string contents blanked (`[data-x=\"\"]:focus`), which is cosmetic but misleading in a failure message. Verified in scratch; none occurs in the repo. Handle or document the limits in the scanner's comment",
+      "done": false
+    },
+    {
+      "step": "checkInputFocus (smoke/run.mjs) stops at the first revisit of any element; a control that legitimately receives focus twice non-consecutively (a widget that redirects focus) would end the walk early without a message. Print the number of Tab presses / whether the walk ended by wrap vs the 80 cap, and fail when the cap is hit, so an early or endless walk is visible",
+      "done": false
+    },
+    {
+      "step": "category-picker-narrow only mocks three short category names, so long-label truncation/wrapping inside the 240px list is never exercised; add one long name to the mock and assert the row does not overflow the card",
+      "done": false
+    }
+  ]
+}
