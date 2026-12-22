@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-storybook-repair-followups review",
   "description": "Non-blocking findings from the review of task ui-component-storybook-repair-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/422).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/vitest.stories.config.ts, services/demo-ui/ui/smoke/run.mjs",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T02:09:49Z",
@@ -27,5 +26,12 @@
     "pr_number": 424,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/424",
     "pushed_at": "2026-12-22T02:09:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:12:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/424",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "coverage gate 100%, lint, lint:classes, build, test:stories (63 pass), smoke (env vars unset, exit 0) all pass. chromium.d.mts resolves (probe typecheck sees string|undefined); eslint covers smoke/*.mjs via **/*.mjs block. Note: vitest.stories.config.ts is in no tsconfig include so tsc -b never checks it (pre-existing)."
   }
 }
