@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus review",
   "description": "Non-blocking findings from the review of PR #495 (https://github.com/rohekood/tmf-ai-demo/pull/495) for task ui-010-form-control-styles-tel-focus.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Give the page-local controls that still drop the outline a visible keyboard focus ring (shared token, 3:1): CategoryPicker.css .form-control (:106) and its second rule (:211), CustomerOnboardPage.css:28 (.input-group input), components/list/SearchBar.css:35, DebugFilters.css:70 (.search-input), DebugConsolePage.css:107; keep .layout-content:focus (Layout.css:158) as is. Add a test that no component CSS removes the outline of an input",
-      "done": false
+      "done": true
     },
     {
       "step": "Extend the smoke Tab-through (checkInputFocus) to the catalog edit forms, category picker, search bars, checkout radios and cart, so the focus ring and clipping are asserted beyond profile/party forms (the reviewer's ad-hoc clipping scan over all 46 scenarios found none)",
-      "done": false
+      "done": true
     },
     {
       "step": "Make the 'no :focus rule removes the outline' test scan every src/**/*.css (not only index.css) and simplify its regex ([^}]*outline:\\s*none[^}]* can backtrack quadratically on large rule bodies)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T20:21:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the outline:none from the page-local :focus rules so the global input:focus-visible ring (2px var(--primary-text)) applies, keeping each rule's border/box-shadow; the category-picker input-group input and the debug drawer draw the ring inset (offset -2px). The :focus rule scan allowlists only .layout-content:focus.",
+      "rationale": "Ring contrast: --primary-text #818cf8 is 4.42:1 on --surface-3 (worst global surface), 5.07:1 or more on the translucent-black wrappers (alpha 0.3) over every surface, 5.98:1 on the drawer (--bg-app-2); all >= 3:1. The new smoke clipping assertion found a real clip: the picker's input-group sits flush in the scrolling .picker-dropdown, so an outer ring was cut at the top; hence the inset ring. Rejected: per-file explicit outline rules (duplicates the shared token) and wrapper :focus-within rings (would change the focus affordance). Cart has no text inputs, so its buttons/links are Tab-checked for a 2px solid ring of any colour (buttons use --primary, out of scope). Measured against main in a scratch worktree: 204 resting control rows (bg, border, radius, padding, colour, shadow, size) identical; on main the new smoke fails for the 5 listed controls only."
     }
   ]
 }

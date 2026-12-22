@@ -169,6 +169,31 @@ describe('shared form-control styles (UI-010)', () => {
     });
 });
 
+// Selectors of the rules whose selector list has a :focus (not :focus-visible / :focus-within) and whose body
+// sets outline to none or 0. Linear: comments are cut by indexOf, rules are found by splitting on braces
+// (a chunk ends at a `}`; the text after its last `{` is the body, the text before it back to the previous `{`
+// or `;` the selector), so there is no backtracking regex over a rule body.
+function focusRulesDroppingOutline(css: string): string[] {
+    let plain = '';
+    for (let from = 0; ;) {
+        const open = css.indexOf('/*', from);
+        if (open < 0) { plain += css.slice(from); break; }
+        plain += css.slice(from, open);
+        const close = css.indexOf('*/', open + 2);
+        if (close < 0) break;
+        from = close + 2;
+    }
+    const found: string[] = [];
+    for (const chunk of plain.split('}')) {
+        const brace = chunk.lastIndexOf('{');
+        if (brace < 0) continue;
+        const selector = chunk.slice(0, brace).split(/[{;]/).pop()!.trim();
+        const body = chunk.slice(brace + 1);
+        if (/outline\s*:\s*(none|0)\s*(;|$)/.test(body) && selector.split(',').some((s) => /:focus(?![\w-])/.test(s))) found.push(selector);
+    }
+    return found;
+}
+
 describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
     // Split into `selector { body` chunks instead of one backtracking regex.
     const focusChunk = indexCss.split('}').map((c) => c.split('{')).find(([sel]) => sel?.includes('input:focus-visible'));
@@ -183,9 +208,30 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
         expect(body).not.toMatch(/outline:\s*(none|0)\b/);
     });
 
-    it('no :focus rule in index.css removes the outline of a control', () => {
-        const dropped = [...indexCss.matchAll(/(?:^|\n)([^{}\n]*:focus[^{]*)\{([^}]*outline:\s*none[^}]*)\}/g)].map((m) => m[1].trim());
-        expect(dropped).toEqual([]);
+    it('no :focus rule in any stylesheet removes the outline', () => {
+        const dropped = Object.entries(sheets).flatMap(([file, css]) => focusRulesDroppingOutline(css).map((sel) => `${file}: ${sel}`));
+        // <main> is only a programmatic focus target (tabIndex -1): no ring around the whole page.
+        expect(dropped).toEqual(['components/layout/Layout.css: .layout-content:focus']);
+    });
+
+    it('the scan flags a :focus rule that drops the outline, also inside @media, and nothing else', () => {
+        const css = '/* .a:focus { outline: none } */ .a:focus-visible { outline: none }\n'
+            + '@media (max-width: 1px) {\n  .b:hover, .c:focus { outline : 0; }\n  .d:focus { outline: 2px solid red; }\n}\n.e { outline: none }';
+        expect(focusRulesDroppingOutline(css)).toEqual(['.b:hover, .c:focus']);
+    });
+
+    it('the page-local input wrappers and the debug drawer keep the ring at 3:1 on their real surfaces', () => {
+        const ring = resolve('var(--primary-text)');
+        // Search boxes and the category picker sit in a translucent black wrapper (alpha <= 0.3) on a card or page surface.
+        for (const bg of SURFACES) {
+            const hex = resolve(`var(${bg})`);
+            const dimmed = `#${[1, 3, 5].map((i) => Math.floor(parseInt(hex.slice(i, i + 2), 16) * 0.7).toString(16).padStart(2, '0')).join('')}`;
+            expect(contrast(ring, dimmed), `wrapper over ${bg}`).toBeGreaterThanOrEqual(3);
+        }
+        // The drawer paints var(--color-bg-dark), an alias of --bg-app-2.
+        const drawer = sheets['features/debug/DebugConsolePage.css'];
+        expect(drawer).toMatch(/\.console-details:focus-visible\s*\{\s*outline:\s*2px solid var\(--primary-text\);/);
+        expect(contrast(ring, resolve('var(--bg-app-2)'))).toBeGreaterThanOrEqual(3);
     });
 
     it('the ring colour is a token that reaches 3:1 on every surface a control sits on', () => {

@@ -103,7 +103,6 @@
 }
 
 .form-control:focus {
-    outline: none;
     border-color: #6366f1;
 }
 
@@ -208,8 +207,13 @@
 }
 
 .input-group input:focus {
-    outline: none;
     box-shadow: none;
+}
+
+/* The group sits flush against the scrolling .picker-dropdown, so an outer ring would be clipped at its top edge:
+   draw the keyboard ring inside the input instead (same width and token as the global ring). */
+.input-group input:focus-visible {
+    outline-offset: -2px;
 }
 
 .input-group-text {
