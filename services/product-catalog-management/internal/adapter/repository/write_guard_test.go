@@ -105,6 +105,13 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 // bareWrites parses Go source and reports every write (Create, Save, Update(s), Delete, Exec ...)
 // whose receiver chain starts at a GetTx(...) call, at a variable assigned from one, or at a
 // struct's db field: those handles skip WriteTx, so the write would not be forced under Run.
+//
+// It is a per-function, name-based scan, not dataflow. It still cannot see: a bare handle passed
+// as an argument or returned from a helper (func w(ctx) *gorm.DB { return GetTx(...) } then
+// w(ctx).Create), a handle stored in a struct field, slice, map or channel, a handle reassigned
+// through a multi-value call (a, b := f(r.db)), a write reached through an interface or reflection,
+// or a variable shadowed by name. The runtime test above (every write method refuses a context
+// without a transaction) is the backstop for all of these.
 func bareWrites(t *testing.T, filename, src string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -159,37 +166,61 @@ func bareWrites(t *testing.T, filename, src string) []string {
 			continue
 		}
 		// Variables are matched by name within one function, so a read method's `q := GetTx(...)`
-		// does not taint a write method's own variable of the same name.
-		fromGetTx := map[string]bool{}
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
-				for i, rhs := range as.Rhs {
-					if id, ok := as.Lhs[i].(*ast.Ident); ok && isGetTx(root(rhs)) {
-						fromGetTx[id.Name] = true
-					}
+		// does not taint a write method's own variable of the same name. A variable is tainted when
+		// it is assigned (=, :=) or declared (var) from a chain rooted at GetTx(...), at a db field
+		// or at an already tainted variable; the loop runs to a fixed point so aliases of aliases
+		// (h := r.db; h2 := h) are followed.
+		tainted := map[string]bool{}
+		isBare := func(e ast.Expr) bool {
+			r := root(e)
+			if isGetTx(r) {
+				return true
+			}
+			if s, ok := r.(*ast.SelectorExpr); ok && s.Sel.Name == "db" {
+				return true
+			}
+			id, ok := r.(*ast.Ident)
+			return ok && tainted[id.Name]
+		}
+		taint := func(names []*ast.Ident, values []ast.Expr) bool {
+			changed := false
+			if len(names) != len(values) {
+				return false
+			}
+			for i, v := range values {
+				if names[i].Name != "_" && !tainted[names[i].Name] && isBare(v) {
+					tainted[names[i].Name] = true
+					changed = true
 				}
 			}
-			return true
-		})
+			return changed
+		}
+		for changed := true; changed; {
+			changed = false
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.AssignStmt:
+					var names []*ast.Ident
+					for _, l := range x.Lhs {
+						id, _ := l.(*ast.Ident)
+						if id == nil {
+							id = ast.NewIdent("_")
+						}
+						names = append(names, id)
+					}
+					changed = taint(names, x.Rhs) || changed
+				case *ast.ValueSpec:
+					changed = taint(x.Names, x.Values) || changed
+				}
+				return true
+			})
+		}
+		// Any selector of a write method on a bare handle counts, called or not, so a method value
+		// (w := r.db.Create) is caught where it is taken.
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || !writeMethods[sel.Sel.Name] {
-				return true
-			}
-			r := root(sel.X)
-			bare := isGetTx(r)
-			if s, ok := r.(*ast.SelectorExpr); ok && s.Sel.Name == "db" {
-				bare = true
-			}
-			if id, ok := r.(*ast.Ident); ok && fromGetTx[id.Name] {
-				bare = true
-			}
-			if bare {
-				found = append(found, fset.Position(call.Pos()).String()+": "+sel.Sel.Name)
+			sel, ok := n.(*ast.SelectorExpr)
+			if ok && writeMethods[sel.Sel.Name] && isBare(sel.X) {
+				found = append(found, fset.Position(sel.Pos()).String()+": "+sel.Sel.Name)
 			}
 			return true
 		})
@@ -206,8 +237,41 @@ func f(ctx context.Context) {
 	q.Delete(x)
 	r.db.Save(m)
 	r.db.WithContext(ctx).Exec("x")
+}
+func alias(ctx context.Context) {
+	h := r.db
+	h.Create(m)
+}
+func aliasChain(ctx context.Context) {
+	h := r.db.WithContext(ctx)
+	h2 := h
+	h2.Model(x).Updates(m)
+}
+func assigned(ctx context.Context) {
+	var h *gorm.DB
+	h = r.db
+	h.Save(m)
+}
+func declared(ctx context.Context) {
+	var q = GetTx(ctx, r.db)
+	q.Delete(x)
+}
+func declaredAlias(ctx context.Context) {
+	var h, k = r.db, 1
+	_ = k
+	h.Exec("x")
+}
+func methodValue(ctx context.Context) {
+	w := r.db.Create
+	w(m)
+}
+func methodValueOnAlias(ctx context.Context) {
+	h := GetTx(ctx, r.db)
+	del := h.Delete
+	del(x)
 }`
-	assert.Len(t, bareWrites(t, "bypass.go", bypasses), 5)
+	// One finding per bad write: 5 direct, then one in each of the 7 functions after them.
+	assert.Len(t, bareWrites(t, "bypass.go", bypasses), 12)
 
 	const allowed = `package p
 func f(ctx context.Context) {
@@ -223,6 +287,16 @@ func f(ctx context.Context) {
 func g(ctx context.Context) {
 	q, _ := WriteTx(ctx)
 	q.Create(m)
+}
+func h(ctx context.Context) {
+	var q = WriteTx
+	var n, _ = WriteTx(ctx)
+	n.Create(m)
+	_ = q
+	h := r.db
+	h.First(&m)
+	var v = GetTx(ctx, r.db)
+	v.Find(&ms)
 }`
 	assert.Empty(t, bareWrites(t, "allowed.go", allowed))
 }

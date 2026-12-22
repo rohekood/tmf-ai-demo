@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups review",
   "description": "Non-blocking findings from the review of PR 509 (task gap-016-audit-current-user-followups, https://github.com/rohekood/tmf-ai-demo/pull/509).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "write_guard_test.go bareWrites scan misses aliases of the repo's own db (h := r.db; h.Create(...) passes the scan; only the runtime test catches it, verified by mutation), var declarations (var q = GetTx(...)), method values and helper funcs. Taint local variables assigned from r.db/p.db too (and ValueSpec), and add fixture cases",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e starts the catalog service but seeds catalog data by direct SQL, so no e2e path covers a catalog write through Run; add one create via the RabbitMQ command so a prod ErrNoTransaction regression shows up end to end",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Scanner taints locals by name per function (assign, var, fixed point) and flags any write-method selector on a bare handle, called or not; e2e Test13 drives catalog create/update/delete over catalog_events and asserts rows plus audit.logged_actions user_name.",
+      "rationale": "Rejected a real dataflow engine (asked to keep it simple): helpers returning/receiving a bare handle, struct fields and multi-value calls stay invisible and are listed in the scanner comment; the runtime WriteTx test is the backstop. Rejected tainting *gorm.DB parameters since WriteTx handles are legitimately passed to helpers."
     }
   ]
 }
