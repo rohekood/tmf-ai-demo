@@ -169,27 +169,57 @@ describe('shared form-control styles (UI-010)', () => {
     });
 });
 
-// Selectors of the rules whose selector list has a :focus (not :focus-visible / :focus-within) and whose body
-// sets outline to none or 0. Linear: comments are cut by indexOf, rules are found by splitting on braces
-// (a chunk ends at a `}`; the text after its last `{` is the body, the text before it back to the previous `{`
-// or `;` the selector), so there is no backtracking regex over a rule body.
-function focusRulesDroppingOutline(css: string): string[] {
-    let plain = '';
-    for (let from = 0; ;) {
-        const open = css.indexOf('/*', from);
-        if (open < 0) { plain += css.slice(from); break; }
-        plain += css.slice(from, open);
-        const close = css.indexOf('*/', open + 2);
-        if (close < 0) break;
-        from = close + 2;
+// Strips comments and the contents of string literals in one linear pass. Strings are scanned too so that a
+// `/*` inside one (content: "/*") does not start a comment that swallows the following rules, and a brace inside
+// one does not split a rule; the quotes stay, the text between them goes.
+function stripCommentsAndStrings(css: string): string {
+    let out = '';
+    for (let i = 0; i < css.length;) {
+        const c = css[i];
+        if (c === '/' && css[i + 1] === '*') {
+            const close = css.indexOf('*/', i + 2);
+            if (close < 0) break;
+            out += ' ';
+            i = close + 2;
+        } else if (c === '"' || c === "'") {
+            let j = i + 1;
+            while (j < css.length && css[j] !== c && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1;
+            out += c + c;
+            i = j + 1;
+        } else {
+            out += c;
+            i++;
+        }
     }
+    return out;
+}
+
+// True for a declaration that removes the outline: outline / outline-style set to none, outline / outline-width
+// set to 0, with or without !important, in any letter case.
+function dropsOutline(declaration: string): boolean {
+    const colon = declaration.indexOf(':');
+    if (colon < 0) return false;
+    const prop = declaration.slice(0, colon).trim().toLowerCase();
+    const value = declaration.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim().toLowerCase();
+    if (prop === 'outline') return value === 'none' || value === '0' || value === '0px';
+    if (prop === 'outline-style') return value === 'none';
+    if (prop === 'outline-width') return value === '0' || value === '0px';
+    return false;
+}
+
+// Selectors of the rules whose selector list has a :focus (or :focus-within, but not :focus-visible) and whose
+// body drops the outline. Linear: comments and strings are cut in one pass, rules are found by splitting on
+// braces (a chunk ends at a `}`; the text after its last `{` is the body, the text before it back to the
+// previous `{` or `;` the selector) and each declaration is split on `;` and the first `:`, so there is no
+// backtracking regex over a rule body.
+function focusRulesDroppingOutline(css: string): string[] {
     const found: string[] = [];
-    for (const chunk of plain.split('}')) {
+    for (const chunk of stripCommentsAndStrings(css).split('}')) {
         const brace = chunk.lastIndexOf('{');
         if (brace < 0) continue;
         const selector = chunk.slice(0, brace).split(/[{;]/).pop()!.trim();
-        const body = chunk.slice(brace + 1);
-        if (/outline\s*:\s*(none|0)\s*(;|$)/.test(body) && selector.split(',').some((s) => /:focus(?![\w-])/.test(s))) found.push(selector);
+        const selectsFocus = selector.split(',').some((s) => /:focus(?:-within)?(?![\w-])/i.test(s));
+        if (selectsFocus && chunk.slice(brace + 1).split(';').some(dropsOutline)) found.push(selector);
     }
     return found;
 }
@@ -220,6 +250,53 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
         expect(focusRulesDroppingOutline(css)).toEqual(['.b:hover, .c:focus']);
     });
 
+    it('the scan also flags !important, outline-style, outline-width, upper case and :focus-within', () => {
+        const dropping = [
+            '.a:focus { outline: none !important }',
+            '.a:focus { outline:0!important; }',
+            '.a:focus { outline-style: none; }',
+            '.a:focus { outline-style:NONE !IMPORTANT }',
+            '.a:focus { outline-width: 0; }',
+            '.a:focus { outline-width: 0px !important }',
+            '.a:focus { color: red; outline: 0px }',
+            '.A:FOCUS { OUTLINE: NONE }',
+            '.a:focus-within { outline: none }',
+            '.a:Focus-Within > b { Outline-Style: None; }',
+        ];
+        for (const css of dropping) expect(focusRulesDroppingOutline(css), css).toHaveLength(1);
+        const keeping = [
+            '.a:focus { outline: 2px solid red !important }',
+            '.a:focus { outline-style: solid; outline-width: 2px }',
+            '.a:focus-visible { outline: none }',
+            '.a:focus-visible-ish { outline: none }',
+            '.a:hover { outline-width: 0 }',
+            '.a:focus { outline-color: none; border: 0 }',
+            '.a:focus { content: "outline: none"; }',
+            '.a:focus { malformed }',
+        ];
+        for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
+    });
+
+    it('the scan is not fooled by comment markers or braces inside CSS strings, or an unterminated comment', () => {
+        // The old comment strip read the `/*` in the string as a comment start and dropped the rule after it.
+        expect(focusRulesDroppingOutline('.x::before { content: "/*"; }\n.a:focus { outline: none }')).toEqual(['.a:focus']);
+        expect(focusRulesDroppingOutline(".x::before { content: '/*'; }\n.a:focus { outline: none }")).toEqual(['.a:focus']);
+        expect(focusRulesDroppingOutline('.x::before { content: "}{;"; }\n.a:focus { outline: none }')).toEqual(['.a:focus']);
+        expect(focusRulesDroppingOutline('.x::before { content: "a\\"/*b"; }\n.a:focus { outline: none }')).toEqual(['.a:focus']);
+        // A real comment ending after a string still hides the rule inside it; an unterminated one hides the rest.
+        expect(focusRulesDroppingOutline('.x { content: "*/"; } /* .a:focus { outline: none } */')).toEqual([]);
+        expect(focusRulesDroppingOutline('.a:focus { outline: none } /* unterminated .b:focus { outline: none }')).toEqual(['.a:focus']);
+        // An unterminated string stops at the line end and cannot swallow the next rule.
+        expect(focusRulesDroppingOutline('.x { content: "oops\n}\n.a:focus { outline: none }')).toEqual(['.a:focus']);
+    });
+
+    it('the scan stays linear on long pathological input', () => {
+        const started = performance.now();
+        const hostile = `.a:focus { ${'outline:'.repeat(50_000)} }` + ' '.repeat(100_000) + `/*${'/*'.repeat(50_000)}` + `"${'\\'.repeat(50_000)}`;
+        focusRulesDroppingOutline(hostile);
+        expect(performance.now() - started).toBeLessThan(1000);
+    });
+
     it('the page-local input wrappers and the debug drawer keep the ring at 3:1 on their real surfaces', () => {
         const ring = resolve('var(--primary-text)');
         // Search boxes and the category picker sit in a translucent black wrapper (alpha <= 0.3) on a card or page surface.
@@ -244,5 +321,16 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
 
     it('the date input does not suppress the global focus ring', () => {
         expect(sheets['design-system/components/common/DateInput.css']).not.toMatch(/outline:\s*none/);
+    });
+});
+
+describe('category picker fits a phone (UI-010)', () => {
+    it('the picker list never forces a fixed minimum width wider than its container', () => {
+        const css = sheets['features/catalog/components/CategoryPicker.css'];
+        const rule = /\.category-picker-list\s*\{([^}]*)\}/.exec(css);
+        expect(rule).not.toBeNull();
+        // A bare `min-width: 500px` made the picker 224px wider than the card at 390px.
+        expect(rule![1]).toMatch(/min-width:\s*min\(\s*500px\s*,\s*100%\s*\)\s*;/);
+        expect(rule![1]).not.toMatch(/min-width:\s*\d+px/);
     });
 });
