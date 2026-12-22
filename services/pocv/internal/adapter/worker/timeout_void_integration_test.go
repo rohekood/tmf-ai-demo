@@ -68,6 +68,8 @@ func TestTimeoutMonitor_PaymentTimeoutVoidIsQueuedAndPublishedAtomically(t *test
 		if e.Topic == rabbitmq.CmdPaymentVoid {
 			var body map[string]any
 			_ = json.Unmarshal(e.Payload, &body)
+			// The literal is deliberate: this test lives outside package usecase and pins the wire
+			// value of compensationReasonSagaTimedOut (docs/interfaces/billing.json).
 			if body["sagaId"] != sagaID || body["reason"] != "SagaTimedOut" {
 				t.Errorf("void payload = %v, want sagaId %s and reason SagaTimedOut", body, sagaID)
 			}

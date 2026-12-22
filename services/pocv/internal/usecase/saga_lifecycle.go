@@ -357,7 +357,8 @@ func (u *sagaUseCase) handleOrderCreated(ctx context.Context, saga *domain.SagaI
 // of a timed-out saga: those queued for a success reply that arrived after the
 // timeout and the payment void the TimeoutMonitor queues with the release. The value
 // is part of the command payload contract (docs/interfaces/billing.json and
-// order-management.json) and is the same one the release carries.
+// order-management.json) and is one of the reasons the release carries
+// (docs/interfaces/inventory.json).
 const compensationReasonSagaTimedOut = "SagaTimedOut"
 
 // cancelLateOrder builds cmd.order.management.cancel for an order Order

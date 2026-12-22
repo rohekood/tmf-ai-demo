@@ -29,7 +29,7 @@
     "description": "Compensation Command to unlock resources. It carries no resource id or resources list on purpose: the provider looks up the reservation it keyed by sagaId on cmd.inventory.resource.reserve and releases it, and a repeated release for the same sagaId is a no-op that is still confirmed.",
     "payload": {
       "sagaId": "uuid",
-      "reason": "string"
+      "reason": "string (PaymentDeclined | SagaTimedOut | CompensationRetry)"
     }
   },
   "evt.inventory.resource.released": {
