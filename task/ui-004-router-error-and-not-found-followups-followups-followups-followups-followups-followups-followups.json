@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:39:38Z",
@@ -33,5 +33,11 @@
       "decision": "Skip re-validation of attachments byte-identical to stored ones on update, in both services. Party: same id, name, mimeType, attachmentType, refType, refId, and no url and no content. Catalog: every field equal (struct equality). Anything else (changed field, missing/other id, extra url/content, new attachment) is validated in full.",
       "rationale": "The UI edit form resends stored attachments, so legacy values would block every edit. Rejected: never validating on update (lets unsafe values in), matching by id alone (would let a stored id vouch for a changed url), and rewriting legacy rows in a migration (data change with no safe default). Contract documented in docs/interfaces/ATTACHMENTS.md, party release notes and architecture docs."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 446,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
+    "pushed_at": "2026-12-22T05:39:48Z"
+  }
 }
