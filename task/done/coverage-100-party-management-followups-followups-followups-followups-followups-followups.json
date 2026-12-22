@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #434 (task coverage-100-party-management-followups-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T05:09:58Z",
@@ -45,5 +44,12 @@
     "pr_number": 443,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/443",
     "pushed_at": "2026-12-22T05:10:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T05:13:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/443",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg race coverage 100%; leak test failed under mutation (unbuffered channel, no drain) and passed -race -count=20; gofmt/vet/golangci-lint/standalone modules clean; 5x decision accepted; items 1 and 3 verified in code (stableAfter, install ctx check, tests)."
   }
 }
