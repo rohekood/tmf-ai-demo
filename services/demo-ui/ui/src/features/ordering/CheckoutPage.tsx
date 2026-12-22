@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/state/EmptyState';
 import { CART_ID_KEY } from './storage';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
+import { DetailSection } from '../../components/DetailSection/DetailSection';
 
 export default function CheckoutPage() {
     const navigate = useNavigate();
@@ -76,34 +77,39 @@ export default function CheckoutPage() {
             <PageHeader title="Checkout" />
 
             <div className="checkout-grid">
-                <div className="card">
-                    <h2 className="section-title" style={{ marginBottom: '1rem' }}>Payment Method</h2>
+                <DetailSection title="Payment">
                     <form id="checkout-form" onSubmit={handleCheckout} className="stack-sm">
-                        <label className="checkbox-row">
-                            <input
-                                type="radio"
-                                name="payment"
-                                value="credit_card"
-                                checked={paymentMethod === 'credit_card'}
-                                onChange={(e) => setPaymentMethod(e.target.value)}
-                            />
-                            <span>Credit Card</span>
-                        </label>
-                        <label className="checkbox-row">
-                            <input
-                                type="radio"
-                                name="payment"
-                                value="paypal"
-                                checked={paymentMethod === 'paypal'}
-                                onChange={(e) => setPaymentMethod(e.target.value)}
-                            />
-                            <span>PayPal</span>
-                        </label>
+                        <fieldset className="checkout-methods">
+                            <legend className="checkout-methods__legend">Payment method</legend>
+                            <label className="checkbox-row">
+                                <input
+                                    type="radio"
+                                    name="payment"
+                                    value="credit_card"
+                                    checked={paymentMethod === 'credit_card'}
+                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                />
+                                <span>Credit Card</span>
+                            </label>
+                            <label className="checkbox-row">
+                                <input
+                                    type="radio"
+                                    name="payment"
+                                    value="paypal"
+                                    checked={paymentMethod === 'paypal'}
+                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                />
+                                <span>PayPal</span>
+                            </label>
+                        </fieldset>
+                        <p className="field-hint" role="note">
+                            Demo payment: no card or PayPal details are collected and nothing is charged. A fixed test
+                            token is sent whichever method you pick.
+                        </p>
                     </form>
-                </div>
+                </DetailSection>
 
-                <div className="card checkout-summary">
-                    <h2 className="section-title" style={{ marginBottom: '1rem' }}>Order Summary</h2>
+                <DetailSection title="Order Summary" className="checkout-summary">
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>
@@ -124,7 +130,7 @@ export default function CheckoutPage() {
                     >
                         {isPending ? 'Processing…' : 'Place Order'}
                     </Button>
-                </div>
+                </DetailSection>
             </div>
             {isPending && <PageLoader />}
         </div>
