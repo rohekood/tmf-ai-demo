@@ -17,7 +17,7 @@ import (
 )
 
 // forbiddenTagKeys are persistence struct-tag keys. A tag needs no import, so the dependency
-// guard cannot see it; persistence models (and their tags) live in internal/adapter/repository.
+// guard cannot see it; persistence models (and their tags) live in internal/infrastructure/postgres.
 // json tags stay allowed: the domain structs are also event payloads.
 //
 // The scan helper is deliberately duplicated per service (the same code lives in each service's
@@ -50,7 +50,7 @@ func persistenceTagViolations(filename string, src any) ([]string, error) {
 			}
 			for _, key := range forbiddenTagKeys {
 				if _, found := reflect.StructTag(raw).Lookup(key); found {
-					out = append(out, fmt.Sprintf("%s: struct tag %q is a persistence tag; keep it in internal/adapter/repository",
+					out = append(out, fmt.Sprintf("%s: struct tag %q is a persistence tag; keep it in internal/infrastructure/postgres",
 						fset.Position(field.Tag.Pos()), key))
 				}
 			}
@@ -95,9 +95,9 @@ func TestPersistenceTagCheckerFlagsTags(t *testing.T) {
 	bad, err := persistenceTagViolations("fixture.go", src)
 	require.NoError(t, err)
 	want := []string{
-		`fixture.go:4:12: struct tag "gorm" is a persistence tag; keep it in internal/adapter/repository`,
-		`fixture.go:5:12: struct tag "db" is a persistence tag; keep it in internal/adapter/repository`,
-		`fixture.go:6:12: struct tag "sql" is a persistence tag; keep it in internal/adapter/repository`,
+		`fixture.go:4:12: struct tag "gorm" is a persistence tag; keep it in internal/infrastructure/postgres`,
+		`fixture.go:5:12: struct tag "db" is a persistence tag; keep it in internal/infrastructure/postgres`,
+		`fixture.go:6:12: struct tag "sql" is a persistence tag; keep it in internal/infrastructure/postgres`,
 	}
 	assert.Equal(t, want, bad)
 }
