@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-pocv review",
+  "description": "Non-blocking findings from the review of PR #478 (https://github.com/rohekood/tmf-ai-demo/pull/478), parent task gap-018-domain-purity-pocv.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-018-domain-purity-pocv"
+  ],
+  "checklist": [
+    {
+      "step": "Extend services/pocv/internal/core/domain/purity_test.go to also reject gorm struct tags (a `gorm:\"...\"` tag needs no import, so the go list -deps guard cannot catch a regression; e.g. scan the package with go/parser or reflect over the exported structs), with a self-test that flags a tagged struct",
+      "done": false
+    }
+  ]
+}

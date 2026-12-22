@@ -67,7 +67,7 @@ compliant; a GAP id = a gap; "n/v" = not verified.
 | A. Dockerfile + go.mod | ok | ok | ok | ok | ok | ok | ok |
 | A. `cmd/server/main.go` entrypoint | ok | ok | `cmd/server/main.go` | ok | ok | ok | ok |
 | A. Env config | ok (n/v each var) | ok | ok | ok | ok | exchange/queue names hard-coded (`internal/app/app.go:30-36`, CS s.5.6) | ok |
-| B. Domain free of gorm/amqp | gorm + `pkg/rabbitmq` imported (`internal/domain/customer.go:9,11`; GAP-018) | gorm tags (`internal/domain/party.go`; GAP-018) | ok (no `gorm:"` in domain) | ok (raw `database/sql`) | gorm tags (`internal/core/domain/cart.go`; GAP-018) | gorm tags (`internal/core/domain/saga.go`, `models.go`; GAP-018) | n/a |
+| B. Domain free of gorm/amqp | gorm + `pkg/rabbitmq` imported (`internal/domain/customer.go:9,11`; GAP-018) | gorm tags (`internal/domain/party.go`; GAP-018) | ok (no `gorm:"` in domain) | ok (raw `database/sql`) | gorm tags (`internal/core/domain/cart.go`; GAP-018) | ok (no gorm tags; persistence models in `internal/adapter/repository/dao.go` and `outbox_model.go`, guarded by `internal/core/domain/purity_test.go`) | n/a |
 | C. RabbitMQ only, no HTTP between services | ok | ok | ok | ok | ok | ok | ok (HTTP only to SPA) |
 | C. Retry/DLQ per consumer queue | GAP-006 (party/customer queues have DLX) | GAP-006 | GAP-006 | GAP-006 | GAP-006 | GAP-006 | GAP-006 |
 | D. No AutoMigrate, golang-migrate | ok | ok | ok | ok | ok | `AutoMigrate` (GAP-015) | n/a |

@@ -18,18 +18,18 @@ const (
 )
 
 type Order struct {
-	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
-	CustomerID string    `gorm:"not null"`
-	Status     string    `gorm:"not null"`
+	ID         uuid.UUID
+	CustomerID string
+	Status     string
 	TotalPrice float64
-	Items      []OrderItem `gorm:"foreignKey:OrderID"`
+	Items      []OrderItem
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
 
 type OrderItem struct {
-	ID                uuid.UUID `gorm:"type:uuid;primaryKey"`
-	OrderID           uuid.UUID `gorm:"type:uuid;not null"`
+	ID                uuid.UUID
+	OrderID           uuid.UUID
 	ProductOfferingID string
 	Quantity          int
 	Price             float64
