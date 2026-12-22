@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-product-catalog-management-followups-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-product-catalog-management-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/369).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "PartyDetailPage.tsx delete onError shows `Failed to delete: ${err.message}` (axios generic text), so the 409 'linked customers' reason from the BFF JSON body never reaches the user, unlike PartyListPage. Use saveErrorMessage (with a status-specific fallback) there too and test it.",
-      "done": false
+      "done": true
     },
     {
       "step": "writeServiceReply (rpc_errors.go) mints a fresh correlationId but, unlike writeRPCFailure, logs nothing with it, so the id in the body cannot be tied to a log line. Log the reply (code, op) with the id, or drop the id from the service-reply body.",
-      "done": false
+      "done": true
     },
     {
       "step": "catalog_handlers.go still uses text/plain http.Error for its 400s ('ID is required', 'Invalid JSON body', 'Failed to read request body'), so the catalog endpoints now mix JSON and text error bodies. Decide whether to move them to writeJSON {error, correlationId}.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:11:17Z",
+      "recorded_by": "task-worker",
+      "decision": "writeServiceReply now logs the reply (operation, code, status, message) at Warn with the same correlation id it puts in the body; the id is kept. It gained an `op` parameter, passed from every handler.",
+      "rationale": "Dropping the id would make service-reply bodies inconsistent with writeRPCFailure, whose id the UI/support can quote. Logging costs one line. Rejected: logging without op (less useful for tracing)."
+    },
+    {
+      "timestamp": "2026-12-22T01:11:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog 400s (ID is required, Invalid JSON body, Failed to read request body) now use a new writeBadRequest helper: JSON {error, correlationId} with status 400, logged at Warn with the id. Party handlers' text 400s are left as is.",
+      "rationale": "The UI's saveErrorMessage reads `error` from JSON bodies and also accepts plain strings, so both parse; JSON makes the catalog endpoints uniform and the existing tests (substring match) still pass. Party/customer text 400s are outside this task's scope and are a separate follow-up."
+    },
+    {
+      "timestamp": "2026-12-22T01:11:17Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyDetailPage delete onError uses saveErrorMessage with a 409-specific fallback ('Cannot delete: party has linked customers.') and the generic 'Failed to delete: <message>' otherwise.",
+      "rationale": "Mirrors PartyListPage. Rejected: showing the body reason for every status unconditionally without a fallback, which would lose the axios message for network errors."
+    },
+    {
+      "timestamp": "2026-12-22T01:11:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Also did the BFF party-create unsafe attachment url -> 422 test and the stale replyStatus comment from ui-004-...-followups^6, and checked off that item there.",
+      "rationale": "Cheap, in scope (rpc_errors.go and the party handler tests). The test feeds the party-management INVALID_INPUT reply for ErrInvalidAttachmentURL through CreateParty."
     }
   ]
 }

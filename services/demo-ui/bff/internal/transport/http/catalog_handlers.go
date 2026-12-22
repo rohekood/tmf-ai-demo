@@ -221,7 +221,7 @@ func (h *CatalogHandler) DeleteOffering(w http.ResponseWriter, r *http.Request) 
 func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, topic, msg string) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBadRequest(w, "Failed to read request body")
 		return
 	}
 	defer func() {
@@ -230,7 +230,7 @@ func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 
 	var payload any
 	if err := json.Unmarshal(body, &payload); err != nil {
-		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		writeBadRequest(w, "Invalid JSON body")
 		return
 	}
 
@@ -243,7 +243,7 @@ func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, msg, responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -255,13 +255,13 @@ func (h *CatalogHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Request, topic, msg string) {
 	id := r.PathValue("id")
 	if id == "" {
-		http.Error(w, "ID is required", http.StatusBadRequest)
+		writeBadRequest(w, "ID is required")
 		return
 	}
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBadRequest(w, "Failed to read request body")
 		return
 	}
 	defer func() {
@@ -270,7 +270,7 @@ func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Requ
 
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
-		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		writeBadRequest(w, "Invalid JSON body")
 		return
 	}
 	payload["id"] = id
@@ -284,7 +284,7 @@ func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, msg, responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -295,7 +295,7 @@ func (h *CatalogHandler) handleCommandWithID(w http.ResponseWriter, r *http.Requ
 func (h *CatalogHandler) handleQueryByID(w http.ResponseWriter, r *http.Request, topic, msg string) {
 	id := r.PathValue("id")
 	if id == "" {
-		http.Error(w, "ID is required", http.StatusBadRequest)
+		writeBadRequest(w, "ID is required")
 		return
 	}
 
@@ -317,7 +317,7 @@ func (h *CatalogHandler) handleQueryByID(w http.ResponseWriter, r *http.Request,
 func (h *CatalogHandler) handleDelete(w http.ResponseWriter, r *http.Request, topic, msg string) {
 	id := r.PathValue("id")
 	if id == "" {
-		http.Error(w, "ID is required", http.StatusBadRequest)
+		writeBadRequest(w, "ID is required")
 		return
 	}
 

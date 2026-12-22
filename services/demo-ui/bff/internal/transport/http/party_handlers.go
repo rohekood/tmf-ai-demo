@@ -79,7 +79,7 @@ func (h *PartyHandler) SearchParties(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "search parties", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -106,7 +106,7 @@ func (h *PartyHandler) GetParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusNotFound) {
+	if writeServiceReply(w, "get party", responseBytes, http.StatusNotFound) {
 		return
 	}
 
@@ -141,7 +141,7 @@ func (h *PartyHandler) CreateParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "create party", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -186,7 +186,7 @@ func (h *PartyHandler) UpdateParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "update party", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -230,7 +230,7 @@ func (h *PartyHandler) PatchParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "patch party", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -257,7 +257,7 @@ func (h *PartyHandler) DeleteParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusConflict) {
+	if writeServiceReply(w, "delete party", responseBytes, http.StatusConflict) {
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h *PartyHandler) PurgeParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "purge party", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 

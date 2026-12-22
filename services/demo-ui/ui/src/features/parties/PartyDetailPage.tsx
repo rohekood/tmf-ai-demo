@@ -9,6 +9,7 @@ import { ExternalReferencesSection } from './components/ExternalReferencesSectio
 import { TaxExemptionsSection } from './components/TaxExemptionsSection';
 import { AttachmentsSection } from './components/AttachmentsSection';
 import { formatDate } from '../../lib/date';
+import { saveErrorMessage } from '../../lib/saveError';
 import './PartyDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
@@ -80,9 +81,13 @@ export default function PartyDetailPage() {
                     showToast('Deletion initiated...', 'info');
                     checkDeletionStatus(party.id);
                 },
-                onError: (err) => {
+                onError: (err: unknown) => {
                     setIsDeleting(false);
-                    showToast(`Failed to delete: ${err.message}`, 'error');
+                    const status = (err as { response?: { status?: number } }).response?.status;
+                    const fallback = status === 409
+                        ? 'Cannot delete: party has linked customers.'
+                        : `Failed to delete: ${(err as Error).message}`;
+                    showToast(saveErrorMessage(err, fallback), 'error');
                 },
             });
         }

@@ -1,8 +1,10 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,10 +36,10 @@ func TestReplyStatus(t *testing.T) {
 func TestWriteServiceReply(t *testing.T) {
 	t.Run("success body is not an error", func(t *testing.T) {
 		w := httptest.NewRecorder()
-		if writeServiceReply(w, []byte(`{"id":"1"}`), 422) {
+		if writeServiceReply(w, "do thing", []byte(`{"id":"1"}`), 422) {
 			t.Fatal("reported an error")
 		}
-		if writeServiceReply(w, []byte(`[1]`), 422) || writeServiceReply(w, []byte(`{"error":3}`), 422) {
+		if writeServiceReply(w, "do thing", []byte(`[1]`), 422) || writeServiceReply(w, "do thing", []byte(`{"error":3}`), 422) {
 			t.Fatal("non-envelope reported as error")
 		}
 		if w.Body.Len() != 0 {
@@ -46,7 +48,7 @@ func TestWriteServiceReply(t *testing.T) {
 	})
 	t.Run("error is JSON with code-mapped status", func(t *testing.T) {
 		w := httptest.NewRecorder()
-		if !writeServiceReply(w, []byte(`{"error":"nope","code":"NOT_FOUND"}`), 422) {
+		if !writeServiceReply(w, "do thing", []byte(`{"error":"nope","code":"NOT_FOUND"}`), 422) {
 			t.Fatal("not reported")
 		}
 		if w.Code != http.StatusNotFound {
@@ -62,7 +64,7 @@ func TestWriteServiceReply(t *testing.T) {
 	})
 	t.Run("no code uses the caller fallback", func(t *testing.T) {
 		w := httptest.NewRecorder()
-		writeServiceReply(w, []byte(`{"error":"busy"}`), http.StatusConflict)
+		writeServiceReply(w, "do thing", []byte(`{"error":"busy"}`), http.StatusConflict)
 		if w.Code != http.StatusConflict {
 			t.Errorf("status %d", w.Code)
 		}
@@ -128,5 +130,49 @@ func TestCatalogHandler_ErrorBodyIsJSON(t *testing.T) {
 	var resp failureResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Error != "name is required" || resp.CorrelationID == "" {
 		t.Errorf("body %q", w.Body.String())
+	}
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &buf
+}
+
+func TestWriteServiceReply_LogsReplyWithCorrelationID(t *testing.T) {
+	buf := captureLogs(t)
+	w := httptest.NewRecorder()
+	writeServiceReply(w, "create party", []byte(`{"error":"bad attachment","code":"INVALID_INPUT"}`), 500)
+
+	var resp failureResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.CorrelationID == "" {
+		t.Fatalf("body %q err %v", w.Body.String(), err)
+	}
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("log %q: %v", buf.String(), err)
+	}
+	if entry["correlation_id"] != resp.CorrelationID || entry["operation"] != "create party" ||
+		entry["code"] != "INVALID_INPUT" || entry["status"] != float64(422) {
+		t.Errorf("log entry %v does not match body id %q", entry, resp.CorrelationID)
+	}
+}
+
+func TestWriteBadRequest_JSONBodyAndLog(t *testing.T) {
+	buf := captureLogs(t)
+	w := httptest.NewRecorder()
+	writeBadRequest(w, "ID is required")
+	if w.Code != http.StatusBadRequest || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		t.Errorf("status %d content type %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	var resp failureResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Error != "ID is required" || resp.CorrelationID == "" {
+		t.Errorf("body %q err %v", w.Body.String(), err)
+	}
+	if !strings.Contains(buf.String(), resp.CorrelationID) {
+		t.Errorf("log %q lacks id", buf.String())
 	}
 }
