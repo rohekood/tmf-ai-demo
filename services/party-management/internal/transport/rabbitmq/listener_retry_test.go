@@ -23,6 +23,22 @@ func fastRetry(maxRetries int) *Listener {
 	return &Listener{retry: rabbitmq.RetryPolicy{MaxRetries: maxRetries, Backoff: time.Millisecond}}
 }
 
+// noRetryContext and noRetryListener pin "dead-lettered without a retry" by behaviour: the policy
+// allows 3 retries but waits an hour before the first, and the context expires after a short
+// while. A delivery wrongly classified as transient therefore sits in its backoff until the
+// context ends, is aborted (ErrRetryAborted) and is left unacknowledged instead of nacked, so the
+// nack assertion fails (within the timeout) rather than passing on a slow retry.
+func noRetryContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func noRetryListener() *Listener {
+	return &Listener{retry: rabbitmq.RetryPolicy{MaxRetries: 3, Backoff: time.Hour}}
+}
+
 func finalizeDelivery(acker amqp.Acknowledger) amqp.Delivery {
 	return amqp.Delivery{
 		Acknowledger: acker, RoutingKey: CmdPartyFinalizeDeletion,
@@ -101,13 +117,12 @@ func TestListener_HandleCommand_NonInternalErrorsAreNotRetried(t *testing.T) {
 			h, repo, _ := setupHandlerWithMocks()
 			tt.setup(repo)
 			acker := &fakeAcker{}
-			l := fastRetry(3)
 
-			l.handleCommand(context.Background(), &fakeReplyPublisher{}, h, amqp.Delivery{
+			noRetryListener().handleCommand(noRetryContext(t), &fakeReplyPublisher{}, h, amqp.Delivery{
 				Acknowledger: acker, RoutingKey: CmdPartyDelete, Headers: tt.headers, Body: []byte(tt.body),
 			})
 
-			assert.Equal(t, []bool{false}, acker.nacks)
+			assert.Equal(t, []bool{false}, acker.nacks, "nacked once, not left in a retry backoff")
 			repo.AssertNumberOfCalls(t, "GetParty", tt.reads)
 		})
 	}
@@ -181,11 +196,10 @@ func TestListener_HandleEvent_RetryPolicy(t *testing.T) {
 	t.Run("malformed event is dead-lettered at once", func(t *testing.T) {
 		h, _, _ := setupHandlerWithMocks()
 		acker := &fakeAcker{}
-		l := fastRetry(3)
 
-		l.handleEvent(context.Background(), h, amqp.Delivery{Acknowledger: acker, RoutingKey: EvtCustomerCreated, Body: []byte(`{bad`)})
+		noRetryListener().handleEvent(noRetryContext(t), h, amqp.Delivery{Acknowledger: acker, RoutingKey: EvtCustomerCreated, Body: []byte(`{bad`)})
 
-		assert.Equal(t, []bool{false}, acker.nacks)
+		assert.Equal(t, []bool{false}, acker.nacks, "nacked once, not left in a retry backoff")
 	})
 
 	t.Run("shutdown during retry leaves the event unacked", func(t *testing.T) {
