@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T06:50:32Z",
@@ -49,5 +49,11 @@
       "decision": "Chart docs state the 2s pause only for mock-gis and mock-inventory; mock-billing exits immediately.",
       "rationale": "That is what the code does; claiming a pause for billing would be false. Edited releases/README.md and the two values.yaml comments."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv-followups",
+    "pr_number": 450,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/450",
+    "pushed_at": "2026-12-22T06:50:40Z"
+  }
 }
