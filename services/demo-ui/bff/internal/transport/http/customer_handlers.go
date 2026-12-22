@@ -144,76 +144,163 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(responseBytes)
 }
 
-// lenientString decodes a JSON string and maps any other JSON value to "", so a
-// malformed party field degrades like a failed type assertion did.
-type lenientString string
-
-func (l *lenientString) UnmarshalJSON(b []byte) error {
+// jsonStringValue decodes a raw JSON string value and maps any other JSON value to "",
+// so a malformed field degrades like a failed type assertion did.
+func jsonStringValue(raw []byte) string {
 	var s string
-	if json.Unmarshal(b, &s) != nil {
-		s = ""
+	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &s) != nil {
+		return ""
 	}
-	*l = lenientString(s)
-	return nil
+	return s
 }
 
-// enrichmentParty holds the only party fields enrichment reads.
-type enrichmentParty struct {
-	Error       json.RawMessage `json:"error"`
-	Type        lenientString   `json:"@type"`
-	GivenName   lenientString   `json:"givenName"`
-	FamilyName  lenientString   `json:"familyName"`
-	TradingName lenientString   `json:"tradingName"`
+// skipJSONSpace returns the index of the first non-whitespace byte at or after i.
+func skipJSONSpace(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+		i++
+	}
+	return i
 }
 
-// name is the display name derived from the party type.
-func (p *enrichmentParty) name() string {
-	switch p.Type {
-	case "Individual":
-		return string(p.GivenName + " " + p.FamilyName)
-	case "Organization":
-		return string(p.TradingName)
+// skipJSONString returns the index just past the string that starts at b[i] (a quote).
+// b must be valid JSON, so the closing quote always exists.
+func skipJSONString(b []byte, i int) int {
+	for i++; ; i++ {
+		switch b[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
 	}
-	return ""
+}
+
+// skipJSONValue returns the index just past the value that starts at b[i] (b is valid JSON).
+func skipJSONValue(b []byte, i int) int {
+	switch b[i] {
+	case '"':
+		return skipJSONString(b, i)
+	case '{', '[':
+		for depth := 0; ; i++ {
+			switch b[i] {
+			case '"':
+				i = skipJSONString(b, i) - 1
+			case '{', '[':
+				depth++
+			case '}', ']':
+				if depth--; depth == 0 {
+					return i + 1
+				}
+			}
+		}
+	}
+	for i < len(b) && b[i] != ',' && b[i] != '}' && b[i] != ']' && b[i] != ' ' && b[i] != '\t' && b[i] != '\r' && b[i] != '\n' {
+		i++
+	}
+	return i
+}
+
+// scanTopLevel calls visit for every member of the top-level JSON object in b, in order,
+// with the member's decoded key and its raw value (duplicates are all visited, so a
+// caller keeping the last one gets encoding/json map semantics). Keys are matched exactly,
+// unlike encoding/json struct decoding, and an escaped key such as "party\u0054ype" is
+// decoded first. ok is false when b is not valid JSON or not an object; a JSON null is an
+// empty object, as it was when decoded into a map. Nothing is allocated for keys without
+// escapes.
+func scanTopLevel(b []byte, visit func(key, val []byte)) (ok bool) {
+	if !json.Valid(b) {
+		return false
+	}
+	i := skipJSONSpace(b, 0)
+	if b[i] == 'n' {
+		return true
+	}
+	if b[i] != '{' {
+		return false
+	}
+	i = skipJSONSpace(b, i+1)
+	for b[i] != '}' {
+		end := skipJSONString(b, i)
+		key := b[i+1 : end-1]
+		if bytes.IndexByte(key, '\\') >= 0 {
+			var decoded string
+			_ = json.Unmarshal(b[i:end], &decoded) // valid: json.Valid accepted b
+			key = []byte(decoded)
+		}
+		i = skipJSONSpace(b, end) // at ':'
+		i = skipJSONSpace(b, i+1) // at the value
+		valEnd := skipJSONValue(b, i)
+		visit(key, b[i:valEnd])
+		i = skipJSONSpace(b, valEnd)
+		if b[i] == ',' {
+			i = skipJSONSpace(b, i+1)
+		}
+	}
+	return true
 }
 
 // enrichCustomerWithParty adds partyType and partyName to the customer reply when the
 // customer has a partyId and the party can be fetched. Any failure returns the customer
-// reply unchanged. Untouched customer values stay raw (map[string]json.RawMessage), so
-// they are not re-parsed.
+// reply unchanged. Keys are matched exactly (as the original map[string]any code did) by
+// scanning the top-level members, so untouched customer values are never re-parsed.
 func (h *Handler) enrichCustomerWithParty(ctx context.Context, r *http.Request, customerBytes []byte) []byte {
-	// Cheap typed probe first: replies without a usable partyId never build the raw map.
-	var probe struct {
-		PartyID lenientString `json:"partyId"`
-	}
-	if json.Unmarshal(customerBytes, &probe) != nil || probe.PartyID == "" {
+	var partyID string
+	var hasPartyKeys bool
+	ok := scanTopLevel(customerBytes, func(key, val []byte) {
+		switch string(key) {
+		case "partyId":
+			partyID = jsonStringValue(val)
+		case "partyType", "partyName":
+			hasPartyKeys = true
+		}
+	})
+	if !ok || partyID == "" {
 		return customerBytes
 	}
-	partyID := string(probe.PartyID)
 	partyBytes, err := h.rpcClient.CallRPC(ctx, partyExchange, queryPartyGet, map[string]string{"id": partyID}, getHeaders(r))
 	if err != nil {
 		slog.Warn("failed to fetch party for enrichment", "party_id", partyID, "error", err)
 		return customerBytes
 	}
-	var party enrichmentParty
-	if json.Unmarshal(partyBytes, &party) != nil || (len(party.Error) > 0 && string(party.Error) != "null") {
+	var typ, given, family, trading string
+	var errVal []byte
+	if !scanTopLevel(partyBytes, func(key, val []byte) {
+		switch string(key) {
+		case "error":
+			errVal = val
+		case "@type":
+			typ = jsonStringValue(val)
+		case "givenName":
+			given = jsonStringValue(val)
+		case "familyName":
+			family = jsonStringValue(val)
+		case "tradingName":
+			trading = jsonStringValue(val)
+		}
+	}) || (len(errVal) > 0 && string(errVal) != "null") {
 		return customerBytes
 	}
-	typ, name := party.Type, party.name()
-	if bytes.Contains(customerBytes, []byte(`"partyType"`)) || bytes.Contains(customerBytes, []byte(`"partyName"`)) {
+	var name string
+	switch typ {
+	case "Individual":
+		name = given + " " + family
+	case "Organization":
+		name = trading
+	}
+	if hasPartyKeys {
 		return overwriteCustomerParty(customerBytes, typ, name)
 	}
 	return spliceCustomerParty(customerBytes, typ, name)
 }
 
 // spliceCustomerParty appends partyType and partyName to the customer object without
-// re-parsing it. The caller guarantees customerBytes is a non-empty JSON object (it has
-// a partyId) that has no partyType or partyName key yet.
-func spliceCustomerParty(customerBytes []byte, partyType lenientString, partyName string) []byte {
+// re-parsing it. The caller guarantees customerBytes is a non-empty-keyed JSON object
+// (it has a partyId) with no top-level partyType or partyName key yet.
+func spliceCustomerParty(customerBytes []byte, partyType, partyName string) []byte {
 	body := bytes.TrimRight(customerBytes, " \t\r\n")
 	body = body[:len(body)-1] // drop the closing brace
 	// Marshalling a string cannot fail.
-	typeJSON, _ := json.Marshal(string(partyType))
+	typeJSON, _ := json.Marshal(partyType)
 	nameJSON, _ := json.Marshal(partyName)
 	out := make([]byte, 0, len(body)+len(typeJSON)+len(nameJSON)+32)
 	out = append(out, body...)
@@ -225,14 +312,15 @@ func spliceCustomerParty(customerBytes []byte, partyType lenientString, partyNam
 }
 
 // overwriteCustomerParty is the rare path for a customer that already carries a
-// partyType or partyName key: a plain splice would duplicate the key, so the object is
-// decoded into raw values (untouched values are not re-parsed), the two keys replaced
-// and the object re-encoded.
-func overwriteCustomerParty(customerBytes []byte, partyType lenientString, partyName string) []byte {
+// top-level partyType or partyName key (including an escaped spelling such as
+// "party\u0054ype"): a plain splice would duplicate the key, so the object is decoded
+// into raw values (untouched values are not re-parsed), the two keys replaced and the
+// object re-encoded.
+func overwriteCustomerParty(customerBytes []byte, partyType, partyName string) []byte {
 	// The caller verified customerBytes is a JSON object, so this decode cannot fail.
 	var customer map[string]json.RawMessage
 	_ = json.Unmarshal(customerBytes, &customer)
-	customer["partyType"], _ = json.Marshal(string(partyType))
+	customer["partyType"], _ = json.Marshal(partyType)
 	customer["partyName"], _ = json.Marshal(partyName)
 	// Cannot fail: every value is a decoded (so valid) RawMessage or a marshalled string.
 	enriched, _ := json.Marshal(customer)

@@ -106,6 +106,25 @@ order, then `partyType`, `partyName`); pinned by `TestGetCustomer_EnrichmentChar
 The remaining 48 allocs are mostly the fake-RPC/handler baseline (context timeout, header map,
 payload maps), the two JSON decodes and two string marshals.
 
+## After `bff-customer-enrichment-allocs-followups`
+
+The struct-based decode of the first optimisation matched keys case-insensitively (a customer
+key `PartyId`, or a party key `Error`/`@TYPE`, behaved differently from the original
+`map[string]any` code). Enrichment now scans the top-level members of the customer and party
+replies itself (`scanTopLevel`: exact key match, escaped keys such as `"party\u0054ype"` decoded,
+no allocation for keys without escapes, last duplicate wins), so matching is exact again and an
+escaped `partyType`/`partyName` key is detected and replaced instead of duplicated. Pinned by
+`TestEnrichSplice_*` and the differential `FuzzEnrichMatchesLegacy` (seed corpus runs in
+`go test`) in `customer_enrichment_splice_test.go`.
+
+Same command and host as above, `-count=5`, before = origin/main `4a3db6c`; allocs/op and B/op
+were identical across the 5 runs, ns/op is the median.
+
+| Benchmark | allocs/op before | allocs/op after | B/op before | B/op after | ns/op before | ns/op after |
+|---|---:|---:|---:|---:|---:|---:|
+| `BenchmarkGetCustomer` (enrichment) | 48 | 36 | 3,371 | 2,781 | 10,167 | 6,512 |
+| `BenchmarkGetCustomerNoEnrichment` | 14 | 11 | 1,016 | 848 | 2,731 | 2,152 |
+
 ## Reading the numbers (issue #148)
 
 - The `[]byte` return of `CallRPC` is not a cost centre: it is the amqp091 delivery body passed
