@@ -139,10 +139,14 @@ async function checkFormFields(page, problems) {
 }
 
 // Keyboard focus is visible on every control of a form (UI-010, WCAG 2.4.7 / 1.4.11): Tab through the page and
-// check each input / select / textarea in <main> shows a solid >= 2px outline in the focus-ring token colour.
-// Prints the measurements so a before/after comparison against main is possible, then screenshots the first
-// text-like control while it has focus.
-async function checkInputFocus(page, problems, shot, name) {
+// check each input / select / textarea in <main> shows a solid >= 2px outline in the focus-ring token colour, and
+// that the ring is not clipped: no ancestor with overflow other than visible may cut the outline box. Prints the
+// measurements so a before/after comparison against main is possible, then screenshots the first text-like
+// control while it has focus.
+// Options: `selector` (default: the form controls of <main>), `anyColour` (buttons and links keep their own ring
+// colour; only its presence is asserted), `before` (runs after each focus move, e.g. to open a picker).
+const FORM_CONTROLS = 'main input, main select, main textarea';
+async function checkInputFocus(page, problems, shot, name, { selector = FORM_CONTROLS, anyColour = false } = {}) {
     const ring = await page.evaluate(() => {
         const probe = globalThis.document.createElement('i');
         probe.style.color = 'var(--primary-text)';
@@ -155,21 +159,37 @@ async function checkInputFocus(page, problems, shot, name) {
     let shotTaken = false;
     for (let i = 0; i < 80; i++) {
         await page.keyboard.press('Tab');
-        if (await page.evaluate(() => globalThis.document.activeElement?.matches('main input, main select, main textarea'))) await page.waitForTimeout(250); // border-color / box-shadow transition (0.15s)
-        const m = await page.evaluate(() => {
+        if (await page.evaluate((sel) => globalThis.document.activeElement?.matches(sel), selector)) await page.waitForTimeout(250); // border-color / box-shadow transition (0.15s)
+        const m = await page.evaluate((sel) => {
             const el = globalThis.document.activeElement;
-            if (!el || !el.matches('main input, main select, main textarea') || el.disabled) return null;
+            if (!el || !el.matches(sel) || el.disabled) return null;
             const cs = globalThis.getComputedStyle(el);
             const r = el.getBoundingClientRect();
+            // The outline box: the border box grown by offset + width on every side.
+            const grow = Number.parseFloat(cs.outlineOffset) + Number.parseFloat(cs.outlineWidth);
+            const ring = { left: r.left - grow, top: r.top - grow, right: r.right + grow, bottom: r.bottom + grow };
+            const clippedBy = [];
+            for (let a = el.parentElement; a && a !== globalThis.document.body && a !== globalThis.document.documentElement; a = a.parentElement) {
+                const ac = globalThis.getComputedStyle(a);
+                if (ac.overflowX === 'visible' && ac.overflowY === 'visible') continue;
+                const ar = a.getBoundingClientRect();
+                const inner = { left: ar.left + a.clientLeft, top: ar.top + a.clientTop };
+                inner.right = inner.left + a.clientWidth;
+                inner.bottom = inner.top + a.clientHeight;
+                // The scrollable axis can be scrolled to; only a hidden / clip axis or a box edge cuts it for good.
+                if (ring.left < inner.left - 0.5 || ring.right > inner.right + 0.5 || ring.top < inner.top - 0.5 || ring.bottom > inner.bottom + 0.5) {
+                    clippedBy.push(`${a.tagName.toLowerCase()}.${a.className}`.slice(0, 60));
+                }
+            }
             return {
-                key: el.id || el.name || `${el.tagName}#${[...el.form?.elements ?? []].indexOf(el)}`,
-                type: el.type, focusVisible: el.matches(':focus-visible'),
+                key: el.id || el.name || el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 30) || `${el.tagName}#${[...el.form?.elements ?? []].indexOf(el)}`,
+                type: el.type ?? el.tagName.toLowerCase(), focusVisible: el.matches(':focus-visible'),
                 outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} +${cs.outlineOffset}`,
                 outlineStyle: cs.outlineStyle, outlineWidth: Number.parseFloat(cs.outlineWidth), outlineColor: cs.outlineColor,
                 border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`, shadow: cs.boxShadow,
-                height: Math.round(r.height * 100) / 100, width: Math.round(r.width * 100) / 100,
+                height: Math.round(r.height * 100) / 100, width: Math.round(r.width * 100) / 100, clippedBy,
             };
-        });
+        }, selector);
         if (m && !seen.has(m.key)) {
             seen.set(m.key, m);
             if (!shotTaken && !['radio', 'checkbox'].includes(m.type)) { shotTaken = true; await shot(`${name}-focused`); }
@@ -179,7 +199,8 @@ async function checkInputFocus(page, problems, shot, name) {
     for (const m of seen.values()) {
         console.log(`       focus ${name} ${m.type} ${m.key}: outline ${m.outline}; border ${m.border}; shadow ${m.shadow}; ${m.width}x${m.height}`);
         if (!m.focusVisible) problems.push(`${m.key} (${m.type}) is focused by keyboard but not :focus-visible`);
-        if (m.outlineStyle !== 'solid' || m.outlineWidth < 2 || m.outlineColor !== ring) problems.push(`${m.key} (${m.type}) has no 2px ${ring} focus ring: ${m.outline}`);
+        if (m.outlineStyle !== 'solid' || m.outlineWidth < 2 || (!anyColour && m.outlineColor !== ring)) problems.push(`${m.key} (${m.type}) has no 2px ${anyColour ? '' : `${ring} `}focus ring: ${m.outline}`);
+        if (m.clippedBy.length) problems.push(`${m.key} (${m.type}) focus ring is clipped by ${m.clippedBy.join(', ')}`);
     }
     return seen;
 }
@@ -228,7 +249,7 @@ const qualifyRoutes = {
 const plainSpaces = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
 
 // Cart page: line prices and the total are formatted money (`€49.95`), not `49.95 EUR`.
-async function checkCart(page, problems) {
+async function checkCart(page, problems, requests, shot) {
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
     for (const want of ['€49.95', '€29.95', '€79.90']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
@@ -238,6 +259,9 @@ async function checkCart(page, problems) {
         const card = await page.locator('.card', { has: page.getByRole('button', { name: 'Proceed to Checkout' }) }).first().boundingBox();
         if (!btn || !card || btn.x < card.x || btn.x + btn.width > card.x + card.width) problems.push(`Proceed to Checkout (${JSON.stringify(btn)}) is not inside its card (${JSON.stringify(card)})`);
     }
+    // The cart has no text inputs: its keyboard stops are buttons and links, which keep their own ring colour.
+    const seen = await checkInputFocus(page, problems, shot, vp.width <= 640 ? 'cart-narrow' : 'cart', { selector: 'main button, main a', anyColour: true });
+    if (!seen.has('Proceed to Checkout')) problems.push('Proceed to Checkout did not receive keyboard focus');
 }
 
 // Narrow layouts: nothing inside a card may stick out past the card's content box (a non-wrapping
@@ -287,7 +311,7 @@ async function checkQualifyOffers(page, problems) {
 
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
 // visible and the order summary shows each cart line and the total.
-async function checkCheckout(page, problems) {
+async function checkCheckout(page, problems, shot, name) {
     const group = page.getByRole('group', { name: 'Payment method' });
     if (await group.getByRole('radio').count() !== 2) problems.push('payment method group does not hold the two radios');
     const note = page.getByRole('note');
@@ -295,6 +319,8 @@ async function checkCheckout(page, problems) {
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
     for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
+    const seen = await checkInputFocus(page, problems, shot, name);
+    if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
 }
 
 // ---- Scenarios -------------------------------------------------------------
@@ -302,7 +328,8 @@ async function checkCheckout(page, problems) {
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
-    { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
+    { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog',
+        check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'catalog-list-search') },
     { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com',
         check: (page, problems) => checkDetailOutline(page, problems, ['Basic Information', 'Contact Mediums', 'Identifications', 'Related Parties', 'External References', 'Tax Exemptions', 'Attachments']) },
     { name: 'party-detail-narrow', path: '/parties/p-1', expect: 'ada@example.com', viewport: { width: 390, height: 800 },
@@ -364,9 +391,38 @@ const scenarios = [
         },
     },
     { name: 'customer-onboard', path: '/customers/new', expect: 'Customer Details',
-        check: (page, problems) => checkFormFields(page, problems) },
+        async check(page, problems, requests, shot) {
+            await checkFormFields(page, problems);
+            await checkInputFocus(page, problems, shot, 'customer-onboard');
+        } },
+    // Catalog edit forms (text, select, textarea, date controls): every control shows the ring, unclipped.
+    { name: 'catalog-form-new', path: '/catalog/catalogs/new', expect: 'Lifecycle Status',
+        async check(page, problems, requests, shot) {
+            await checkFormFields(page, problems);
+            await checkInputFocus(page, problems, shot, 'catalog-form-new');
+        } },
     { name: 'catalog-form-new-narrow', path: '/catalog/catalogs/new', expect: 'Lifecycle Status', viewport: { width: 390, height: 800 },
-        check: (page, problems) => checkFormFields(page, problems) },
+        async check(page, problems, requests, shot) {
+            await checkFormFields(page, problems);
+            await checkInputFocus(page, problems, shot, 'catalog-form-new-narrow');
+        } },
+    { name: 'specification-form-new', path: '/catalog/specifications/new', expect: 'Lifecycle Status',
+        check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'specification-form-new') },
+    { name: 'offering-form-new', path: '/catalog/offerings/new', expect: 'Lifecycle Status', routes: { '/api/specifications': [] },
+        check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'offering-form-new') },
+    {
+        // Category picker (CategoryPicker.css .form-control / .input-group input): open it, then Tab through it.
+        name: 'category-picker', path: '/catalog/catalogs/cat-1/edit', expect: 'Lifecycle Status',
+        routes: { '/api/categories': categoryTree },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: /Link Category/ }).click();
+            const search = page.getByPlaceholder('Search categories...');
+            await search.waitFor();
+            await page.keyboard.press('Shift+Tab'); // from the autofocused search box back to the start of the tab order
+            const seen = await checkInputFocus(page, problems, shot, 'category-picker');
+            if (![...seen.values()].some((m) => m.key === 'Search categories...' || m.type === 'text')) problems.push('category picker search did not receive keyboard focus');
+        },
+    },
     { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1',
         // Progress is announced in a polite live region and each step carries text, not only colour.
         async check(page, problems) {
@@ -416,17 +472,20 @@ const scenarios = [
         },
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',
-        check: (page, problems) => checkCustomersTable(page, problems, { narrow: false }) },
+        async check(page, problems, requests, shot) {
+            await checkCustomersTable(page, problems, { narrow: false });
+            await checkInputFocus(page, problems, shot, 'customers-list-search');
+        } },
     {
         // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
         // order summary lists the cart.
         name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
-        check: (page, problems) => checkCheckout(page, problems),
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout'),
     },
     {
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 },
-        check: (page, problems) => checkCheckout(page, problems),
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-narrow'),
     },
     { name: 'offering-detail', path: '/catalog/offerings/off-1', expect: 'Fibre to the home',
         check: async (page, problems) => {
@@ -447,7 +506,10 @@ const scenarios = [
         viewport: { width: 390, height: 800 }, check: checkQualifyOffers,
     },
     { name: 'customers-list-narrow', path: '/customers', expect: 'Zed Communications', viewport: { width: 390, height: 800 },
-        check: (page, problems) => checkCustomersTable(page, problems, { narrow: true }) },
+        async check(page, problems, requests, shot) {
+            await checkCustomersTable(page, problems, { narrow: true });
+            await checkInputFocus(page, problems, shot, 'customers-list-search-narrow');
+        } },
     {
         // ConfirmDialog (replaces window.confirm): a labelled modal dialog with focus inside, Escape and
         // Cancel close it without deleting, and focus returns to the row's Delete button.
@@ -669,7 +731,8 @@ const scenarios = [
             if (!(await page.getByRole('button', { name: 'Add Profile' }).count())) problems.push('Remove Profile did not toggle back');
         },
     },
-    { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
+    { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',
+        check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'debug-console-filters', { selector: 'input, select' }) },
 ];
 
 // The button scenarios also run on a phone-width viewport.

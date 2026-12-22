@@ -103,8 +103,11 @@
         transition: transform 0.3s, visibility 0s;
     }
 
-    .console-details:focus {
-        outline: none;
+    /* Focus is moved to the drawer when it opens; the ring is drawn inside it (the drawer clips and sits at
+       the viewport edge, so an outer ring would be cut off). */
+    .console-details:focus-visible {
+        outline: 2px solid var(--primary-text);
+        outline-offset: -2px;
     }
 
     .console-details-scrim.is-open {
