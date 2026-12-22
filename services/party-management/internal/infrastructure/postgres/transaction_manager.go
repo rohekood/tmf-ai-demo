@@ -25,8 +25,13 @@ func NewTransactionManager(db *gorm.DB) *GormTransactionManager {
 	return &GormTransactionManager{db: db}
 }
 
-// Run executes the given function within a transaction.
+// Run executes the given function within a transaction. It sets no audit user: the repository
+// does (withUser). When ctx already carries a transaction fn joins it (no second transaction on
+// another connection, no savepoint), so a failing fn aborts the whole unit of work.
 func (tm *GormTransactionManager) Run(ctx context.Context, fn func(ctx context.Context) error) error {
+	if tx, ok := ctx.Value(TxKey).(*gorm.DB); ok && tx != nil {
+		return fn(ctx)
+	}
 	return tm.db.Transaction(func(tx *gorm.DB) error {
 		// Store the transaction in the context
 		txCtx := context.WithValue(ctx, TxKey, tx)

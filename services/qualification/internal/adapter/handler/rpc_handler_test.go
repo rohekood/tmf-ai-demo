@@ -23,11 +23,6 @@ type MockSessionRepository struct {
 	mock.Mock
 }
 
-func (m *MockSessionRepository) Create(ctx context.Context, session *domain.QualificationSession) (string, error) {
-	args := m.Called(ctx, session)
-	return args.String(0), args.Error(1)
-}
-
 func (m *MockSessionRepository) CreateIfAbsent(ctx context.Context, session *domain.QualificationSession) (bool, error) {
 	args := m.Called(ctx, session)
 	return args.Bool(0), args.Error(1)
@@ -39,16 +34,6 @@ func (m *MockSessionRepository) Get(ctx context.Context, sessionID string) (*dom
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*domain.QualificationSession), args.Error(1)
-}
-
-func (m *MockSessionRepository) Update(ctx context.Context, session *domain.QualificationSession) error {
-	args := m.Called(ctx, session)
-	return args.Error(0)
-}
-
-func (m *MockSessionRepository) Delete(ctx context.Context, sessionID string) error {
-	args := m.Called(ctx, sessionID)
-	return args.Error(0)
 }
 
 func (m *MockSessionRepository) FindExpired(ctx context.Context) ([]*domain.QualificationSession, error) {

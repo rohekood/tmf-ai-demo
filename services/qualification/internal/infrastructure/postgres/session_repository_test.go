@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tmf/services/qualification/internal/core/domain"
+	"tmf/services/qualification/internal/core/ports"
 	"tmf/services/qualification/internal/infrastructure/postgres"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -42,6 +43,15 @@ func setupDB(t *testing.T) *sql.DB {
 	}
 
 	return db
+}
+
+// create stores session through CreateIfAbsent (the only write path) and returns its ID.
+func create(t *testing.T, repo ports.SessionRepository, session *domain.QualificationSession) string {
+	t.Helper()
+	inserted, err := repo.CreateIfAbsent(context.Background(), session)
+	require.NoError(t, err)
+	require.True(t, inserted)
+	return session.ID
 }
 
 func TestSessionRepository(t *testing.T) {
@@ -91,8 +101,7 @@ func TestSessionRepository(t *testing.T) {
 			Status: "Active",
 		}
 
-		id, err := repo.Create(ctx, session)
-		require.NoError(t, err)
+		id := create(t, repo, session)
 		assert.NotEmpty(t, id)
 
 		retrieved, err := repo.Get(ctx, id)
@@ -114,8 +123,7 @@ func TestSessionRepository(t *testing.T) {
 			Status:          "Qualified",
 		}
 
-		id, err := repo.Create(ctx, session)
-		require.NoError(t, err)
+		id := create(t, repo, session)
 		assert.NotEmpty(t, id)
 
 		retrieved, err := repo.Get(ctx, id)
@@ -124,55 +132,17 @@ func TestSessionRepository(t *testing.T) {
 		assert.Equal(t, "Qualified", retrieved.Status)
 	})
 
-	t.Run("Update Session", func(t *testing.T) {
-		id, err := repo.Create(ctx, &domain.QualificationSession{
-			CustomerID: uuid.New().String(),
-		})
-		require.NoError(t, err)
-
-		updateCustID := uuid.New().String()
-		updateSess := &domain.QualificationSession{
-			ID:         id,
-			CustomerID: updateCustID,
-			Address:    domain.Address{Street: "456 Oak"},
-			Status:     "Expired",
-		}
-
-		err = repo.Update(ctx, updateSess)
-		require.NoError(t, err)
-
-		retrieved, _ := repo.Get(ctx, id)
-		assert.Equal(t, updateCustID, retrieved.CustomerID)
-		assert.Equal(t, "Expired", retrieved.Status)
-	})
-
-	t.Run("Delete Session", func(t *testing.T) {
-		id, err := repo.Create(ctx, &domain.QualificationSession{
-			CustomerID: uuid.New().String(),
-		})
-		require.NoError(t, err)
-
-		err = repo.Delete(ctx, id)
-		require.NoError(t, err)
-
-		_, err = repo.Get(ctx, id)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "session not found")
-	})
-
 	t.Run("FindExpired", func(t *testing.T) {
-		_, err := repo.Create(ctx, &domain.QualificationSession{
+		create(t, repo, &domain.QualificationSession{
 			CustomerID: uuid.New().String(),
 			Status:     "Active",
 			ExpiresAt:  time.Now().UTC().Add(-1 * time.Hour),
 		})
-		require.NoError(t, err)
-		_, err = repo.Create(ctx, &domain.QualificationSession{
+		create(t, repo, &domain.QualificationSession{
 			CustomerID: uuid.New().String(),
 			Status:     "Active",
 			ExpiresAt:  time.Now().UTC().Add(1 * time.Hour),
 		})
-		require.NoError(t, err)
 
 		expired, err := repo.FindExpired(ctx)
 		require.NoError(t, err)
@@ -184,16 +154,6 @@ func TestSessionRepository(t *testing.T) {
 		_, err := repo.Get(ctx, badID)
 		assert.Error(t, err)
 
-		err = repo.Update(ctx, &domain.QualificationSession{ID: badID})
-		assert.Error(t, err)
-
-		err = repo.Delete(ctx, badID)
-		assert.Error(t, err)
-	})
-
-	t.Run("Create Errors", func(t *testing.T) {
-		err := repo.Update(ctx, &domain.QualificationSession{ID: ""})
-		assert.Error(t, err)
 	})
 
 	t.Run("JSON Unmarshal Errors", func(t *testing.T) {
@@ -230,18 +190,12 @@ func TestSessionRepository(t *testing.T) {
 		require.NoError(t, err)
 		repoBad := postgres.NewSessionRepository(dbBad)
 
-		_, err = repoBad.Create(ctx, &domain.QualificationSession{
+		_, err = repoBad.CreateIfAbsent(ctx, &domain.QualificationSession{
 			CustomerID: uuid.New().String(),
 		})
 		assert.Error(t, err)
 
 		_, err = repoBad.Get(ctx, "some-id")
-		assert.Error(t, err)
-
-		err = repoBad.Update(ctx, &domain.QualificationSession{})
-		assert.Error(t, err)
-
-		err = repoBad.Delete(ctx, "some-id")
 		assert.Error(t, err)
 
 		_, err = repoBad.FindExpired(ctx)
