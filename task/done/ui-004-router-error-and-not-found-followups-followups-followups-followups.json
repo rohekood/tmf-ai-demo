@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups (PR #313, https://github.com/rohekood/tmf-ai-demo/pull/313).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T00:35:20Z",
@@ -27,5 +26,12 @@
     "pr_number": 409,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/409",
     "pushed_at": "2026-12-22T00:35:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:38:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/409",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100%, lint, lint:classes, build pass; board validates. claimImageUrl edge cases verified (uppercase scheme normalised by URL, whitespace trimmed, https:/x parses as https://x/, [::1] accepted). Sidebar screenshots: javascript: picture falls back to initials. Anchor href with user-controlled att.url: React 19.2.7 (installed) replaces javascript: hrefs with a throwing stub, so not exploitable today; defence-in-depth follow-up filed."
   }
 }
