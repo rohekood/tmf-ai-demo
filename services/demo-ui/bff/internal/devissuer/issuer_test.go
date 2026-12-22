@@ -224,6 +224,32 @@ func TestCORS(t *testing.T) {
 	}
 }
 
+func TestCORS_VaryOriginOnEveryResponse(t *testing.T) {
+	with, err := New(Config{Issuer: "http://x/", Audience: "a", AllowedOrigins: []string{"http://localhost:5173"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := newTest(t)
+	for _, origin := range []string{"", "http://localhost:5173", "http://evil.example"} {
+		for _, method := range []string{http.MethodGet, http.MethodOptions} {
+			r := httptest.NewRequest(method, "/healthz", nil)
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+			rr := httptest.NewRecorder()
+			with.Handler().ServeHTTP(rr, r)
+			if got := rr.Header().Values("Vary"); len(got) != 1 || got[0] != "Origin" {
+				t.Errorf("%s origin %q: Vary = %v, want [Origin]", method, origin, got)
+			}
+		}
+	}
+	rr := httptest.NewRecorder()
+	without.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if got := rr.Header().Values("Vary"); len(got) != 0 {
+		t.Errorf("no allowed origins: Vary = %v, want none", got)
+	}
+}
+
 func TestTokenEndpoint_SignFailureDoesNotLeakError(t *testing.T) {
 	var logs bytes.Buffer
 	prev := slog.Default()

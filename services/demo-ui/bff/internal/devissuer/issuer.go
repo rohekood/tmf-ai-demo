@@ -108,10 +108,14 @@ func (i *Issuer) Handler() http.Handler {
 func (i *Issuer) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
+		if len(i.cfg.AllowedOrigins) > 0 {
+			// The response depends on Origin whether or not it is allowed, so a shared
+			// cache must never serve an allowed-origin response to another origin.
+			w.Header().Add("Vary", "Origin")
+		}
 		if origin != "" && slices.Contains(i.cfg.AllowedOrigins, origin) {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", origin)
-			h.Add("Vary", "Origin")
 			if r.Method == http.MethodOptions {
 				h.Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
 				h.Set("Access-Control-Allow-Headers", "Content-Type")

@@ -1,0 +1,69 @@
+{
+  "title": "Follow-ups from dev-local-token-issuer-ui-login review",
+  "description": "Non-blocking findings from the review of PR #311 (https://github.com/rohekood/tmf-ai-demo/pull/311), task dev-local-token-issuer-ui-login.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/auth, docker-compose.yml (demo-ui env), docs",
+  "depends_on": [
+    "dev-local-token-issuer-ui-login"
+  ],
+  "checklist": [
+    {
+      "step": "After ui-020 (nginx websocket proxy) lands, re-check the dev-auth login with the demo-ui-dev service: the ws subprotocol handshake with a local-issuer token must succeed (the gap is pre-existing: nginx.conf on main has no Upgrade handling)",
+      "done": true
+    },
+    {
+      "step": "go test -race fails in untouched code on this and main alike: services/demo-ui/bff/internal/transport/http TestHub_Run (data race) and flaky cmd/server TestRun_ServesAuthRouting/TestRun_ShutdownError; fix the races so `go test -race ./...` in services/demo-ui/bff is green",
+      "done": true
+    },
+    {
+      "step": "devissuer cors(): set `Vary: Origin` on every response when AllowedOrigins is non-empty (currently only for allowed origins), so a shared cache cannot serve an allowed-origin response to a disallowed one; add a test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:00:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (ws login) ticked as verified by a compose smoke, no code change.",
+      "rationale": "ui-020/#371 (aa35ccf) added the /ws/ Upgrade proxy to services/demo-ui/ui/nginx.conf. Smoke with project devauthfu (rabbitmq, bff in local-issuer mode, token-issuer, demo-ui-dev; temp override outside the repo, no published ports): a local-issuer token sent as Sec-WebSocket-Protocol 'tmf.v1, access_token.<jwt>' through demo-ui-dev nginx returned 101 with Sec-WebSocket-Protocol: tmf.v1 and the BFF logged 'WS Client registered: dev-user'; a disallowed Origin gave 403 and no token gave 401. Stack removed with down -v."
+    },
+    {
+      "timestamp": "2026-12-22T04:00:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (race/flaky tests) ticked with no code change.",
+      "rationale": "Re-checked on current main (0d7ac0c): go test -race -count=20 ./internal/transport/http/ passes, TestHub -count=100 passes, and cmd/server TestRun_ServesAuthRouting/TestRun_ShutdownError (plus the other non-container TestRun_*/TestMain_*) pass -race -count=100 and -cpu 1,2 -count=50. The hub rework (#423 c599579 and neighbours) removed the races. Note: a full cmd/server run takes ~100s per pass because of testcontainers broker tests, so -count=20 over the whole package exceeds go test's default 10m timeout; that is not a hang."
+    },
+    {
+      "timestamp": "2026-12-22T04:00:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed devissuer cors() to add Vary: Origin whenever AllowedOrigins is non-empty, before the origin match, and added TestCORS_VaryOriginOnEveryResponse.",
+      "rationale": "Rejected setting Vary always (also when no origins are configured): then no CORS logic applies and the response does not depend on Origin."
+    }
+  ],
+  "git": {
+    "branch": "task/dev-local-token-issuer-ui-login-followups",
+    "pr_number": 436,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/436",
+    "pushed_at": "2026-12-22T04:02:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T04:07:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/436",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "TestCORS_VaryOriginOnEveryResponse only probes GET /healthz (200) and OPTIONS; add error responses (404 unknown path, 405 wrong method, 400 from POST /token) so the 'every response' claim is pinned for mux-generated errors too. cors() wraps the whole mux so the code is correct today."
+      },
+      {
+        "summary": "go test/vet/golangci-lint in workspace mode leave go.work.sum modified (about 578 lines added) in the worktree; scripts/check-modules-standalone.sh itself is clean. Make the worktree-dirtying visible or ignored so it is not committed by accident."
+      }
+    ],
+    "notes": "Ran in worktree: BFF go test -race -count=1 -p 2 -coverprofile ./... with testcontainers env: all 8 packages 100.0%; gofmt empty; vet, golangci-lint 0 issues; check-modules-standalone.sh passes and leaves go.work.sum unchanged (EXIT trap restores it; the dirtying seen earlier came from go test/vet/lint). Spot-checks: internal/transport/http -race -count=20 ok; cmd/server TestRun_ServesAuthRouting|TestRun_ShutdownError -race -count=50 ok. CORS change verified: Vary: Origin added before the origin match, covers preflight (OPTIONS), disallowed origins, and mux errors since cors wraps the mux; test covers no-origin/allowed/disallowed x GET/OPTIONS plus the no-AllowedOrigins case. No visible UI surface changed; the ws smoke evidence is the worker's compose run, not rerun. docker ps: none of my containers left."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:09:46Z",
+    "verdict": "merge",
+    "notes": "Read full diff (devissuer cors Vary: Origin + test, board tidy, follow-up task covers the 404/405/400 test gap and go.work.sum dirtying; no go.work.sum, no humanMergePaths). Trial-merged 05989b5 with origin/main b0e84c1 in a throwaway worktree: BFF go test -race -count=1 -p 2 -cover ./... all 8 packages 100.0% (TESTCONTAINERS env set), gofmt -l empty, scripts/check-modules-standalone.sh passes, board validator clean (283 files). go.work.sum dirtied by go test was restored; worktree removed."
+  }
+}
