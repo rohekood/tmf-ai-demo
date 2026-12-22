@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-018-domain-purity-pocv review",
   "description": "Non-blocking findings from the review of PR #478 (https://github.com/rohekood/tmf-ai-demo/pull/478), parent task gap-018-domain-purity-pocv.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pocv",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T19:53:37Z",
@@ -33,5 +32,12 @@
     "pr_number": 498,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/498",
     "pushed_at": "2026-12-22T20:10:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T20:14:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/498",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 1406e81b, CLEAN. ast.Inspect over all StructType nodes covers nested/anonymous, function-local and embedded fields; parser ignores build tags; package has only models.go and saga.go. Mutations (gorm tag on a struct nested in an anonymous struct inside a function; db tag next to json) both fail the test with file:line:col; restored. gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite pass; CodeQL green, 0 open alerts. No visible surface. Follow-ups tracked in gap-018-domain-purity-pocv-followups-followups."
   }
 }
