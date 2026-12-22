@@ -171,6 +171,36 @@ async function checkCart(page, problems) {
     const text = plainSpaces((await page.locator('main').textContent()) ?? '');
     for (const want of ['49,95 €', '29,95 €', '79,90 €']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
     if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
+    const vp = page.viewportSize();
+    if (vp.width <= 640) {
+        const btn = await page.getByRole('button', { name: 'Proceed to Checkout' }).boundingBox();
+        const card = await page.locator('.card', { has: page.getByRole('button', { name: 'Proceed to Checkout' }) }).first().boundingBox();
+        if (!btn || !card || btn.x < card.x || btn.x + btn.width > card.x + card.width) problems.push(`Proceed to Checkout (${JSON.stringify(btn)}) is not inside its card (${JSON.stringify(card)})`);
+    }
+}
+
+// Narrow layouts: nothing inside a card may stick out past the card's content box (a non-wrapping
+// price/button row once clipped "Proceed to Checkout"). Elements inside a horizontally scrolling
+// region (data tables) are exempt: they scroll on purpose.
+async function checkFitsCards(page, problems) {
+    const bad = await page.evaluate(() => {
+        const out = [];
+        for (const card of globalThis.document.querySelectorAll('.card')) {
+            const cs = globalThis.getComputedStyle(card);
+            const limit = card.getBoundingClientRect().right - Number.parseFloat(cs.paddingRight) - Number.parseFloat(cs.borderRightWidth);
+            for (const el of card.querySelectorAll('*')) {
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 || r.right <= limit + 0.5) continue;
+                let scrolls = false;
+                for (let a = el; a && a !== card; a = a.parentElement) {
+                    if (/auto|scroll|hidden/.test(globalThis.getComputedStyle(a).overflowX)) scrolls = true;
+                }
+                if (!scrolls) out.push(`${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).split(' ')[0] : ''} "${(el.textContent ?? '').trim().slice(0, 30)}" right ${Math.round(r.right)} > card content ${Math.round(limit)}`);
+            }
+        }
+        return out;
+    });
+    bad.slice(0, 5).forEach((b) => problems.push(`narrow: element sticks out of its card: ${b}`));
 }
 
 // Order confirmation: the way on goes to Check Availability, not the admin start page.
@@ -314,6 +344,7 @@ const scenarios = [
         check: async (page, problems) => {
             if (!plainSpaces((await page.locator('main').textContent()) ?? '').includes('49,95 € / month')) problems.push('offering price is not formatted money');
         } },
+    { name: 'offering-detail-narrow', path: '/catalog/offerings/off-1', expect: 'Fibre to the home', viewport: { width: 390, height: 800 } },
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
     { name: 'cart-narrow', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 }, check: checkCart },
@@ -697,6 +728,7 @@ async function main() {
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
                 if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));

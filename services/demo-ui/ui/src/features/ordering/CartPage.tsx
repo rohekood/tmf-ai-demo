@@ -87,7 +87,7 @@ export default function CartPage() {
                             </li>
                         ))}
                     </ul>
-                    <div className="card-footer row-between">
+                    <div className="card-footer row-between row-wrap">
                         <div>
                             <p className="cart-total__label">Total</p>
                             <p className="cart-total__amount">
