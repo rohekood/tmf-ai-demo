@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-22T23:26:53Z",
@@ -41,5 +41,18 @@
     "pr_number": 514,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/514",
     "pushed_at": "2026-12-22T23:42:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:47:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/514",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Inaccurate sentence in the new 'Correlation id' paragraph: 'no pocv code reads it: the saga handlers never look at it and the mocks only echo the AMQP correlation_id of an RPC'. pocv's newOutboxEvent reads ContextKeyCorrelationID to store it (saga_lifecycle.go:419), and mock-billing (payment/order-management mock) publishes with the consumer ctx, so pkg/rabbitmq injectContextHeaders (context.go:12-18) forwards the X-Correlation-ID header onto its replies (mock-billing/main.go:183,203); only mock-inventory (qualification/cmd/mock-inventory/main.go:165) echoes the AMQP correlation_id, and only on the capacity RPC (its reserve/release replies carry no correlation). Reword: nothing acts on it; pocv only stores/forwards it, mock-billing forwards it, mock-inventory echoes the AMQP id of its RPC.",
+        "file": "services/pocv/docs/ARCHITECTURE.md",
+        "line": 132
+      }
+    ],
+    "notes": "Verified: all facts of the old 5.2 paragraph preserved (diff sentence by sentence; only relayedHeaders reference added, correct at outbox_worker.go:109). Claim/retry/shutdown/backoff/DEAD/replay text matches outbox_worker.go. user vs X-User-ID: consumer.go:307-309 copies only X-User-ID to ContextKeyUserID (hub.go routingIDs, audituser, shopping-cart postgres_repo.go:28/60); party/customer middleware.go:61 and handlers read raw user. Hub does not route on correlation (hub.go:150). Gates green: gofmt, golangci-lint all modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL, no open code-scanning alerts, merge state CLEAN. Non-blocking (optional while fixing): the X-User-ID reader list omits qualification (check_eligibility.go:311 reads ContextKeyUserID); hub and audituser also fall back to the raw user key, which the consumer never sets."
   }
 }
