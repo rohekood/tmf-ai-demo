@@ -5,6 +5,8 @@ import { LoadingState } from '../state/LoadingState';
 import { ErrorState } from '../state/ErrorState';
 import './DataTable.css';
 
+const ARIA_SORT = { none: 'none', asc: 'ascending', desc: 'descending' } as const;
+
 export interface DataTableProps<T> {
     /** The TanStack table instance built by the page (see `useReactTable`). */
     table: Table<T>;
@@ -28,39 +30,62 @@ export function DataTable<T>({ table, isLoading, error, subject, empty }: DataTa
 
     return (
         <div className="card table-card">
-            <table className="data-table">
-                <thead>
-                    {table.getHeaderGroups().map((headerGroup) => (
-                        <tr key={headerGroup.id}>
-                            {headerGroup.headers.map((header) => (
-                                <th
-                                    key={header.id}
-                                    onClick={header.column.getToggleSortingHandler()}
-                                    className={header.column.getCanSort() ? 'sortable' : ''}
-                                    style={{ width: header.getSize() }}
-                                >
-                                    <div className="th-content">
-                                        {flexRender(header.column.columnDef.header, header.getContext())}
-                                        {header.column.getIsSorted() === 'asc' && <ChevronUp size={14} />}
-                                        {header.column.getIsSorted() === 'desc' && <ChevronDown size={14} />}
-                                    </div>
-                                </th>
-                            ))}
-                        </tr>
-                    ))}
-                </thead>
-                <tbody>
-                    {rows.map((row) => (
-                        <tr key={row.id}>
-                            {row.getVisibleCells().map((cell) => (
-                                <td key={cell.id}>
-                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                </td>
-                            ))}
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
+            <div className="table-scroll" role="region" aria-label={`${subject} table`} tabIndex={0}>
+                <table className="data-table">
+                    <thead>
+                        {table.getHeaderGroups().map((headerGroup) => (
+                            <tr key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => {
+                                    const canSort = header.column.getCanSort();
+                                    const sorted = header.column.getIsSorted();
+                                    const label = header.column.columnDef.header === ''
+                                        ? <span className="sr-only">Actions</span>
+                                        : flexRender(header.column.columnDef.header, header.getContext());
+                                    const content = (
+                                        <>
+                                            {label}
+                                            {sorted === 'asc' && <ChevronUp size={14} aria-hidden="true" />}
+                                            {sorted === 'desc' && <ChevronDown size={14} aria-hidden="true" />}
+                                        </>
+                                    );
+                                    return (
+                                        <th
+                                            key={header.id}
+                                            scope="col"
+                                            aria-sort={canSort ? ARIA_SORT[sorted === false ? 'none' : sorted] : undefined}
+                                            className={canSort ? 'sortable' : ''}
+                                            style={{ width: header.getSize() }}
+                                        >
+                                            {canSort ? (
+                                                <button
+                                                    type="button"
+                                                    className="th-content th-sort"
+                                                    onClick={header.column.getToggleSortingHandler()}
+                                                >
+                                                    {content}
+                                                </button>
+                                            ) : (
+                                                <div className="th-content">{content}</div>
+                                            )}
+                                        </th>
+                                    );
+                                })}
+                            </tr>
+                        ))}
+                    </thead>
+                    <tbody>
+                        {rows.map((row) => (
+                            <tr key={row.id}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <td key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
             <div className="table-footer">
                 <span className="table-count">{rows.length} {subject}</span>
             </div>
