@@ -1,7 +1,7 @@
 {
   "title": "Extract a shared FormField (label, control, hint, error)",
   "description": "form-group appears in 110 lines / 15 files and form-field in 14 lines / 3 files (`.tsx` and `.css`; 101/14 and 12/2 in `.tsx`) for the same label+control pattern, defined in PartyFormPage.css:95 and index.css:340 respectively; PartyFormPage.tsx alone has 22 raw inputs (REUSABLE_COMPONENTS.md D7). Recommendation: `<FormField label htmlFor hint? error? required?>` plus optional thin TextInput/Select/Textarea, one CSS definition in the shared stylesheet.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D7. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/form, form pages in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -46,7 +46,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T13:18:36Z",
@@ -72,5 +71,12 @@
     "pr_number": 470,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/470",
     "pushed_at": "2026-12-22T13:18:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T13:26:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/470",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, lint:classes, tsc/build, build-storybook, test:stories (80), vitest (1266), coverage gate 100%, smoke x2 pass; CodeQL green, 0 open alerts on refs/pull/470/merge. Only DateInput.test.tsx changed among tests (.form-group -> .form-field). Attachment URL hint/error wiring equivalent to main (only the ids' naming differs); the single error use is submit-triggered, so no alert on mount. LogInteractionModal still on Modal with its modal-error alert. No .form-group left; dates all go through DateInput (own CSS) so dropping .form-group input styling does not affect them; 640px rule affects only .repeatable-item .form-grid (narrow). Row ids are index-suffixed. Mutations (drop aria-invalid, hint id, required marker) all killed. Non-blocking findings tracked in ui-component-form-field-followups."
   }
 }
