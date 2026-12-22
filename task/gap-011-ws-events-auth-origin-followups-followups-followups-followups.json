@@ -9,24 +9,46 @@
   ],
   "checklist": [
     {
-      "step": "OrderStatusPage refetches on ANY event of the user's /ws/events stream (events[0] changes); filter to the page's sagaId (or throttle) to avoid refetch storms for users with several orders in flight.",
-      "done": false
+      "step": "OrderStatusPage refetches only on events whose payload sagaId matches the page's sagaId (UI tests added).",
+      "done": true
     },
     {
-      "step": "tmf-gitops: add Binding objects q.bff.events <- ex.domain.order and ex.domain.market (routing key evt.#), mirroring scripts/rabbitmq/definitions.json; until then production /ws/events receives no saga or qualification events.",
-      "done": false
+      "step": "Narrowed the q.bff.events bindings to evt.order.saga.# (ex.domain.order) and evt.qual.# (ex.domain.market); catalog_events unchanged; pkg guard test updated.",
+      "done": true
     },
     {
-      "step": "Narrow the q.bff.events bindings from evt.# to the events a user can act on (evt.order.saga.#, evt.qual.#): the BFF now receives every evt.# of ex.domain.order and ex.domain.market and silently drops those without X-User-ID (no broadcast, no nack, but wasted deliveries and a log line per message).",
-      "done": false
+      "step": "BFF-level test against a real broker loaded with definitions.json: order-exchange event with X-User-ID reaches that user's /ws/events client only (TestRun_EventsChain_BrokerToUserWebSocket).",
+      "done": true
     },
     {
-      "step": "Compose smoke of the full chain (BFF with local token issuer, order placed, status page open, live /ws/events message) was not run in the round-2 review; automate it (or add a BFF-level test against a real broker with definitions.json) so the q.bff.events -> hub hop is exercised, not only the guard test and e2e up to the broker.",
-      "done": false
+      "step": "Documented in services/pocv/docs/ARCHITECTURE.md (5.1) that sagas with user_id '' (pre-000007) fall back to polling; no backfill.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 (tmf-gitops Binding objects) removed from this repo's task: it moved to the tmf-gitops board. Bindings to add on q.bff.events: (1) source ex.domain.order, routing key evt.order.saga.#; (2) source ex.domain.market, routing key evt.qual.#; (the catalog_events evt.# binding already exists/unchanged), mirroring scripts/rabbitmq/definitions.json.",
+      "rationale": "The owner decided gitops work goes on the tmf-gitops board; the routing keys are the final ones from the narrowing. Rejected: editing tmf-gitops from here."
     },
     {
-      "step": "Sagas started before migration 000007 have user_id '' and emit no X-User-ID; document this (or backfill from a cart/order owner) so in-flight orders at deploy time are known to fall back to polling.",
-      "done": false
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Narrowed to evt.order.saga.# and evt.qual.# only after grepping: the only UI user of /ws/events is OrderStatusPage (useEventsWebSocket), which reads sagaId events; the BFF hub forwards any payload for a user and relies on no other topic.",
+      "rationale": "Other evt.* topics carry no X-User-ID and were dropped anyway. Rejected: keeping evt.# (wasted deliveries and a log line each)."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Full-chain test lives in the BFF (cmd/server/main_broker_test.go) and drives run() with the real events consumer, RABBITMQ_PASSIVE_DECLARE=true (as production) and definitions.json imported via the management API.",
+      "rationale": "The e2e suite does not run the BFF, so the hop q.bff.events -> hub -> websocket cannot be exercised there without adding the BFF to it; the BFF test covers it with a real broker. Negative checks: another user receives nothing, and events outside the narrowed bindings are not delivered. Compose smoke skipped (optional)."
+    },
+    {
+      "timestamp": "2026-12-22T01:30:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Pre-000007 sagas documented in services/pocv/docs/ARCHITECTURE.md section 5.1 (no RELEASE_NOTES convention for pocv; only party-management has one).",
+      "rationale": "Rejected a backfill: the owner is not reliably derivable from the cart."
     }
   ]
 }

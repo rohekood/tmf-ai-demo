@@ -107,6 +107,17 @@ internal/
 | `created_at` | TIMESTAMP | |
 | `updated_at` | TIMESTAMP | |
 
+The table also has `user_id` (migration 000007): the authenticated user the order originated from,
+stamped as `X-User-ID` on every event the saga emits so the BFF can route
+`evt.order.saga.status.changed` to that user's `/ws/events` stream.
+
+**Sagas created before migration 000007 (in flight at deploy time) have `user_id = ''`.** Their
+events carry no `X-User-ID`, so the BFF drops them (it has no user to route to) and the order status
+page of such an order gets no live updates: it keeps working through its status polling
+(`useSagaStatus`), which stays on as the fallback. Nothing is lost or stuck; the page is just
+polling-paced until the saga completes. There is deliberately no backfill (an order's owner is not
+reliably derivable from the cart), and new sagas are unaffected.
+
 ### 5.2 `outbox_events` Table
 Standard Outbox table for reliable messaging.
 
