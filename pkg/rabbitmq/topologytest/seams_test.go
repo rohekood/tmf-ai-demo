@@ -1,6 +1,8 @@
 package topologytest
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -76,6 +78,72 @@ func TestEveryServiceConsumerGoesThroughARecordedSeam(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, recordedSeams) {
 		t.Errorf("files constructing consumers = %v, want %v: a new consumer needs a constructor seam, a topology test using topologytest.Recorder, and an entry in recordedSeams", got, recordedSeams)
+	}
+	for _, seam := range recordedSeams {
+		dir := filepath.Dir(seam)
+		if err := topologyTestCallsAssertConsumes(filepath.Join("..", "..", "..", "services", dir)); err != nil {
+			t.Errorf("package services/%s: %v", filepath.ToSlash(dir), err)
+		}
+	}
+}
+
+// topologyTestCallsAssertConsumes checks that dir holds a topology_test.go that calls
+// topologytest.AssertConsumes. It checks the file on disk rather than asking git whether it is
+// tracked: a CI checkout holds only tracked files, so a gitignored or never-added topology test is
+// absent there and fails, while the check still works where there is no git (module-standalone
+// runs, source archives).
+func topologyTestCallsAssertConsumes(dir string) error {
+	path := filepath.Join(dir, "topology_test.go")
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("has a recorded consumer seam but no topology_test.go (missing, or gitignored and so absent from CI): %w", err)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		return fmt.Errorf("cannot parse topology_test.go: %w", err)
+	}
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "AssertConsumes" {
+			return true
+		}
+		if x, ok := sel.X.(*ast.Ident); ok && x.Name == "topologytest" {
+			found = true
+		}
+		return true
+	})
+	if !found {
+		return errors.New("topology_test.go does not call topologytest.AssertConsumes")
+	}
+	return nil
+}
+
+func TestTopologyTestCallsAssertConsumes(t *testing.T) {
+	dir := t.TempDir()
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "no topology_test.go") {
+		t.Errorf("missing file: err = %v", err)
+	}
+	put := func(src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "topology_test.go"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("package x\n\nfunc (")
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "cannot parse") {
+		t.Errorf("unparsable file: err = %v", err)
+	}
+	put("package x\n\nfunc f() { other.AssertConsumes(); topologytest.Other(); g() }\n")
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
+		t.Errorf("no call: err = %v", err)
+	}
+	put("package x\n\nfunc f() { topologytest.AssertConsumes(t, &rec, \"q\") }\n")
+	if err := topologyTestCallsAssertConsumes(dir); err != nil {
+		t.Errorf("with call: err = %v", err)
 	}
 }
 

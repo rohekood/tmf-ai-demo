@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-topology-registry-replace-source-scan review",
   "description": "Non-blocking findings from the review of PR #458 (https://github.com/rohekood/tmf-ai-demo/pull/458) for task consumer-topology-registry-replace-source-scan.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Make TestEveryServiceConsumerGoesThroughARecordedSeam also assert that each recordedSeams entry has a topology_test.go in its package that calls topologytest.AssertConsumes, so a missing or gitignored topology test (as happened with qualification in PR #458) fails the guard",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T23:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The guard checks that services/<seam dir>/topology_test.go exists on disk and (by AST) contains a call topologytest.AssertConsumes, for every recordedSeams entry; the failure names the package. It does not call git ls-files.",
+      "rationale": "A CI checkout contains only tracked files, so a gitignored or never-added topology test is absent there and fails the same assertion; presence + AST works in module-standalone runs and source archives with no git or .git dir. Rejected git ls-files: it needs git on PATH and a repo, and would fail or skip in standalone runs. Locally a gitignored file would still pass, which CI catches."
     }
   ]
 }
