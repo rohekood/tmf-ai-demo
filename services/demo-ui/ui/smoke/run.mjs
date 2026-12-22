@@ -71,7 +71,16 @@ const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog' },
     { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com' },
-    { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1' },
+    { name: 'order-status', path: '/order/status/saga-1', expect: 'Saga ID: saga-1',
+        // Progress is announced in a polite live region and each step carries text, not only colour.
+        async check(page, problems) {
+            const region = page.getByTestId('step-live-region');
+            if (await region.getAttribute('aria-live') !== 'polite') problems.push('live region is not aria-live=polite');
+            const text = await region.textContent();
+            if (text !== 'Payment step in progress.') problems.push(`live region text: ${text}`);
+            if (!(await page.getByText('Inventory: completed').count())) problems.push('step text missing');
+        },
+    },
     {
         name: 'order-status-timed-out', path: '/order/status/saga-timed-out', expect: 'Order timed out',
         // TIMED_OUT is terminal: danger badge, failed step, alert, a way back to the cart, no polling.
@@ -89,6 +98,25 @@ const scenarios = [
             const before = polls();
             await page.waitForTimeout(SAGA_POLL_INTERVAL_MS + 500);
             if (polls() !== before) problems.push(`status polled again after TIMED_OUT (${polls() - before} request(s))`);
+        },
+    },
+    {
+        // A failing cart load: ErrorState (alert) with Retry and a way to Check Availability.
+        name: 'cart-error', path: '/order/cart', expect: 'Failed to load cart',
+        storage: { cartId: 'cart-err' }, failing: ['/api/cart/cart-err'],
+        async check(page, problems) {
+            if (!(await page.getByRole('alert').textContent())?.includes('Failed to load cart')) problems.push('cart error is not an alert');
+            if (!(await page.getByRole('button', { name: 'Retry' }).isVisible())) problems.push('Retry button missing');
+            if (await page.locator('.state-error').getByRole('link', { name: 'Check Availability' }).getAttribute('href') !== '/order/qualify') problems.push('Check Availability link missing');
+        },
+    },
+    {
+        // A failing saga-status load: ErrorState with Retry and a link back to the cart.
+        name: 'order-status-error', path: '/order/status/saga-err', expect: 'Failed to load order status',
+        failing: ['/api/orders/saga/saga-err'],
+        async check(page, problems) {
+            if (!(await page.getByRole('button', { name: 'Retry' }).isVisible())) problems.push('Retry button missing');
+            if (await page.locator('.state-error').getByRole('link', { name: 'Back to Cart' }).getAttribute('href') !== '/order/cart') problems.push('Back to Cart link missing');
         },
     },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event' },
@@ -148,13 +176,19 @@ async function startVite() {
     throw new Error(`vite did not start:\n${log}`);
 }
 
-async function newContext(browser, baseURL, problems, requests) {
+async function newContext(browser, baseURL, problems, requests, scenario = {}) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
     const host = new URL(baseURL).hostname;
     await context.addCookies([{ name: `auth0.${CLIENT_ID}.is.authenticated`, value: 'true', domain: host, path: '/' }]);
     await context.addInitScript((entries) => {
         for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, JSON.stringify(v));
     }, authSeed());
+
+    if (scenario.storage) {
+        await context.addInitScript((entries) => {
+            for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+        }, scenario.storage);
+    }
 
     await context.route('**/config.js', (route) => route.fulfill({
         contentType: 'application/javascript',
@@ -164,6 +198,7 @@ async function newContext(browser, baseURL, problems, requests) {
     await context.route((url) => url.pathname.startsWith('/api/'), (route) => {
         const { pathname } = new URL(route.request().url());
         requests.push(pathname);
+        if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         if (route.request().method() === 'GET' && pathname in apiRoutes) return route.fulfill({ json: apiRoutes[pathname] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
@@ -204,10 +239,11 @@ async function main() {
         for (const s of scenarios) {
             const problems = [];
             const requests = []; // /api paths requested, in order
-            const context = await newContext(browser, baseURL, problems, requests);
+            const context = await newContext(browser, baseURL, problems, requests, s);
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-            page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });
+            page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });

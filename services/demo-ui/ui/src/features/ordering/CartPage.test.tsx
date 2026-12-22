@@ -44,7 +44,7 @@ describe('CartPage', () => {
                 <CartPage />
             </MemoryRouter>
         );
-        expect(screen.getByText('Loading...')).toBeInTheDocument(); // Loader
+        expect(screen.getByText('Loading cart...')).toBeInTheDocument();
     });
 
     it('renders empty cart message', () => {
@@ -142,5 +142,26 @@ describe('CartPage', () => {
 
         await user.click(screen.getByRole('button', { name: /Browse Services/i }));
         expect(mockNavigate).toHaveBeenCalledWith('/order/qualify');
+    });
+
+    it('shows an error state with Retry and a way to Check Availability when the cart fails to load', async () => {
+        const user = userEvent.setup();
+        const refetch = vi.fn();
+        vi.mocked(api.useCart).mockReturnValue({
+            isLoading: false,
+            error: new Error('Request failed with status code 500'),
+            refetch,
+        } as unknown as ReturnType<typeof api.useCart>);
+
+        render(
+            <MemoryRouter>
+                <CartPage />
+            </MemoryRouter>
+        );
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load cart');
+        await user.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(refetch).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('link', { name: 'Check Availability' })).toHaveAttribute('href', '/order/qualify');
     });
 });

@@ -2,7 +2,9 @@ import { useEffect, type ReactNode } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useSagaStatus } from './api';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
-import { PageLoader } from '../../design-system/components/common/PageLoader';
+import { LoadingState } from '../../components/state/LoadingState';
+import { ErrorState } from '../../components/state/ErrorState';
+import { CART_ID_KEY } from './storage';
 import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
@@ -37,6 +39,16 @@ export default function OrderStatusPage() {
         if (latestEvent) void refetch();
     }, [latestEvent, refetch]);
 
+    // A fulfilled cart must not be re-ordered: POCV accepts a new saga for a cart once its
+    // saga is COMPLETED, so forget the stored cart id (only if it is still this saga's cart,
+    // not a newer one). FAILED / TIMED_OUT keep it so "Modify Cart" still shows the items.
+    const completedCartId = statusData?.status === 'COMPLETED' ? statusData.cartId : undefined;
+    useEffect(() => {
+        if (completedCartId && localStorage.getItem(CART_ID_KEY) === completedCartId) {
+            localStorage.removeItem(CART_ID_KEY);
+        }
+    }, [completedCartId]);
+
     useEffect(() => {
         if (statusData?.status === 'COMPLETED' && statusData.orderId) {
             // Wait 2 seconds to show the completed state, then redirect
@@ -57,11 +69,19 @@ export default function OrderStatusPage() {
                 <div className="alert alert-info" role="status">Waiting for order to be registered</div>
             </div>
         ) : (
-            <PageLoader />
+            <div className="page"><LoadingState subject="order status" /></div>
         );
     }
 
-    if (error) return <div className="page"><div className="alert alert-danger">Error fetching status.</div></div>;
+    if (error) {
+        return (
+            <div className="page page--narrow">
+                <ErrorState subject="order status" error={error as Error} mapNotFound={false} onRetry={() => void refetch()}>
+                    <Link to="/order/cart" className="btn-link">Back to Cart</Link>
+                </ErrorState>
+            </div>
+        );
+    }
 
     return (
         <div className="page page--narrow">

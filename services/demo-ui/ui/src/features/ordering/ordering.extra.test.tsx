@@ -47,7 +47,7 @@ describe('CartPage', () => {
         vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate: vi.fn(), isPending: false } as never)
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false, error: new Error('x') } as never)
         const { unmount } = wrap(<CartPage />)
-        expect(screen.getByText('Failed to load cart.')).toBeInTheDocument()
+        expect(screen.getByText('Failed to load cart: x')).toBeInTheDocument()
         unmount()
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false, error: null } as never)
         wrap(<CartPage />)
@@ -129,13 +129,13 @@ describe('OrderStatusPage while refetching with data', () => {
     it('shows an error message when the status cannot be fetched', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({ data: undefined, isLoading: false, error: new Error('x') } as never)
         render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
-        expect(screen.getByText('Error fetching status.')).toBeInTheDocument()
+        expect(screen.getByText('Failed to load order status: x')).toBeInTheDocument()
     })
 
     it('shows only the loader on first load without data', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({ data: undefined, isLoading: true, error: null } as never)
         render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
-        expect(screen.getByText('Loading...')).toBeInTheDocument()
+        expect(screen.getByText('Loading order status...')).toBeInTheDocument()
         expect(screen.queryByText('Processing Order')).not.toBeInTheDocument()
     })
 
