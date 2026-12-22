@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Characterisation tests (c9c00523) pass on pre-refactor code and on head; 6 mapper mutations (drop OrderID/CompensationAttempts/headers/status, blank user_id, rename column) each fail them. Every gorm call (repository, outbox worker, tests) uses SagaTable/SagaAliasTable/OutboxTable/OutboxEventModel; no domain struct reaches gorm. Order/OrderItem: no table, no implementation of ports.OrderRepository, unpersisted. Purity guard fails when gorm or pkg/rabbitmq is imported into domain and runs in plain go test. gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite pass; CodeQL green, 0 open alerts. Docs accurate. No visible surface. Follow-up: guard checks imports only, not gorm struct tags."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:47:04Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 2 behind). Re-ran gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, board validator: all pass. Mutation (pocv dao.go ToDAO UserID blanked) fails TestToDAOSaga and TestSagaRepository_Create; restored. Skimmed full diff. Fixed an inaccuracy: the ARCHITECTURE.md/GAP_ANALYSIS.md comments named only dao.go as persistence models but OutboxEventModel is in outbox_model.go; corrected both and dropped that follow-up item. Remaining follow-up (gorm struct-tag guard) is acceptable."
   }
 }
