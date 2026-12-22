@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T20:31:00Z",
@@ -65,5 +65,11 @@
       "decision": "e2e: Test10 now asserts the pre-check rejects (CONFLICT reply, party untouched); new Test11 keeps the saga cancel branch by unbinding customer-management's event queue (customer.events) from evt.party.deletion_initiated, deleting the party (pre-check sees nothing), seeding the active customer after the observed event, rebinding and redelivering the event copy.",
       "rationale": "Ordered by the observed event, so no sleeps and deterministic. Rejected seeding the customer in an uncommitted transaction or locking the customers table (races the relay or makes the pre-check itself time out and fail closed) and publishing a hand-made evt.party.deletion_initiated (would not run the real party saga start)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-033-party-delete-precheck-fail-closed",
+    "pr_number": 501,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/501",
+    "pushed_at": "2026-12-22T20:46:46Z"
+  }
 }
