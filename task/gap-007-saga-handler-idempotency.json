@@ -62,11 +62,29 @@
       "rationale": "Out of scope; noted for the reviewer: a late payment-authorized on a FAILED/COMPENSATING saga still at step PAYMENT would pass the step guard. Adding a status check there would be a separate behaviour change."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-007-saga-handler-idempotency",
     "pr_number": 439,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/439",
     "pushed_at": "2026-12-22T04:23:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T04:29:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/439",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "HandleInventoryReserved and HandlePaymentAuthorized keep step-only guards. Verified with a throwaway test: reserved on FAILED/COMPENSATING/COMPLETED at step INVENTORY and authorized on FAILED/COMPENSATING/COMPLETED at step PAYMENT all advance the saga and queue the next command (2 events). Same bug class as this task. Switch both to awaitingStep(saga, StepInventory/StepPayment) with logIgnoredReply (Warn for reserved; for authorized a late reply on a non-pending saga means an authorised payment the saga does not account for, so Error like logLateReply), add failing-first unit cases (redelivery, FAILED, COMPENSATING, COMPLETED, other step) and concurrent integration cases, and update design/04 s.5 Guards (it currently says reserved/authorized need only the step) and the decision that left them out.",
+        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
+        "line": 193
+      },
+      {
+        "summary": "Same fix for handlePaymentAuthorized (guard is step-only).",
+        "file": "services/pocv/internal/usecase/saga_lifecycle.go",
+        "line": 225
+      }
+    ],
+    "notes": "Everything else passed: pocv go test -race -p 2 100% all packages, concurrent test -count=10 -race ok, gofmt/vet/golangci-lint clean, check-modules-standalone ok, e2e TestE2ESuite ok. TIMED_OUT late-reply filter runs in inLockedTx before the step guard, so switching the two handlers keeps the late payment-authorized Error log working."
   }
 }
