@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from gap-004-saga-compensation-completes-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-004-saga-compensation-completes-followups-followups (PR #437, https://github.com/rohekood/tmf-ai-demo/pull/437).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, services/pocv/cmd/mock-inventory",
+  "depends_on": [
+    "gap-004-saga-compensation-completes-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Pre-existing handler bug, tracked by gap-007-saga-handler-idempotency (extended with the stale-reply and concurrent-redelivery cases): handlePaymentDeclined (services/pocv/internal/usecase/saga_lifecycle.go) has no idempotency guard, so a redelivered payment-declined re-queues cmd.inventory.resource.release even under the row lock, and a late declined reply after FAILED moves the saga back to COMPENSATING. Close gap-007 only with a failing-first test for it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:12:52Z",
+      "recorded_by": "task-worker",
+      "decision": "No production change: handlePaymentDeclined was already guarded by awaitingStep (PAYMENT step and pending status) with logIgnoredReply (Warn) by gap-007, with unit tests (redelivery, stale replies on failed/completed/compensating/other step, log level) and Postgres concurrent-redelivery cases. Added the missing concurrent integration cases for payment-declined on COMPLETED and TIMED_OUT sagas. Mutation check: removing the guard fails the redelivery, stale-reply, log-level and concurrent tests (and the new completed case); restored with git checkout.",
+      "rationale": "The item's guard already exists on main, so the rest is pinning the remaining terminal states. Rejected: re-adding or altering the guard, which would duplicate gap-007 and change the documented log levels. Docs (docs/design/04 section 5) already describe the guard accurately, so they are unchanged."
+    },
+    {
+      "timestamp": "2026-12-22T22:35:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworked the TIMED_OUT payment-declined coverage so each layer is pinned by its own test. (1) The Postgres concurrent case 'payment declined while timed out (late-reply branch)' now also requires the Warn 'Ignoring reply for timed-out saga' once per delivery, which only inLockedTx's TIMED_OUT branch emits. (2) New usecase unit test TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard calls handlePaymentDeclined directly on a TIMED_OUT saga, bypassing inLockedTx, and requires no write plus the handler's Warn. Mutations: removing only the handler guard fails the new unit test (and the Postgres redelivery, stale-reply cases for failed/compensating/completed); removing only inLockedTx's TIMED_OUT filter fails the Postgres timed-out case (log count) and passes the unit test; removing both fails both. The completed case catches removal of the handler guard; the timed-out Postgres case does NOT catch handler-guard removal alone (inLockedTx diverts first) and does not claim to.",
+      "rationale": "The earlier end-state-only assertion held under either layer, so it pinned neither. Rejected: dropping the case (loses the concurrency check on the late-reply branch) and weakening the name only (still pins nothing specific)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-004-saga-compensation-completes-followups-followups-followups",
+    "pr_number": 508,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/508",
+    "pushed_at": "2026-12-22T22:29:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:45:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/508",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of head 50e8e21d. Both earlier findings resolved. Mutations re-run: handler guard only removed fails TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard plus the redelivery/stale-reply/log-level tests and the Postgres payment declined, after failed, while compensating and while completed cases; inLockedTx TIMED_OUT filter only removed fails the Postgres timed-out (late-reply branch) case via the log count; both removed fails everything. Every layer pinned. Slog default capture is restored via t.Cleanup, no t.Parallel in the repository or usecase packages, handler is mutex-guarded, count is exactly 32x5 deterministically (passes under -race). Decisions entry accurate. Gates: gofmt, vet, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts, mergeState CLEAN. No visible surface (test-only change). Minor, not tracked: slog.SetDefault(prev) does not undo the log-package redirect (same as existing captureLogs helper); harmless here."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:47:43Z",
+    "verdict": "merge",
+    "notes": "Head 5f8d6f42 confirmed, 0 behind main. Re-ran: gofmt, vet, golangci-lint (9 modules) clean; coverage-gate go 100% all modules; check-modules-standalone; e2e TestE2ESuite ok; board validator clean. Mutations isolated and restored: removing only the handler guard fails TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard; disabling only inLockedTx TIMED_OUT filter fails only the Postgres 'payment declined while timed out (late-reply branch)' case (log count). Diff skimmed, names/comments accurate. CodeQL and all checks pass, 0 open code-scanning alerts, mergeState CLEAN."
+  }
+}

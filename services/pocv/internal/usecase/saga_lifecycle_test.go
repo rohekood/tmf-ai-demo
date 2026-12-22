@@ -1415,3 +1415,27 @@ func TestStartSaga_CorrelationOnly(t *testing.T) {
 		}
 	}
 }
+
+// The handler's own guard turns away a decline for a TIMED_OUT saga: it is not
+// awaiting the payment step, so nothing moves and no release is queued. Called
+// directly, bypassing inLockedTx's late-reply branch (which would intercept the
+// reply first), so removing the handler guard fails this test.
+func TestHandlePaymentDeclined_TimedOutSagaIgnoredByHandlerGuard(t *testing.T) {
+	records := captureLogs(t)
+	repo := &mockSagaRepository{update: func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error {
+		t.Error("a timed-out saga must not be written")
+		return nil
+	}}
+	saga := &domain.SagaInstance{ID: "s", Status: domain.SagaStatusTimedOut, CurrentStep: domain.StepPayment}
+	u := NewSagaUseCase(repo, repo, nil).(*sagaUseCase)
+	if err := u.handlePaymentDeclined(context.Background(), saga); err != nil {
+		t.Fatal(err)
+	}
+	if saga.Status != domain.SagaStatusTimedOut || saga.CurrentStep != domain.StepPayment {
+		t.Errorf("saga = %+v, want unchanged", saga)
+	}
+	recs := records()
+	if len(recs) != 1 || recs[0]["level"] != "WARN" || recs[0]["msg"] != "Ignoring reply that does not fit the saga's state" {
+		t.Errorf("records = %v, want one Warn from the handler guard", recs)
+	}
+}
