@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-004-router-error-and-not-found-followups-followups-followups-followups-followups-followups-followups (PR #446, https://github.com/rohekood/tmf-ai-demo/pull/446).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/",
   "depends_on": [
@@ -14,11 +14,11 @@
     },
     {
       "step": "demo-ui party Attachment type (url, type) does not match what party-management returns/accepts (attachmentType, refType, refId; no url). The echo rule works only because the edit form passes server objects through untouched; align the TS type and the add-attachment form (it sends url+type, so a new attachment's attachmentType is empty) and add a test that an unmodified existing attachment is sent back without url.",
-      "done": false
+      "done": true
     },
     {
       "step": "Add an e2e or handler-level test of the full party edit round trip (GET then PUT of the returned body with a legacy refId) so the echo contract against the real response shape is pinned, not only DTO-built fixtures.",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/interfaces/ATTACHMENTS.md describes the party contract as 'cmd.party.*' and 'Violations are rejected before anything is persisted'; narrow it to cmd.party.create and cmd.party.update (patch carries no attachments) to match the party ARCHITECTURE.md.",
@@ -26,7 +26,28 @@
     },
     {
       "step": "services/party-management/docs/ARCHITECTURE.md (pre-existing on main) starts with stray text: '00001|', '00002| ## Overview', '...' and '[No changes to existing file, just verifying I can read it to ensure no overwrite errors]'. Restore the real Overview content (from git history) or remove the stray lines.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T06:27:59Z",
+      "recorded_by": "task-worker",
+      "decision": "UI Attachment type now mirrors the API (attachmentType, refType, refId; url optional and request-only); new NewAttachment type for form-created attachments, which send attachmentType (default 'Document', editable in a new Attachment Type field) and url. The detail view links url, else the refId of an S3 attachment, when safeHref accepts it.",
+      "rationale": "Server fills refType/refId from url, so no refType/refId needed on create. Rejected adding refType/refId inputs: the API already derives them. BFF passes the body through untouched, so no BFF change."
+    },
+    {
+      "timestamp": "2026-12-22T06:27:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Round-trip test is an integration test (real Postgres+RabbitMQ via HandleGetParty reply, then HandleUpdateParty with the unchanged body) for Individual and Organization, with a legacy javascript: refId; plus a changed refId is rejected.",
+      "rationale": "Pins the echo against the real response shape rather than DTO-built fixtures; mocks would not exercise the repository's returned fields."
+    },
+    {
+      "timestamp": "2026-12-22T06:27:59Z",
+      "recorded_by": "task-worker",
+      "decision": "party ARCHITECTURE.md: the stray lines were the remnant of a file clobbered in 9d81517c; restored the full original document from 44d22fe3 and kept the Attachment validation section.",
+      "rationale": "Removing only the stray lines would have left the doc without its Overview and core content; the history held the real text."
     }
   ]
 }
