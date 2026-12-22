@@ -182,4 +182,32 @@ describe('PartyDetailPage deletion polling', () => {
         expect(getMock).not.toHaveBeenCalled();
         expect(mockNavigate).not.toHaveBeenCalled();
     });
+
+    const failWith = (err: unknown) => (_id: string, opts: { onError: (e: unknown) => void }) => opts.onError(err);
+
+    it("shows the BFF's 409 reason when the party has linked customers", async () => {
+        const err = Object.assign(new Error('Request failed with status code 409'), {
+            response: { status: 409, data: { error: 'party has 2 linked customers', correlationId: 'c1' } },
+        });
+        setup(individual, failWith(err));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        expect(screen.getByText('party has 2 linked customers')).toBeInTheDocument();
+        expect(screen.queryByText(/Request failed with status code/)).not.toBeInTheDocument();
+    });
+
+    it('falls back to a linked-customers message on a 409 without a body reason', () => {
+        const err = Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: '' } });
+        setup(individual, failWith(err));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        expect(screen.getByText('Cannot delete: party has linked customers.')).toBeInTheDocument();
+    });
+
+    it('falls back to the error message for other failures without a body reason', () => {
+        setup(individual, failWith(new Error('Network Error')));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        expect(screen.getByText('Failed to delete: Network Error')).toBeInTheDocument();
+    });
 });

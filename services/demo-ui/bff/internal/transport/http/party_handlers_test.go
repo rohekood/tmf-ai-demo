@@ -287,6 +287,7 @@ func TestPartyHandler_ServiceErrorEnvelope(t *testing.T) {
 	}{
 		{"create duplicate", (*PartyHandler).CreateParty, "POST", "/api/parties", dup, http.StatusConflict, "a party with these details already exists"},
 		{"create invalid", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"invalid payload","code":"INVALID_INPUT"}`, http.StatusUnprocessableEntity, "invalid payload"},
+		{"create unsafe attachment url", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"attachment url must be an absolute http or https URL","code":"INVALID_INPUT"}`, http.StatusUnprocessableEntity, "attachment url must be an absolute http or https URL"},
 		{"create no code", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"boom"}`, http.StatusUnprocessableEntity, "boom"},
 		{"create internal", (*PartyHandler).CreateParty, "POST", "/api/parties", `{"error":"internal error","code":"INTERNAL"}`, http.StatusBadGateway, "internal error"},
 		{"update not found", (*PartyHandler).UpdateParty, "PUT", "/api/parties/p1", `{"error":"party not found","code":"NOT_FOUND"}`, http.StatusNotFound, "party not found"},

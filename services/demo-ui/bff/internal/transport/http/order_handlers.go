@@ -188,7 +188,7 @@ func (h *OrderHandler) GetQualificationSession(w http.ResponseWriter, r *http.Re
 
 	// The qualification service answers an unknown or expired session with
 	// {"error","code":"NOT_FOUND"}; without a code the reply is still a miss (404).
-	if writeServiceReply(w, responseBytes, http.StatusNotFound) {
+	if writeServiceReply(w, "get qualification session", responseBytes, http.StatusNotFound) {
 		return
 	}
 

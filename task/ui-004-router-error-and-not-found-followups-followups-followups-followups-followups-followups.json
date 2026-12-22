@@ -22,7 +22,7 @@
     },
     {
       "step": "Stale comment in services/demo-ui/bff/internal/transport/http/rpc_errors.go replyStatus: says only product-catalog-management sends `code`, but party-management now replies INVALID_INPUT for ErrInvalidAttachmentURL (and other errors). Update the comment, and add a BFF test that a party create with an unsafe attachment url yields 422.",
-      "done": false
+      "done": true
     },
     {
       "step": "ValidateAttachmentURL is duplicated verbatim in party-management and product-catalog-management, and the allow-list is a third copy in the UI safeHref (the server rejects `https:///x` while the UI accepts it via the URL parser). Add a shared table of edge cases (uppercase scheme, whitespace, java\\tscript:, https: without host, IDN) as a cross-copy test fixture, or move the helper to pkg/ if the standalone-module rule allows.",

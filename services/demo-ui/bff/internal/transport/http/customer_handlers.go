@@ -108,7 +108,7 @@ func (h *Handler) SearchCustomers(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "search customers", err)
 		return
 	}
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "search customers", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -134,7 +134,7 @@ func (h *Handler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "get customer", err)
 		return
 	}
-	if writeServiceReply(w, responseBytes, http.StatusNotFound) {
+	if writeServiceReply(w, "get customer", responseBytes, http.StatusNotFound) {
 		return
 	}
 
@@ -300,7 +300,7 @@ func (h *Handler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "create customer", err)
 		return
 	}
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "create customer", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
@@ -343,7 +343,7 @@ func (h *Handler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
 		writeRPCFailure(w, "update customer", err)
 		return
 	}
-	if writeServiceReply(w, responseBytes, http.StatusUnprocessableEntity) {
+	if writeServiceReply(w, "update customer", responseBytes, http.StatusUnprocessableEntity) {
 		return
 	}
 
