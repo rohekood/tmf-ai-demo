@@ -45,5 +45,11 @@
       "rationale": "Rejected a shell script: a test runs in the existing coverage gate and CI with no new wiring, and fails on revert. Rejected adding persistence models for Order/OrderItem: no orders table exists, nothing persists them, so they only lose their dead tags."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-018-domain-purity-pocv",
+    "pr_number": 478,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/478",
+    "pushed_at": "2026-12-22T15:29:39Z"
+  }
 }
