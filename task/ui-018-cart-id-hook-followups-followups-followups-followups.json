@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/511).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/router.test.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Document `yarn test:shuffle` (and replaying a failure with --sequence.seed=<seed>) in the scripts table of services/demo-ui/ui/README.md",
+      "done": false
+    },
+    {
+      "step": "router.test.tsx now takes ~21s vs ~10s because vi.resetModules() + re-import of the router graph runs before each of 63 tests: measure and, if worthwhile, reset only for the PageLoader-pending tests (or a describe block) while keeping order independence",
+      "done": false
+    }
+  ]
+}

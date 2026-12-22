@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/507).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/router.test.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/demo-ui/ui/src/router.test.tsx fails 12 tests under `yarn vitest run --sequence.shuffle` (file untouched by PR #507): make its tests order-independent, then run the full suite with --sequence.shuffle to confirm no other order dependence",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T22:56:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix router.test.tsx test-side: vi.resetModules() in beforeEach and dynamic import of ./router and ToastProvider per test.",
+      "rationale": "Root cause: router.tsx declares every page with module-level lazy(); a lazy component stays resolved once loaded, so the PageLoader-pending tests only passed when they ran first. Production code is correct (that is how lazy works), so no production change. Rejected pinning sequence.shuffle false or skipping. NotificationProvider must also be imported from the fresh graph or its context differs from the pages'; node_modules deps are externalised so React stays a single instance."
+    },
+    {
+      "timestamp": "2026-12-22T22:56:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Do not make shuffle permanent in vitest.config; add a `test:shuffle` yarn script instead.",
+      "rationale": "Full suite passed under seeds 11, 222, 3333, 44444, 555555 (153 files, 1428 tests each) plus router.test.tsx alone under 3 seeds, so no other order dependence was found. But file-level shuffle only reorders within a file and a permanent random order makes CI failures non-reproducible unless the seed is surfaced; vitest already prints 'Running tests with seed ...' so test:shuffle logs it and a failure is replayable with --sequence.seed. Rejected enabling by default: risk of intermittent CI red for little extra signal; can be revisited."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups-followups",
+    "pr_number": 511,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/511",
+    "pushed_at": "2026-12-22T23:01:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:11:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/511",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: test:shuffle missing from the scripts table in services/demo-ui/ui/README.md; router.test.tsx runtime doubled (~10s to ~21s). Tracked in ui-018-cart-id-hook-followups-followups-followups-followups."
+      }
+    ],
+    "notes": "Mutation (Suspense fallback null) fails 26 router tests incl. all PageLoader-pending ones; 63 tests before and after; router.test.tsx shuffled seeds 1,22,333 pass; full suite shuffled seeds 7,808,90909 pass (1428 each); lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest, coverage gate 100%, smoke, CI green, 0 code-scanning alerts, merge state CLEAN."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T23:17:38Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (2 commits) into branch. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (153 files/1428 tests), coverage-gate ui 100%, yarn smoke passed; router.test.tsx shuffled seeds 4242 and 98765 pass 63/63; mutation Suspense fallback=null in LazyRoute.tsx failed 26 router tests incl. PageLoader-pending, restored. Diff skimmed: test-only plus test:shuffle script and follow-up task; no tests weakened."
+  }
+}

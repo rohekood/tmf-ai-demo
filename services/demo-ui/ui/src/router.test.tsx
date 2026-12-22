@@ -1,8 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { NotificationProvider } from './design-system/components/common/ToastProvider'
 
 const { stub, ctl } = vi.hoisted(() => ({
     ctl: { fail: false, layoutFail: false, authenticated: true },
@@ -55,7 +54,18 @@ vi.mock('./features/provisioning/useProvisioning', () => ({
 }))
 vi.mock('./features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
-import { router } from './router'
+// Every page is lazy() at module level in router.tsx and a lazy component stays resolved once its
+// chunk has loaded. Each test therefore gets a freshly evaluated router module (vi.resetModules +
+// dynamic import) so no test depends on which pages an earlier one already loaded. Dependencies in
+// node_modules are externalised and keep their single React instance.
+// NotificationProvider comes from the same fresh graph: its context must match the one the pages read.
+let router: typeof import('./router').router
+let NotificationProvider: typeof import('./design-system/components/common/ToastProvider').NotificationProvider
+beforeEach(async () => {
+    vi.resetModules()
+    ;({ router } = await import('./router'))
+    ;({ NotificationProvider } = await import('./design-system/components/common/ToastProvider'))
+})
 
 const cases: Array<[string, string]> = [
     ['/order/qualify', 'QualifyPage'],
@@ -96,8 +106,8 @@ const firstPathPerPage = cases.filter(([, page], i) => cases.findIndex(([, p]) =
 describe('router', () => {
     // Every page is lazy(): until its chunk has loaded the route must show the PageLoader (LazyRoute),
     // not a blank shell. The first assertion runs right after render, before the import() resolves.
-    // A lazy() component stays resolved once loaded, so this must run BEFORE the routing tests below
-    // render the same pages, and once per page component (a second path to it would not suspend).
+    // The router module is re-evaluated per test (see beforeEach above), so the lazy() components
+    // start unresolved whatever order the tests run in.
     it.each(firstPathPerPage)('shows the PageLoader inside the shell while the chunk of %s is pending', async (path, page) => {
         const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
         render(

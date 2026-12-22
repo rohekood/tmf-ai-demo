@@ -11,6 +11,7 @@
     "lint:classes": "node scripts/check-dead-classes.mjs",
     "preview": "vite preview",
     "test": "vitest",
+    "test:shuffle": "vitest run --sequence.shuffle",
     "test:stories": "vitest run --config vitest.stories.config.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
