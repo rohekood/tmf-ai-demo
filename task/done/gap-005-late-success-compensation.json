@@ -109,5 +109,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 finding fixed: every rewritten doc claim verified against scripts/rabbitmq/definitions.json (q.pocv.saga bound '#' on ex.domain.order; pocv subscribes '#'; mock-billing publishes evt.payment.voided to ex.domain.order), HandleSagaEvent has no case for cancel/create/void/voided/cancelled, so they are acked and discarded; no leftover 'dropped by the broker' wording. Debug log test real: removing the slog.Debug line fails it. Diff since the review commit is docs, one log line, test and task JSON (plus a comment rewrap). gofmt/vet/golangci-lint all modules clean; coverage-gate go 100%; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL/checks green, 0 open code-scanning alerts. Remaining follow-up (cancels queued before the Order Management queue exists) is tracked in gap-005-late-success-compensation-followups and gap-005-order-management-cancel-handler."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T18:37:21Z",
+    "verdict": "merge",
+    "notes": "Head 049ce6f3 pulled; mergeState CLEAN, 0 behind main, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts. Re-ran gofmt/vet/golangci-lint all modules (clean), coverage-gate go (100% all modules), check-modules-standalone ok, e2e TestE2ESuite twice (ok, 42s/40s), board validator clean. Mutation: disabling the compensationCommands guard in outbox_worker.go fails TestOutboxWorker_CompensationSetOverridesIssuingStep (restored). Skimmed full diff. Net improvement: late order-created/payment-authorized previously only logged Error; now queues cancel/void in the same locked tx, saga stays TIMED_OUT; the cancel is routed to pocv's own q.pocv.saga and discarded (Debug log) until Order Management exists, which is no worse than before and documented; the checklist's Order Management handler is split to gap-005-order-management-cancel-handler and recorded in decisions."
   }
 }
