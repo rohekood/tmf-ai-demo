@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
+
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
@@ -33,12 +35,26 @@ type rpcClient interface {
 // categoryCacheTTL bounds how long a category name to id mapping is reused.
 const categoryCacheTTL = 30 * time.Second
 
+// Connection names the broker UI lists, so the service's connections can be told apart.
+const (
+	connectionName            = "tmf-qualification"
+	publisherConnectionName   = "tmf-qualification-publisher"
+	gisRPCConnectionName      = "tmf-qualification-gis-rpc"
+	catalogRPCConnectionName  = "tmf-qualification-catalog-rpc"
+	customerRPCConnectionName = "tmf-qualification-customer-rpc"
+)
+
 // Seams for tests: the process exit and the infrastructure constructors.
 var (
-	osExit          = os.Exit
-	sqlOpen         = sql.Open
-	newPublisher    = rabbitmq.NewPublisher
-	newConsumerFunc = rabbitmq.NewConsumer
+	osExit     = os.Exit
+	sqlOpen    = sql.Open
+	dialRabbit = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
+	rabbitRetryDelay = 2 * time.Second
+	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
+	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 	newRPCClient    = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
 		c, err := rabbitmq.NewRPCClient(url, opts...)
 		if err != nil {
@@ -125,7 +141,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		logger.Info("Connected to Redis", "addr", redisAddr)
 	}
 
-	gisRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("ex.domain.market"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	gisRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(gisRPCConnectionName), rabbitmq.WithExchange("ex.domain.market"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -138,7 +154,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	invClient := rpc.NewInventoryClient(gisRPCClient)
 
-	catalogPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("catalog_events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	catalogPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(catalogRPCConnectionName), rabbitmq.WithExchange("catalog_events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create catalog pricing RPC client: %w", err)
 	}
@@ -147,7 +163,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Qualification passes category names (default "Fiber"); offerings reference category ids.
 	catClient := rpc.NewCategoryResolvingCatalogClient(rpc.NewCatalogRPCClient(catalogPricingRPCClient), catalogPricingRPCClient, categoryCacheTTL, time.Now)
 
-	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(customerRPCConnectionName), rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create customer pricing RPC client: %w", err)
 	}
@@ -169,26 +185,54 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	h := handler.NewRabbitMQHandler(checkUC, logger)
 	rpcHandler := handler.NewRPCHandler(sessionRepo, rmqPub, logger)
 
-	commandConsumer, err := newConsumerFunc(rabbitURL, "ex.domain.market", "q.qual.command", rabbitmq.WithMessageTimeout(30*time.Second))
-	if err != nil {
-		return fmt.Errorf("failed to create command Consumer: %w", err)
-	}
-	defer func() { _ = commandConsumer.Close() }()
+	// The consumers run on the broker connection and die with it: the shared consumer's delivery
+	// loop ends silently and never resubscribes. The supervisor builds them on the first
+	// connection and rebuilds them on every reconnect.
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		var consumers []rabbitmq.Consumer
+		stop := func() {
+			for _, c := range consumers {
+				_ = c.Close()
+			}
+		}
 
-	err = commandConsumer.Subscribe(rabbitmq.CmdQualEligibilityCheck, h.HandleCheckCommand)
-	if err != nil {
-		return fmt.Errorf("failed to subscribe command: %w", err)
-	}
+		// Literal queue names at each newConsumerFunc call: pkg/rabbitmq's
+		// TestDefinitionsMatchConsumerTopology scans for them.
+		commandConsumer, err := newConsumerFunc(conn, "ex.domain.market", "q.qual.command", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create command Consumer: %w", err)
+		}
+		consumers = append(consumers, commandConsumer)
 
-	rpcConsumer, err := newConsumerFunc(rabbitURL, "ex.domain.market", "q.qual.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
-	if err != nil {
-		return fmt.Errorf("failed to create RPC Consumer: %w", err)
-	}
-	defer func() { _ = rpcConsumer.Close() }()
+		if err := commandConsumer.Subscribe(rabbitmq.CmdQualEligibilityCheck, h.HandleCheckCommand); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe command: %w", err)
+		}
 
-	if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
-		return fmt.Errorf("failed to bind RPC handlers: %w", err)
+		rpcConsumer, err := newConsumerFunc(conn, "ex.domain.market", "q.qual.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create RPC Consumer: %w", err)
+		}
+		consumers = append(consumers, rpcConsumer)
+
+		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to bind RPC handlers: %w", err)
+		}
+		return stop, nil
 	}
+	conn, err := dialRabbit(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer func() { _ = sup.Close() }()
 
 	logger.Info("Qualification Service Ready. Waiting for commands...")
 

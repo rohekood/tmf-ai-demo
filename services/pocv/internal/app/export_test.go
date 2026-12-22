@@ -1,12 +1,18 @@
 package app
 
-import "tmf/pkg/rabbitmq"
+import (
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+
+	"tmf/pkg/rabbitmq"
+)
 
 // SetConstructors swaps the RabbitMQ constructors for the duration of a test
 // and returns a restore func.
 func SetConstructors(
 	rpc func(string, ...rabbitmq.RPCClientOption) (*rabbitmq.RPCClient, error),
-	consumer func(string, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error),
+	consumer func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error),
 ) (restore func()) {
 	oldRPC, oldConsumer := newRPCClient, newConsumer
 	if rpc != nil {
@@ -16,4 +22,24 @@ func SetConstructors(
 		newConsumer = consumer
 	}
 	return func() { newRPCClient, newConsumer = oldRPC, oldConsumer }
+}
+
+// SetDialRabbit swaps the dialer of the consumers' connection and returns a restore func.
+func SetDialRabbit(dial func(string) (*amqp.Connection, error)) (restore func()) {
+	old := dialRabbit
+	dialRabbit = dial
+	return func() { dialRabbit = old }
+}
+
+// SetRabbitRetryDelay shortens the pause before the consumers' connection is re-established
+// and returns a restore func.
+func SetRabbitRetryDelay(d time.Duration) (restore func()) {
+	old := rabbitRetryDelay
+	rabbitRetryDelay = d
+	return func() { rabbitRetryDelay = old }
+}
+
+// ConnectionNames are the names the service gives its broker connections.
+func ConnectionNames() []string {
+	return []string{connectionName, publisherConnectionName, rpcConnectionName}
 }

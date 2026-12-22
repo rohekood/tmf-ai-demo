@@ -14,15 +14,26 @@ import (
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 	"tmf/services/pocv/internal/usecase"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
+)
+
+// Connection names the broker UI lists, so the service's connections can be told apart.
+const (
+	connectionName          = "tmf-pocv"
+	publisherConnectionName = "tmf-pocv-publisher"
+	rpcConnectionName       = "tmf-pocv-cart-rpc"
 )
 
 // Constructors of the RabbitMQ components that can fail after the publisher is
 // up; variables so tests can drive those error paths.
 var (
 	newRPCClient = rabbitmq.NewRPCClient
-	newConsumer  = rabbitmq.NewConsumer
+	newConsumer  = rabbitmq.NewConsumerWithConnection
+	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
+	rabbitRetryDelay = 2 * time.Second
 )
 
 // Config holds all connection configuration for the application.
@@ -69,14 +80,14 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	// RabbitMQ Publisher
-	rmqPub, err := rabbitmq.NewPublisher(cfg.RabbitMQURL)
+	rmqPub, err := rabbitmq.NewNamedPublisher(cfg.RabbitMQURL, publisherConnectionName)
 	if err != nil {
 		return fmt.Errorf("failed to create publisher: %w", err)
 	}
 	defer func() { _ = rmqPub.Close() }()
 
 	// RPC Client
-	rpcClient, err := newRPCClient(cfg.RabbitMQURL, rabbitmq.WithExchange("ex.domain.commerce"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	rpcClient, err := newRPCClient(cfg.RabbitMQURL, rabbitmq.WithConnectionName(rpcConnectionName), rabbitmq.WithExchange("ex.domain.commerce"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
 	if err != nil {
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
@@ -104,27 +115,54 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 	defer func() { <-monitorDone }()
 
-	// Consumer
-	consumer, err := newConsumer(cfg.RabbitMQURL, cfg.Exchange, cfg.QueueName, rabbitmq.WithMessageTimeout(30*time.Second))
+	// The consumers run on the broker connection and die with it: the shared consumer's delivery
+	// loop ends silently and never resubscribes. The supervisor builds them on the first
+	// connection and rebuilds them on every reconnect.
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		var consumers []rabbitmq.Consumer
+		stop := func() {
+			for _, c := range consumers {
+				_ = c.Close()
+			}
+		}
+
+		// The saga consumer's queue is cfg.QueueName ("q.pocv.saga" by default; the topology
+		// guard in pkg/rabbitmq allowlists this call), the RPC queue a literal.
+		consumer, err := newConsumer(conn, cfg.Exchange, cfg.QueueName, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create consumer: %w", err)
+		}
+		consumers = append(consumers, consumer)
+
+		if err := consumer.Subscribe("#", h.HandleSagaEvent); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe: %w", err)
+		}
+
+		rpcConsumer, err := newConsumer(conn, cfg.Exchange, "q.pocv.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create rpc consumer: %w", err)
+		}
+		consumers = append(consumers, rpcConsumer)
+
+		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to bind rpc handlers: %w", err)
+		}
+		return stop, nil
+	}
+	conn, err := dialRabbit(cfg.RabbitMQURL)
 	if err != nil {
-		return fmt.Errorf("failed to create consumer: %w", err)
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
 	}
-	defer func() { _ = consumer.Close() }()
-
-	if err := consumer.Subscribe("#", h.HandleSagaEvent); err != nil {
-		return fmt.Errorf("failed to subscribe: %w", err)
-	}
-
-	// RPC Consumer for queries
-	rpcConsumer, err := newConsumer(cfg.RabbitMQURL, cfg.Exchange, "q.pocv.rpc", rabbitmq.WithMessageTimeout(30*time.Second))
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(cfg.RabbitMQURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
 	if err != nil {
-		return fmt.Errorf("failed to create rpc consumer: %w", err)
+		_ = conn.Close()
+		return err
 	}
-	defer func() { _ = rpcConsumer.Close() }()
-
-	if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
-		return fmt.Errorf("failed to bind rpc handlers: %w", err)
-	}
+	defer func() { _ = sup.Close() }()
 
 	slog.Info("POCV Service Started")
 	<-ctx.Done()
