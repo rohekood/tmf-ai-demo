@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "gofmt/vet/golangci-lint clean on all modules; coverage gate 100% twice; check-modules-standalone ok; e2e ok; abandon test passes -race -count=50 and fails when abandon removed; logx.Init removal fails both BFF main tests; BFF binaries emit JSON (std log also routed through the JSON handler by slog.SetDefault); waitConfirm seam pre-exists, no production change; no open code-scanning alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T15:13:30Z",
+    "verdict": "merge",
+    "notes": "Pulled; head 5bf230f5 contained. Re-ran gofmt, vet, golangci-lint on all 9 modules (clean); coverage-gate go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite ok; abandon test -race -count=20 ok in pkg/rabbitmq; board validator clean. Mutation: removed logx.Init from BFF cmd/server main.go -> TestMain_ReportsRunError fails (TextHandler, want JSON); restored. Skimmed full diff: no regressions, comments accurate. gh pr checks all pass incl. CodeQL, no open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
