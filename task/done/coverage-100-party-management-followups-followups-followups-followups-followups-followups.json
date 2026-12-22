@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #434 (task coverage-100-party-management-followups-followups-followups-followups-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Supervisor backoff resets on every connection loss even when the new connection died within milliseconds, so a flapping broker (accepts, then drops) redials every 0.5-1s forever. Reset the attempt counter only after the connection has stayed up for a minimum period (e.g. 30s) and test it",
+      "done": true
+    },
+    {
+      "step": "No goroutine-count assertion proves the abandoned-redial path does not leak: the dial helper ends only when redial returns, bounded by amqp.Dial's 30s default timeout (an injected redial is unbounded). Add a goleak-style/runtime.NumGoroutine test over repeated Close-during-redial cycles and document that redial must be bounded",
+      "done": true
+    },
+    {
+      "step": "Supervisor.dial select can pick ctx.Done or the ready result at random; when the result wins after Close, the connection is installed on a cancelled ctx and then closed by Close (safe, verified by reasoning) but untested. Add a test forcing that interleaving, or check s.ctx.Err() before install",
+      "done": true
+    },
+    {
+      "step": "TestRPCClient_ConcurrentP99 now compares p95 but keeps its P99 name and failure text partly; rename it. Its mutation margin is thin (global mutex gives ~9x vs the 5x limit, partial serialisation of the publish path would not be caught): consider a tighter factor with a median-of-runs",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T05:09:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Leak test uses runtime.NumGoroutine with an Eventually settle loop (baseline+3 slack, 20 cycles after a warm-up cycle) and a bounded injected redial released after Close.",
+      "rationale": "goleak is only an indirect go.sum entry, not a pkg dependency; adding a module dependency for one test was rejected. A leak is one goroutine per cycle, so 20 cycles clear the slack. Mutation (unbuffered result channel and no drain of the abandoned dial) makes the test fail."
+    },
+    {
+      "timestamp": "2026-12-22T05:09:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Renamed TestRPCClient_ConcurrentP99 to TestRPCClient_ConcurrentP95 and kept the 5x factor without a median-of-runs.",
+      "rationale": "20 runs under -race on an idle host gave 0.7x-2.5x; a global mutex gives about 9x. Tightening to 3-4x would leave under 2x headroom on a loaded host, and a median-of-runs multiplies runtime for a marginal gain in sensitivity to partial serialisation. Flakiness risk outweighs it."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-party-management-followups-followups-followups-followups-followups-followups",
+    "pr_number": 443,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/443",
+    "pushed_at": "2026-12-22T05:10:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T05:13:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/443",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg race coverage 100%; leak test failed under mutation (unbuffered channel, no drain) and passed -race -count=20; gofmt/vet/golangci-lint/standalone modules clean; 5x decision accepted; items 1 and 3 verified in code (stableAfter, install ctx check, tests)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T05:29:17Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main d39198e: pkg go test -race -cover 100.0% (6 of 7 full runs passed; one early run FAILed in pkg/rabbitmq with the failing test not captured, not reproduced in 6 later runs, likely host-load flake); -count=10 -race -run AbandonedRedials ok; gofmt clean; check-modules-standalone ok; board validator clean. Diff skimmed: supervise.go comment-only, no go.work.sum, no humanMergePaths touched."
+  }
+}

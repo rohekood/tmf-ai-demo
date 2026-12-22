@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from review of PR #443 (task coverage-100-party-management-followups-followups-followups-followups-followups-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "coverage-100-party-management-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestRPCClient_ConcurrentP95 at 5x still cannot catch partial serialisation of the publish path (only a near-global mutex, ~9x). Consider a deterministic check (e.g. count of in-flight publishes observed concurrently) instead of a timing ratio",
+      "done": false
+    },
+    {
+      "step": "TestSupervise_AbandonedRedialsDoNotLeakGoroutines uses a fixed +3 slack over NumGoroutine; if other tests in the package ever run with t.Parallel it could be perturbed. Keep it non-parallel or switch to goleak.IgnoreCurrent if goleak becomes a direct dependency",
+      "done": false
+    }
+  ]
+}
