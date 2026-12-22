@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-005-void-payment-on-order-step-timeout-followups review",
+  "description": "Non-blocking findings from the review of PR 496 (task gap-005-void-payment-on-order-step-timeout-followups, https://github.com/rohekood/tmf-ai-demo/pull/496).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-005-void-payment-on-order-step-timeout-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/pocv/internal/usecase/timeout_monitor.go:156 builds the inventory release with the literal \"SagaTimedOut\" while compensationReasonSagaTimedOut (saga_lifecycle.go) now documents itself as the value the release carries too: use the const there (and in timeout_void_integration_test.go's reason assertion) so the three commands cannot drift.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T21:42:46Z",
+      "recorded_by": "task-worker",
+      "decision": "timeout_monitor.go uses the unexported compensationReasonSagaTimedOut; timeout_void_integration_test.go (package worker) keeps the wire literal \"SagaTimedOut\" with a comment saying it pins the wire value.",
+      "rationale": "Rejected exporting the const: it would widen the usecase API only for a test. A const-based assertion in the integration test would also stop pinning the contract value in docs/interfaces/billing.json. Package usecase tests (timeout_monitor_test.go, saga_lifecycle_test.go) already assert the literal, so a drift in the const fails them. No other non-test literals in pocv besides the const definition."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-005-void-payment-on-order-step-timeout-followups-followups",
+    "pr_number": 506,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/506",
+    "pushed_at": "2026-12-22T21:57:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T22:04:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/506",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pure refactor, no wire change. Mutating the const to X fails 3 usecase tests. gofmt/vet/lint (9 modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CodeQL all green; no open code-scanning alerts. Cosmetic note: docs/interfaces/inventory.json documents the release reason only as 'string' (no value), unlike billing.json and order-management.json."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T22:08:44Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, vet, golangci-lint (all modules), coverage-gate.sh go (100%), check-modules-standalone, e2e TestE2ESuite, board validator: all pass. Mutation of the release reason at timeout_monitor.go:156 fails the usecase timeout test, restored. Read every cmd.inventory.resource.release publisher: reasons are PaymentDeclined, SagaTimedOut, CompensationRetry; listed them in docs/interfaces/inventory.json and made the const comment say 'one of the reasons the release carries' (signed commit 9cade3fb)."
+  }
+}

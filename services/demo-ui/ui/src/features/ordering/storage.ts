@@ -7,20 +7,47 @@ export const CART_ID_KEY = 'cartId';
 
 const cartIdListeners = new Set<() => void>();
 
+/**
+ * localStorage can be unusable (Safari private mode, blocked third-party storage, quota exceeded): even
+ * reading `window.localStorage` may throw. Never crash the page over it. When a read or write fails we
+ * keep the id in this in-memory store, so the cart still works for the session (it is lost on reload).
+ * `memoryOnly` is true while localStorage cannot be trusted as the source of truth (a write or remove
+ * failed); a later successful write hands authority back to localStorage.
+ */
+let memoryCartId: string | undefined;
+let memoryOnly = false;
+
 /** The stored cart id, or undefined when no cart is active. */
 export function getCartId(): string | undefined {
-    return localStorage.getItem(CART_ID_KEY) || undefined;
+    if (memoryOnly) return memoryCartId;
+    try {
+        return localStorage.getItem(CART_ID_KEY) || undefined;
+    } catch {
+        return memoryCartId;
+    }
 }
 
 /** Store the active cart id and notify same-tab subscribers (the `storage` event only fires in other tabs). */
 export function setCartId(id: string): void {
-    localStorage.setItem(CART_ID_KEY, id);
+    memoryCartId = id;
+    try {
+        localStorage.setItem(CART_ID_KEY, id);
+        memoryOnly = false;
+    } catch {
+        memoryOnly = true;
+    }
     cartIdListeners.forEach((notify) => notify());
 }
 
 /** Forget the active cart id and notify same-tab subscribers. */
 export function clearCartId(): void {
-    localStorage.removeItem(CART_ID_KEY);
+    memoryCartId = undefined;
+    try {
+        localStorage.removeItem(CART_ID_KEY);
+        memoryOnly = false;
+    } catch {
+        memoryOnly = true;
+    }
     cartIdListeners.forEach((notify) => notify());
 }
 
