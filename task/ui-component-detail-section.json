@@ -1,7 +1,7 @@
 {
   "title": "Extract a DetailSection with count badge and empty text",
   "description": "Detail pages repeat a section header with title, count-badge and an `empty-text` fallback (empty-text in 33 lines / 22 files incl. `.css` (31 / 20 in `.tsx`), defined twice: CatalogDetail.css:224 and PartyDetailPage.css:335; count-badge e.g. CustomerDetailPage.tsx:153,179, TaxExemptionsSection.tsx:15, ExternalReferencesSection.tsx:14; REUSABLE_COMPONENTS.md D8). Recommendation: `<DetailSection title count? actions? emptyText?>`. Whether the customer/party list+form pairs can be generalised was not verified: investigate and record in decisions, do not force it.\n\nOrdering: services/demo-ui/ui/src/components/ is a sharedArea, so the ui-component-* tasks are serialized with depends_on (this task depends on the previous task in the chain). Plan and evidence: docs/analysis/REUSABLE_COMPONENTS.md, section D8. Stories need a working Storybook (see ui-component-storybook-repair).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
   "skill": "ui-architecture-review",
@@ -91,8 +91,20 @@
   "review": {
     "reviewed_at": "2026-12-22T14:25:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/474",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), vitest (1311) all pass; coverage gate ui 100%; smoke 2x green; CI+CodeQL green, 0 open code-scanning alerts for the PR merge ref. Existing tests untouched (additions only). Isolated mutations (h2->h3, drop sr-only items, wrong aria-labelledby, isEmpty off, re-added .empty-text in a page css) each caught by tests. Compared party/customer/catalog/category/spec/offering at 1280 and 390 with main: no layout break; Log Interaction now sits in the Interactions section (last card, bottom of page at 390px). Non-blocking findings in ui-component-detail-section-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Customer Log Interaction (the page's primary action) moved from the PageHeader actions to the last card of an 8-card page; at 390px it is ~1600px down the page (smoke customer-detail-narrow.png). On main it was at the top. This is a UX regression, not a follow-up: keep Log Interaction in the header actions (the Interactions card may also offer it) or order Interactions higher.",
+        "file": "services/demo-ui/ui/src/features/customers/CustomerDetailPage.tsx",
+        "line": 80
+      },
+      {
+        "summary": "Recorded decision inaccurate: it says only the party cards lost their header divider, but the customer cards also lost it (the party stylesheet's global .detail-card h3 divider applied to them on main) and the customer count badges lost the accent colour (now neutral StatusBadge). Append a decision that states the real visual changes, or restore them.",
+        "file": "task/ui-component-detail-section.json",
+        "line": 0
+      }
+    ],
+    "notes": "lint, lint:classes, tsc -b, build, build-storybook, test:stories (103), vitest (1311) all pass; coverage gate ui 100%; smoke 2x green; CI+CodeQL green, 0 open code-scanning alerts for the PR merge ref. Existing tests untouched (additions only). Isolated mutations (h2->h3, drop sr-only items, wrong aria-labelledby, isEmpty off, re-added .empty-text in a page css) each caught by tests. Compared party/customer/catalog/category/spec/offering at 1280 and 390 with main: no layout break; Log Interaction now sits in the Interactions section (last card, bottom of page at 390px). Non-blocking findings in ui-component-detail-section-followups. | pr-decision override: gates re-run green (lint, lint:classes, tsc, build, storybook, 103 stories, 1311 vitest, coverage 100%, smoke), but the Log Interaction relocation is a primary-action regression and the decision record is inexact about the visual changes; both were filed only as non-blocking follow-ups. Fix both in this PR (then the matching followups items can be dropped)."
+  },
+  "stage": "needs_work"
 }
