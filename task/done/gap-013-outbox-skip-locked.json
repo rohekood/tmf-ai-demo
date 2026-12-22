@@ -1,7 +1,7 @@
 {
   "title": "Use SELECT ... FOR UPDATE SKIP LOCKED in all outbox workers",
   "description": "Minor. docs/design/04 s.5 and docs/ANALYSIS.md s.7.2 (at-least-once, idempotent) imply safe multi-replica operation. Party has a TODO (services/party-management/internal/infrastructure/postgres/outbox_repo.go:25), catalog a comment without implementation (services/product-catalog-management/internal/adapter/worker/outbox_worker.go:52, plain Find); customer, cart, pocv carried from CS s.8. Every chart is replicaCount: 1 so no duplicate today, but scaling out would publish twice. Source: docs/analysis/GAP_ANALYSIS.md GAP-013 (CS-F8). Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/party-management, services/product-catalog-management, services/customer-management, services/shopping-cart, services/pocv",
   "skill": "service-architecture-review",
@@ -70,11 +70,17 @@
       "rationale": "The task asks that the tests fail without the fix; on main the party/customer API differs, so the no-lock mutation of the new code is the equivalent of main."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-013-outbox-skip-locked",
     "pr_number": 462,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/462",
     "pushed_at": "2026-12-22T11:18:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T11:25:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/462",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt/vet/golangci-lint clean in all 9 modules; coverage gate: every module and touched file 100%, only pkg/rabbitmq/publisher.go (known flake, other task) short; check-modules-standalone ok; e2e TestE2ESuite ok; CodeQL and checks green, 0 open code-scanning alerts for refs/pull/462/merge. Concurrency tests run 5x with -race in all four modules: stable. Mutations: SKIP LOCKED -> FOR UPDATE and lock removed both fail all four concurrency tests. pocv production opens Postgres only (app.go); SQLite appears only in tests, and the gorm sqlite driver ignores the FOR clause, so existing SQLite worker tests are unaffected. FetchPending/MarkAsProcessed have no production callers left. Batch rollback republishes, consistent with at-least-once and the idempotent-handler requirement in docs/design/04. No pool limits are set (gap-019), so a held connection cannot starve; shutdown cancels publish via ctx and the batch is bounded by 2 min. Non-blocking findings recorded in gap-013-outbox-skip-locked-followups. No UI/contract change, smoke not applicable."
   }
 }
