@@ -92,5 +92,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. aria-live=\"off\" on the toast container keeps it out of Radix hideOthers (aria-hidden 1.2.6 keeps querySelectorAll(\"[aria-live], script\"), index.js:131-133); role=alert on ToastItem stays the announcement channel; toast is outside Radix focus scope but its close button is not blocked by pointer-events. Mutation (remove aria-live) fails the new Toast.test case. yarn smoke passed 3/3. All gates green after main merge: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1229, coverage-gate ui 100%, CodeQL + 5 checks pass, 0 open code-scanning alerts. Non-blocking: missing explanatory code comment recorded as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T12:09:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran at head 7e1a67da: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories (73), vitest (1229), coverage-gate ui 100%, yarn smoke passed (looked at confirm-dialog-open and log-interaction-error-open screenshots). Mutation: removing aria-live=off from the toast container fails the new Toast.test case; restored. Skimmed full diff: no regressions or doc/a11y inaccuracies. CodeQL and all PR checks pass, 0 open code-scanning alerts."
   }
 }
