@@ -180,15 +180,19 @@ func awaitingStep(saga *domain.SagaInstance, step domain.SagaStep) bool {
 }
 
 // logIgnoredReply records a reply that no longer fits its saga (a redelivery, or a
-// reply for a saga that finished or is compensating). It is a Warn, except a reply
-// whose provider side effect the saga does not account for, which is an Error:
-// an order-created or payment-authorized reply for a saga that is not pending
-// and not COMPLETED (an order exists, or a payment is held, for a FAILED or
-// COMPENSATING saga). A COMPLETED saga necessarily consumed both replies to get
-// there, so the same reply after completion is an at-least-once redelivery and
-// only a Warn, as is a payment-authorized redelivery to a saga still pending (it
-// already moved on). Unlike for a TIMED_OUT saga (handleLateReply) nothing is
-// compensated here: the Error is for an operator.
+// reply for a saga that finished or is compensating). The level per reply:
+//   - order-created: Error for every saga that is not COMPLETED (FAILED,
+//     COMPENSATING, or still pending but not at ORDER_CREATION, e.g. at PAYMENT:
+//     an order exists that the saga does not account for); Warn for COMPLETED.
+//   - payment-authorized: Error for a saga that is neither pending nor COMPLETED
+//     (FAILED, COMPENSATING: a payment is held that the saga does not account
+//     for); Warn for COMPLETED and for a pending saga (a redelivery, it already
+//     moved on).
+//   - every other reply: Warn.
+//
+// A COMPLETED saga necessarily consumed both replies to get there, so the same
+// reply after completion is an at-least-once redelivery. Unlike for a TIMED_OUT
+// saga (handleLateReply) nothing is compensated here: the Error is for an operator.
 func logIgnoredReply(ctx context.Context, saga *domain.SagaInstance, kind replyKind, attrs []any) {
 	args := append([]any{"sagaId", saga.ID, "replyKind", string(kind), "status", string(saga.Status), "currentStep", saga.CurrentStep}, attrs...)
 	if saga.Status != domain.SagaStatusCompleted {

@@ -1300,41 +1300,49 @@ func TestSagaHandlers_StaleRepliesAreIgnored(t *testing.T) {
 	}
 }
 
-// An ignored reply is logged: Warn, except an order-created or payment-authorized
-// reply for a saga that is neither COMPLETED nor (for authorized) still pending:
-// an order or an authorised payment exists that the saga does not account for
-// (Error, like the same reply after a timeout). A COMPLETED saga consumed both
-// replies, and a still pending saga already moved on, so those redeliveries are
-// harmless Warns.
+// An ignored reply is logged: Warn, except (a) an order-created reply for any
+// saga that is not COMPLETED (FAILED, COMPENSATING, or still pending but not at
+// ORDER_CREATION, e.g. at PAYMENT: an order exists before payment was
+// authorised) and (b) a payment-authorized reply for a saga that is neither
+// pending nor COMPLETED. Those are Errors: an order or an authorised payment
+// exists that the saga does not account for. A COMPLETED saga consumed both
+// replies, and a pending saga already moved on past an authorized reply, so
+// those redeliveries are harmless Warns.
 func TestSagaHandlers_IgnoredReplyLogLevel(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
 		name   string
 		status domain.SagaStatus
+		step   domain.SagaStep // zero value: ORDER_CREATION
 		call   func(ports.SagaUseCase) error
 		kind   string
 		level  string
 	}{
-		{"payment declined after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
-		{"payment declined while COMPENSATING", domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
-		{"inventory failed after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") }, "inventory-failed", "WARN"},
-		{"inventory reserved after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
-		{"inventory reserved while COMPENSATING", domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
-		{"inventory reserved after COMPLETED", domain.SagaStatusCompleted, func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
-		{"inventory reserved redelivered", domain.SagaStatusInProgress, func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
-		{"payment authorized after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "ERROR"},
-		{"payment authorized while COMPENSATING", domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "ERROR"},
-		{"payment authorized after COMPLETED", domain.SagaStatusCompleted, func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "WARN"},
-		{"payment authorized redelivered", domain.SagaStatusInProgress, func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "WARN"},
-		{"order created after COMPLETED", domain.SagaStatusCompleted, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "WARN"},
-		{"order created after FAILED", domain.SagaStatusFailed, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
-		{"order created while COMPENSATING", domain.SagaStatusCompensating, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
+		{"payment declined after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
+		{"payment declined while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandlePaymentDeclined(ctx, "s") }, "payment-declined", "WARN"},
+		{"inventory failed after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandleInventoryFailed(ctx, "s") }, "inventory-failed", "WARN"},
+		{"inventory reserved after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
+		{"inventory reserved while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
+		{"inventory reserved after COMPLETED", domain.SagaStatusCompleted, "", func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
+		{"inventory reserved redelivered", domain.SagaStatusInProgress, "", func(u ports.SagaUseCase) error { return u.HandleInventoryReserved(ctx, "s") }, "inventory-reserved", "WARN"},
+		{"payment authorized after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "ERROR"},
+		{"payment authorized while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "ERROR"},
+		{"payment authorized after COMPLETED", domain.SagaStatusCompleted, "", func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "WARN"},
+		{"payment authorized redelivered", domain.SagaStatusInProgress, "", func(u ports.SagaUseCase) error { return u.HandlePaymentAuthorized(ctx, "s") }, "payment-authorized", "WARN"},
+		{"order created after COMPLETED", domain.SagaStatusCompleted, "", func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "WARN"},
+		{"order created after FAILED", domain.SagaStatusFailed, "", func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
+		{"order created while COMPENSATING", domain.SagaStatusCompensating, "", func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
+		{"order created for a pending saga not at ORDER_CREATION", domain.SagaStatusInProgress, domain.StepPayment, func(u ports.SagaUseCase) error { return u.HandleOrderCreated(ctx, "s", "o") }, "order-created", "ERROR"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			records := captureLogs(t)
+			step := tc.step
+			if step == "" {
+				step = domain.StepOrderCreation
+			}
 			repo := &mockSagaRepository{get: func(context.Context, string) (*domain.SagaInstance, error) {
-				return &domain.SagaInstance{ID: "s", Status: tc.status, CurrentStep: domain.StepOrderCreation}, nil
+				return &domain.SagaInstance{ID: "s", Status: tc.status, CurrentStep: step}, nil
 			}}
 			if err := tc.call(NewSagaUseCase(repo, repo, nil)); err != nil {
 				t.Fatal(err)

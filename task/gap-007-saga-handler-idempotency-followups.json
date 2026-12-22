@@ -13,13 +13,19 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T22:50:36Z",
       "recorded_by": "task-worker",
-      "decision": "A payment-authorized reply for a COMPLETED saga logs Warn (was Error), matching order-created. A FAILED or COMPENSATING saga still logs Error for both authorized and order-created; a pending-saga authorized redelivery stays Warn. Rule: a reply is a benign Warn when the saga state proves it was already consumed (COMPLETED passed through both payment and order steps), and an Error only when its provider side effect is unaccounted for (FAILED/COMPENSATING).",
+      "decision": "A payment-authorized reply for a COMPLETED saga logs Warn (was Error), matching order-created. order-created logs Error for every non-COMPLETED saga (FAILED, COMPENSATING, or pending but not at ORDER_CREATION); authorized logs Error for FAILED or COMPENSATING; a pending-saga authorized redelivery stays Warn. Rule: a reply is a benign Warn when the saga state proves it was already consumed (COMPLETED passed through both payment and order steps), and an Error only when its provider side effect is unaccounted for (FAILED/COMPENSATING).",
       "rationale": "A COMPLETED saga can only have got there by consuming the authorized reply, so a duplicate is plain at-least-once redelivery and paging at Error is noise. Rejected: Warn for all non-pending statuses (hides money taken for a dead FAILED/COMPENSATING order, the real anomaly); keeping Error (every duplicate after completion pages operators). Test TestSagaHandlers_IgnoredReplyLogLevel (table-driven) case 'payment authorized after COMPLETED' fails on main and passes now; design/04 s5 Guards updated."
+    },
+    {
+      "timestamp": "2026-12-22T23:10:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Exact rule: order-created ignored reply = Warn if COMPLETED, Error otherwise (FAILED, COMPENSATING, or pending at INVENTORY/PAYMENT). payment-authorized = Error if FAILED/COMPENSATING, Warn if COMPLETED or pending. All other replies Warn. Comment, design/04 s5 and the table (new case: order created for a pending saga not at ORDER_CREATION -> ERROR) state this.",
+      "rationale": "An order-created reply arriving while the saga is still at PAYMENT (or INVENTORY) means an order was created before payment was authorized, a real anomaly, so Error is right (rejected: Warn for pending, as authorized has, because an authorized redelivery to a pending saga is a plausible duplicate of a consumed reply, whereas created can never legitimately precede ORDER_CREATION)."
     }
   ],
   "git": {
