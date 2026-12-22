@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-005-void-payment-on-order-step-timeout review",
+  "description": "Non-blocking findings from the review of PR 493 (task gap-005-void-payment-on-order-step-timeout, https://github.com/rohekood/tmf-ai-demo/pull/493).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-005-void-payment-on-order-step-timeout"
+  ],
+  "checklist": [
+    {
+      "step": "Docs and the decision say the PAYMENT-timeout void is 'harmless'/'never harmful', but it is only recoverable, not self-sufficient: if the void is processed before the authorize (not_authorized; mock-billing keeps no tombstone, so the later authorize authorizes) the authorisation is voided only if the late evt.payment.transaction.authorized reply reaches pocv; if that reply is lost the payment stays authorised (no worse than before the PR). State this residual in ARCHITECTURE 6.2 / design/04 4.4 / billing.json.",
+      "done": false
+    },
+    {
+      "step": "Document the ordering window: the void can only overtake an authorize that a different outbox replica claimed before the timeout committed and publishes after the void was claimed (one publish wide; a single worker, and any authorize claimed after the commit, is ordered or skipped by the stale guard). The late-reply path covers it, but the docs do not mention it.",
+      "done": false
+    },
+    {
+      "step": "No integration/e2e coverage of the PAYMENT-step timeout void (only the unit table in timeout_monitor_test.go); Test8 covers ORDER_CREATION. Add an e2e or postgres-backed test with an authorize whose reply is withheld.",
+      "done": false
+    },
+    {
+      "step": "voidLatePayment is now also used by the TimeoutMonitor: rename (e.g. voidTimedOutPayment) and rewrap its doc comment in saga_lifecycle.go (one line is over-long), and the reason const compensationReasonLateReply is no longer only for late replies.",
+      "done": false
+    }
+  ]
+}
