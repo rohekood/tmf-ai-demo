@@ -105,5 +105,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at a37bcf0. Late order-created/payment-authorized replies log at Error with sagaId, replyKind, currentStep (+orderId); harmless kinds Warn; tests assert level, message and fields. ARCHITECTURE.md 6.2 orphan-order entry added. Contract test now uses an ordered slice (-count=10 passes). Monitor logic unchanged since round 1. pocv go test -race 100% all packages, e2e TestE2ESuite, gofmt/vet/lint/standalone, UI gate 100% pass. Design-level compensation of late successes, EXPLAIN test, TIMED_OUT smoke, UI copy and COMPENSATING timeout remain in gap-005-saga-timeout-monitor-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T03:00:54Z",
+    "verdict": "merge",
+    "notes": "Round 2. Verified late order-created/payment-authorized replies log at Error with sagaId, replyKind, currentStep, orderId (logLateReply in saga_lifecycle.go; TestSagaHandlers_LateSideEffectingReplyLogsError) and ARCHITECTURE.md 6.2 orphan-order Not covered entry. Read round-2 diff. Trial-merged with origin/main c4b6c09 (clean): pocv go test -race -cover ./... 100% all packages; e2e TestE2ESuite ok; gofmt empty; check-modules-standalone ok; UI coverage-gate 100%; yarn smoke passed (5 pages); board validator clean; no go.work.sum or humanMergePaths in diff. PR is 2 commits BEHIND main (no conflicts)."
   }
 }
