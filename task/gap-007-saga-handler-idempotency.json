@@ -62,5 +62,11 @@
       "rationale": "Out of scope; noted for the reviewer: a late payment-authorized on a FAILED/COMPENSATING saga still at step PAYMENT would pass the step guard. Adding a status check there would be a separate behaviour change."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-007-saga-handler-idempotency",
+    "pr_number": 439,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/439",
+    "pushed_at": "2026-12-22T04:23:49Z"
+  }
 }
