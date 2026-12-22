@@ -13,6 +13,7 @@ import { useReactTable } from '../../hooks/useReactTable';
 import { Plus, User, Building2, Eye, Edit, Trash2, Loader2 } from 'lucide-react';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useParties, useDeleteParty, usePurgeParty } from './api';
+import { useDeletionPolling } from './useDeletionPolling';
 import { type PartyUnion, getPartyDisplayName, isIndividual } from './types';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { IconButton } from '../../design-system/components/common/IconButton';
@@ -47,53 +48,15 @@ export default function PartyListPage() {
     const purgeMutation = usePurgeParty();
 
     const { showToast } = useNotification();
-    const [deletingId, setDeletingId] = useState<string | null>(null);
-
-    const checkDeletionStatus = useCallback(async function checkDeletionStatus(id: string, attempts = 0) {
-        if (attempts > 10) {
-            setDeletingId(null);
-            showToast('Deletion operation timed out. Please check status manually.', 'info');
-            return;
-        }
-
-        try {
-            // Fetch fresh party data via apiClient (has correct BFF URL)
-            const { apiClient } = await import('../../api/client');
-            const response = await apiClient.get(`/api/parties/${id}`);
-            const party = response.data;
-
-            if (party.status === 'Deleted') {
-                setDeletingId(null);
-                showToast('Party deleted successfully', 'success');
-                queryClient.invalidateQueries({ queryKey: ['parties'] });
-            } else if (party.status === 'Active') {
-                setDeletingId(null);
-                showToast('Deletion failed: Party has active linked customers.', 'error');
-                queryClient.invalidateQueries({ queryKey: ['parties'] });
-            } else if (party.status === 'DeletionPending') {
-                setTimeout(() => checkDeletionStatus(id, attempts + 1), 1000);
-            } else {
-                setDeletingId(null);
-                showToast(`Deletion ended with status: ${party.status}`, 'info');
+    const { start: startDeletionPolling, deletingId } = useDeletionPolling({
+        maxAttempts: 11,
+        onOutcome: (outcome) => {
+            // A timeout or a failed status check leaves the list as it was.
+            if (outcome.kind !== 'timeout' && outcome.kind !== 'error') {
                 queryClient.invalidateQueries({ queryKey: ['parties'] });
             }
-
-        } catch (err: unknown) {
-            // 404 means party was deleted
-            if (err && typeof err === 'object' && 'response' in err) {
-                const axiosErr = err as { response?: { status?: number } };
-                if (axiosErr.response?.status === 404) {
-                    setDeletingId(null);
-                    showToast('Party deleted successfully', 'success');
-                    queryClient.invalidateQueries({ queryKey: ['parties'] });
-                    return;
-                }
-            }
-            console.error("Error checking status", err);
-            setDeletingId(null);
-            showToast('Error checking deletion status', 'error');
-        }
-    }, [showToast, queryClient]);
+        },
+    });
 
     const handleDelete = useCallback(async (id: string, name: string) => {
         const confirmed = await confirmAction({
@@ -106,8 +69,7 @@ export default function PartyListPage() {
             deleteMutation.mutate(id, {
                 onSuccess: () => {
                     showToast('Deletion initiated...', 'info');
-                    setDeletingId(id);
-                    checkDeletionStatus(id);
+                    startDeletionPolling(id);
                 },
                 onError: (err: unknown) => {
                     const axiosErr = err as { response?: { status?: number } };
@@ -119,7 +81,7 @@ export default function PartyListPage() {
                 }
             });
         }
-    }, [deleteMutation, showToast, checkDeletionStatus, confirmAction]);
+    }, [deleteMutation, showToast, startDeletionPolling, confirmAction]);
 
     const handlePurge = useCallback(async (id: string, name: string) => {
         const confirmed = await confirmAction({

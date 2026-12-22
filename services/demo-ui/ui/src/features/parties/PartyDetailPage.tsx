@@ -1,9 +1,9 @@
-import { useState, useCallback } from 'react';
 import { useConfirm } from '../../components/dialogs/Confirm';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { Edit, Trash2, Mail, Phone, MapPin, CreditCard, Users } from 'lucide-react';
 import { useParty, useDeleteParty } from './api';
+import { useDeletionPolling } from './useDeletionPolling';
 import { getPartyDisplayName, isIndividual } from './types';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { ExternalReferencesSection } from './components/ExternalReferencesSection';
@@ -23,57 +23,15 @@ export default function PartyDetailPage() {
     const deleteMutation = useDeleteParty();
     const { showToast } = useNotification();
     const confirmAction = useConfirm();
-    const [isDeleting, setIsDeleting] = useState(false);
-
-    const checkDeletionStatus = useCallback(async function checkDeletionStatus(partyId: string, attempts = 0) {
-        if (attempts > 15) {
-            setIsDeleting(false);
-            showToast('Deletion operation timed out. Please check status manually.', 'info');
-            navigate('/parties');
-            return;
-        }
-
-        // Add initial delay to let the saga start processing
-        if (attempts === 0) {
-            await new Promise(resolve => setTimeout(resolve, 500));
-        }
-
-        try {
-            const { apiClient } = await import('../../api/client');
-            const response = await apiClient.get(`/api/parties/${partyId}`);
-            const partyData = response.data;
-
-            if (partyData.status === 'Deleted') {
-                setIsDeleting(false);
-                showToast('Party deleted successfully', 'success');
-                navigate('/parties');
-            } else if (partyData.status === 'Active') {
-                setIsDeleting(false);
-                showToast('Deletion failed: Party has active linked customers.', 'error');
-                // Stay on page - don't navigate
-            } else if (partyData.status === 'DeletionPending') {
-                setTimeout(() => checkDeletionStatus(partyId, attempts + 1), 1000);
-            } else {
-                setIsDeleting(false);
-                showToast(`Deletion ended with status: ${partyData.status}`, 'info');
-                navigate('/parties');
-            }
-        } catch (err: unknown) {
-            // 404 means party was deleted
-            if (err && typeof err === 'object' && 'response' in err) {
-                const axiosErr = err as { response?: { status?: number } };
-                if (axiosErr.response?.status === 404) {
-                    setIsDeleting(false);
-                    showToast('Party deleted successfully', 'success');
-                    navigate('/parties');
-                    return;
-                }
-            }
-            console.error("Error checking status", err);
-            setIsDeleting(false);
-            showToast('Error checking deletion status', 'error');
-        }
-    }, [showToast, navigate]);
+    const { start: startDeletionPolling, isPolling } = useDeletionPolling({
+        maxAttempts: 16,
+        // Let the saga start processing before the first check.
+        initialDelayMs: 500,
+        onSettled: (outcome) => {
+            // Stay on the page when the deletion failed or its status could not be checked.
+            if (outcome.kind !== 'active' && outcome.kind !== 'error') navigate('/parties');
+        },
+    });
 
     const handleDelete = async () => {
         if (party && await confirmAction({
@@ -82,14 +40,12 @@ export default function PartyDetailPage() {
             confirmLabel: 'Delete',
             tone: 'danger',
         })) {
-            setIsDeleting(true);
             deleteMutation.mutate(party.id, {
                 onSuccess: () => {
                     showToast('Deletion initiated...', 'info');
-                    checkDeletionStatus(party.id);
+                    startDeletionPolling(party.id);
                 },
                 onError: (err: unknown) => {
-                    setIsDeleting(false);
                     const status = (err as { response?: { status?: number } }).response?.status;
                     const fallback = status === 409
                         ? 'Cannot delete: party has linked customers.'
@@ -140,7 +96,7 @@ export default function PartyDetailPage() {
                         <button
                             className="btn btn-danger"
                             onClick={handleDelete}
-                            disabled={deleteMutation.isPending || isDeleting}
+                            disabled={deleteMutation.isPending || (id !== undefined && isPolling(id))}
                         >
                             <Trash2 size={18} />
                             <span>Delete</span>

@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import * as api from './api';
 import { type Individual, type Organization } from './types';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
+import { createQueryWrapper } from '../../test/queryWrapper';
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
 
@@ -52,7 +53,8 @@ const renderWithProviders = (ui: React.ReactElement, { route = '/parties/p1' } =
                     <Route path="/parties" element={<div>Parties List</div>} />
                 </Routes>
             </NotificationProvider>
-        </MemoryRouter>
+        </MemoryRouter>,
+        { wrapper: createQueryWrapper().wrapper },
     );
 };
 

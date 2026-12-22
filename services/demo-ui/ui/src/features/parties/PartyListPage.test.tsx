@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import * as api from './api';
 import { type Individual, type Organization } from './types';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
+import { createQueryWrapper } from '../../test/queryWrapper';
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
@@ -47,7 +48,8 @@ const renderWithProviders = (ui: React.ReactElement) => {
             <NotificationProvider>
                 {ui}
             </NotificationProvider>
-        </MemoryRouter>
+        </MemoryRouter>,
+        { wrapper: createQueryWrapper().wrapper },
     );
 };
 

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-component-deletion-polling review",
+  "description": "Non-blocking findings from the review of PR #466 (task ui-component-deletion-polling).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-component-deletion-polling"
+  ],
+  "checklist": [
+    {
+      "step": "Investigate the intermittent smoke confirm-dialog failure 'focus did not return to the Delete button after Escape' (seen once by the worker on #466; not reproduced in 4 PR runs and 6 main runs by the reviewer, so likely load-related and pre-existing: change touches no dialog/focus code). Make the scenario wait for focus restoration or fix the focus return.",
+      "done": false
+    },
+    {
+      "step": "PartyListPage only disables a row's Delete via local deletingId, so after leaving and reopening the list mid-poll the row is enabled and a second DELETE can be sent (same gap as main; the hook's isPolling(id) already exists). Use isPolling(party.id) for the row's disabled/spinner state and add a test.",
+      "done": false
+    },
+    {
+      "step": "Task title still says 'TanStack Query hook' although the hook is an app-owned imperative poll loop; retitle in the board when convenient.",
+      "done": false
+    }
+  ]
+}

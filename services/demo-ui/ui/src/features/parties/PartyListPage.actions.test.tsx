@@ -5,6 +5,8 @@ import PartyListPage from './PartyListPage'
 import * as api from './api'
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
+import { createQueryWrapper } from '../../test/queryWrapper'
+import { advancePolling } from '../../test/advancePolling'
 
 vi.mock('./api')
 const showToast = vi.fn()
@@ -30,7 +32,10 @@ function setup(data: unknown[] = [john, acme], error: unknown = null) {
     vi.mocked(api.useDeleteParty).mockReturnValue(deleteMutation as never)
     vi.mocked(api.usePurgeParty).mockReturnValue({ mutate: purge, isPending: false } as never)
 }
-const renderPage = (entry = '/parties') => render(<MemoryRouter initialEntries={[entry]}><ConfirmProvider><PartyListPage /></ConfirmProvider></MemoryRouter>)
+const renderPage = (entry = '/parties') => render(
+    <MemoryRouter initialEntries={[entry]}><ConfirmProvider><PartyListPage /></ConfirmProvider></MemoryRouter>,
+    { wrapper: createQueryWrapper().wrapper },
+)
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -155,13 +160,14 @@ describe('PartyListPage delete initiation errors', () => {
 describe('PartyListPage deletion polling', () => {
     async function startDelete() {
         vi.useFakeTimers()
-        renderPage()
+        const view = renderPage()
         fireEvent.click(screen.getAllByTitle('Delete')[0])
         await acceptConfirm()
         await act(async () => { del.mock.calls[0][1].onSuccess() })
+        await advancePolling(0)
         expect(showToast).toHaveBeenCalledWith('Deletion initiated...', 'info')
+        return view
     }
-    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
     it('reports success once the party is Deleted', async () => {
         getMock.mockResolvedValue({ data: { status: 'Deleted' } })
@@ -187,13 +193,73 @@ describe('PartyListPage deletion polling', () => {
         getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
         await startDelete()
         expect(getMock).toHaveBeenCalledTimes(1)
-        await tick(1000)
+        await advancePolling(1000)
         expect(getMock).toHaveBeenCalledTimes(2)
-        await tick(15000)
+        await advancePolling(15000)
         expect(getMock).toHaveBeenCalledTimes(11) // attempts 0..10
         expect(showToast).toHaveBeenLastCalledWith('Deletion operation timed out. Please check status manually.', 'info')
         // the spinner is cleared, so the row can be deleted again
         expect(within(screen.getAllByRole('row')[1]).getByTitle('Delete')).not.toBeDisabled()
+    })
+
+    it('does not refresh the list after a timeout or a failed status check', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        await startDelete()
+        await advancePolling(15000)
+        expect(showToast).toHaveBeenLastCalledWith('Deletion operation timed out. Please check status manually.', 'info')
+        expect(invalidateQueries).not.toHaveBeenCalled()
+        getMock.mockRejectedValue(new Error('offline'))
+        del.mockClear()
+        fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await acceptConfirm()
+        await act(async () => { del.mock.calls[0][1].onSuccess() })
+        await advancePolling(0)
+        expect(showToast).toHaveBeenLastCalledWith('Error checking deletion status', 'error')
+        expect(invalidateQueries).not.toHaveBeenCalled()
+        err.mockRestore()
+    })
+
+    it('disables the row while polling and keeps a toast coming in while another confirm dialog is open', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        await startDelete()
+        const rows = screen.getAllByRole('row')
+        expect(within(rows[1]).getByTitle('Delete')).toBeDisabled()
+        expect(within(rows[2]).getByTitle('Delete')).not.toBeDisabled()
+        fireEvent.click(within(rows[2]).getByTitle('Delete'))
+        await findConfirmDialog()
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        await advancePolling(1010)
+        // the poll settled while the second confirm is still open, and did not close it
+        expect(showToast).toHaveBeenLastCalledWith('Party deleted successfully', 'success')
+        expect(screen.getByRole('dialog')).toBeInTheDocument()
+        await cancelConfirm()
+    })
+
+    it('keeps polling after the page unmounts, then toasts and invalidates the list', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } })
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        const { unmount } = await startDelete()
+        expect(getMock).toHaveBeenCalledTimes(1)
+        showToast.mockClear()
+        invalidateQueries.mockClear()
+        unmount()
+        await advancePolling(20000)
+        expect(getMock).toHaveBeenCalledTimes(2)
+        expect(showToast).toHaveBeenCalledExactlyOnceWith('Party deleted successfully', 'success')
+        expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: ['parties'] })
+    })
+
+    it('declining the confirm starts no polling and leaves no timers', async () => {
+        vi.useFakeTimers()
+        renderPage()
+        const before = vi.getTimerCount()
+        fireEvent.click(screen.getAllByTitle('Delete')[0])
+        await cancelConfirm()
+        await advancePolling(20000)
+        expect(del).not.toHaveBeenCalled()
+        expect(getMock).not.toHaveBeenCalled()
+        expect(vi.getTimerCount()).toBeLessThanOrEqual(before)
     })
 
     it('treats a 404 while polling as deleted', async () => {

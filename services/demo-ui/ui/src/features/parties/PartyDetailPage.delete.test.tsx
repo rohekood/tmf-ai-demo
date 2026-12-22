@@ -1,12 +1,15 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PartyDetailPage from './PartyDetailPage';
 import * as api from './api';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
+import { createQueryWrapper } from '../../test/queryWrapper';
+import { advancePolling } from '../../test/advancePolling';;
 import type { Individual, Organization } from './types';
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
-import { acceptConfirm } from '../../test/confirmDialog'
+import { acceptConfirm, cancelConfirm } from '../../test/confirmDialog'
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -59,8 +62,33 @@ const renderPage = (route = '/parties/p1') =>
                     <Route path="/parties/:id" element={<ConfirmProvider><PartyDetailPage /></ConfirmProvider>} />
                 </Routes>
             </NotificationProvider>
-        </MemoryRouter>
+        </MemoryRouter>,
+        { wrapper: createQueryWrapper().wrapper },
     );
+
+/** The page sits under an app-level NotificationProvider that outlives it, like in the real app. */
+function renderLeavablePage() {
+    function Host() {
+        const [shown, setShown] = useState(true);
+        return (
+            <MemoryRouter initialEntries={['/parties/p1']}>
+                <NotificationProvider>
+                    <button onClick={() => setShown(false)}>leave</button>
+                    <button onClick={() => setShown(true)}>return</button>
+                    {shown && (
+                        <Routes>
+                            <Route path="/parties/:id" element={<ConfirmProvider><PartyDetailPage /></ConfirmProvider>} />
+                        </Routes>
+                    )}
+                </NotificationProvider>
+            </MemoryRouter>
+        );
+    }
+    render(<Host />, { wrapper: createQueryWrapper().wrapper });
+    const leave = () => fireEvent.click(screen.getByText('leave'));
+    leave.back = () => fireEvent.click(screen.getByText('return'));
+    return leave;
+}
 
 beforeEach(() => {
     mockNavigate.mockClear();
@@ -107,7 +135,7 @@ describe('PartyDetailPage deletion polling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -118,7 +146,7 @@ describe('PartyDetailPage deletion polling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).not.toHaveBeenCalled();
     });
 
@@ -131,8 +159,8 @@ describe('PartyDetailPage deletion polling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600); // first poll -> DeletionPending
-        await vi.advanceTimersByTimeAsync(1000); // second poll -> Deleted
+        await advancePolling(600); // first poll -> DeletionPending
+        await advancePolling(1010); // second poll -> Deleted (the interval runs from when the first result landed)
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -142,7 +170,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -152,7 +180,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
     });
 
@@ -163,7 +191,7 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         expect(errorSpy).toHaveBeenCalledWith('Error checking status', expect.any(Error));
         expect(mockNavigate).not.toHaveBeenCalled();
         errorSpy.mockRestore();
@@ -175,11 +203,83 @@ describe('PartyDetailPage deletion polling', () => {
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        await vi.advanceTimersByTimeAsync(600);
+        await advancePolling(600);
         for (let i = 0; i < 17; i++) {
-            await vi.advanceTimersByTimeAsync(1000);
+            await advancePolling(1000);
         }
         expect(mockNavigate).toHaveBeenCalledWith('/parties');
+    });
+
+    it('does not navigate after leaving mid-poll, but the outcome toast still arrives', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } });
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } });
+        setup(individual, mutateImpl('success'));
+        const leave = renderLeavablePage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        await advancePolling(600);
+        expect(getMock).toHaveBeenCalledTimes(1);
+        leave();
+        expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+        await advancePolling(2000);
+        expect(getMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByText('Party deleted successfully')).toBeInTheDocument();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('shows the delete as pending when the page is reopened mid-poll, so no second DELETE is sent', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } });
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } });
+        const mutate = vi.fn(mutateImpl('success'));
+        setup(individual, mutate);
+        const leave = renderLeavablePage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        await advancePolling(600);
+        leave();
+        act(() => leave.back());
+        expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        expect(mutate).toHaveBeenCalledTimes(1);
+        getMock.mockResolvedValue({ data: { status: 'Active' } });
+        await advancePolling(2000);
+        expect(screen.getByRole('button', { name: /delete/i })).not.toBeDisabled();
+    });
+
+    it('leaving during the initial delay still checks once and toasts, without navigating', async () => {
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } });
+        setup(individual, mutateImpl('success'));
+        const leave = renderLeavablePage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        act(() => leave());
+        await advancePolling(5000);
+        expect(getMock).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Party deleted successfully')).toBeInTheDocument();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('declining the confirm starts no polling', async () => {
+        setup(individual, mutateImpl('success'));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await cancelConfirm();
+        await advancePolling(5000);
+        expect(getMock).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('disables the Delete button while the status is being polled and re-enables it after Active', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } });
+        setup(individual, mutateImpl('success'));
+        renderPage();
+        fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+        await acceptConfirm();
+        expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled();
+        getMock.mockResolvedValue({ data: { status: 'Active' } });
+        await advancePolling(1600);
+        expect(screen.getByRole('button', { name: /delete/i })).not.toBeDisabled();
+        expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it('surfaces a delete mutation error', async () => {
