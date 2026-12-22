@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "No blocking findings. Removed Publisher has no importer (only ConnectionManager and CustomerCheckerRPC used by main.go/health.go; pocv/customer-management Publisher is pkg/rabbitmq). The id criterion was never set by HandleSearchParty or the BFF (query.party.search payload has no id). Docs match code. party-management 100% coverage with -race; gofmt, vet, golangci-lint, check-modules-standalone and TestE2ESuite pass; go.work.sum clean. No visible surface (backend-only). Lost PR #449 follow-ups (a)(b)(c) re-verified on main and filed as ui-party-attachment-form-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T07:03:42Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main: party-management go test -race -cover ./... 100% all packages, gofmt clean, check-modules-standalone passes, e2e TestE2ESuite passes. Grep found no user of removed rabbitmq.Publisher or criteria[id]; health.go/main.go use only ConnectionManager. Diff has no go.work.sum or humanMergePaths. New follow-up task depends_on an existing id, 3 verifiable items. Board validator clean."
   }
 }
