@@ -17,7 +17,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"tmf/pkg/dbpool"
+	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
 	"tmf/services/product-catalog-management/internal/adapter/health"
@@ -76,7 +76,7 @@ func main() {
 // openDB opens the database and bounds its connection pool from the DB_* environment
 // (pkg/dbpool).
 func openDB(dsn string) (*gorm.DB, error) {
-	return dbpool.OpenGorm(postgres.Open(dsn), os.Getenv, &gorm.Config{TranslateError: true})
+	return gormpool.Open(postgres.Open(dsn), os.Getenv, &gorm.Config{TranslateError: true})
 }
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of

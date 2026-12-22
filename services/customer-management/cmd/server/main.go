@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"tmf/pkg/dbpool"
+	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
@@ -88,7 +88,7 @@ func main() {
 // dialDB opens the database and bounds its connection pool from the DB_* environment
 // (pkg/dbpool).
 func dialDB(dsn string) (*gorm.DB, error) {
-	return dbpool.OpenGorm(gormPostgres.Open(dsn), os.Getenv)
+	return gormpool.Open(gormPostgres.Open(dsn), os.Getenv)
 }
 
 // newRPCConsumer builds the consumer of the customer RPC queue on the supervised connection.

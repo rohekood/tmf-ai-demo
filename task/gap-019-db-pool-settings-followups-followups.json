@@ -18,8 +18,8 @@
     {
       "timestamp": "2026-12-22T18:56:00Z",
       "recorded_by": "task-worker",
-      "decision": "Added dbpool.OpenGorm(dialector, getenv, ...gorm.Option) to pkg/dbpool itself (no gormpool subpackage); the four services call it and their bindDB helpers and duplicated notSQLPool tests are deleted.",
-      "rationale": "pkg is one module, so a subpackage would add the same go.mod requirement. The cost is gorm.io/gorm v1.31.2 (the version every service already uses) plus its indirect jinzhu/inflection, jinzhu/now, x/text in pkg/go.mod/go.sum only; service go.mod files and go.work.sum are unchanged, and check-modules-standalone passes. Rejected: the subpackage (no benefit) and a gorm-free interface-only helper (cannot call gorm.Open)."
+      "decision": "Added gormpool.Open(dialector, getenv, ...gorm.Option) in a new subpackage pkg/dbpool/gormpool (not in pkg/dbpool itself); the four services call it and their bindDB helpers and duplicated notSQLPool tests are deleted.",
+      "rationale": "My first attempt put OpenGorm in pkg/dbpool, but qualification imports dbpool without gorm and check-modules-standalone then failed for it (go.sum would need gorm). With the subpackage, pkg/dbpool stays gorm-free: qualification and bff are untouched. The only cost is gorm.io/gorm v1.31.2 (the version every service already uses) plus indirect jinzhu/inflection, jinzhu/now, x/text in pkg/go.mod and pkg/go.sum; no service go.mod and not go.work.sum changes, and check-modules-standalone passes."
     },
     {
       "timestamp": "2026-12-22T18:56:00Z",
