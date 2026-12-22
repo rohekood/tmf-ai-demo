@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-018-domain-purity-party-management-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #406 (https://github.com/rohekood/tmf-ai-demo/pull/406), task gap-018-domain-purity-party-management-followups-followups-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/party-management",
+  "depends_on": [
+    "gap-018-domain-purity-party-management-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "A client-chosen child id (contact mediums, identifications, related parties, characteristics, external references, tax exemptions) that belongs to another party makes the insert fail with 23505, mapped to ALREADY_EXISTS and 409 by the BFF: an existence oracle for other parties' ids, unlike attachments (foreignAttachmentIDs regenerates them). Regenerate foreign ids per table (or reject uniformly) and add a test that the reply does not reveal it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T00:23:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Foreign child ids are silently regenerated per table (generic claimChildIDs, read-only lookup 'id IN ? AND party_id <> ?'), before the sorted write of replaceRows.",
+      "rationale": "Consistent with the attachment approach (#400) and keeps the id-ordered lock order, since sorting happens after regeneration. Rejected uniform rejection: it would turn valid client ids into errors and still leaves a different-reply shape for a free id unless every collision is a 409. The narrow race (another party commits the same new id between lookup and insert) still yields 23505; documented in the release notes."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-018-domain-purity-party-management-followups-followups-followups-followups-followups-followups",
+    "pr_number": 408,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/408",
+    "pushed_at": "2026-12-22T00:23:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T00:28:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/408",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race -race -count=20 TestConcurrency, coverage 100%, lint, vet, modules, e2e all pass. Loosened concurrency assertion still catches deadlocks and order bugs for kept ids. Lookup is parameterised, uses PK index, read-only. UI omits child ids. No follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T00:31:55Z",
+    "verdict": "merge",
+    "notes": "Read full diff (claimChildIDs, six tables, read-only lookup, sorted writes after regeneration; loosened concurrency assertion still checks kept-id order and deadlocks). Trial-merged with origin/main (incl #407) in a throwaway worktree: party-management go test -race -count=1 -p 2 -cover ./... all 100%; Concurrency tests -race -count=10 pass; gofmt clean; check-modules-standalone passes; board validator clean. No go.work.sum or humanMergePaths in PR diff."
+  }
+}

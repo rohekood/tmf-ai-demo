@@ -573,56 +573,82 @@ func (r *PartyRepository) updateSubResources(tx *gorm.DB, partyID string, p *dom
 // each other in one direction only and can never deadlock (SQLSTATE 40P01).
 func (r *PartyRepository) replaceChildRows(tx *gorm.DB, partyID string, p *domain.Party) error {
 	// Each collection is replaced: delete the party's rows, then insert the current ones. The
-	// link (PartyID) and any generated id are written back to the domain value, as the
-	// attachments' are, so the caller sees the ids that were stored.
-	for i := range p.ContactMediums {
-		p.ContactMediums[i].PartyID = partyID
-		p.ContactMediums[i].ID = newIDIfEmpty(p.ContactMediums[i].ID)
+	// link (PartyID) and the id (generated when empty, or when it belongs to another party, see
+	// claimChildIDs) are written back to the domain value, as the attachments' are, so the
+	// caller sees the ids that were stored.
+	if err := claimChildIDs(tx, "party_contact_mediums", partyID, p.ContactMediums, func(c *domain.ContactMedium) (*string, *string) { return &c.ID, &c.PartyID }); err != nil {
+		return err
 	}
 	if err := replaceRows(tx, &contactMediumModel{}, "party_id", partyID, mapSlice(p.ContactMediums, contactMediumToModel), func(m contactMediumModel) string { return m.ID }); err != nil {
 		return err
 	}
 
-	for i := range p.Identifications {
-		p.Identifications[i].PartyID = partyID
-		p.Identifications[i].ID = newIDIfEmpty(p.Identifications[i].ID)
+	if err := claimChildIDs(tx, "identifications", partyID, p.Identifications, func(c *domain.Identification) (*string, *string) { return &c.ID, &c.PartyID }); err != nil {
+		return err
 	}
 	if err := replaceRows(tx, &identificationModel{}, "party_id", partyID, mapSlice(p.Identifications, identificationToModel), func(m identificationModel) string { return m.ID }); err != nil {
 		return err
 	}
 
-	for i := range p.RelatedParties {
-		p.RelatedParties[i].PartyID = partyID
-		p.RelatedParties[i].ID = newIDIfEmpty(p.RelatedParties[i].ID)
+	if err := claimChildIDs(tx, "related_parties", partyID, p.RelatedParties, func(c *domain.RelatedParty) (*string, *string) { return &c.ID, &c.PartyID }); err != nil {
+		return err
 	}
 	if err := replaceRows(tx, &relatedPartyModel{}, "party_id", partyID, mapSlice(p.RelatedParties, relatedPartyToModel), func(m relatedPartyModel) string { return m.ID }); err != nil {
 		return err
 	}
 
-	for i := range p.Characteristics {
-		p.Characteristics[i].PartyID = partyID
-		p.Characteristics[i].ID = newIDIfEmpty(p.Characteristics[i].ID)
+	if err := claimChildIDs(tx, "party_characteristics", partyID, p.Characteristics, func(c *domain.PartyCharacteristic) (*string, *string) { return &c.ID, &c.PartyID }); err != nil {
+		return err
 	}
 	if err := replaceRows(tx, &partyCharacteristicModel{}, "party_id", partyID, mapSlice(p.Characteristics, characteristicToModel), func(m partyCharacteristicModel) string { return m.ID }); err != nil {
 		return err
 	}
 
-	for i := range p.ExternalReferences {
-		p.ExternalReferences[i].PartyID = partyID
-		p.ExternalReferences[i].ID = newIDIfEmpty(p.ExternalReferences[i].ID)
+	if err := claimChildIDs(tx, "external_references", partyID, p.ExternalReferences, func(c *domain.ExternalReference) (*string, *string) { return &c.ID, &c.PartyID }); err != nil {
+		return err
 	}
 	if err := replaceRows(tx, &externalReferenceModel{}, "party_id", partyID, mapSlice(p.ExternalReferences, externalReferenceToModel), func(m externalReferenceModel) string { return m.ID }); err != nil {
 		return err
 	}
 
-	for i := range p.TaxExemptions {
-		p.TaxExemptions[i].PartyID = partyID
-		p.TaxExemptions[i].ID = newIDIfEmpty(p.TaxExemptions[i].ID)
-	}
-	if err := replaceRows(tx, &taxExemptionModel{}, "party_id", partyID, mapSlice(p.TaxExemptions, taxExemptionToModel), func(m taxExemptionModel) string { return m.ID }); err != nil {
+	if err := claimChildIDs(tx, "party_tax_exemptions", partyID, p.TaxExemptions, func(c *domain.TaxExemption) (*string, *string) { return &c.ID, &c.PartyID }); err != nil {
 		return err
 	}
+	return replaceRows(tx, &taxExemptionModel{}, "party_id", partyID, mapSlice(p.TaxExemptions, taxExemptionToModel), func(m taxExemptionModel) string { return m.ID })
+}
 
+// claimChildIDs links every item of a child table to the party and settles its id: an empty id,
+// or one that a row of another party already uses, gets a fresh one. A foreign id is thus never
+// rejected (a 23505 would tell the caller the id exists) and never echoed; the party's own ids
+// are kept. The lookup only reads, so it takes no row lock and does not change the lock order
+// of replaceChildRows; the rows are sorted afterwards (replaceRows), by their final ids.
+// ref returns the item's id and party id fields.
+func claimChildIDs[T any](tx *gorm.DB, table, partyID string, items []T, ref func(*T) (id, party *string)) error {
+	ids := make([]string, 0, len(items))
+	for i := range items {
+		id, party := ref(&items[i])
+		*party = partyID
+		if *id != "" {
+			ids = append(ids, *id)
+		}
+	}
+	taken := map[string]bool{}
+	if len(ids) > 0 {
+		var found []string
+		if err := tx.Table(table).Where("id IN ? AND party_id <> ?", ids, partyID).Pluck("id", &found).Error; err != nil {
+			return err
+		}
+		for _, id := range found {
+			taken[id] = true
+		}
+	}
+	for i := range items {
+		id, _ := ref(&items[i])
+		if taken[*id] {
+			*id = ""
+		}
+		*id = newIDIfEmpty(*id)
+	}
 	return nil
 }
 
