@@ -50,7 +50,10 @@ type Hub struct {
 	// was full (Run could not keep up); see Dropped.
 	dropped atomic.Uint64
 	// activityHook, when set, is called (in its own goroutine) each time the
-	// hub goes from no clients to one or back; it re-reads Active.
+	// hub gains a client or loses its last one; it re-reads Active. It must be
+	// idempotent and cheap: it also runs for every registration, not only the
+	// first, so a failed start of the debug consumer is retried when the next
+	// client connects.
 	activityHook func()
 }
 
@@ -86,7 +89,7 @@ func (h *Hub) SetAllowedOrigins(origins []string) {
 }
 
 // SetActivityHook registers fn to be called, in a new goroutine, whenever the
-// hub gains its first client or loses its last. fn should read Active for the
+// hub gains a client or loses its last one. fn should read Active for the
 // current state. Call it before Run starts.
 func (h *Hub) SetActivityHook(fn func()) {
 	h.activityHook = fn
@@ -107,7 +110,8 @@ func (h *Hub) Dropped() uint64 {
 // addClient and removeClient run on the Run goroutine only.
 func (h *Hub) addClient(c *Client) {
 	h.clients[c] = true
-	if h.active.Add(1) == 1 && h.activityHook != nil {
+	h.active.Add(1)
+	if h.activityHook != nil {
 		go h.activityHook()
 	}
 }

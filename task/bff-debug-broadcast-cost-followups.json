@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-broadcast-cost review",
   "description": "Non-blocking findings from the review of PR #423 (https://github.com/rohekood/tmf-ai-demo/pull/423) for task bff-debug-broadcast-cost.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/bff/internal/transport/rabbitmq, services/demo-ui/bff/internal/transport/http/websocket.go",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "Document in services/demo-ui/docs/BFF_RUNBOOK.md that a /ws/debug client no longer replays traffic from before it connected (the hub's 50-message buffer only fills while a client is connected); today only the task decision records it",
-      "done": false
+      "done": true
     },
     {
       "step": "Document in BFF_RUNBOOK.md that a failed debug-consumer start (logged 'debug subscriber: failed to start the debug consumer') is retried only at the next 0<->1 client transition, so the debug page shows 'live' but empty until all clients leave and one reconnects; consider retrying on the next client registration (or a backoff) and/or sending the client an error message",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a concurrent stress test for DebugSubscriber.Reconcile (many goroutines toggling active, run with -race) asserting at most one running consumer and none leaked after the final Stop; the 0<->1 serialisation is correct by inspection (mutex, state re-read) but only covered by sequential tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Expose Hub.Dropped() (and a debug-consumer-running gauge) through a metric or log line once the BFF has a metrics registry; also consider that DebugSubscriber.Reconcile holds its mutex across the broker start call, so Stop at shutdown waits for a slow start",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:22:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry a failed debug-consumer start on every client registration: the hub now fires its activity hook for each registration (not only 0->1) and on the last departure; Reconcile is idempotent and cheap.",
+      "rationale": "Cheapest fix that removes the 'live but empty until all clients leave' trap: a user reload or second client retries. Rejected: timer/backoff retry (new goroutine and state for a rare failure) and sending the client an error message (needs a new protocol message and UI handling, outside BFF-only scope). Documented in BFF_RUNBOOK.md."
+    },
+    {
+      "timestamp": "2026-12-22T02:22:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Metrics deferred: no registry or gauge. Hub.Dropped is already logged on the first drop and then each power of two; added info log lines when the debug consumer starts and stops. Runbook describes them.",
+      "rationale": "A log-on-change line is enough for now and costs no goroutine or ticker; adding a metrics dependency for two numbers is not justified before the BFF has a registry. Rejected: a periodic logger (extra goroutine, noise when idle) and a health-endpoint field (readiness output is probe-facing)."
+    },
+    {
+      "timestamp": "2026-12-22T02:22:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Reconcile no longer holds its mutex across the broker start: a 'starting' flag marks an in-flight start, concurrent Reconciles return at once, and the starter re-reads the wanted state after the start returns (stopping the consumer if a client left or Stop ran). Stop does not wait for a slow start.",
+      "rationale": "Releasing the lock removes the shutdown stall without changing the start signature. Rejected: a ctx/timeout around start (start has no ctx; abandoning it in a goroutine would leak the consumer). Covered by tests for Stop during a slow start, a client leaving during start, and a -race stress test."
     }
   ]
 }
