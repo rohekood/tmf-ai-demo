@@ -16,13 +16,12 @@ export default function CartPage() {
     const { data: cart, isLoading, error } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
 
-    const handleRemove = (itemId: string) => {
-        // Items only render once a cart has loaded, which requires a cartId.
+    const handleRemove = (id: string, itemId: string) => {
         removeItem(
-            { cartId: cartId!, itemId },
+            { cartId: id, itemId },
             {
                 onSuccess: () => {
-                    queryClient.invalidateQueries({ queryKey: ['cart', cartId] });
+                    queryClient.invalidateQueries({ queryKey: ['cart', id] });
                 }
             }
         );
@@ -31,7 +30,9 @@ export default function CartPage() {
     if (isLoading) return <PageLoader />;
     if (error) return <div className="page"><div className="alert alert-danger">Failed to load cart.</div></div>;
 
-    const isEmpty = !cart || !cart.items || cart.items.length === 0;
+    // Items only render once a cart has loaded, which requires a cartId: narrowing it here
+    // lets the compiler enforce that for handleRemove.
+    const isEmpty = !cartId || !cart || !cart.items || cart.items.length === 0;
 
     return (
         <div className="page page--narrow">
@@ -64,7 +65,7 @@ export default function CartPage() {
                                         {item.price} {item.currency}
                                     </p>
                                     <button
-                                        onClick={() => handleRemove(item.id)}
+                                        onClick={() => handleRemove(cartId, item.id)}
                                         disabled={isRemoving}
                                         className="btn-link"
                                         style={{ color: 'var(--danger)' }}

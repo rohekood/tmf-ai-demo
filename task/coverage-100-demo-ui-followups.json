@@ -1,13 +1,51 @@
 {
   "title": "Follow-ups from coverage-100-demo-ui review",
   "description": "Non-blocking findings from the review of PR #209 (https://github.com/rohekood/tmf-ai-demo/pull/209), parent task coverage-100-demo-ui.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui",
-  "depends_on": ["coverage-100-demo-ui"],
+  "depends_on": [
+    "coverage-100-demo-ui"
+  ],
   "checklist": [
-    { "step": "PartyFormPage tests assert payloads with expect.objectContaining; add exact toEqual payload assertions for create and edit (Individual and Organization, with and without sub-resources) to pin the shape produced by payloadFromForm()", "done": false },
-    { "step": "CartPage.handleRemove and CategoryEditPage use non-null assertions (cartId!, id!) in place of the removed guards; consider narrowing via early return or typed props so the invariant is compiler-enforced", "done": false },
-    { "step": "Add an automated browser smoke (Playwright with faked Auth0 and mocked /api and /ws/debug) to the repo so demo-ui PRs can be smoke-tested without Auth0 credentials", "done": false }
+    {
+      "step": "PartyFormPage tests assert payloads with expect.objectContaining; add exact toEqual payload assertions for create and edit (Individual and Organization, with and without sub-resources) to pin the shape produced by payloadFromForm()",
+      "done": true
+    },
+    {
+      "step": "CartPage.handleRemove and CategoryEditPage use non-null assertions (cartId!, id!) in place of the removed guards; consider narrowing via early return or typed props so the invariant is compiler-enforced",
+      "done": true
+    },
+    {
+      "step": "Add an automated browser smoke (Playwright with faked Auth0 and mocked /api and /ws/debug) to the repo so demo-ui PRs can be smoke-tested without Auth0 credentials",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T01:43:02Z",
+      "recorded_by": "task-worker",
+      "decision": "CartPage: handleRemove takes the cart id as a parameter and the render's isEmpty check includes !cartId, so cartId is narrowed to string by the compiler where items render. CategoryEditPage: branch on `if (id)` (update) else create.",
+      "rationale": "Compiler-enforced narrowing with no extra untested branches (100% coverage kept). Rejected: using cart.id from the loaded cart (changes the query-key/test contract) and runtime throw guards (uncoverable branches)."
+    },
+    {
+      "timestamp": "2026-12-22T01:43:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke lives in services/demo-ui/ui/smoke/run.mjs, run with `yarn smoke`; imports `chromium` from the already-present `playwright` devDependency (no new dependency, yarn.lock unchanged); starts vite itself (or uses SMOKE_BASE_URL); finds the headless shell in ~/.cache/ms-playwright or SMOKE_CHROMIUM_PATH; screenshots in smoke/screenshots (git-ignored).",
+      "rationale": "playwright is already a devDependency and brings playwright-core, so adding playwright-core would only grow the footprint. Rejected @playwright/test (runner not needed) and a production build + preview (slower, needs build env). Auth is faked via /config.js stub, seeded Auth0 localStorage cache and is.authenticated cookie; /api/** and /ws/* are mocked, unmocked API calls and console errors fail the run."
+    },
+    {
+      "timestamp": "2026-12-22T01:43:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke is not wired into .claude/harness.json or .github/workflows; follow-up task coverage-100-demo-ui-followups-smoke-wiring added.",
+      "rationale": "Both are human-merge paths."
+    },
+    {
+      "timestamp": "2026-12-22T01:43:02Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyFormPage payload tests pin the current shape: edit payloads include sub-resources as loaded (with ids), create payloads omit ids; attachments get type 'Document'.",
+      "rationale": "Pins today's behaviour as instructed (#406/#408 child ids handled server side)."
+    }
   ]
 }

@@ -164,13 +164,13 @@ export default function CategoryEditPage() {
     const handleSubmit = async (payload: CreateCategoryPayload | Partial<Category>) => {
         setFormError(null);
         try {
-            if (isNew) {
-                await createMutation.mutateAsync(payload as CreateCategoryPayload);
-            } else {
+            if (id) {
                 await updateMutation.mutateAsync({
-                    id: id!,
+                    id,
                     payload: payload as Partial<Category>,
                 });
+            } else {
+                await createMutation.mutateAsync(payload as CreateCategoryPayload);
             }
             navigate('/catalog/categories');
         } catch (err: unknown) {
