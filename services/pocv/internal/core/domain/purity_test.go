@@ -77,7 +77,7 @@ func TestForbiddenDepsDetectsInfrastructure(t *testing.T) {
 // json tags stay allowed: the domain structs are also event payloads.
 var forbiddenTagKeys = []string{"gorm", "db", "sql"}
 
-// persistenceTagViolations parses src (named filename) and returns one "file:line: ..." message per
+// persistenceTagViolations parses src (named filename) and returns one "file:line:col: ..." message per
 // struct field carrying a forbidden persistence tag key.
 func persistenceTagViolations(filename string, src any) ([]string, error) {
 	fset := token.NewFileSet()
@@ -136,7 +136,7 @@ func TestDomainHasNoPersistenceStructTags(t *testing.T) {
 	}
 }
 
-// The tag checker must fire: gorm, db and sql tags are flagged with file:line, json is not.
+// The tag checker must fire: gorm, db and sql tags are flagged with file:line:col, json is not.
 func TestPersistenceTagCheckerFlagsTags(t *testing.T) {
 	src := "package domain\n\n" +
 		"type A struct {\n" +

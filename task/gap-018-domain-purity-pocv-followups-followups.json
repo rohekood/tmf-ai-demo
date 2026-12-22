@@ -11,10 +11,6 @@
     {
       "step": "Add the persistence struct-tag scan (go/parser, gorm/db/sql keys, self-tests) to the domain purity tests of services/customer-management/internal/domain, services/party-management/internal/domain and the shopping-cart domain dependency check, mirroring services/pocv/internal/core/domain/purity_test.go",
       "done": false
-    },
-    {
-      "step": "Fix the persistenceTagViolations doc comment in services/pocv/internal/core/domain/purity_test.go: it says messages are \"file:line: ...\" but they are file:line:col",
-      "done": false
     }
   ]
 }
