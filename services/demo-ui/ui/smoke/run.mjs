@@ -14,7 +14,7 @@
 // Screenshots go to smoke/screenshots/ (git-ignored). Exit code is non-zero on any failure,
 // console error, or unmocked request.
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,14 @@ import { findChromium } from './chromium.mjs';
 
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(uiDir, 'smoke', 'screenshots');
+
+// Node cannot import the TypeScript api module, so read the saga poll interval from its source.
+// Throws if the constant is renamed or reshaped, so the no-poll check cannot silently weaken.
+const pollMatch = /export const SAGA_POLL_INTERVAL_MS\s*=\s*(\d+)\s*;/.exec(
+    readFileSync(join(uiDir, 'src', 'features', 'ordering', 'api.ts'), 'utf8'),
+);
+if (!pollMatch) throw new Error('SAGA_POLL_INTERVAL_MS not found in src/features/ordering/api.ts');
+const SAGA_POLL_INTERVAL_MS = Number(pollMatch[1]);
 
 const CLIENT_ID = 'smoke-client';
 const AUDIENCE = 'https://smoke.example/api';
@@ -76,10 +84,10 @@ const scenarios = [
             if (!/could not confirm your order in time/i.test(text)) problems.push(`alert copy unexpected: ${text}`);
             if (/cancel/i.test(text)) problems.push(`alert must not say cancelled: ${text}`);
             if (await alert.getByRole('link', { name: 'Modify Cart' }).getAttribute('href') !== '/order/cart') problems.push('Modify Cart link missing');
-            // polling interval is 3s for pending sagas: wait past it and expect no further status request
+            // pending sagas poll every SAGA_POLL_INTERVAL_MS (api.ts): wait past it and expect no further status request
             const polls = () => requests.filter((r) => r.endsWith('/saga-timed-out')).length;
             const before = polls();
-            await page.waitForTimeout(3500);
+            await page.waitForTimeout(SAGA_POLL_INTERVAL_MS + 500);
             if (polls() !== before) problems.push(`status polled again after TIMED_OUT (${polls() - before} request(s))`);
         },
     },

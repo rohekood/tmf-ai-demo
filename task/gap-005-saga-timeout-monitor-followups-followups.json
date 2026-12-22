@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-saga-timeout-monitor-followups review",
   "description": "Non-blocking findings from the review of gap-005-saga-timeout-monitor-followups (PR #431).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, services/demo-ui",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "OrderStatusPage FAILED alert is only covered by badge/step assertions: assert its title text and Modify Cart link in OrderStatusPage.test.tsx now that it shares TerminalAlert with TIMED_OUT; consider role=\"alert\" for FAILED too (a11y consistency, currently only TIMED_OUT announces)",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke order-status-timed-out hard-codes the 3s poll interval (waitForTimeout 3500); export the interval as a constant from services/demo-ui/ui/src/features/ordering/api.ts or comment the coupling so a change to the interval does not silently weaken the no-poll check",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T04:31:08Z",
+      "recorded_by": "task-worker",
+      "decision": "FAILED TerminalAlert gets role=\"alert\" (the role prop is removed; TerminalAlert always sets it).",
+      "rationale": "A terminal failure should be announced like TIMED_OUT. Rejected: keeping the optional prop and leaving FAILED silent (inconsistent a11y); role=\"status\" (polite, too weak for a terminal failure). COMPENSATING stays role=\"status\" as it is transient. Tested via getByRole('alert') with title and Modify Cart link."
+    },
+    {
+      "timestamp": "2026-12-22T04:31:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Export SAGA_POLL_INTERVAL_MS from api.ts and have smoke/run.mjs read its value from api.ts source with a regex, waiting interval + 500ms.",
+      "rationale": "Node cannot import the .ts module (it pulls in axios/react-query and needs a TS loader). Rejected: duplicating the number with comments at both sites (can drift silently) and adding a loader dependency. The regex throws if the constant is renamed/reshaped, so the check cannot silently weaken; the format is noted in a comment in api.ts."
     }
   ]
 }
