@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/448).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T07:52:48Z",
@@ -51,5 +50,12 @@
     "pr_number": 453,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/453",
     "pushed_at": "2026-12-22T07:52:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T08:00:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/453",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg go test -race -count=1 -p 2 -coverprofile: 100%. New test 30/30 under -race with 2 other pkg suites running in parallel. Inner-mutex mutation in waitDeferredConfirm fails the new test ('A returned before B gave up') while the old overlap test still passes. gofmt/vet/golangci-lint/check-modules-standalone clean; e2e TestE2ESuite passes. Follow-ups filed."
   }
 }
