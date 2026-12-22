@@ -1,7 +1,7 @@
 {
   "title": "Replace log.* calls with log/slog in BFF, POCV and catalog",
   "description": "Minor. docs/architecture/GENERAL_STANDARDS.md s.4 and docs/ARCHITECTURE.md s.1.4 require log/slog. 22 log.Print*/Fatal* calls in the BFF (cmd/server/main.go 10, internal/transport/http/websocket.go 6), 8 in POCV (adapter/handler/rabbitmq_handler.go 7, adapter/worker/outbox_worker.go 1) and 8 in catalog (adapter/worker/outbox_worker.go 6, adapter/publisher/rabbitmq_publisher.go 2) (counts from grep on analysis day; re-count). Unstructured lines in otherwise JSON logs. Source: docs/analysis/GAP_ANALYSIS.md GAP-022. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff, services/pocv, services/product-catalog-management",
   "skill": "go-lint-validation",
@@ -71,17 +71,10 @@
     "pushed_at": "2026-12-22T10:32:41Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T10:40:46Z",
+    "reviewed_at": "2026-12-22T10:44:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/460",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Doc comment says Fatalf keeps the final line 'structured JSON like every other log line'. The BFF installs no JSON default handler (cmd/server/main.go, cmd/devissuer/main.go), so the line is slog's default text format. This comment is introduced by this PR and is false. Reword to match actual behaviour (logs via the default slog logger, then exits 1) and drop the JSON claim.",
-        "file": "services/demo-ui/bff/internal/logx/fatal.go",
-        "line": 13
-      }
-    ],
-    "notes": "gofmt/vet/golangci-lint (all modules), check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts. Coverage gate: only pkg/rabbitmq/publisher.go fails (flaky, reproduced on origin/main, untouched by PR) -> follow-up. Mutating log keys/levels/exit code in pocv, catalog, auth and logx fails the tests. Root .golangci.yml: no prior golangci config existed; defaults kept plus forbidigo (test files exempt). BFF log destination/format unchanged vs main (default handler, stderr); JSON handler for BFF tracked as follow-up. No secret logged by auth middleware (error, domain, audience only). Smoke: no visible surface (log-only change). pr-decision override (2026-12-22T10:41:28Z): the reviewer's own follow-up #3 (false 'structured JSON' comment in logx/fatal.go) is an inaccuracy introduced by this PR and must be fixed before merge, not deferred; it is removed from the follow-ups file. The BFF JSON-handler item stays as a follow-up."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at 6fd9c985. logx/fatal.go comment now accurate (no JSON claim); other added comments/docs checked, no overclaims. gofmt, vet, golangci-lint (all modules), check-modules-standalone, e2e TestE2ESuite pass; coverage gate fails only on pkg/rabbitmq/publisher.go (known pre-existing flake, follow-up), every file touched by the PR is 100%. Mutation (pocv outbox event_id key renamed) fails the test. go.work/go.work.sum unchanged vs origin/main. gh pr checks incl. CodeQL green, 0 open code-scanning alerts for refs/pull/460/merge. No visible surface (log-only). Follow-ups tracked in gap-022-slog-migration-followups."
+  }
 }
