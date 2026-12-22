@@ -44,7 +44,14 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/446",
     "verdict": "needs_work",
     "comments": [
-      "BLOCKING (pr-decision): this PR adds docs that wrongly say party attachments are validated on cmd.party.patch. services/party-management/docs/ARCHITECTURE.md:9 says 'Attachments on cmd.party.create, cmd.party.update and cmd.party.patch are validated', and services/party-management/docs/RELEASE_NOTES.md:10 has the heading 'Rejected inputs (create, update and patch of Individual and Organization)'. PatchPartyPayload (services/party-management/internal/transport/rabbitmq/handlers.go:180) has only id/givenName/familyName/status and HandlePatchParty never validates attachments. Fix: state that attachments are validated on create and update only, and that patch does not touch attachments (both lines are new in this PR, so the fix is required before merge)."
+      {
+        "summary": "Party docs added by this PR wrongly say cmd.party.patch validates attachments (ARCHITECTURE.md:9, RELEASE_NOTES.md:10); state create/update only and that patch does not touch attachments.",
+        "detail": "BLOCKING (pr-decision): this PR adds docs that wrongly say party attachments are validated on cmd.party.patch. services/party-management/docs/ARCHITECTURE.md:9 says 'Attachments on cmd.party.create, cmd.party.update and cmd.party.patch are validated', and services/party-management/docs/RELEASE_NOTES.md:10 has the heading 'Rejected inputs (create, update and patch of Individual and Organization)'. PatchPartyPayload (services/party-management/internal/transport/rabbitmq/handlers.go:180) has only id/givenName/familyName/status and HandlePatchParty never validates attachments. Fix: state that attachments are validated on create and update only, and that patch does not touch attachments (both lines are new in this PR, so the fix is required before merge).",
+        "severity": "blocking",
+        "blocking": true,
+        "file": "services/party-management/docs/ARCHITECTURE.md",
+        "line": 9
+      }
     ],
     "notes": "pr-decision override of accepted: the security claim holds (echo rule compared against every persisted field in both services, no bypass), but the PR itself introduced an inaccurate doc claim about cmd.party.patch (follow-up 1 of the review), which must be fixed in this PR, not deferred. Full gates were not re-run for this override; re-run them after the doc fix. Original review notes: Full coverage 100% (party-management, product-catalog-management, demo-ui), gofmt/vet/golangci-lint clean, check-modules-standalone OK, TestE2ESuite OK, yarn lint/lint:classes/build/smoke OK. Echo rule traced against every persisted field in both services: no bypass found. Real UI echo works (API returns no url for party attachments; the form resends server objects unchanged). Docker containers before/after identical."
   },
