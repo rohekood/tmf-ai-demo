@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:53:33Z",
@@ -41,5 +41,11 @@
       "decision": "Idempotency requirement added to docs/design/04 4.3; docs/interfaces/inventory.json already states it, so left unchanged. Migration note placed in services/pocv/docs/ARCHITECTURE.md section 7 plus a SQL comment.",
       "rationale": "Avoids duplicating existing interface text; a new migrations README was rejected as too heavy."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-compensating-timeout-followups",
+    "pr_number": 435,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/435",
+    "pushed_at": "2026-12-22T03:53:45Z"
+  }
 }
