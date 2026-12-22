@@ -156,8 +156,17 @@ func (m *TimeoutMonitor) timeOut(ctx context.Context, id string, cutoff time.Tim
 		cmdJSON, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": "SagaTimedOut"})
 		events := []domain.OutboxEvent{
 			newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
-			statusEvent(ctx, saga),
 		}
+		// A saga that timed out once the authorize command was issued (PAYMENT, or
+		// ORDER_CREATION where the authorisation is known to exist) may hold an
+		// authorisation no later reply will ever report: void it with the release,
+		// same payload as the late-authorisation void. Billing answers not_authorized
+		// if the authorize has not landed (a late reply then voids it) and
+		// already_voided for a second void, so both orders are harmless.
+		if holdsPaymentAuthorization(saga.CurrentStep) {
+			events = append(events, voidLatePayment(ctx, saga))
+		}
+		events = append(events, statusEvent(ctx, saga))
 		if err := m.repo.Update(ctx, saga, events); err != nil {
 			return err
 		}
@@ -190,4 +199,12 @@ func (m *TimeoutMonitor) compensationTimeout(ctx context.Context, saga *domain.S
 	return m.repo.Update(ctx, saga, []domain.OutboxEvent{
 		newOutboxEvent(ctx, rabbitmq.CmdInventoryResourceRelease, cmdJSON, saga.UserID),
 	})
+}
+
+// holdsPaymentAuthorization reports whether a saga that timed out in step may
+// hold a payment authorisation: PAYMENT (the authorize was issued, its reply is
+// missing or still to come) and ORDER_CREATION (the authorisation was confirmed
+// when the saga entered the step). Earlier steps never issued an authorize.
+func holdsPaymentAuthorization(step domain.SagaStep) bool {
+	return step == domain.StepPayment || step == domain.StepOrderCreation
 }

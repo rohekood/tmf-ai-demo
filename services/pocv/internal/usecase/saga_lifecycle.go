@@ -365,8 +365,9 @@ func cancelLateOrder(ctx context.Context, saga *domain.SagaInstance, orderID str
 	return newOutboxEvent(ctx, rabbitmq.CmdOrderManagementCancel, body, saga.UserID)
 }
 
-// voidLatePayment builds cmd.payment.void for a payment authorised after its
-// saga timed out. Billing keys the authorisation by sagaId, which the reply
+// voidLatePayment builds cmd.payment.void for a payment of a timed-out saga: one
+// authorised after the timeout (late reply) or possibly held at the timeout
+// (the TimeoutMonitor queues it with the release in PAYMENT / ORDER_CREATION). Billing keys the authorisation by sagaId, which the reply
 // echoes, so no other reference is needed.
 func voidLatePayment(ctx context.Context, saga *domain.SagaInstance) domain.OutboxEvent {
 	body, _ := json.Marshal(map[string]any{"sagaId": saga.ID, "reason": compensationReasonLateReply})

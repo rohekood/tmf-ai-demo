@@ -6,7 +6,7 @@ import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
 import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
-import { CART_ID_KEY } from './storage';
+import { useCartId } from './useCartId';
 import { formatMoney } from '../../lib/format';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
@@ -14,7 +14,7 @@ import { Button, ButtonLink } from '../../components/button/Button';
 export default function CartPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const cartId = localStorage.getItem(CART_ID_KEY) || undefined;
+    const cartId = useCartId();
 
     const { data: cart, isLoading, error, refetch } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
