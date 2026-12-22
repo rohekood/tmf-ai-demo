@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate ui 100%, lint/lint:classes/build pass, yarn smoke passed twice. role=alert on FAILED is announced once on mount (polling stops on terminal states); COMPENSATING keeps role=status. Regex read throws loudly on rename, expression, numeric separator, type annotation, decimal; picks up a changed value. Two non-blocking follow-ups filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T04:35:30Z",
+    "verdict": "merge",
+    "notes": "Trial-merged with origin/main 4a147cc: yarn install --immutable, coverage-gate ui 100%, yarn lint, build, yarn smoke (all 6 scenarios incl. order-status-timed-out) all pass; no root yarn.lock; diff has no go.work.sum or humanMergePaths. Read full diff: role=alert on TerminalAlert, tests assert alert title and Modify Cart href, SAGA_POLL_INTERVAL_MS exported and used by refetchInterval and read by smoke regex. Two non-blocking follow-ups are filed as an open task."
   }
 }
