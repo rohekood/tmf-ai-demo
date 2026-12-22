@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-005-void-payment-on-order-step-timeout-followups review",
+  "description": "Non-blocking findings from the review of PR 496 (task gap-005-void-payment-on-order-step-timeout-followups, https://github.com/rohekood/tmf-ai-demo/pull/496).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "gap-005-void-payment-on-order-step-timeout-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/pocv/internal/usecase/timeout_monitor.go:156 builds the inventory release with the literal \"SagaTimedOut\" while compensationReasonSagaTimedOut (saga_lifecycle.go) now documents itself as the value the release carries too: use the const there (and in timeout_void_integration_test.go's reason assertion) so the three commands cannot drift.",
+      "done": false
+    }
+  ]
+}

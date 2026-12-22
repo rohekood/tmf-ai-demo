@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-005-void-payment-on-order-step-timeout review",
   "description": "Non-blocking findings from the review of PR 493 (task gap-005-void-payment-on-order-step-timeout, https://github.com/rohekood/tmf-ai-demo/pull/493).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T19:23:55Z",
@@ -45,5 +44,16 @@
     "pr_number": 496,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/496",
     "pushed_at": "2026-12-22T19:38:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T19:42:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/496",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: timeout_monitor.go:156 still hardcodes \"SagaTimedOut\" for the release while compensationReasonSagaTimedOut exists (tracked in gap-005-void-payment-on-order-step-timeout-followups-followups)."
+      }
+    ],
+    "notes": "Items 1-2 verified accurate against services/pocv/docs/ARCHITECTURE.md (Payment void at the timeout), docs/design/04 (Timeout void), docs/interfaces/billing.json. Rename is behaviour-neutral: reason value \"SagaTimedOut\" was already the const value for the late-reply path since #489 (git log -S), unchanged on the wire. New test passes; mutation checks: dropping the void append fails it (2 rows, no void), disabling the stale skip fails it (authorize PUBLISHED). gofmt, vet, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL and checks green, 0 open code-scanning alerts on the merge ref. No visible surface (no wire change): smoke not applicable."
   }
 }
