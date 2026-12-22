@@ -1,100 +1,136 @@
 # Architecture: Asynchronous Party Management
 
 ## Overview
-This document defines the architecture for the Party Management service, adhering to the requirement for **100% Asynchronous Communication**. All interactions (commands, queries, events) will occur via a Message Broker, replacing traditional synchronous REST HTTP endpoints for business logic.
+This document describes the architecture of the Party Management service, which communicates **100% asynchronously**. All business interactions (commands, queries, events) go through a message broker (RabbitMQ). The only HTTP endpoints are operational: `/health` and `/metrics` (`internal/transport/http`, wired in `cmd/server/main.go`).
 
 ## 1. Core Principles
 
 ### 1.1 Context Propagation
-**Requirement**: All methods across all layers (Domain, Infrastructure, Transport) MUST accept `context.Context` as their first parameter.
+**Requirement**: Methods that do I/O or call into another layer (the `domain.Repository`, `domain.TransactionManager` and `domain.EventPublisher` interfaces, the handlers, the repositories, the publishers) accept `context.Context` as their first parameter. Pure helpers (for example the attachment validators in `internal/domain/attachment_url.go`) and lifecycle methods such as `ConnectionManager.Close()` and `Publisher.Close()` take no context.
 
 **Rationale**:
 - **Timeout Control**: Ensures that long-running database or message broker operations do not hang indefinitely.
 - **Cancellation**: Allows the service to stop processing requests if the client disconnects or the system is shutting down.
-- **Tracing**: Facilitates distributed tracing (e.g., OpenTelemetry) by carrying trace IDs through the call stack.
+- **Tracing**: Allows trace IDs to be carried through the call stack. `TracingMiddleware` (OpenTelemetry) exists in `internal/transport/rabbitmq/middleware.go` but is currently commented out of the chain in `listener.go`.
 
 **Usage Guidelines**:
-- Pass the context received from the listener or HTTP handler all the way down to the repository.
-- In `Infrastructure`, always use `db.WithContext(ctx)` for GORM operations or `ch.PublishWithContext(ctx, ...)` for RabbitMQ.
-- Use `context.Background()` or `context.TODO()` only at the entry points if a context isn't already available.
+- The listener passes the context received from `Start` to the handlers, which pass it (as a transaction context) down to the repository.
+- In `Infrastructure`, use `db.WithContext(ctx)` for GORM operations (via `GetTx`) and `PublishWithContext(ctx, ...)` for RabbitMQ.
+- Use `context.Background()` only where no context is available, for example the detached 5 second context the outbox worker uses to mark an event published after shutdown has started.
 
 ### 1.2 Error Handling
-- Use domain-specific errors defined in `internal/domain/errors.go`.
-- Map infrastructure-specific errors (e.g., `gorm.ErrRecordNotFound`) to domain errors at the boundary.
-- Always wrap errors with `%w` to provide context while preserving the original error type for checks.
+- Domain-specific errors are defined in `internal/domain/errors.go`.
+- The repository maps infrastructure errors (for example `gorm.ErrRecordNotFound`) to domain errors (`domain.ErrNotFound`).
+- Errors are wrapped with `%w` to keep context while preserving the original error type for checks.
+- Errors that reach a caller go through `classifyError` (`internal/transport/rabbitmq/error_reply.go`), which returns a caller-safe `{"error": <message>, "code": <code>}` body with code `INVALID_INPUT`, `NOT_FOUND`, `ALREADY_EXISTS`, `CONFLICT` or `INTERNAL`. The raw error (SQL, constraint names) is only logged.
 
 ### 1.3 Resilience
-- **RabbitMQ**: Use `ConnectionManager` for automatic reconnection logic.
-- **Graceful Shutdown**: Implement `Close()` methods and use `sync.WaitGroup` to ensure all active tasks finish before the process exits.
-- **Transactional Outbox**: To ensure data consistency between the database and the message broker, we implement the Transactional Outbox Pattern. Database changes and the corresponding events are persisted in the same transaction. A background worker then reliably publishes these events to RabbitMQ.
+- **RabbitMQ**: `ConnectionManager` (`internal/infrastructure/rabbitmq/connection.go`) reconnects automatically, and `superviseListener` in `cmd/server/main.go` restarts the listener on the new connection.
+- **Graceful Shutdown**: On SIGINT/SIGTERM the signal context is cancelled; `run` waits (bounded) for the outbox worker to stop and closes the HTTP server, publisher, RPC client and connection manager.
+- **Transactional Outbox**: To keep the database and the message broker consistent, events are written to the `outbox_events` table in the same transaction as the state change. A background worker publishes them to RabbitMQ (see 2.3).
 
 ### 1.4 Logging
-- Use structured logging (`log/slog`) with relevant attributes (e.g., `party_id`) for better observability.
+- Structured logging (`log/slog`, JSON handler) with relevant attributes (for example `party_id`, `correlation_id`).
 
 ## 2. Communication Pattern
-We will use an **Event-Driven Architecture (EDA)** with the following patterns:
+The service uses an **Event-Driven Architecture (EDA)** with the following patterns:
 
 ### 2.1 Command-Query Responsibility Segregation (CQRS)
-*   **Commands (Write)**: Sent as messages to a command topic. The service consumes them, processes the logic, persists state, and emits events.
-*   **Events (State Changes)**: Published to an event stream whenever the state changes.
-*   **Queries (Read)**: Handled via an **Async Request-Reply** pattern over the message bus (or by consumers building their own read models from the event stream).
+*   **Commands (Write)**: Sent as messages to the `tmf.party` topic exchange. The service consumes them from the `party.commands` queue, processes the logic, persists state and emits events.
+*   **Events (State Changes)**: Published to the `tmf.events` topic exchange whenever the state changes.
+*   **Queries (Read)**: Handled via an **Async Request-Reply** pattern over the message bus: the caller sets `reply_to` and `correlation_id` and the service publishes the answer to the reply queue.
 
 ### 2.2 Message Topology
-We categorize topics/subjects into three types:
-*   `cmd.party.<action>`: For requesting an action (e.g., Create, Update).
-*   `evt.party.<entity>.<state>`: For broadcasting state changes (e.g., Created, Updated).
-*   `query.party.<lookup>`: For retrieving data (e.g., GetById).
+Routing keys fall into three types:
+*   `cmd.party.<action>`: requests an action (for example create, update). Bound to `party.commands` on `tmf.party`.
+*   `evt.party.<state>`: broadcasts a state change on `tmf.events`.
+*   `query.party.<lookup>`: retrieves data (for example `get`, `search`). Bound to `party.commands` on `tmf.party`.
+
+Other topology: `party.dlq` (bound to the `tmf.dlx` fanout exchange) receives dead-lettered commands, and `party.events` receives `evt.customer.created` from `tmf.events` (see 3.2). When `AutoDeclareTopology` is off, the exchanges and queues must already exist and are only verified and bound.
 
 ### 2.3 Transactional Outbox Pattern
-To solve the "dual-write" problem (writing to DB and publishing to Broker atomically), we use an Outbox table:
-1.  **Transaction Start**: Begin a database transaction.
-2.  **Business Operation**: Create/Update/Delete the domain entity.
-3.  **Outbox Record**: Insert an event record into the `outbox_events` table within the **same** transaction.
-4.  **Commit**: Commit the transaction. If this fails, neither the entity nor the event is persisted.
-5.  **Async Publication**: A background `OutboxWorker` polls the `outbox_events` table for "PENDING" events, publishes them to RabbitMQ, and marks them as "PUBLISHED".
+To solve the "dual-write" problem (writing to the database and publishing to the broker atomically), the handlers publish through `OutboxPublisher` (`internal/infrastructure/postgres/outbox_publisher.go`), which writes to an outbox table:
+1.  **Transaction Start**: `TransactionManager.Run` begins a database transaction.
+2.  **Business Operation**: The handler creates/updates the domain entity.
+3.  **Outbox Record**: `OutboxPublisher.Publish` inserts a `PENDING` row into `outbox_events` in the **same** transaction (storing the routing key, the JSON payload and the `user`/`Authorization` headers).
+4.  **Commit**: If the commit fails, neither the entity nor the event is persisted.
+5.  **Async Publication**: The `OutboxWorker` polls `outbox_events` every 500 ms (batches of 50, oldest first), publishes each event to `tmf.events` and marks it `PUBLISHED`. A failed publish leaves the row `PENDING`, so it is retried on the next poll. Publication is therefore at-least-once. `FetchPending` does not yet use `SKIP LOCKED`, so a single worker is assumed.
 
 ## 3. Interface Definition (AsyncAPI)
 
-### 3.1 Commands (Inputs)
-| Topic / Subject | Payload Schema | Description |
-| :--- | :--- | :--- |
-| `cmd.party.create` | `PartyCreateEvent` | Request to register a new individual or organization. |
-| `cmd.party.update` | `PartyUpdateEvent` | Request to update attributes of an existing party. |
-| `cmd.party.delete` | `PartyDeleteEvent` | Request to remove a party. |
+All commands and queries are consumed from `party.commands`. Payload field names are camelCase; "Individual / Organization JSON" below means the `domain.Individual` / `domain.Organization` object (a `Party` with `@type`, `id`, `href`, `status`, `createdAt`, `updatedAt` plus the name fields and the contact mediums, identifications, related parties, characteristics, external references, tax exemptions and attachments).
 
-*   **Behavior**: The service acknowledges receipt immediately (ACK), but processing is asynchronous.
-*   **Outcome**: If successful, an event is emitted. If failed, a `evt.party.error` or specific failure event is emitted.
+### 3.1 Commands (Inputs)
+| Topic / Subject | Request payload | Description |
+| :--- | :--- | :--- |
+| `cmd.party.create` | Flat JSON with `@type` `Individual` (`givenName`, `familyName`, ...) or `Organization` (`tradingName`, `isLegalEntity`, ...), optional `id` (generated when empty) and the child collections | Registers a new individual or organization with status `Initialized`. Emits `evt.party.created`. Replies with the created Individual/Organization JSON. |
+| `cmd.party.update` | Same shape as create, plus `id` and optional `status` | Replaces the attributes of an existing party. Emits `evt.party.updated`, and `evt.party.stateChange` when the status changed. Replies with the updated JSON. |
+| `cmd.party.patch` | `{"id", "givenName"?, "familyName"?, "status"?}` | Partial update: `givenName`/`familyName` apply to an Individual only, `status` to either type. The party type is read from the database. Emits `evt.party.updated`, and `evt.party.stateChange` when the status changed. Replies with the updated JSON. |
+| `cmd.party.delete` | `{"id"}` | Starts the deletion saga: sets the status to `DeletionPending` and emits `evt.party.deletion_initiated` and `evt.party.stateChange`. Replies `{"status": "deletion_initiated"}`. A no-op success when already pending. If the optional customer pre-check finds linked customers it replies `{"error", "code": "CONFLICT"}` and does not start the saga; a failed pre-check is logged and the saga proceeds. |
+| `cmd.party.finalize_deletion` | `{"id"}` | Saga step 2: when the party is `DeletionPending`, soft-deletes it (status `Deleted`) and emits `evt.party.deleted` and `evt.party.stateChange`. Skipped (logged) when the party is in any other state. No reply. |
+| `cmd.party.cancel_deletion` | `{"id"}` | Compensation: when the party is `DeletionPending`, sets it back to `Active` and emits `evt.party.stateChange`. Any other state is a no-op. No reply. |
+| `cmd.party.purge` | `{"id"}` | Permanently removes a party that is already `Deleted` (`DeleteParty`). Replies `{"status": "purged", "id"}`; for a party in another state it replies `{"error": ...}`. Emits no event. |
+
+*   **Middleware**: every command passes `AuthMiddleware` (copies the `user` header into the context) and `JWTMiddleware` (rejects a delivery without an `Authorization` header with `missing Authorization header`; the token signature is not verified yet).
+*   **Acknowledgement**: deliveries are consumed with manual ack (`listener.go`, `handleCommand`). The listener acks only after the handler succeeds. Processing is asynchronous from the caller's point of view, but the caller gets its answer from the reply, not from the ack.
+*   **Failure behaviour**: when a handler (or middleware) returns an error, the failure is logged and, if the delivery has no `ReplyTo`, the message is nacked without requeue, so it dead-letters to `party.dlq` via `tmf.dlx`. If `ReplyTo` is set, the listener publishes the safe error body `{"error", "code"}` (see 1.2) to the reply queue with the same `correlation_id` and acks. An unknown routing key is nacked and dead-lettered. **No `evt.party.error` or other failure event is ever emitted**; failures are visible only in the reply, the DLQ and the logs.
+*   **Outcome**: on success the handler's events are written to the outbox in the handler's transaction and published afterwards (see 2.3).
 
 ### 3.2 Events (Outputs)
-Adhering to TMF632 Notification patterns:
-| Topic / Subject | Payload Schema | Trigger |
+Events are published to `tmf.events` by the outbox worker. They loosely follow the TMF632 notification pattern, but the payloads are the plain JSON shapes below, not named schemas.
+| Topic / Subject | Payload | Trigger |
 | :--- | :--- | :--- |
-| `evt.party.created` | `Party` | Successfully created a party. |
-| `evt.party.updated` | `Party` | Successfully updated a party. |
-| `evt.party.deleted` | `PartyDeleteNotification` | Successfully deleted a party. |
-| `evt.party.stateChange` | `PartyStateChange` | Lifecycle state changed (e.g., Active -> Inactive). |
+| `evt.party.created` | Individual / Organization JSON | Successfully created a party (`cmd.party.create`). |
+| `evt.party.updated` | Individual / Organization JSON | Successfully updated or patched a party (`cmd.party.update`, `cmd.party.patch`). |
+| `evt.party.deletion_initiated` | `{"id", "type"}` | The deletion saga started (`cmd.party.delete`). |
+| `evt.party.deleted` | `{"id"}` | Deletion finalized, the party is soft-deleted (`cmd.party.finalize_deletion`). |
+| `evt.party.stateChange` | `{"id", "oldState", "newState"}` | The party's status changed: through update or patch with a different status, and on the deletion transitions `Active`/other to `DeletionPending` (delete), `DeletionPending` to `Deleted` (finalize), and `DeletionPending` to `Active` (cancel, or an `evt.customer.created` for a party pending deletion). |
+
+**Consumed event**: `evt.customer.created` (`{"id", "partyId"}`) arrives on `party.events`. If the party is `DeletionPending` the handler aborts the deletion by setting it back to `Active` and emitting `evt.party.stateChange`; any other party is left alone. A failure nacks the message without requeue.
 
 ### 3.3 Queries (Async Request-Reply)
-To support retrieval without REST:
-*   **Queue**: `query.party.get`
-*   **Pattern**: RPC (Remote Procedure Call) utilizing `reply_to` and `correlation_id` properties.
-*   **Request**: `{"id": "123"}`
-*   **Response**: `Party` object JSON.
+Queries use RPC over `party.commands` with the `reply_to` and `correlation_id` properties. When `ReplyTo` is empty nothing is published.
 
-## 4. Technology Stack Selection
-To implement this efficiently in Go:
-*   **Message Broker**: **RabbitMQ** (User requirement).
+| Routing key | Request | Response |
+| :--- | :--- | :--- |
+| `query.party.get` | `{"id": "123"}` | Individual or Organization JSON, depending on the party's type. An empty or unknown `id` gets the error body `{"error", "code"}` (`INVALID_INPUT` / `NOT_FOUND`). |
+| `query.party.search` | Any of `search`, `name`, `givenName`, `familyName`, `tradingName`, `type`, `externalReference`, `email`, `status` (all optional strings) | JSON array of Individual/Organization objects (the base party object when the detail lookup fails). An empty request lists every party. |
+
+How the filters apply (`PartyRepository.SearchParties`): `type` and `status` match exactly; `search` is a case-insensitive substring match over id, type, given name, family name and trading name (and takes precedence over `name`); `name` is a substring match over given name, family name and trading name; `givenName`, `familyName` and `tradingName` match exactly; `externalReference` matches an external reference id; `email` matches a party with an email contact medium of that value.
+
+## 4. Technology Stack
+*   **Message Broker**: **RabbitMQ**.
 *   **Marshalling**: **JSON**.
-*   **Library**: `github.com/rabbitmq/amqp091-go`.
+*   **AMQP library**: `github.com/rabbitmq/amqp091-go`.
+*   **Persistence**: PostgreSQL through **GORM** with the pgx driver (`gorm.io/gorm`, `github.com/jackc/pgx/v5`); schema migrations live in `internal/infrastructure/postgres/migrations`.
+*   **Observability**: `log/slog`, OpenTelemetry (`internal/infrastructure/telemetry`) and a `/metrics` endpoint.
 
 ## 5. Internal Component Structure
-The service will consist of:
-1.  **RabbitMQ Adapter**: Manages connection, channels, and exchanges.
-2.  **Router/Dispatcher**: Route messages from queues to specific handlers.
-3.  **Service Layer**: Business logic (validation, TMF rules).
-4.  **Repository Layer**: PostgreSQL access (using `pgx` or `gorm`) with Transaction management.
-5.  **Outbox Worker**: Background worker for publishing events.
+The service consists of:
+1.  **RabbitMQ Adapter** (`internal/infrastructure/rabbitmq`): `ConnectionManager` (connection and reconnect), `Publisher` (publishes the outbox events and RPC replies) and the customer checker used by the delete pre-check.
+2.  **Listener / Dispatcher** (`internal/transport/rabbitmq`): `Listener` declares or verifies the topology, consumes the command and event queues, and `GetHandler` routes each routing key to a handler, wrapped in the middleware chain.
+3.  **Handlers** (`internal/transport/rabbitmq/handlers.go`): command and query handling, validation and the TMF rules (status lifecycle, saga), running each command in a transaction. There is no separate service layer.
+4.  **Domain** (`internal/domain`): entities, domain errors and the `Repository`, `TransactionManager` and `EventPublisher` ports.
+5.  **Repository Layer** (`internal/infrastructure/postgres`): PostgreSQL access through GORM (pgx driver), plus the `GormTransactionManager`.
+6.  **Outbox Worker** (`internal/infrastructure/postgres`): `OutboxRepository`, `OutboxPublisher` and `OutboxWorker`, the background publisher of 2.3.
+7.  **HTTP** (`internal/transport/http`): `/health` and `/metrics` only.
 
+## 6. Deployment Diagram
+```mermaid
+graph LR
+    Client["Client / Other Service"] -- "Command: cmd.party.create" --> Broker(("Message Broker"))
+    Broker -- "Command: cmd.party.create" --> Consumer["Party Mgmt Service"]
+    Consumer -- Persist --> DB[("Postgres")]
+    Consumer -- "Outbox: evt.party.created" --> DB
+    DB -- "Outbox worker" --> Consumer
+    Consumer -- "Publish: evt.party.created" --> Broker
+    Broker -- "evt.party.created" --> Subs["Subscribers"]
+    
+    Client2["Client"] -- "Query: query.party.get" --> Broker
+    Broker -- "query.party.get" --> Consumer
+    Consumer -- "Reply: Individual/Organization JSON" --> Broker
+    Broker -- "Reply: Individual/Organization JSON" --> Client2
+```
 ## 6. Deployment Diagram
 ```mermaid
 graph LR
@@ -112,14 +148,14 @@ graph LR
 ## 7. Security & Best Practices
 
 ### 7.1 Database Security (Anti-Injection)
-When implementing dynamic search or filtering, we strictly prohibit string interpolation for SQL identifiers (column names, table names).
+When implementing dynamic search or filtering, string interpolation is prohibited for SQL identifiers (column names, table names).
 
 **The "Safe Dynamic Query" Pattern**:
-To prevent **Identifier Injection**, we use an explicit `switch` statement that maps input keys to hardcoded SQL strings.
+To prevent **Identifier Injection**, `SearchParties` checks each known criteria key explicitly and maps it to a hardcoded SQL fragment.
 
 ```go
 // SAFE PATTERN: Explicit Key Lookup
-// We iterate over *known* keys, or check for them explicitly. 
+// Check known keys explicitly.
 // Unknown keys in the input map are simply ignored.
 if val, ok := criteria["id"]; ok {
     query = query.Where("id = ?", val)
@@ -132,12 +168,12 @@ if val, ok := criteria["type"]; ok {
 **Rationale**:
 - Standard SQL parameterization (`?`) only protects **values**.
 - Using `fmt.Sprintf("%s = ?", key)` is dangerous even with an allow-list, as it still allows dynamic construction of the query structure.
-- Hardcoded strings in `switch` cases ensure only developer-vetted identifiers can ever reach the database.
+- Hardcoded strings in explicit key checks ensure only developer-vetted identifiers can ever reach the database.
 
 ### 7.2 Audit Logging
-All database modifications MUST be traceable to a user identity.
-- **Identity Propagation**: User identity is extracted from RabbitMQ headers (`user` field) and injected into the Go `context`.
-- **Session Attribution**: The Repository layer MUST use `set_config('app.current_user', userID, true)` within the transaction to propagate the identity to the PostgreSQL session for audit triggers.
+All database modifications are traceable to a user identity.
+- **Identity Propagation**: User identity is extracted from the RabbitMQ `user` header (`AuthMiddleware`, `extractUser`) and injected into the Go `context`; the outbox carries it to the published event headers.
+- **Session Attribution**: The Repository layer uses `set_config('app.current_user', userID, true)` within the transaction to propagate the identity to the PostgreSQL session for audit triggers (`unknown` when the command carries no user).
 
 ## Attachment validation
 

@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "services/party-management/docs/ARCHITECTURE.md (restored from 44d22fe3) is design-phase text that has drifted from the code: 3.1 lists only create/update/delete (code also has cmd.party.patch, finalize_deletion, cancel_deletion, purge), 3.3 only query.party.get (also query.party.search), 3.2 omits evt.party.deletion_initiated, and 3.1 mentions evt.party.error, which no code emits. Update those sections and 'will consist of' wording to match handlers.go.",
-      "done": false
+      "done": true
     },
     {
       "step": "PartyFormPage.tsx has no validation for a new attachment with no url: the server then stores refType Internal with an empty refId (a row with no content or link). Require a url (or block save) for new attachments in the form, with a test.",
