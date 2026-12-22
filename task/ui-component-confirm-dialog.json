@@ -74,5 +74,11 @@
       "rationale": "A silent fallback to window.confirm would hide a missing provider. The name confirmAction keeps the `confirm(` grep of non-test src empty. The CustomerOnboardPage validation message became an error toast (task asks for showToast), not an inline form error."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-component-confirm-dialog",
+    "pr_number": 464,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/464",
+    "pushed_at": "2026-12-22T11:42:19Z"
+  }
 }
