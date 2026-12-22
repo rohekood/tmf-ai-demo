@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #434 (task coverage-100-party-management-followups-followups-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -14,7 +14,7 @@
     },
     {
       "step": "No goroutine-count assertion proves the abandoned-redial path does not leak: the dial helper ends only when redial returns, bounded by amqp.Dial's 30s default timeout (an injected redial is unbounded). Add a goleak-style/runtime.NumGoroutine test over repeated Close-during-redial cycles and document that redial must be bounded",
-      "done": false
+      "done": true
     },
     {
       "step": "Supervisor.dial select can pick ctx.Done or the ready result at random; when the result wins after Close, the connection is installed on a cancelled ctx and then closed by Close (safe, verified by reasoning) but untested. Add a test forcing that interleaving, or check s.ctx.Err() before install",
@@ -22,7 +22,22 @@
     },
     {
       "step": "TestRPCClient_ConcurrentP99 now compares p95 but keeps its P99 name and failure text partly; rename it. Its mutation margin is thin (global mutex gives ~9x vs the 5x limit, partial serialisation of the publish path would not be caught): consider a tighter factor with a median-of-runs",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T05:09:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Leak test uses runtime.NumGoroutine with an Eventually settle loop (baseline+3 slack, 20 cycles after a warm-up cycle) and a bounded injected redial released after Close.",
+      "rationale": "goleak is only an indirect go.sum entry, not a pkg dependency; adding a module dependency for one test was rejected. A leak is one goroutine per cycle, so 20 cycles clear the slack. Mutation (unbuffered result channel and no drain of the abandoned dial) makes the test fail."
+    },
+    {
+      "timestamp": "2026-12-22T05:09:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Renamed TestRPCClient_ConcurrentP99 to TestRPCClient_ConcurrentP95 and kept the 5x factor without a median-of-runs.",
+      "rationale": "20 runs under -race on an idle host gave 0.7x-2.5x; a global mutex gives about 9x. Tightening to 3-4x would leave under 2x headroom on a loaded host, and a median-of-runs multiplies runtime for a marginal gain in sensitivity to partial serialisation. Flakiness risk outweighs it."
     }
   ]
 }

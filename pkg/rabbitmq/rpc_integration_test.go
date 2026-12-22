@@ -639,12 +639,16 @@ func percentile(durations []time.Duration, q float64) time.Duration {
 	return sorted[idx]
 }
 
-// TestRPCClient_ConcurrentP99 asserts that the tail latency under 10-goroutine concurrency is
+// TestRPCClient_ConcurrentP95 asserts that the tail latency under 10-goroutine concurrency is
 // no worse than 5x the sequential tail (generous bound: it catches gross regressions like a
 // serialising lock held for the full round-trip). The tail is the p95 of 500 sequential and
 // 2000 concurrent samples after a warm-up, so a single scheduler or GC stall on a shared host
 // (one sample, or a handful) cannot move it: a p99 of 100 samples was effectively the maximum.
-func TestRPCClient_ConcurrentP99(t *testing.T) {
+//
+// The 5x factor is deliberately kept (20 runs under -race on an idle host gave 0.7x-2.5x, a
+// global mutex around the round-trip about 9x): a tighter factor or a median of runs would eat
+// the headroom a loaded host needs, for sensitivity to partial serialisation only.
+func TestRPCClient_ConcurrentP95(t *testing.T) {
 	const (
 		warmupN     = 100
 		sequentialN = 500

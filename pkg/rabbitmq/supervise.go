@@ -254,6 +254,10 @@ func (s *Supervisor) reconnect(start int) (*amqp.Connection, int) {
 // dial runs redial so that Close is not held up by it: amqp.Dial has no context, and a
 // black-holed broker address blocks for the dial timeout. When the Supervisor is closed first,
 // dial returns at once and a helper closes the connection of the dial still in flight when it ends.
+//
+// redial must be bounded (amqp.Dial's 30s default dial timeout qualifies): the helper lives until
+// redial returns, so a redial that can block forever leaks that goroutine and its connection on
+// every Close during a redial. TestSupervise_AbandonedRedialsDoNotLeakGoroutines guards this.
 func (s *Supervisor) dial() (*amqp.Connection, error) {
 	type result struct {
 		conn *amqp.Connection

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -372,4 +373,50 @@ func TestSupervise_InstallRefusesAfterClose(t *testing.T) {
 	assert.EqualValues(t, 1, setups.Load(), "no setup ran on the late connection")
 	assert.False(t, late.IsClosed())
 	require.NoError(t, sup.Close())
+}
+
+// Repeated Close-during-redial cycles must not leak goroutines: the helper that dial leaves
+// behind for the abandoned redial ends once redial returns. The injected redial is bounded (the
+// test releases it after Close), as a production redial must be: amqp.Dial ends at its dial
+// timeout, and an unbounded redial would hold the helper, and its connection, forever.
+func TestSupervise_AbandonedRedialsDoNotLeakGoroutines(t *testing.T) {
+	const cycles = 20
+	cycle := func() {
+		conn, err := amqp.Dial(amqpURL)
+		require.NoError(t, err)
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		sup, err := rabbitmq.Supervise(conn,
+			func() (*amqp.Connection, error) {
+				close(entered)
+				<-release
+				return nil, errors.New("abandoned")
+			},
+			func(context.Context, *amqp.Connection, func(error)) (func(), error) { return nil, nil },
+			rabbitmq.WithSuperviseRetryDelay(time.Millisecond))
+		require.NoError(t, err)
+		require.NoError(t, conn.Close()) // lost: the watcher redials and blocks inside redial
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("redial was not attempted")
+		}
+		require.NoError(t, sup.Close()) // abandons the redial in flight
+		close(release)                  // bounded: the redial ends, the helper must follow
+	}
+
+	cycle() // warm-up: one-time runtime and client goroutines stay out of the baseline
+	waitSettled := func(limit int) int {
+		var n int
+		require.Eventually(t, func() bool { n = runtime.NumGoroutine(); return n <= limit },
+			10*time.Second, 20*time.Millisecond)
+		return n
+	}
+	time.Sleep(100 * time.Millisecond)
+	baseline := runtime.NumGoroutine()
+	for i := 0; i < cycles; i++ {
+		cycle()
+	}
+	// A leak is one goroutine per cycle; the slack covers unrelated runtime goroutines only.
+	waitSettled(baseline + 3)
 }
