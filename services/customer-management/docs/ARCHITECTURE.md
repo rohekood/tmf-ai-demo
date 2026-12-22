@@ -73,12 +73,12 @@ Adhering to TMF629 Notification patterns:
 | `evt.customer.statusChanged` | `CustomerStatusChange` | Customer state changed (e.g., Active -> Suspended). |
 
 ### 3.3 Events (Inputs)
-customer-management also consumes party events from the `tmf.party` event exchange (queue bindings in `internal/transport/rabbitmq/listener.go`, dispatch in `HandlePartyEvent`):
+customer-management also consumes party events from the `tmf.events` exchange, through queue `customer.events` (bindings in `internal/transport/rabbitmq/listener.go`, dispatch in `HandlePartyEvent`):
 | Topic / Subject | Payload Schema | Behavior |
 | :--- | :--- | :--- |
 | `evt.party.updated` | `{id, type, ...}` | Refreshes the name of every customer linked to the party. |
 | `evt.party.deleted` | `{id}` | Closes every customer linked to the party (`status_reason` "Linked party was deleted"). |
-| `evt.party.deletion_initiated` | `{id}` | Answers with `cmd.party.cancel_deletion` when a customer of the party is active (any status except `Closed` and `Suspended`), else `cmd.party.finalize_deletion`. party-management's pre-check applies the same rule; the single source is `testdata/customer-status/statuses.json`, read by a test in each service (customer-management's also fails when a `domain.CustomerStatus*` constant is missing from it). |
+| `evt.party.deletion_initiated` | `{id}` | Answers with `cmd.party.cancel_deletion` when a customer of the party is active (any status except `Closed` and `Suspended`), else `cmd.party.finalize_deletion`, both published to the party command exchange `tmf.party`. party-management's pre-check applies the same rule; the single source is `testdata/customer-status/statuses.json`, read by a test in each service (customer-management's also fails when a `domain.CustomerStatus*` constant is missing from it). |
 
 ### 3.4 Queries (Async Request-Reply)
 To support retrieval without REST:

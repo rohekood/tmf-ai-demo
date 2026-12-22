@@ -128,6 +128,9 @@ func TestCustomerStatusConstValues_RejectsUnscannableSpecs(t *testing.T) {
 	assert.ErrorContains(t, err, "string literal")
 	_, err = customerStatusConstValues([]byte(head + "const X = \"x\"\nconst A CustomerStatus = X\n"))
 	assert.ErrorContains(t, err, "string literal")
+	// A multi-name spec is rejected (two names, two values): pins the != 1 guard against < 1.
+	_, err = customerStatusConstValues([]byte(head + "const A, B CustomerStatus = \"a\", \"b\"\n"))
+	assert.ErrorContains(t, err, "exactly one explicit")
 	_, err = customerStatusConstValues([]byte("package"))
 	assert.Error(t, err)
 }
