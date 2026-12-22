@@ -245,6 +245,9 @@ func setupTestSuite(t *testing.T) *IntegrationTestSuite {
 	// Clear any pending outbox events left over from previous tests so their
 	// workers don't publish stale events into this test's event queue.
 	sharedDB.Exec("DELETE FROM outbox_events WHERE status = 'PENDING'")
+	// Start from empty party data so the fixed ids the tests use do not collide with rows a
+	// previous run (-count=N) of the same test left in the shared database.
+	require.NoError(t, sharedDB.Exec("TRUNCATE TABLE parties CASCADE").Error)
 
 	worker := postgres.NewOutboxWorker(outboxRepo, sharedPublisher)
 
@@ -744,7 +747,7 @@ func TestListener_Routing(t *testing.T) {
 		}
 	}()
 
-	time.Sleep(500 * time.Millisecond)
+	waitConsuming(t, PartyQueue)
 
 	payload := map[string]any{
 		"@type":      "Individual",
@@ -763,15 +766,11 @@ func TestListener_Routing(t *testing.T) {
 	require.NoError(t, err)
 
 	var saved *domain.Individual
-	for range 10 {
-		saved, err = suite.Repo.GetIndividual(context.Background(), "route-ind-1")
-		if err == nil {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-
-	require.NoError(t, err, "Failed to find routed individual in DB")
+	require.Eventually(t, func() bool {
+		var getErr error
+		saved, getErr = suite.Repo.GetIndividual(context.Background(), "route-ind-1")
+		return getErr == nil
+	}, 10*time.Second, 50*time.Millisecond, "Failed to find routed individual in DB")
 	assert.Equal(t, "Routed", saved.GivenName)
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -150,13 +151,13 @@ func TestDialDB(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestNewPublisherAndListener_UseTheManagersConnection(t *testing.T) {
+func TestNewPublisherAndListener(t *testing.T) {
 	_, url := stack(t)
 	mgr := newRabbitConn(url)
 	require.NoError(t, mgr.Connect())
 	defer func() { _ = mgr.Close() }()
 
-	pub, err := newPublisher(mgr)
+	pub, err := newPublisher(url)
 	require.NoError(t, err)
 	assert.NoError(t, pub.Close())
 
@@ -223,26 +224,28 @@ func TestRun_FullStack(t *testing.T) {
 	}
 }
 
-func mockDeps() (func(string) (*gorm.DB, error), func(string) rmqConnManager, func(string) error, func(rmqConnManager) (rabbitmq.Publisher, error)) {
+func mockDeps() (func(string) (*gorm.DB, error), func(string) rmqConnManager, func(string) error, func(string) (rabbitmq.Publisher, error)) {
 	return func(string) (*gorm.DB, error) { return &gorm.DB{}, nil },
 		func(string) rmqConnManager { return &mockConnManager{} },
 		func(string) error { return nil },
-		func(rmqConnManager) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
+		func(string) (rabbitmq.Publisher, error) { return &mockPublisher{}, nil }
 }
 
-// A listener that cannot start (here: its connection is already closed) takes
-// the whole service down instead of leaving a deaf process running.
+// A listener that cannot start while the broker connection is healthy (here: the connection it
+// was built on is already closed) is a real failure, not a connection loss: it takes the whole
+// service down instead of leaving a deaf process running.
 func TestRun_ListenerStartFailureStopsService(t *testing.T) {
 	_, url := stack(t)
 	conn, err := amqp.Dial(url)
 	require.NoError(t, err)
 	require.NoError(t, conn.Close())
 	t.Setenv("HTTP_PORT", freePort(t))
-	dial, rabbit, migrate, pub := mockDeps()
+	t.Setenv("RABBITMQ_URL", url)
+	dial, _, migrate, pub := mockDeps()
 
 	done := make(chan error, 1)
 	go func() {
-		done <- run(context.Background(), os.Getenv, dial, rabbit, migrate, pub,
+		done <- run(context.Background(), os.Getenv, dial, newRabbitConn, migrate, pub,
 			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
 				return rabbitTransport.NewListener(conn, false)
 			}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
@@ -259,18 +262,169 @@ func TestRun_ListenerStartFailureStopsService(t *testing.T) {
 	}
 }
 
-// The broker dropping the listener's connection while the service runs (the
-// production failure) stops the service with an error as well, and the party
-// RPC client is closed on the way out.
-func TestRun_BrokerClosesListenerConnectionStopsService(t *testing.T) {
-	pg, url := stack(t)
-	setMigrations(t, migrationsDir(t))
+// fakeConnManager is an rmqConnManager whose connection and reconnect signal the test controls.
+type fakeConnManager struct {
+	mockConnManager
+	mu     sync.Mutex
+	conn   *amqp.Connection
+	notify chan struct{}
+}
+
+func (f *fakeConnManager) GetConnection() *amqp.Connection {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.conn
+}
+
+func (f *fakeConnManager) setConn(c *amqp.Connection) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.conn = c
+}
+
+func (f *fakeConnManager) ReconnectNotify() <-chan struct{} { return f.notify }
+
+// deadListener is a listener whose Start fails at once (its connection is closed).
+func deadListener(t *testing.T, url string) *rabbitTransport.Listener {
+	t.Helper()
 	conn, err := amqp.Dial(url)
 	require.NoError(t, err)
-	t.Setenv("HTTP_PORT", freePort(t))
-	t.Setenv("RABBITMQ_URL", url)
+	require.NoError(t, conn.Close())
+	l, err := rabbitTransport.NewListener(conn, true)
+	require.NoError(t, err)
+	return l
+}
+
+func superviseAsync(ctx context.Context, mgr rmqConnManager, l *rabbitTransport.Listener,
+	newL func(rmqConnManager, bool) (*rabbitTransport.Listener, error)) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		done <- superviseListener(ctx, mgr, l, true, nil, newL, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}()
+	return done
+}
+
+// After a connection loss the supervisor waits, wakes on the reconnect notification and rebuilds
+// the listener on the new connection; a rebuild failure is returned.
+func TestSuperviseListener_RebuildsAfterReconnectNotification(t *testing.T) {
+	_, url := stack(t)
+	live, err := amqp.Dial(url)
+	require.NoError(t, err)
+	defer func() { _ = live.Close() }()
+	mgr := &fakeConnManager{notify: make(chan struct{}, 1)} // no connection: lost
+
+	rebuilt := make(chan struct{})
+	done := superviseAsync(context.Background(), mgr, deadListener(t, url),
+		func(m rmqConnManager, _ bool) (*rabbitTransport.Listener, error) {
+			assert.Same(t, live, m.GetConnection(), "the rebuilt listener must use the reconnected connection")
+			close(rebuilt)
+			return nil, errors.New("boom")
+		})
+
+	select {
+	case <-rebuilt:
+		t.Fatal("listener rebuilt before the connection was back")
+	case err := <-done:
+		t.Fatalf("supervisor returned while the connection was lost: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	mgr.setConn(live)
+	mgr.notify <- struct{}{}
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to rebuild listener after reconnect")
+	case <-time.After(15 * time.Second):
+		t.Fatal("supervisor did not rebuild the listener")
+	}
+}
+
+// A missed (non-blocking) reconnect notification does not strand the supervisor: it re-checks the
+// connection on a timer. A closed connection counts as lost, too.
+func TestSuperviseListener_PollsWhenNotificationIsMissed(t *testing.T) {
+	_, url := stack(t)
+	old := listenerRetryInterval
+	listenerRetryInterval = 10 * time.Millisecond
+	defer func() { listenerRetryInterval = old }()
+
+	closed, err := amqp.Dial(url)
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+	live, err := amqp.Dial(url)
+	require.NoError(t, err)
+	defer func() { _ = live.Close() }()
+	mgr := &fakeConnManager{conn: closed} // never notifies (nil channel)
+
+	rebuilt := make(chan struct{})
+	done := superviseAsync(context.Background(), mgr, deadListener(t, url),
+		func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
+			close(rebuilt)
+			return nil, errors.New("boom")
+		})
+
+	select {
+	case <-rebuilt:
+		t.Fatal("listener rebuilt while the connection was still closed")
+	case <-time.After(100 * time.Millisecond):
+	}
+	mgr.setConn(live)
+	select {
+	case <-rebuilt:
+	case <-time.After(15 * time.Second):
+		t.Fatal("supervisor did not notice the restored connection")
+	}
+	require.Error(t, <-done)
+}
+
+// Shutdown while waiting for a reconnect ends the supervisor without an error.
+func TestSuperviseListener_StopsWhenContextEndsWhileWaiting(t *testing.T) {
+	_, url := stack(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := superviseAsync(ctx, &fakeConnManager{}, deadListener(t, url),
+		func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
+			t.Error("must not rebuild after shutdown")
+			return nil, nil
+		})
+
+	select {
+	case err := <-done:
+		t.Fatalf("supervisor returned early: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("supervisor did not stop on shutdown")
+	}
+}
+
+// killBrokerConnections makes the broker drop every client connection (a broker restart as the
+// service sees it).
+func killBrokerConnections(t *testing.T) {
+	t.Helper()
+	code, _, err := rmqC.Exec(context.Background(), []string{"rabbitmqctl", "close_all_connections", "test"})
+	require.NoError(t, err)
+	require.Equal(t, 0, code)
+}
+
+// The production failure: the broker drops the service's connections while it runs. The service
+// must keep working afterwards, not just stay up: it consumes commands again (the listener was
+// rebuilt on the reconnected connection) and publishes events again (the publisher redialled).
+func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T) {
+	pg, url := stack(t)
+	setMigrations(t, migrationsDir(t))
+	port := freePort(t)
 	t.Setenv("POSTGRES_URL", pg)
-	_, rabbit, _, pub := mockDeps()
+	t.Setenv("RABBITMQ_URL", url)
+	t.Setenv("HTTP_PORT", port)
+	t.Setenv("RABBITMQ_AUTO_DECLARE", "true")
+	old := listenerRetryInterval
+	listenerRetryInterval = 100 * time.Millisecond
+	defer func() { listenerRetryInterval = old }()
 
 	var rpc *rabbitmq.RPCClient
 	oldNew := newRPCClient
@@ -281,30 +435,81 @@ func TestRun_BrokerClosesListenerConnectionStopsService(t *testing.T) {
 	}
 	defer func() { newRPCClient = oldNew }()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(context.Background(), os.Getenv, dialDB, rabbit, runMigrations, pub,
-			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
-				return rabbitTransport.NewListener(conn, true)
-			}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+		done <- run(ctx, os.Getenv, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
+			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
 
-	time.Sleep(2 * time.Second) // the listener is consuming by now
-	require.NoError(t, conn.Close())
+	healthy := func() bool {
+		resp, err := http.Get("http://127.0.0.1:" + port + "/health")
+		if err != nil {
+			return false
+		}
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode == http.StatusOK
+	}
+	require.Eventually(t, healthy, 30*time.Second, 100*time.Millisecond)
 
+	// roundTrip creates a party through the command queue (consume) and waits for the
+	// evt.party.created event the outbox worker publishes for it (publish).
+	roundTrip := func(id string) {
+		t.Helper()
+		var conn *amqp.Connection
+		require.Eventually(t, func() bool {
+			var err error
+			conn, err = amqp.Dial(url)
+			return err == nil
+		}, 30*time.Second, 100*time.Millisecond)
+		defer func() { _ = conn.Close() }()
+		ch, err := conn.Channel()
+		require.NoError(t, err)
+		require.NoError(t, ch.ExchangeDeclare(rabbitTransport.EventExchange, "topic", true, false, false, false, nil))
+		q, err := ch.QueueDeclare("", false, true, true, false, nil)
+		require.NoError(t, err)
+		require.NoError(t, ch.QueueBind(q.Name, rabbitTransport.EvtPartyCreated, rabbitTransport.EventExchange, false, nil))
+		events, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+		require.NoError(t, err)
+
+		// The command queue is durable: a command published while the listener is being
+		// rebuilt waits there for the new consumer.
+		require.NoError(t, ch.PublishWithContext(context.Background(), rabbitTransport.CommandExchange,
+			rabbitTransport.CmdPartyCreate, false, false, amqp.Publishing{
+				ContentType: "application/json",
+				Headers:     amqp.Table{"Authorization": "Bearer test-token", "user": "tester"},
+				Body:        []byte(`{"@type":"Individual","id":"` + id + `","givenName":"Re","familyName":"Connect"}`),
+			}))
+		deadline := time.After(60 * time.Second)
+		for {
+			select {
+			case d := <-events:
+				if strings.Contains(string(d.Body), id) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no evt.party.created for %q: the service did not consume the command or publish the event", id)
+			}
+		}
+	}
+
+	// Unique ids: the database outlives -count=N repetitions of this test.
+	run := time.Now().UnixNano()
+	roundTrip(fmt.Sprintf("before-loss-%d", run))
+
+	killBrokerConnections(t)
+	roundTrip(fmt.Sprintf("after-loss-%d", run))
+	require.Eventually(t, healthy, 30*time.Second, 100*time.Millisecond, "/health must be UP again after the reconnect")
+
+	cancel()
 	select {
 	case err := <-done:
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "listener stopped")
-	case <-time.After(15 * time.Second):
-		t.Fatal("service kept running after the broker closed the listener connection")
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
 	}
 	require.NotNil(t, rpc)
-	select {
-	case <-rpc.Done():
-	default:
-		t.Fatal("the party RPC client was not closed on shutdown")
-	}
 }
 
 // If the HTTP port is taken the service stops with an error (so the process exits

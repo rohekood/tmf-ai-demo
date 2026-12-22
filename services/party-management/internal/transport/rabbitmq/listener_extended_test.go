@@ -90,8 +90,8 @@ func TestListener_MessageProcessing(t *testing.T) {
 		_ = l.Start(ctx, h)
 	}()
 
-	// Wait for exchanges/queues to be bound
-	time.Sleep(1 * time.Second)
+	// Wait until the listener consumes both queues (exchanges and queues are bound).
+	waitConsuming(t, PartyQueue, "party.events")
 
 	ch, err := sharedConn.Channel()
 	require.NoError(t, err)
@@ -151,6 +151,7 @@ func TestListener_MessageProcessing(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	// Wait for processing to complete
-	time.Sleep(2 * time.Second)
+	// Wait for processing to complete: every delivery was handled (the queues hold nothing
+	// ready or unacknowledged).
+	waitQueuesDrained(t, PartyQueue, "party.events")
 }

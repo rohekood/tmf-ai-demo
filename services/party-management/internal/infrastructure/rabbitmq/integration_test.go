@@ -232,7 +232,7 @@ func TestConnectionManager_HandleReconnect_ContextCancel(t *testing.T) {
 
 	// Cancel context and wait for handleReconnect to exit
 	mgr.cancel()
-	time.Sleep(100 * time.Millisecond)
+	waitWatchers(t, mgr)
 
 	err := mgr.Close()
 	assert.NoError(t, err)
@@ -357,17 +357,16 @@ func TestConnectionManager_Reconnect(t *testing.T) {
 	_ = mgr.Close()
 	assert.True(t, mgr.isClosed())
 
-	// The loop must stop dialling once it noticed the manager is closed.
-	stable := func() int {
+	// The loop must stop dialling once it noticed the manager is closed: after its watcher
+	// exited no further dial may happen.
+	waitWatchers(t, mgr)
+	dialsAtExit := func() int {
 		mu.Lock()
 		defer mu.Unlock()
 		return dials
 	}
-	require.Eventually(t, func() bool {
-		before := stable()
-		time.Sleep(100 * time.Millisecond)
-		return stable() == before
-	}, 10*time.Second, 10*time.Millisecond)
+	atExit := dialsAtExit()
+	assert.Never(t, func() bool { return dialsAtExit() != atExit }, 300*time.Millisecond, 20*time.Millisecond)
 }
 
 // waitWatchers fails unless every connection watcher goroutine exits in time.
@@ -442,8 +441,8 @@ func TestConnectionManager_Close_DuringBackoff(t *testing.T) {
 
 	killConnections(t)
 	require.Eventually(t, first.IsClosed, 30*time.Second, 20*time.Millisecond)
-	// Let the watcher reach the backoff wait.
-	time.Sleep(200 * time.Millisecond)
+	// The watcher is in (or about to enter) its hour-long backoff wait; Close must end it from
+	// either point, so there is no need to sequence on the exact moment it starts waiting.
 
 	start := time.Now()
 	_ = mgr.Close() // the broker already dropped the connection, so this reports an error
@@ -512,11 +511,75 @@ func TestConnectionManager_Reconnect_SupersededByConnect(t *testing.T) {
 	second := mgr.GetConnection()
 	require.NotSame(t, first, second)
 
-	// Wait past the retry delay: the old loop must neither dial nor replace the connection.
-	time.Sleep(1500 * time.Millisecond)
-	assert.Equal(t, 2, count())
-	assert.Same(t, second, mgr.GetConnection())
-	assert.False(t, second.IsClosed())
+	// Across the whole retry delay (and beyond) the old loop must neither dial nor replace the
+	// connection.
+	assert.Never(t, func() bool {
+		return count() != 2 || mgr.GetConnection() != second || second.IsClosed()
+	}, 1500*time.Millisecond, 20*time.Millisecond)
+	require.NoError(t, mgr.Close())
+	waitWatchers(t, mgr)
+}
+
+// TestConnectionManager_Reconnect_ConnectLandsDuringDial closes the isStale/Connect gap: an
+// external Connect that lands while the reconnect loop is dialling (after the loop's staleness
+// check) must win; the loop's fresh connection is closed instead of replacing the newer one.
+func TestConnectionManager_Reconnect_ConnectLandsDuringDial(t *testing.T) {
+	url := setupRabbitMQ(t)
+	if url == "" {
+		return
+	}
+
+	var mgr *ConnectionManager
+	var mu sync.Mutex
+	dials, injected := 0, false
+	var loopConn *amqp.Connection
+	dialFn := func(u string) (*amqp.Connection, error) {
+		mu.Lock()
+		dials++
+		inject := dials == 2 && !injected // the reconnect loop's dial
+		if inject {
+			injected = true
+		}
+		mu.Unlock()
+		if inject {
+			// The external Connect runs while the loop is mid-dial.
+			if err := mgr.Connect(); err != nil {
+				return nil, err
+			}
+		}
+		c, err := amqp.Dial(u)
+		if inject {
+			mu.Lock()
+			loopConn = c
+			mu.Unlock()
+		}
+		return c, err
+	}
+
+	mgr = NewConnectionManager(url, dialFn)
+	mgr.retryDelay = 10 * time.Millisecond
+	require.NoError(t, mgr.Connect())
+	first := mgr.GetConnection()
+
+	killConnections(t)
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return loopConn != nil && loopConn.IsClosed()
+	}, 30*time.Second, 20*time.Millisecond, "the loop's superseded connection must be closed")
+
+	installed := mgr.GetConnection()
+	assert.NotSame(t, first, installed)
+	mu.Lock()
+	assert.NotSame(t, loopConn, installed, "the loop must not overwrite the externally installed connection")
+	mu.Unlock()
+	assert.False(t, installed.IsClosed())
+	assert.False(t, mgr.GetChannel().IsClosed())
+	select {
+	case <-mgr.ReconnectNotify():
+		t.Fatal("a superseded reconnect must not announce itself")
+	default:
+	}
 	require.NoError(t, mgr.Close())
 	waitWatchers(t, mgr)
 }

@@ -34,9 +34,10 @@ type mockConnManager struct {
 	connectErr error
 }
 
-func (m *mockConnManager) Connect() error                  { return m.connectErr }
-func (m *mockConnManager) Close() error                    { return nil }
-func (m *mockConnManager) GetConnection() *amqp.Connection { return nil }
+func (m *mockConnManager) Connect() error                   { return m.connectErr }
+func (m *mockConnManager) Close() error                     { return nil }
+func (m *mockConnManager) GetConnection() *amqp.Connection  { return nil }
+func (m *mockConnManager) ReconnectNotify() <-chan struct{} { return nil }
 
 func TestRun_Success(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
@@ -60,7 +61,7 @@ func TestRun_Success(t *testing.T) {
 		return nil
 	}
 
-	newPublisherFn := func(connMgr rmqConnManager) (rabbitmq.Publisher, error) {
+	newPublisherFn := func(string) (rabbitmq.Publisher, error) {
 		return &mockPublisher{}, nil
 	}
 
@@ -142,7 +143,7 @@ func TestRun_PublisherError(t *testing.T) {
 		return &mockConnManager{}
 	}
 
-	newPublisherFn := func(connMgr rmqConnManager) (rabbitmq.Publisher, error) {
+	newPublisherFn := func(string) (rabbitmq.Publisher, error) {
 		return nil, fmt.Errorf("mock pub error")
 	}
 
@@ -165,7 +166,7 @@ func TestRun_ListenerError(t *testing.T) {
 		return &mockConnManager{}
 	}
 
-	newPublisherFn := func(connMgr rmqConnManager) (rabbitmq.Publisher, error) {
+	newPublisherFn := func(string) (rabbitmq.Publisher, error) {
 		return &mockPublisher{}, nil
 	}
 
