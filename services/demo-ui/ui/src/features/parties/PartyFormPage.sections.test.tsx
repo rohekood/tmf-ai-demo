@@ -350,6 +350,8 @@ describe('PartyFormPage repeatable sections', () => {
         renderEdit('pf');
         const url = screen.getByLabelText('URL');
         expect(url).toHaveAttribute('readonly');
+        // Styled through an opt-in modifier, not a bare input[readonly] selector.
+        expect(url).toHaveClass('input--fixed');
         expect(url).toHaveValue('https://example.com/stored.pdf');
         expect(url).toHaveAttribute('aria-required', 'false');
         submit();
@@ -374,6 +376,7 @@ describe('PartyFormPage repeatable sections', () => {
         fireEvent.click(screen.getByRole('button', { name: /Add Attachment/i }));
         const url = screen.getByLabelText('URL *');
         expect(url).not.toHaveAttribute('readonly');
+        expect(url).not.toHaveClass('input--fixed');
         expect(url).not.toHaveAttribute('aria-describedby');
         expect(screen.queryByText(/cannot be changed/i)).not.toBeInTheDocument();
     });

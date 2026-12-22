@@ -78,8 +78,8 @@
 
 .type-desc {
     font-size: 0.8125rem;
-    /* #64748b on the dark option backgrounds is 3.1:1; #94a3b8 clears 4.5:1 */
-    color: #94a3b8;
+    /* secondary text on the dark option backgrounds */
+    color: var(--text-muted);
 }
 
 /*
@@ -152,7 +152,7 @@
 }
 
 .form-group input::placeholder {
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 /* Checkbox */
@@ -203,7 +203,7 @@
     border: none;
     border-radius: 8px;
     background: transparent;
-    color: #64748b;
+    color: var(--text-muted);
     cursor: pointer;
     transition: all 0.15s;
 }
@@ -218,9 +218,13 @@
     color: #ef4444;
 }
 
-/* A stored attachment's URL cannot change: show it as fixed, not as an editable field. */
-.form-group input[readonly] {
+/* A stored attachment's URL cannot change: show it as fixed, not as an editable field.
+   Opt-in modifier (not `input[readonly]`) so a future read-only field is not restyled by accident.
+   The dashed outline must reach the 3:1 non-text guideline (1.4.11): --border is 1.4:1 and
+   --border-strong 1.8:1 on the card, so it uses --text-faint (4.2:1 on --surface). */
+.form-group input.input--fixed {
     background: transparent;
+    border-color: var(--text-faint);
     border-style: dashed;
     color: var(--text-muted);
     cursor: default;

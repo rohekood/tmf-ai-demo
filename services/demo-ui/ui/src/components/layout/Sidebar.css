@@ -67,7 +67,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: #64748b;
+    color: var(--text-muted);
     line-height: 1.2;
     padding: 0 0.75rem;
     margin: 0 0 0.5rem 0;
@@ -99,7 +99,7 @@
 }
 
 .sidebar-nav-item--active .sidebar-nav-icon {
-    color: var(--color-primary);
+    color: var(--primary-text);
 }
 
 .sidebar-nav-icon {
@@ -120,7 +120,7 @@
 .sidebar-nav-arrow {
     opacity: 0;
     transition: opacity 0.2s, transform 0.2s;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .sidebar-nav-item:hover .sidebar-nav-arrow,
@@ -129,7 +129,7 @@
 }
 
 .sidebar-nav-item--active .sidebar-nav-arrow {
-    color: var(--color-primary);
+    color: var(--primary-text);
 }
 
 /* Footer */
@@ -215,7 +215,7 @@
 
 .sidebar-user-email {
     font-size: 0.75rem;
-    color: #64748b;
+    color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -260,7 +260,7 @@
 
 .sidebar-login-text {
     font-size: 0.8125rem;
-    color: #64748b;
+    color: var(--text-muted);
     margin-bottom: 0.75rem;
 }
 
@@ -269,7 +269,7 @@
     align-items: center;
     gap: 0.5rem;
     font-size: 0.8125rem;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .sidebar-status--center {
@@ -292,7 +292,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #64748b;
+    background: var(--text-faint);
 }
 
 .sidebar-status-dot--connected {
@@ -338,7 +338,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 6px;
-    color: #64748b;
+    color: var(--text-muted);
     background: rgba(255, 255, 255, 0.05);
     border: none;
     cursor: pointer;

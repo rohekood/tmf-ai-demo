@@ -724,6 +724,7 @@ export default function PartyFormPage() {
                                                 // for it, so it shows the stored reference and cannot be edited.
                                                 value={stored ? att.refId : att.url}
                                                 readOnly={stored}
+                                                className={stored ? 'input--fixed' : undefined}
                                                 aria-required={!stored}
                                                 aria-invalid={urlMissing}
                                                 aria-describedby={stored ? `attachment-url-hint-${index}` : urlMissing ? `attachment-url-error-${index}` : undefined}

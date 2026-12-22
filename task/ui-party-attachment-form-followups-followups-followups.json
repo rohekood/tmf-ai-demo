@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "PartyFormPage.css: input[readonly] is scoped only as .form-group input[readonly] and the file is imported app-wide; today only the stored attachment URL matches, but scope it (e.g. a modifier class) so a future readonly field is not silently restyled.",
-      "done": false
+      "done": true
     },
     {
       "step": "PartyFormPage.css: the dashed border (#2a3650 on the card) is ~1.4:1, below the 3:1 non-text guideline, same as editable inputs. Consider --border-strong for the read-only state so the dashed outline stays visible.",
-      "done": false
+      "done": true
     },
     {
       "step": "integration_attachment_url_stored_test.go: the uuid-suffixed party is never deleted; add a t.Cleanup deleting it so the shared DB does not accumulate rows across -count runs.",
