@@ -92,5 +92,11 @@
       "rationale": "Required by the task: every visible change recorded measured."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting",
+    "pr_number": 485,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/485",
+    "pushed_at": "2026-12-22T17:04:41Z"
+  }
 }
