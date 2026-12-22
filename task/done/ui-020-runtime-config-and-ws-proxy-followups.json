@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from ui-020-runtime-config-and-ws-proxy review",
+  "description": "Non-blocking findings from the review of PR #371 (https://github.com/rohekood/tmf-ai-demo/pull/371), parent task ui-020-runtime-config-and-ws-proxy.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs/",
+  "depends_on": [
+    "ui-020-runtime-config-and-ws-proxy"
+  ],
+  "checklist": [
+    {
+      "step": "Refresh stale references to API_BASE_URL / the /api/api/ rewrite / \"/ws is not proxied\" in docs/analysis/CURRENT_STATE.md:386 and docs/analysis/UI_ANALYSIS.md:77,84 (or mark them as pre-ui-020 snapshots)",
+      "done": true
+    },
+    {
+      "step": "docs/ARCHITECTURE.md s.3.2 says the nginx /ws/ location passes `$host`; the implementation (deliberately) uses `$http_host` to keep the port. Align the doc wording.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T02:14:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the tmf-gitops item to the tmf-gitops board and removed it from this checklist. Exact change: in tmf-gitops clusters/dev/release/apps/tmf-platform.yaml (line ~51) delete the demo-ui env entry `apiBaseUrl: \"\"`; keep `apiUrl: \"\"`.",
+      "rationale": "Owner decision: gitops work belongs on the tmf-gitops board. Not urgent: Helm ignores the unknown value. Rejected: editing tmf-gitops from this repo's task."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-020-runtime-config-and-ws-proxy-followups",
+    "pr_number": 425,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/425",
+    "pushed_at": "2026-12-22T02:15:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T02:18:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/425",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Round-2 finding fixed: afe466e replaces #417 with '#330 (and #352)' at CURRENT_STATE.md F6, open items and CORS/WebSocket; git log for ws_auth.go shows exactly a9490d5 (#330) and 33954cd (#352). Diff since round 2 is only those three lines plus the stage. Docs-only, no smoke surface. Non-blocking ws_auth.go $host comment is tracked in the followups-followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-22T02:18:27Z",
+    "verdict": "merge",
+    "notes": "Round 3 at 5ff1941. Docs-only; read the full diff. Spot-checked against nginx.conf (/ws/ location: Upgrade/Connection, Host $http_host, Origin and Sec-WebSocket-Protocol passthrough, 1h timeouts), runtime.ts (API_URL only, strips trailing slash and /api), docker-compose.yml (API_URL empty), ws_auth.go and main.go:162 (NewWSUpgrader, Origin vs Host or WS_ALLOWED_ORIGINS). #417 no longer credited; #330/#352 used. origin/main equals merge-base, so merges cleanly (git merge-tree). No go.work.sum, no humanMergePaths touched. Board validator: no violations. Non-blocking ws_auth.go $host comment is tracked in the followups-followups task. Tests/coverage not re-run (no code changed)."
+  }
+}
