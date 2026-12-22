@@ -1,7 +1,7 @@
 import React from 'react';
 import { FileText } from 'lucide-react';
 import type { TaxExemption } from '../types';
-import { formatDate } from '../../../lib/date';
+import { formatDate } from '../../../lib/format';
 import { DetailSection } from '../../../components/DetailSection/DetailSection';
 
 interface TaxExemptionsSectionProps {

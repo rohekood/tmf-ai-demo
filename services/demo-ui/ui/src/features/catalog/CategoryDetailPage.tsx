@@ -2,7 +2,7 @@ import { useParams } from 'react-router-dom';
 import { Edit, Clock, CheckCircle, XCircle, AlertCircle, FolderTree } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { useCategory, useCategories } from './api';
-import { formatDate, formatDateTime } from '../../lib/date';
+import { formatDate, formatDateTime } from '../../lib/format';
 import './CatalogDetail.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';

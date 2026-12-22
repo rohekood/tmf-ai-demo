@@ -81,7 +81,10 @@ describe('CartPage', () => {
         );
 
         expect(screen.getByText('Fiber Plan')).toBeInTheDocument();
-        
+        // One line price and the total, both formatted (not `50 EUR`).
+        expect(screen.getAllByText(/^50,00.€$/)).toHaveLength(2);
+        expect(screen.queryByText(/50 EUR/)).not.toBeInTheDocument();
+
         // Test navigation
         await user.click(screen.getByRole('button', { name: /Proceed to Checkout/i }));
         expect(mockNavigate).toHaveBeenCalledWith('/order/checkout');

@@ -87,6 +87,12 @@ const apiRoutes = {
     '/api/customers/c-1': { ...customers[0], accounts: [{ id: 'a-1', name: 'Main account', accountStatus: 'active', accountType: 'Billing' }] },
     '/api/categories/cg-3': categoryTree[2],
     '/api/orders/saga/saga-1': saga,
+    '/api/offerings/off-1': {
+        id: 'off-1', name: 'Fibre 500', description: 'Fibre to the home', lifecycleStatus: 'Active', isBundle: false, isSellable: true,
+        validFor: { startDateTime: '2026-01-01T00:00:00Z' }, lastUpdate: '2026-01-15T10:00:00Z',
+        productOfferingPrice: [{ id: 'pr-1', priceType: 'recurring', price: { unit: 'EUR', value: 49.95 }, unitOfMeasure: 'month' }],
+        categories: [],
+    },
     '/api/cart/cart-1': {
         id: 'cart-1', state: 'ACTIVE', totalPrice: 79.9, currency: 'EUR',
         items: [
@@ -147,6 +153,45 @@ async function checkDetailOutline(page, problems, sections) {
     }
 }
 
+const qualifyRoutes = {
+    'POST /api/qualification/check': {
+        sessionId: 'qs-1', status: 'Qualified',
+        qualifiedOffers: [
+            { offeringId: 'off-1', offeringName: 'Fibre 500', price: { amount: 49.95, currency: 'EUR', taxIncluded: true }, priceType: 'customer', eligibility: 'QUALIFIED' },
+            { offeringId: 'off-3', offeringName: 'Fibre 1000', price: { amount: 1234.5, currency: 'EUR', taxIncluded: false }, priceType: 'generic', eligibility: 'QUALIFIED' },
+        ],
+    },
+};
+
+// Intl puts no-break spaces between an amount and its currency sign; compare with plain spaces.
+const plainSpaces = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
+
+// Cart page: line prices and the total are formatted money (`49,95 €`), not `49.95 EUR`.
+async function checkCart(page, problems) {
+    const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+    for (const want of ['49,95 €', '29,95 €', '79,90 €']) if (!text.includes(want)) problems.push(`cart lacks ${want}`);
+    if (/\bEUR\b/.test(text)) problems.push('cart still shows a raw currency code');
+}
+
+// Order confirmation: the way on goes to Check Availability, not the admin start page.
+async function checkConfirmation(page, problems) {
+    const link = page.getByRole('link', { name: 'Check availability for another address' });
+    if (await link.getAttribute('href') !== '/order/qualify') problems.push('confirmation link does not go to /order/qualify');
+}
+
+// Qualify results: offer cards show formatted prices.
+async function checkQualifyOffers(page, problems) {
+    await page.getByLabel('Street').fill('Main St');
+    await page.getByLabel('Number').fill('1');
+    await page.getByLabel('City').fill('Tallinn');
+    await page.getByLabel('ZIP').fill('10111');
+    await page.getByRole('button', { name: /check/i }).first().click();
+    await page.getByText('Fibre 500').first().waitFor({ timeout: 15_000 });
+    const text = plainSpaces((await page.locator('main').textContent()) ?? '');
+    for (const want of ['49,95 €', '1234,50 €']) if (!text.includes(want)) problems.push(`offer cards lack ${want}`);
+    if (/\bEUR\b/.test(text)) problems.push('offer cards still show a raw currency code');
+}
+
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
 // visible and the order summary shows each cart line and the total.
 async function checkCheckout(page, problems) {
@@ -155,7 +200,7 @@ async function checkCheckout(page, problems) {
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
-    for (const want of ['Fibre 500', 'Static IP', '79.9 EUR']) if (!summary.includes(want)) problems.push(`order summary lacks ${want}`);
+    for (const want of ['Fibre 500', 'Static IP', '49,95 €', '29,95 €', '79,90 €']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
 }
 
@@ -264,6 +309,23 @@ const scenarios = [
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
         viewport: { width: 390, height: 800 },
         check: (page, problems) => checkCheckout(page, problems),
+    },
+    { name: 'offering-detail', path: '/catalog/offerings/off-1', expect: 'Fibre to the home',
+        check: async (page, problems) => {
+            if (!plainSpaces((await page.locator('main').textContent()) ?? '').includes('49,95 € / month')) problems.push('offering price is not formatted money');
+        } },
+    { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
+    { name: 'cart-narrow', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
+        viewport: { width: 390, height: 800 }, check: checkCart },
+    { name: 'confirmation', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!', check: checkConfirmation },
+    { name: 'confirmation-narrow', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!',
+        viewport: { width: 390, height: 800 }, check: checkConfirmation },
+    {
+        name: 'qualify-offers', path: '/order/qualify', expect: 'Street', routes: qualifyRoutes, check: checkQualifyOffers,
+    },
+    {
+        name: 'qualify-offers-narrow', path: '/order/qualify', expect: 'Street', routes: qualifyRoutes,
+        viewport: { width: 390, height: 800 }, check: checkQualifyOffers,
     },
     { name: 'customers-list-narrow', path: '/customers', expect: 'Zed Communications', viewport: { width: 390, height: 800 },
         check: (page, problems) => checkCustomersTable(page, problems, { narrow: true }) },
@@ -585,6 +647,9 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         const routes = { ...apiRoutes, ...scenario.routes };
         if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
+        // Non-GET mocks are keyed `POST /api/...` in the scenario's routes.
+        const methodKey = `${route.request().method()} ${pathname}`;
+        if (methodKey in routes) return route.fulfill({ json: routes[methodKey] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
     });

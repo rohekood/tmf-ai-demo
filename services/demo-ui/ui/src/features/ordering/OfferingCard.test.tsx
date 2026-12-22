@@ -23,8 +23,7 @@ describe('OfferingCard', () => {
         );
 
         expect(screen.getByText('Super Fiber 1Gbps')).toBeInTheDocument();
-        expect(screen.getByText(/49.99/)).toBeInTheDocument();
-        expect(screen.getByText(/EUR/)).toBeInTheDocument();
+        expect(screen.getByText(/^49,99.€$/)).toBeInTheDocument();
     });
 
     it('does not show "Tax included" when taxIncluded is false', () => {

@@ -9,7 +9,7 @@ import { useNotification } from '../../design-system/components/common/Toast';
 import { ExternalReferencesSection } from './components/ExternalReferencesSection';
 import { TaxExemptionsSection } from './components/TaxExemptionsSection';
 import { AttachmentsSection } from './components/AttachmentsSection';
-import { formatDate } from '../../lib/date';
+import { formatDate } from '../../lib/format';
 import { saveErrorMessage } from '../../lib/saveError';
 import './PartyDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';

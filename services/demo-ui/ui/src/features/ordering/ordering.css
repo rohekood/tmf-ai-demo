@@ -19,13 +19,6 @@
   letter-spacing: -0.02em;
 }
 
-.offering-card__price-currency {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-left: 0.35rem;
-}
-
 .offering-card__tax {
   margin-top: 0.25rem;
   font-size: 0.75rem;
