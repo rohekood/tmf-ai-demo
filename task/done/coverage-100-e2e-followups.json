@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e review",
   "description": "Non-blocking findings from the review of coverage-100-e2e (PR #430, https://github.com/rohekood/tmf-ai-demo/pull/430).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T03:22:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 432,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/432",
     "pushed_at": "2026-12-22T03:23:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T03:22:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/432",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate tests pass (4/4 fixture cases), full go gate passed 100% in all modules, tests/e2e 'no statements'. Find check verified: vendor excluded correctly; testdata/, nested modules and build-tag-excluded files count as non-test files (fail-safe direction only). Follow-ups filed in coverage-100-e2e-followups-followups."
   }
 }
