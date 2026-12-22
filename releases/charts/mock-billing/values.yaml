@@ -1,0 +1,44 @@
+replicaCount: 1
+
+# Image built from the compose recipe with the mock's CMD_PATH (see releases/README.md).
+image:
+  repository: ghcr.io/rohekood/mock-billing
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# mock-billing is a pure AMQP consumer (no HTTP endpoint). It exits 1 when the broker
+# connection is lost and relies on the kubelet restarting the container
+# (Deployment restartPolicy is always Always; no probe is needed, a dead process is restarted).
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  extra: []
+
+# Same hardening as the distroless nonroot image the Dockerfiles produce.
+podSecurityContext:
+  runAsNonRoot: true
+  # distroless nonroot uid; the image USER is a name, which the kubelet cannot verify as non-root.
+  runAsUser: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

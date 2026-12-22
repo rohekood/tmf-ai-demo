@@ -7,6 +7,9 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - bff
 - customer-management
 - demo-ui
+- mock-billing (disabled by default)
+- mock-gis (disabled by default)
+- mock-inventory (disabled by default)
 - party-management
 - pocv
 - product-catalog-management
@@ -30,6 +33,9 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `bff`
 - `customer-management`
 - `demo-ui`
+- `mock-billing`
+- `mock-gis`
+- `mock-inventory`
 - `party-management`
 - `pocv`
 - `product-catalog-management`

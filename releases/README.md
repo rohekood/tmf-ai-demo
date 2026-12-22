@@ -11,6 +11,9 @@ releases/
 │   ├── bff/                         # Backend-for-Frontend (port 8080)
 │   ├── customer-management/         # Customer Management service (port 8081)
 │   ├── demo-ui/                     # Frontend SPA served by nginx (port 80)
+│   ├── mock-billing/                # Demo stand-in Billing provider (no HTTP, off by default in umbrella)
+│   ├── mock-gis/                    # Demo stand-in GIS provider (no HTTP, off by default in umbrella)
+│   ├── mock-inventory/              # Demo stand-in Inventory provider (no HTTP, off by default in umbrella)
 │   ├── party-management/            # Party Management service (port 8080)
 │   ├── pocv/                        # POCV consumer service (no HTTP)
 │   ├── product-catalog-management/  # Product Catalog consumer service (no HTTP)
@@ -180,3 +183,20 @@ helm template customer-management releases/charts/customer-management \
   --set env.secretName=tmf-secrets \
   --set image.tag=latest
 ```
+
+## Mock providers (demo/dev only)
+
+`mock-gis`, `mock-inventory` and `mock-billing` answer the RPCs qualification (GIS and inventory
+capacity) and the order saga (inventory reserve/release, payment authorize) need. Each is its own
+chart (one HelmRelease per chart, like every other service) and also a sub-chart of `tmf-platform`
+gated by `<name>.enabled`, which defaults to `false` so production never ships them. Enable with
+e.g. `--set mock-gis.enabled=true --set mock-inventory.enabled=true --set mock-billing.enabled=true`.
+
+- Images: `ghcr.io/rohekood/mock-gis`, `mock-inventory` (built from `services/qualification/Dockerfile`
+  with `CMD_PATH=./cmd/mock-gis/main.go` / `./cmd/mock-inventory/main.go`) and `mock-billing` (built
+  from `services/pocv/Dockerfile` with `CMD_PATH=./cmd/mock-billing/main.go`), as in `docker-compose.yml`.
+  CI does not publish these images yet; they must be built and pushed before enabling the charts.
+- Env: only `RABBITMQ_URL`, from `tmf-secrets` key `RABBITMQ_URL` like the other consumers.
+- Restarts: the mocks exit 1 when the broker connection is lost and rely on being restarted. A
+  Deployment pod always uses `restartPolicy: Always`, so the kubelet restarts the container (with
+  CrashLoopBackOff backoff); there is no HTTP endpoint, so no liveness probe is configured.
