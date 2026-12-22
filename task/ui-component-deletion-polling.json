@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T12:25:19Z",
@@ -50,5 +50,11 @@
       "decision": "Page tests now wrap in a QueryClientProvider and advance timers through a shared test helper (src/test/advancePolling.ts); smoke gained party-delete-list and party-delete-detail scenarios with mocked DELETE and status sequences.",
       "rationale": "TanStack Query notifies through 0 ms timers and React flushes per act(), so fake-timer tests need several zero ticks. Assertions were not weakened; new ones were added for unmount, cancel, and post-action differences."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-deletion-polling",
+    "pr_number": 466,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/466",
+    "pushed_at": "2026-12-22T12:25:44Z"
+  }
 }
