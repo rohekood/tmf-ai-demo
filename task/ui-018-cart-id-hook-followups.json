@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T21:35:53Z",
@@ -21,5 +21,11 @@
       "decision": "Guard getCartId/setCartId/clearCartId in storage.ts with try/catch and an in-memory fallback (memoryCartId + memoryOnly flag). Writes always update memory and notify subscribers; if localStorage.setItem/removeItem throws, reads come from memory until a later write succeeds. A throwing read falls back to memory. Cross-tab storage events and same-tab listener notification are unchanged.",
       "rationale": "Rejected swallowing errors with no fallback (cart would silently never persist, hook would never reflect the new id) and rejected a separate store module (same-module state keeps subscribe semantics trivial). The memoryOnly flag is needed so a failed removeItem cannot resurrect a stale stored id and so quota errors on write (reads still work) still serve the in-memory id. Other unguarded storage users, left for a follow-up: auth/LocalAuthProvider.tsx (sessionStorage get/set/remove), api/client.ts (sessionStorage login-redirect throttle), features/ordering/QualifyPage.tsx (sessionStorage QUALIFY_RESUME_KEY)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups",
+    "pr_number": 505,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/505",
+    "pushed_at": "2026-12-22T21:37:49Z"
+  }
 }
