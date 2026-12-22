@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-22T18:20:37Z",
@@ -25,5 +25,11 @@
       "decision": "Pinned no-retry by behaviour (1h backoff + 300ms context, assert nack) instead of a counting hook.",
       "rationale": "Observes real Retry behaviour with no production seam; rejected a counting handler (cannot reach the middleware/decoder failures that happen before the handler) and slog capture (global state). Malformed JSON is classified at two layers (markPermanent via classifyError and pkg IsPermanent), so the malformed cases only fail when both are mutated. No production bug found; test-only."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-017-tx-ownership-gettx-followups-followups-followups-followups",
+    "pr_number": 491,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/491",
+    "pushed_at": "2026-12-22T18:34:53Z"
+  }
 }
