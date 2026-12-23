@@ -127,8 +127,8 @@ func TestRPCHandlerHandleGetSaga(t *testing.T) {
 	t.Run("InvalidJSON returns error", func(t *testing.T) {
 		h := NewRPCHandler(&mockSagaUseCase{}, &mockPublisher{}, logger)
 		err := h.HandleGetSaga(context.Background(), []byte(`{invalid`))
-		if err == nil {
-			t.Error("Expected error for invalid JSON")
+		if err == nil || !rabbitmq.IsPermanent(err) {
+			t.Errorf("invalid JSON must be a permanent error (dead-lettered), got %v", err)
 		}
 	})
 
@@ -142,8 +142,8 @@ func TestRPCHandlerHandleGetSaga(t *testing.T) {
 
 		h := NewRPCHandler(uc, &mockPublisher{}, logger)
 		err := h.HandleGetSaga(context.Background(), []byte(`{"sagaId":"s1"}`))
-		if err == nil {
-			t.Error("Expected error when replyTo is missing")
+		if err == nil || !rabbitmq.IsPermanent(err) {
+			t.Errorf("a request without replyTo can never be answered: want a permanent error, got %v", err)
 		}
 	})
 
@@ -156,10 +156,24 @@ func TestRPCHandlerHandleGetSaga(t *testing.T) {
 
 		h := NewRPCHandler(uc, &mockPublisher{}, logger)
 		err := h.HandleGetSaga(context.Background(), []byte(`{"sagaId":"s1"}`))
-		if err == nil {
-			t.Error("Expected error when replyTo is missing and saga not found")
+		if err == nil || !rabbitmq.IsPermanent(err) {
+			t.Errorf("want a permanent error when replyTo is missing and saga not found, got %v", err)
 		}
 	})
+}
+
+// A failed reply publish the reply stays retryable.
+func TestRPCHandlerPublishFailureIsTransient(t *testing.T) {
+	uc := &mockSagaUseCase{getSaga: func(context.Context, string) (*domain.SagaInstance, error) {
+		return &domain.SagaInstance{ID: "s1"}, nil
+	}}
+	pub := &mockPublisher{publishToQueue: func(context.Context, string, string, any) error { return errors.New("reconnecting") }}
+	h := NewRPCHandler(uc, pub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "reply")
+	err := h.HandleGetSaga(ctx, []byte(`{"sagaId":"s1"}`))
+	if err == nil || rabbitmq.IsPermanent(err) {
+		t.Errorf("a failed reply publish must be a retryable error, got %v", err)
+	}
 }
 
 func TestRPCHandlerBindRPCHandlers(t *testing.T) {

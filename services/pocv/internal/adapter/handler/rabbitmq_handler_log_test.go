@@ -44,7 +44,7 @@ func TestRabbitMQHandler_LogsStructuredFields(t *testing.T) {
 
 	buf.Reset()
 	_ = h.HandleSubmitOrder(ctx, []byte(`{"cartId":"c1","sagaId":"not-a-uuid"}`))
-	assertLogged(t, buf.String(), "level=WARN", `msg="POCV: dropping order command with malformed sagaId"`, "saga_id=not-a-uuid")
+	assertLogged(t, buf.String(), "level=WARN", `msg="POCV: dead-lettering order command with malformed sagaId"`, "saga_id=not-a-uuid")
 
 	buf.Reset()
 	_ = h.HandleSubmitOrder(ctx, []byte(`invalid`))
@@ -69,11 +69,11 @@ func TestRabbitMQHandler_LogsStructuredFields(t *testing.T) {
 
 	buf.Reset()
 	_ = h.HandleOrderCreated(ctx, []byte(`{"orderId":"o1"}`))
-	assertLogged(t, buf.String(), "level=WARN", `msg="POCV: dropping order created event without a sagaId"`)
+	assertLogged(t, buf.String(), "level=WARN", `msg="POCV: dead-lettering order created event without a sagaId"`)
 
 	buf.Reset()
 	_ = h.HandleOrderCreated(ctx, []byte(`{"sagaId":"s1","orderId":"o1"}`))
-	assertLogged(t, buf.String(), `msg="POCV: dropping order created event with malformed orderId"`, "saga_id=s1", "order_id=o1")
+	assertLogged(t, buf.String(), `msg="POCV: dead-lettering order created event with malformed orderId"`, "saga_id=s1", "order_id=o1")
 }
 
 func TestHandleSagaEvent_LogsIgnoredRoutingKeyAtDebug(t *testing.T) {

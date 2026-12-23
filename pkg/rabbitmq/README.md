@@ -9,9 +9,10 @@ Spec: `docs/design/01_architecture_eda.md` s.5.1-5.2.
 | Handler outcome | Result |
 |---|---|
 | returns `nil` | ack |
-| permanent error (`rabbitmq.Permanent(err)`, `rabbitmq.ErrPermanent`, or an `encoding/json` `SyntaxError`/`UnmarshalTypeError`) | `Nack(requeue=false)` at once, the broker dead-letters it to the DLQ |
+| permanent error (`rabbitmq.Permanent(err)`, `rabbitmq.ErrPermanent`, an `encoding/json` `SyntaxError`/`UnmarshalTypeError`, or a PostgreSQL data exception, SQLSTATE class 22) | `Nack(requeue=false)` at once, the broker dead-letters it to the DLQ |
 | any other error (transient) | retried in-process after 500ms, 1s, 2s (each attempt gets a fresh `WithMessageTimeout` context); after the 3rd retry `Nack(requeue=false)` to the DLQ |
 | consumer closed while waiting to retry | left unacknowledged, the broker redelivers it |
+| consumer closed with deliveries still buffered in the client | their handlers do not run; they stay unacknowledged and the broker redelivers them |
 
 Options: `WithMaxRetries(n)` (default 3), `WithRetryBackoff(base)` (default 500ms, doubles per retry),
 `WithDeadLetterExchange(name)`, `WithMessageTimeout(d)`.
@@ -21,6 +22,26 @@ than a TTL retry queue or a republish with an attempt header: it needs no extra 
 lose or reorder the message. Handlers must stay idempotent (at-least-once delivery).
 
 Mark errors that retrying cannot fix with `rabbitmq.Permanent(err)`; unmarked domain errors are retried.
+`IsPermanent` also recognises, without a driver dependency, any wrapped error exposing `SQLState() string`
+(`pgconn.PgError`) whose class is 22, so a database that rejects the value itself (`22P02` invalid uuid) is
+dead-lettered at once, while connection loss, deadlock (`40P01`), serialization failure (`40001`), timeouts and
+constraint violations (class 23, which callers such as the saga's active-cart race handle themselves) stay
+transient. Services should still validate what they can before the database does, and mark an undecodable
+payload or a request that can never be answered (no `replyTo`) permanent.
+
+### Prefetch and head-of-line blocking
+
+The consumer sets a QoS prefetch of `DefaultPrefetch` (10) unacknowledged deliveries (`WithPrefetch(n)`, or the
+`RABBITMQ_PREFETCH` environment variable for every consumer that does not set the option; `0` means unbounded).
+Deliveries are still handled one at a time, so a prefetch above 1 only hides the broker round trip between
+messages. The trade-off: while one handler is retrying (up to 3.5s of backoff, plus up to 4 x `WithMessageTimeout`
+for a hung handler) the other prefetched deliveries sit unacknowledged on this replica and another replica cannot
+take them; a smaller prefetch narrows that window, a larger one raises throughput. 10 bounds the stall and the
+redelivery burst after a crash without a round trip per message. Parallel workers per queue were rejected for now:
+they would reorder messages of one saga and need handlers that tolerate concurrent delivery. An RPC queue whose
+handler retries can exceed the caller's timeout (`RPCClient.Request` takes a context): the caller gives up and
+sees a timeout, the retry still runs; RPC handlers answer domain errors with an error reply and return only
+transport failures, which are idempotent reads.
 
 A service that reads its own deliveries (party-management's `Listener`, which needs the whole `amqp.Delivery` and
 replies to RPC callers) cannot use `Consumer`; it applies the same policy with `rabbitmq.Retry(ctx, done, rabbitmq.DefaultRetryPolicy, fn, onRetry)`,
