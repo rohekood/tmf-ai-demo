@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib review",
   "description": "Non-blocking findings from the review of PR #249 (https://github.com/rohekood/tmf-ai-demo/pull/249, task gap-006-rabbitmq-dlq-retry-lib).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -23,6 +23,10 @@
     {
       "step": "Split out: the POCV saga retry/DLQ integration test (gap-006-saga-retry-dlq-integration-test), DLQ replay docs and alert plus production queue topology (gap-006-dlq-operability-and-topology), and shopping-cart command Permanent wrapping (gap-006-cart-commands-permanent-errors) are tracked as new tasks on this board",
       "done": true
+    },
+    {
+      "step": "Subscribe sets c.started only after Qos and Consume succeed (or resets it, and removes the appended handler, on failure), so a retried Subscribe after a Qos or Consume error starts consuming; failing-first test: FailQos once, Subscribe errors, restore Qos, Subscribe again and a published message is delivered",
+      "done": false
     }
   ],
   "decisions": [
@@ -66,8 +70,15 @@
   "review": {
     "reviewed_at": "2026-12-23T03:12:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/528",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Reviewed at 8849556f, mergeStateStatus CLEAN, all PR checks and CodeQL green, 0 open code-scanning alerts for the PR merge ref. Gates: gofmt, go vet, golangci-lint on all modules clean; scripts/coverage-gate.sh go passes at 100% for every module; check-modules-standalone and TestE2ESuite pass; go.work.sum unchanged. Mutations each failed the tests and were restored: removing the dispatch done check, Qos(n+1), class 22 made transient, pocv decode errors back to return nil (TestHandleSubmitOrder/UnmarshalError and TestHandleInventoryReserved/UnmarshalError). shopping-cart cmd/server ran 5 of 5 green; the one-off 'URL is empty' is pre-existing container startup (PR does not touch it). Every new Permanent( wraps only decode/validation/missing-reply/missing-routing-key errors; DB and publish errors stay transient. Close closes done then the channel (and the owned connection), so buffered deliveries are requeued by the broker. 5 non-blocking follow-ups in gap-006-rabbitmq-dlq-retry-lib-followups-followups. Split tasks are distinct from raise-gitops-netpol-enablement-items."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking: this PR adds the c.qos(c.prefetch) call after c.started=true is set, so a Qos failure returns an error but leaves started=true. A retried Subscribe then appends the handler, sees started, and returns nil without ever calling Consume: the consumer silently consumes nothing. Reproduced with rabbitmq.FailQos then two Subscribe calls (second returns nil). Fix: set started only after Qos and Consume both succeed (or reset started and drop the appended handler on error), and add a failing-first test that makes Qos fail once, then Subscribe again and asserts a message is delivered.",
+        "file": "pkg/rabbitmq/consumer.go",
+        "line": 279
+      }
+    ],
+    "notes": "Reviewed at 8849556f, mergeStateStatus CLEAN, all PR checks and CodeQL green, 0 open code-scanning alerts for the PR merge ref. Gates: gofmt, go vet, golangci-lint on all modules clean; scripts/coverage-gate.sh go passes at 100% for every module; check-modules-standalone and TestE2ESuite pass; go.work.sum unchanged. Mutations each failed the tests and were restored: removing the dispatch done check, Qos(n+1), class 22 made transient, pocv decode errors back to return nil (TestHandleSubmitOrder/UnmarshalError and TestHandleInventoryReserved/UnmarshalError). shopping-cart cmd/server ran 5 of 5 green; the one-off 'URL is empty' is pre-existing container startup (PR does not touch it). Every new Permanent( wraps only decode/validation/missing-reply/missing-routing-key errors; DB and publish errors stay transient. Close closes done then the channel (and the owned connection), so buffered deliveries are requeued by the broker. 5 non-blocking follow-ups in gap-006-rabbitmq-dlq-retry-lib-followups-followups. Split tasks are distinct from raise-gitops-netpol-enablement-items. PR-decision override: follow-up item 2 (started set before Qos) is a defect in new code (the Qos call is introduced by this PR; origin/main has no Qos), reproduced, so it is blocking and moved out of the follow-up task into this task's checklist."
+  },
+  "stage": "needs_work"
 }

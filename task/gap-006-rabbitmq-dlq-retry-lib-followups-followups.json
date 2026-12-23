@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "rabbitConsumer.Subscribe sets c.started=true before the Qos call, so a Qos failure leaves the consumer unable to Subscribe again; reset started (or set it after Qos and Consume succeed), with a test",
-      "done": false
-    },
-    {
       "step": "RABBITMQ_PREFETCH is documented only in pkg/rabbitmq/README.md; no Helm chart or gitops value sets or lists it. Expose it as an optional chart env value, or note in the chart docs that the default is 10",
       "done": false
     },
