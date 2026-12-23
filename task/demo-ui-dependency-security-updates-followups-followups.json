@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from demo-ui-dependency-security-updates-followups review",
   "description": "Non-blocking findings from the review of PR 601 (task demo-ui-dependency-security-updates-followups, which pinned node-gyp with a yarn resolution).",
-  "status": "open",
+  "status": "inprogress",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
   "depends_on": [
     "demo-ui-dependency-security-updates-followups"
@@ -9,7 +9,22 @@
   "checklist": [
     {
       "step": "yarn npm audit --all --recursive reports 4 advisories (parse5 7.3.0/8.0.1 via jsdom, semver 7.8.1 via chromatic, ws 8.21.0 via jsdom/@vitest/browser, zod 4.4.3 via eslint-plugin-react-hooks), all pre-existing on main and all dev-scope transitive; Dependabot auto-dismissed them (alerts 676, 671, 630, 586), hence 0 open alerts. No task tracks them: decide per advisory whether to bump via resolution/upgrade or accept as dev-only, and record the decision",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "parse5 (8.0.1 via jsdom), ws (8.21.0 via jsdom), semver (7.8.1 via chromatic), zod (4.4.3 via eslint-plugin-react-hooks): fix by lockfile re-resolve (yarn up -R parse5 ws semver zod) to parse5 8.1.1, ws 8.23.4, semver 7.8.6, zod 4.6.7. No package.json change, no resolutions.",
+      "rationale": "Every parent range already admits the patched version (jsdom ^8.0.0 parse5, ws ^8.x, chromatic semver ^7.3.5, plugin zod ^3.25||^4), so a resolution would only add a pin to maintain, and Dependabot does not bump resolutions. Upgrading the parents was rejected: the latest jsdom (31.x), chromatic (19.x) and @vitest/browser-playwright (5.x) are majors with no need beyond this, and the latest eslint-plugin-react-hooks (7.1.1) is already installed and still declares a broad zod range. ws via @vitest/browser is also covered by the same ws re-resolve. Collateral: parse5 8.1.1 pulls entities 9.0.0 (was 8.0.0)."
+    },
+    {
+      "timestamp": "2026-12-23T23:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Accept parse5 7.3.0 (GHSA-wp8c-jm64-5g84, DoS via incorrect low-surrogate pairing) as dev-only, reached via @types/jsdom 27.0.0 (^7.0.0).",
+      "rationale": "No 7.x release is patched (vulnerable >=7.0.0 <8.1.1), so the only fix is a different major than @types/jsdom 27 declares. @types/jsdom ships type declarations only: parse5 7.3.0 is never imported at runtime by the build, tests, Storybook or the app, so the vulnerable tokenizer path is unreachable. Rejected: resolution to parse5 ^8 (changes the types @types/jsdom 27 was written against, to silence an unreachable path) and @types/jsdom 30 (targets jsdom 30, mismatching installed jsdom 27). Documented in README with when to revisit."
     }
   ]
 }
