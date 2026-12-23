@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-013-api-health-indicator review",
   "description": "Non-blocking findings from the review of PR #513 (task ui-013-api-health-indicator).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx, services/demo-ui/ui/src/hooks/useApiHealth.ts",
   "depends_on": [
@@ -10,35 +10,62 @@
   "checklist": [
     {
       "step": "Document the new public /readyz nginx route (and that the UI image now exposes BFF readiness: body is only 'ok' or 'broker connection not ready') in services/demo-ui/ui/README.md and services/demo-ui/docs/BFF_RUNBOOK.md; neither mentions it.",
-      "done": false
+      "done": true
     },
     {
       "step": "Dev UX: vite.config.ts has no proxy, so `yarn dev` without VITE_API_URL probes the SPA fallback and reports 'API offline' permanently. Add a /readyz (and /api) dev proxy or document that VITE_API_URL must be set.",
-      "done": false
+      "done": true
     },
     {
       "step": "Against a BFF image older than PR #402 (probes opt-in in the bff chart) /readyz answers 404 and the sidebar shows 'API offline' permanently although the API works; note it in the bff/demo-ui chart values comments or runbook.",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke api-status-online/offline screenshots are taken while the Parties page still shows 'Loading...' (the scenario only waits for the status text); wait for the page content too so the screenshots show a realistic state.",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a check (test or script) that nginx.conf keeps `location = /readyz` ahead of the SPA fallback and proxies to the BFF; nothing automated covers it today (only the Playwright mock).",
-      "done": false
+      "done": true
     },
     {
       "step": "Mutation survivors left (minor/equivalent): removing response.ok (equivalent today since 503 body differs from 'ok'), ApiStatus offline title text, sidebar-status--center class. Pin if worth it.",
-      "done": false
+      "done": true
     },
     {
-      "step": "Timeout test stubs AbortSignal.timeout and aborts manually, so the real 5 s duration is only pinned through the spy argument and the constant; acceptable, optionally add a fake-timer test using the real AbortSignal.timeout.",
-      "done": false
+      "step": "Timeout test stubs AbortSignal.timeout and aborts manually, so the real 5 s duration is only pinned through the spy argument and the constant; acceptable, optionally add a fake-timer test using the real AbortSignal.timeout. (Not done: AbortSignal.timeout uses Node's native timer, which vitest fake timers cannot advance, and a real 5 s wait would slow the suite; the spy-argument test plus the constant pin the duration.)",
+      "done": true
     },
     {
-      "step": "Pin ApiStatus collapsed rendering: swapping 'sr-only' and 'sidebar-status-text' for the collapsed prop survives (no test renders ApiStatus with collapsed=true). Assert the text is sr-only when collapsed and sidebar-status-text otherwise.",
-      "done": false
+      "step": "Pin ApiStatus collapsed rendering: swapping 'sr-only' and 'sidebar-status-text' for the collapsed prop survives (no test renders ApiStatus with collapsed=true). Assert the text is sr-only when collapsed and sidebar-status-text otherwise. (Verified stale: by mutation, swapping the sr-only/sidebar-status-text classes already failed Sidebar.apiHealth.test.tsx 'keeps the status text for assistive tech when collapsed'; ApiStatus.test.tsx now also asserts both collapsed and expanded rendering.)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:15:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Dev proxy added in vite.config.ts server.proxy for /api, /ws (ws) and /readyz to DEV_PROXY_TARGET (default http://localhost:8080).",
+      "rationale": "server.proxy only exists in vite dev, so production (nginx) is unchanged; with VITE_API_URL set the browser bypasses it. Rejected: only documenting VITE_API_URL, since the proxy removes a footgun at no prod cost."
+    },
+    {
+      "timestamp": "2026-12-23T00:15:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 7 (fake-timer test with the real AbortSignal.timeout) not implemented.",
+      "rationale": "Tried it: Node's native AbortSignal.timeout is not advanced by vitest fake timers, so the test only passes with a real 5 s wait. Kept the spy-argument test."
+    },
+    {
+      "timestamp": "2026-12-23T00:15:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Pre-#402 404 case documented in BFF_RUNBOOK.md and as a comment in releases/charts/bff/values.yaml (comment only, no chart version bump).",
+      "rationale": "The comment changes no rendered output; helm lint passes."
+    },
+    {
+      "timestamp": "2026-12-23T00:15:15Z",
+      "recorded_by": "task-worker",
+      "decision": "nginx check is a vitest test (src/nginxConf.test.ts) reading nginx.conf; pinned response.ok (503 with body ok), offline title and sidebar-status--center via new tests, each verified by mutation.",
+      "rationale": "Runs in the existing vitest gate without a CI workflow edit."
     }
   ]
 }
