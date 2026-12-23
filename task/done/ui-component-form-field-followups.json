@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All UI gates, 100% coverage, smoke, CodeQL green; mutation (remove PartySelector aria-label) fails unit test and smoke. Non-blocking findings in ui-component-form-field-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T17:03:46Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Fixed PartySelector aria-label to 'Search by name' (Label in Name) and hardened smoke checkFormFields (blank aria-label / unresolved aria-labelledby ids rejected); removed those two follow-ups. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1649), coverage-gate ui 100%, smoke passed, board validator exit 0. Mutations: missing aria-labelledby id and deleted onboard aria-label both fail smoke; deleted label also fails unit test. CodeQL pass, no open alerts."
   }
 }
