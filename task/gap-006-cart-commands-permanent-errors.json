@@ -18,10 +18,10 @@
     },
     {
       "step": "Checks and the coverage gate pass on the final head",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:10:00Z",
