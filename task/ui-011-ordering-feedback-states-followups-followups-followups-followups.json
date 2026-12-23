@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Add tests that a server-supplied body reason wins over actionErrorMessage in PartyListPage delete, PartyListPage purge and CheckoutPage (mutating those three sites to drop saveErrorMessage currently passes the whole suite).",
-      "done": false
-    },
-    {
       "step": "When auth is disabled (enabled=false) a 401 reads 'Please sign in again' but no Sign in button is offered; reword or document that case.",
       "done": false
     },

@@ -40,7 +40,8 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
             retried.current = false;
         }
     }, [error, isLoading]);
-    // A 401 reaching the UI means the client's refresh and one-time login redirect did not help.
+    // A 401 reaching the UI may mean the client's refresh and one-time login redirect did not help, or
+    // that the request was anonymous (no Authorization header), which the client rethrows as a plain 401.
     const { enabled, loginWithRedirect } = useAuth();
     const signIn = enabled
         ? () => {

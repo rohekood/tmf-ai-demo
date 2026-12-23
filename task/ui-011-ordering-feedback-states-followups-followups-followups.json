@@ -40,7 +40,7 @@
     {
       "timestamp": "2026-12-23T03:07:08Z",
       "recorded_by": "task-worker",
-      "decision": "401: the client only refreshes the token and redirects to login once (30s cooldown); a 401 reaching the UI means that did not help. 401 text now reads 'not signed in, or your session has expired. Please sign in again'; 403 reads 'You are not allowed to ...'. ErrorState gains an optional onSignIn callback, shown only for 401 load errors; DataTable wires it to useAuth().loginWithRedirect (returnTo current URL) when auth is enabled.",
+      "decision": "401: the client only refreshes the token and redirects to login once (30s cooldown); a 401 reaching the UI may mean that did not help, or the request was anonymous (no Authorization header, e.g. auth not yet settled), in which case the client rethrows it as a plain 401 with no refresh or redirect. 401 text now reads 'not signed in, or your session has expired. Please sign in again'; 403 reads 'You are not allowed to ...'. ErrorState gains an optional onSignIn callback, shown only for 401 load errors; DataTable wires it to useAuth().loginWithRedirect (returnTo current URL) when auth is enabled.",
       "rationale": "Rejected calling useAuth inside ErrorState: the shell-less root error page renders it when the auth provider itself may have failed (router tests prove it). Detail-page ErrorStates get only the reworded text, no button."
     },
     {

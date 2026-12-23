@@ -120,6 +120,15 @@ describe('CheckoutPage', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to complete checkout.')
     })
 
+    it('shows the server-supplied reason on checkout failure', () => {
+        const mutate = vi.fn()
+        setup(mutate)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
+        act(() => mutate.mock.calls[0][1].onError({ response: { status: 402, data: { error: 'Card declined by issuer' } } }))
+        expect(screen.getByRole('alert')).toHaveTextContent('Card declined by issuer')
+    })
+
     it('shows processing state while pending', () => {
         setup(vi.fn(), true)
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)

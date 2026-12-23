@@ -136,6 +136,8 @@ describe('PartyListPage table', () => {
         expect(showToast).toHaveBeenLastCalledWith('Could not permanently delete the party. Please try again.', 'error')
         purge.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' })
         expect(showToast).toHaveBeenLastCalledWith('You are not allowed to permanently delete the party.', 'error')
+        purge.mock.calls[0][1].onError({ response: { status: 500, data: { message: 'Party is locked by billing' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Party is locked by billing', 'error')
     })
 })
 
@@ -171,6 +173,8 @@ describe('PartyListPage delete initiation errors', () => {
         expect(showToast).toHaveBeenLastCalledWith('Could not delete the party. Please try again.', 'error')
         del.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' })
         expect(showToast).toHaveBeenLastCalledWith('You are not allowed to delete the party.', 'error')
+        del.mock.calls[0][1].onError({ response: { status: 500, data: { message: 'Party is under legal hold' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Party is under legal hold', 'error')
     })
 })
 
