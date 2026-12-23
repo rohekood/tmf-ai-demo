@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Mutations (write added, rename, changed arg) all fail the test; gofmt, vet, golangci-lint (9 modules), full scripts/coverage-gate.sh go (100%), check-modules-standalone, board validator, PR checks incl. CodeQL green, 0 code-scanning alerts. One non-blocking finding (test pins only postgres_repo.go, name-only match) tracked in gap-016-audit-current-user-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T20:46:36Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 5 behind). Skimmed full diff (test-only: getDB pin test + task files). Own mutation: write inside getDB fails TestGetDB_IsDeclaredOnceAndItsBodyIsExactlyTheGetTxReturn; restored. coverage-gate.sh go clean first run, 100% all modules, tests/e2e passed. gofmt, golangci-lint on 9 modules, check-modules-standalone, validate_tasks.py exit 0; go.work.sum unchanged. gh pr checks incl. CodeQL pass, code-scanning alerts for refs/pull/587/merge empty, mergeStateStatus CLEAN."
   }
 }
