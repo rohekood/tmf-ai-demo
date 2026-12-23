@@ -82,15 +82,21 @@
       "recorded_by": "pr-reviewer",
       "decision": "Review round 1 needs_work: fix HPA/multi-replica wording for bff and demo-ui and the vacuous memory-limit assertion. Non-blocking items go to gap-030-chart-resources-hpa-pdb-netpol-followups. tmf-gitops enablement items (to file on the tmf-gitops board, not edited here): (1) set networkPolicy.enabled plus egress.rabbitmq/postgres/redis ipBlocks (192.168.10.254/32 for RabbitMQ and Redis, Postgres host from the secrets) in clusters/dev/release/apps/tmf-platform.yaml; (2) allow Prometheus ingress to customer-management/party-management /metrics via networkPolicy.ingress.from if scraped; (3) set OTEL_EXPORTER_OTLP_ENDPOINT and matching egress.extra only together; (4) confirm ingress-nginx namespace label; (5) gitops sets no resources/replicas, so the new defaults apply as-is.",
       "rationale": "Charts must stay deployment-agnostic; gitops is a separate repo and read-only for this review."
+    },
+    {
+      "timestamp": "2026-12-23T01:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: the bff chart has no HPA template or autoscaling values, and the Deployment template fails with a message naming the q.bff.events fan-out issue when autoscaling.enabled is set or replicaCount > 1. Its PDB keeps maxUnavailable 1 so it never blocks a drain. demo-ui (nginx, stateless) keeps the HPA with a comment saying so. The docs and all chart comments now say SKIP LOCKED covers only the six outbox relays, the pocv timeout monitor re-checks under FOR UPDATE, queue consumers are competing consumers, and the bff is the exception. check-helm-charts.sh now parses the rendered YAML (PyYAML) and requires requests.cpu, requests.memory and limits.memory on every container.",
+      "rationale": "Chose fail over merely omitting the HPA so a values override (replicaCount: 2 or autoscaling.enabled) cannot scale the bff silently; omitting alone would let replicaCount: 2 through. Reading the code while verifying the docs showed shopping-cart cart commands are an unlocked read-modify-write (no row lock or version check on save), so the docs carry that caveat instead of calling multi-replica safe, and it is a follow-up. Rejected grep with a regex for the memory limit (fragile against YAML layout) in favour of parsing."
     }
   ],
   "git": {
     "branch": "task/gap-030-chart-resources-hpa-pdb-netpol",
     "pr_number": 523,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
-    "pushed_at": "2026-12-23T01:29:59Z"
+    "pushed_at": "2026-12-23T01:44:57Z"
   },
-  "stage": "needs_work",
+  "stage": "in_review",
   "review": {
     "reviewed_at": "2026-12-23T01:35:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
