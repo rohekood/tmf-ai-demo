@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type SignInUnavailableReason, type StateVariant } from './variants';
 import { useAuth } from '../../auth/context';
@@ -52,16 +52,19 @@ export function ErrorState(props: ErrorStateProps) {
  */
 function UnauthorizedState(props: ErrorStateProps) {
     const { enabled, disabledReason, loginWithRedirect } = useAuth();
+    const [signInFailed, setSignInFailed] = useState(false);
     const signIn = () => {
         const { pathname, search, hash } = window.location;
+        setSignInFailed(false);
         loginWithRedirect({ appState: { returnTo: pathname + search + hash } }).catch((err: unknown) => {
             console.error('Error starting sign in', err);
+            setSignInFailed(true);
         });
     };
-    return <ErrorView {...props} canSignIn={enabled} onSignIn={signIn} disabledReason={disabledReason} />;
+    return <ErrorView {...props} canSignIn={enabled} onSignIn={signIn} signInFailed={signInFailed} disabledReason={disabledReason} />;
 }
 
-function ErrorView({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children, canSignIn = false, onSignIn, disabledReason }: ErrorStateProps & { canSignIn?: boolean; onSignIn?: () => void; disabledReason?: SignInUnavailableReason }) {
+function ErrorView({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children, canSignIn = false, onSignIn, signInFailed = false, disabledReason }: ErrorStateProps & { canSignIn?: boolean; onSignIn?: () => void; signInFailed?: boolean; disabledReason?: SignInUnavailableReason }) {
     // A real failure is announced assertively; "not found" is informational.
     const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
@@ -78,6 +81,7 @@ function ErrorView({ subject, error, message, mapNotFound = true, variant = 'pag
                     Sign in
                 </Button>
             )}
+            {signInFailed && <p role="alert">Could not start sign in. Please try again.</p>}
             {children}
         </div>
     );
