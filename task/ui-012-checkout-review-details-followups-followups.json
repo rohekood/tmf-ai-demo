@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:54:59Z",
@@ -79,5 +79,18 @@
     "pr_number": 535,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
     "pushed_at": "2026-12-23T04:55:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:02:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "useSessionCleanup cannot clear the cart id for a user switch in practice. The previous-user ref is reset to undefined on every authenticated->unauthenticated step, and Auth0 logout/login (or expiry then re-login) always passes through unauthenticated or a full reload, so 'previous === undefined' returns early and user B keeps user A's cart id. Only a direct A->B prop change clears it, which Auth0 never produces. Probe test (A auth, unauth, B auth) leaves cartId=cart-A; remount as B with cartId set also leaves it. The hook doc comment and the decision ('A different user must not be pointed at it, hence the user-change clear') claim protection that is not delivered; the unit test only covers the unreachable direct switch. Fix: remember the last authenticated user id across the unauthenticated gap in a persisted form that is not raw personal data (e.g. store a hash of sub, or store the owner user id/hash alongside the cart id when it is set) and compare on authentication; or drop the cart-id clear and correct the comment, decision and tests to say it is not done.",
+        "file": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
+        "line": 17
+      }
+    ],
+    "notes": "Everything else passes: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 161 files/1572 tests, coverage gate 100%, CodeQL and 3 analyze checks green, 0 open code-scanning alerts on refs/pull/535/merge, merge state CLEAN at 575555c5. Mutations killed: skipping the isLoading guard fails 1 test, clearing on any first login fails 4 tests, unstable getSnapshot gives 'getSnapshot should be cached' and 20 failures. Reload (isLoading then authenticated) and token refresh (same sub) do not clear; a failed refresh that empties the Auth0 cache is a real session end. LocalAuthProvider and auth-disabled paths do not use AuthBridge, so neither clears anything (LocalAuthProvider has no user-switch cleanup at all; non-blocking). Smoke looked at: checkout-ambiguous shows muted small hint 'Added for more than one address: Fibre 500. No address is shown for these.' above the rows, no layout shift; checkout-malformed and checkout-no-snapshot are identical, no address block, Fibre 500/Static IP rows, total 79.90."
   }
 }
