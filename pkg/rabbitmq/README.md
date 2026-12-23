@@ -94,9 +94,11 @@ inserting a second one.
   caller-supplied id is used as given. The consumer then treats a primary key violation on
   the derived id as a redelivery and replies with the stored row; if no such row exists the
   violation is something else and the original error is returned.
-- **Empty correlation id:** a message published without one (a fire-and-forget publish sets
-  none) has nothing stable to derive from, so a random id is returned and a redelivery still
-  creates a duplicate.
+- **Empty correlation id:** a message published without one (the RPC client's fire-and-forget
+  publish sets none) has nothing stable to derive from, so a random id is returned and a
+  redelivery still creates a duplicate. `Publisher.Publish` instead copies the flow-wide
+  `X-Correlation-ID` header into the AMQP correlation id, so a create sent that way would share
+  one id across a flow (see the reuse caveat).
 - **Reuse caveat:** the same correlation id and scope always give the same id. A publisher that
   reuses one correlation id for two different creates of the same kind gets the first row back
   for the second. Every publisher must use a fresh correlation id per create.

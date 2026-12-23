@@ -148,9 +148,12 @@ conservative starting points chosen from the services' footprint (one process, a
       - product-catalog-management: the create handlers ignore any id in the payload and always
         use the derived one, so there is no caller-supplied id path.
     - Limits, the only remaining ways a redelivery can still duplicate or mis-answer a create:
-      - A message published without a correlation id (a fire-and-forget publish sets none) has
-        nothing stable to derive from, so it gets a random id and a redelivery inserts a
-        duplicate. Every current publisher of these creates is an RPC request, so each carries one.
+      - A message published without a correlation id (the RPC client's fire-and-forget publish
+        sets none) has nothing stable to derive from, so it gets a random id and a redelivery
+        inserts a duplicate. Every current publisher of these creates is an RPC request, so each
+        carries one. `Publisher.Publish` is different: it copies the flow-wide `X-Correlation-ID`
+        header into the AMQP correlation id, so a create sent that way would share one id across
+        a flow (the reuse limit below).
       - A publisher that reuses one correlation id for two different creates of the same kind gets
         the first row back for the second create (same derived id, so the second insert hits the
         first row's primary key and the reply is that row). Every publisher must use a fresh

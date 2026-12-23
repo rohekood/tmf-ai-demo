@@ -15,8 +15,10 @@ var createIDNamespace = uuid.MustParse("b3a9c1d2-7e4f-4a68-9d15-2c0f8e6b5a73")
 // sets to a fresh UUID per request), not the X-Correlation-ID header: the header is propagated
 // across the commands of one flow and would give two creates in that flow the same id.
 //
-// Without a correlation id (a fire-and-forget publish sets none) there is nothing stable to
-// derive from, so a random id is returned and a redelivery still creates a duplicate.
+// Without a correlation id (the RPC client's fire-and-forget publish sets none) there is nothing
+// stable to derive from, so a random id is returned and a redelivery still creates a duplicate.
+// Publisher.Publish does set one, copied from the flow-wide X-Correlation-ID header, so a create
+// sent that way would share an id across a flow.
 func DeriveCreateID(scope, correlationID string) string {
 	if correlationID == "" {
 		return uuid.New().String()
