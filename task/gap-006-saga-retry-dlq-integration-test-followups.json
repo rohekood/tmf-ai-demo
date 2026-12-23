@@ -23,6 +23,24 @@
       "recorded_by": "task-worker",
       "decision": "Shared Postgres+RabbitMQ per package via TestMain (lazy start, terminated at end of TestMain); isolation by one Postgres database and one RabbitMQ virtual host per test. Topology drift check compares the broker's management-API view of ex.domain.order, q.pocv.saga(.dlx/.dlq) and their bindings with scripts/rabbitmq/definitions.json read from disk.",
       "rationale": "A per-test vhost keeps the production queue names (needed for the definitions.json comparison) while the management API's per-queue ack/redeliver counters stay per test, so every existing assertion is unchanged. Rejected: per-test queue name prefixes (queue names would no longer match definitions.json) and truncation (does not isolate broker counters). Drift detection is proven by mutating a scratch copy of definitions.json (unit cases in TestSagaTopologyDiff_DetectsDrift and a live failing run with a mutated x-dead-letter-exchange); the original file is untouched. Runtime of TestSagaRetryDLQ on this loaded host: about 94s before, about 35s after (including the new drift test)."
+    },
+    {
+      "timestamp": "2026-12-23T08:01:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Exported SagaExchange, SagaQueue and SagaBindingKey constants from services/pocv/internal/app; DefaultConfig and Run use them and the saga integration tests build their Consumer from them.",
+      "rationale": "Same values production uses, so a production change reaches the drift test (verified by mutating the queue name and the binding key: TestSagaTopology_MatchesDefinitionsJSON fails for both; restored). Rejected: a topology struct (more surface for three strings) and keeping test constants (the reported defect)."
+    },
+    {
+      "timestamp": "2026-12-23T08:01:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Container cleanup on abnormal exit: terminateShared is idempotent and called from TestMain (normal end, recover-and-repanic, SIGINT/SIGTERM via signal.NotifyContext) and from a deferred terminateOnPanic in each integration test; containers are labelled tmf.test.owner and tmf.test.pid.",
+      "rationale": "A test panic re-panics on the test goroutine and never returns to TestMain, so TestMain recover alone does not work (shown in a scratch run: containers survived; a stack-based cleanup check also failed because the testing package recovers before running cleanups). With the deferred recover, a forced panic and a SIGTERM both left none of the containers (ids recorded from the scratch run, checked gone). A panic in a handler goroutine or SIGKILL cannot be caught; Ryuk is the backstop when enabled (commented)."
+    },
+    {
+      "timestamp": "2026-12-23T08:01:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-test cleanup errors (DROP DATABASE, vhost delete) are reported with t.Errorf; vhost delete now checks the HTTP status too.",
+      "rationale": "A failed drop or delete leaves state on the shared server and must not be invisible; t.Logf only shows with -v on a passing run. Rejected t.Logf for that reason. Cleanups run after the consumer and connections close, so no flakiness was seen in repeated runs."
     }
   ],
   "git": {

@@ -161,6 +161,7 @@ func (e *sagaEnv) declaredTopology(t *testing.T) topology {
 }
 
 func TestSagaTopology_MatchesDefinitionsJSON(t *testing.T) {
+	defer terminateOnPanic()
 	env := startSagaEnv(t, 0, 0, 3)
 	want := loadDefinitions(t, definitionsPath)
 	got := env.declaredTopology(t)
@@ -171,7 +172,7 @@ func TestSagaTopology_MatchesDefinitionsJSON(t *testing.T) {
 		sawDLX = sawDLX || (q.Name == sagaQueue && q.Arguments["x-dead-letter-exchange"] == sagaQueue+".dlx")
 	}
 	for _, b := range got.Bindings {
-		sawHash = sawHash || (b.Source == sagaExchange && b.Destination == sagaQueue && b.RoutingKey == "#")
+		sawHash = sawHash || (b.Source == sagaExchange && b.Destination == sagaQueue && b.RoutingKey == sagaBindingKey)
 	}
 	assert.True(t, sawDLX, "x-dead-letter-exchange is declared")
 	assert.True(t, sawHash, "the # binding is declared")

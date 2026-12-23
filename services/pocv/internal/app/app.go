@@ -29,6 +29,15 @@ const (
 	rpcConnectionName       = "tmf-pocv-cart-rpc"
 )
 
+// The saga consumer's topology. DefaultConfig and Run use these, and the saga integration tests
+// build their consumer from them, so a change here is checked against
+// scripts/rabbitmq/definitions.json instead of drifting silently.
+const (
+	SagaExchange   = "ex.domain.order"
+	SagaQueue      = "q.pocv.saga"
+	SagaBindingKey = "#"
+)
+
 // Constructors of the RabbitMQ components that can fail after the publisher is
 // up; variables so tests can drive those error paths.
 var (
@@ -66,8 +75,8 @@ func DefaultConfig() Config {
 	return Config{
 		DatabaseURL: "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
 		RabbitMQURL: "amqp://guest:guest@localhost:5672/",
-		Exchange:    "ex.domain.order",
-		QueueName:   "q.pocv.saga",
+		Exchange:    SagaExchange,
+		QueueName:   SagaQueue,
 		HealthPort:  "8080",
 
 		SagaTimeout:     usecase.DefaultSagaTimeout,
@@ -184,7 +193,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		consumers = append(consumers, consumer)
 
-		if err := consumer.Subscribe("#", h.HandleSagaEvent); err != nil {
+		if err := consumer.Subscribe(SagaBindingKey, h.HandleSagaEvent); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to subscribe: %w", err)
 		}
