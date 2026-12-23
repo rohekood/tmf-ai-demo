@@ -8,6 +8,7 @@ import (
 	"go/printer"
 	"go/token"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -130,16 +131,17 @@ func TestGetDB_IsDeclaredOnceAndItsBodyIsExactlyTheGetTxReturn(t *testing.T) {
 	fset := token.NewFileSet()
 	var decls []*ast.FuncDecl
 	for _, dir := range []string{".", "../worker"} {
-		pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
-			return !strings.HasSuffix(fi.Name(), "_test.go")
-		}, 0)
+		entries, err := os.ReadDir(dir)
 		require.NoError(t, err)
-		for _, pkg := range pkgs {
-			for _, file := range pkg.Files {
-				for _, decl := range file.Decls {
-					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "getDB" {
-						decls = append(decls, fn)
-					}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, 0)
+			require.NoError(t, err)
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "getDB" {
+					decls = append(decls, fn)
 				}
 			}
 		}
