@@ -15,6 +15,18 @@
     {
       "step": "401 copy ('You are not signed in ... Try signing in again.') appears only after the client's one-time login redirect was suppressed or for 403; add a sign-in action or reword for 403 ('not allowed') separately, and cover it in ErrorState tests",
       "done": false
+    },
+    {
+      "step": "After a keyboard Retry on a list error, focus rests on the DataTable wrapper (a focus ring around the whole card, nothing announced beyond the group name) rather than on the new Retry button or the error message. Once the list errors again, move focus to the error alert/Retry (or announce it) so keyboard users do not have to Tab back in; keep the wrapper focus only for the loading phase",
+      "done": false
+    },
+    {
+      "step": "DataTable now nests role=group aria-label='<subject> list' around role=region aria-label='<subject> table'; the two labels are near-duplicates for screen readers. Consider aria-hidden-free alternatives (e.g. drop the group role/label and keep a plain tabIndex=-1 div, or give the group no name) and verify with a screen reader",
+      "done": false
+    },
+    {
+      "step": "smoke/run.mjs customers-list-error: the poll for before+2 customers requests silently times out (no problem pushed) and hard-codes react-query's single default retry; push a problem on timeout or wait on the Retry button alone",
+      "done": false
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states-followups review",
   "description": "Findings from the review of PR #524 (https://github.com/rohekood/tmf-ai-demo/pull/524) for task ui-011-ordering-feedback-states-followups. The list-page half of UI-011 (raw 'Failed to load <x>: <axios message>' in components/state/variants.ts:26-29, DataTable ErrorState with no retry) was never covered by ui-011-ordering-feedback-states and has no owner.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:14:00Z",
@@ -65,16 +64,10 @@
     "pushed_at": "2026-12-23T02:18:28Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T02:30:09Z",
+    "reviewed_at": "2026-12-23T02:47:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/526",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "yarn smoke fails deterministically (3 of 3 runs) on the PR's own new scenario customers-list-error: 'Retry did not refetch the list'. The check counts requests synchronously right after retry.click(), but `requests` is filled asynchronously inside the Playwright route handler, so the count has not moved yet. Await the request (page.waitForRequest / expect.poll on the count) before asserting. The saved customers-list-error.png also shows 'Loading customers...' rather than the error state, so the screenshot does not show what the scenario claims (after Retry a query without data is pending, the alert disappears, and the waitFor for the alert should be what gates the shot).",
-        "file": "services/demo-ui/ui/smoke/run.mjs",
-        "line": 525
-      }
-    ],
-    "notes": "All other gates pass on ec6c17cf: lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), full vitest (1485), coverage-gate ui 100%, gh pr checks all green incl. CodeQL, 0 open code-scanning alerts for refs/pull/526/merge, mergeStateStatus CLEAN. Mutations (5xx to generic, dropped onRetry on PartyListPage, polling disabled in useSagaStatus) were each caught by a test. Saga test runs 1.12-1.25s in 5 runs, passes every time, and goes through real polling. Smoke screenshots cart-error and order-status-error look right. Non-blocking findings are in ui-011-ordering-feedback-states-followups-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1 on f15c9d4e. yarn smoke passed twice (customers-list-error ok both times; its screenshot now shows the 'server problem' error card with Retry). Mutations caught: no-op onRetry on CustomerListPage fails smoke ('Retry did not refetch the list'); removing the focus call or blurring instead fails both the new DataTable vitest and the smoke focus assertion. lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1486), coverage-gate ui 100%, gh pr checks green incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus UNSTABLE/MERGEABLE (not DIRTY) at review time. Wrapper is a block flex item of .page (flex column, gap), so list-page layout and screenshots are unchanged. Non-blocking findings are in ui-011-ordering-feedback-states-followups-followups-followups."
   }
 }
