@@ -71,6 +71,12 @@ func (m *MockCartRepository) Save(ctx context.Context, cart *domain.Cart, events
 	return args.Error(0)
 }
 
+// WithCartLock is a passthrough: the tests assert the Get/Save calls, the lock is covered by
+// the real-DB test in the repository package.
+func (m *MockCartRepository) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
+	return fn(ctx)
+}
+
 func (m *MockCartRepository) GetPrice(ctx context.Context, offeringID string) (*domain.ProductPrice, error) {
 	args := m.Called(ctx, offeringID)
 	if args.Get(0) == nil {

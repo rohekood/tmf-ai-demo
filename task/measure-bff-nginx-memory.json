@@ -1,0 +1,20 @@
+{
+  "title": "Measure real bff and demo-ui nginx memory under load",
+  "description": "The chart defaults (gap-030-chart-resources-hpa-pdb-netpol) set a 256Mi memory limit for bff and 128Mi for demo-ui nginx. The review measured only the Go services in the e2e suite (peak RSS 8-29 MiB) because docker compose could not be used (fixed container names clash), so bff and nginx are unmeasured.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol"
+  ],
+  "checklist": [
+    {
+      "step": "Measure peak memory (kubectl top or docker stats) of bff (with websocket clients) and demo-ui nginx under a realistic load and record the numbers",
+      "done": false
+    },
+    {
+      "step": "Confirm the 256Mi/128Mi limits keep at least 2x headroom, otherwise change the values in releases/charts/bff and releases/charts/demo-ui, the umbrella pass-through and the table in docs/KUBERNETES.md section 4",
+      "done": false
+    }
+  ]
+}

@@ -107,6 +107,6 @@ describe('CustomerDetailPage', () => {
             </MemoryRouter>
         );
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load customer: Not found');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load customer. Please try again.');
     });
 });

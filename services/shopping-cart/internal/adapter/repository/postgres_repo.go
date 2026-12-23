@@ -38,9 +38,36 @@ func (r *postgresCartRepo) WithUser(ctx context.Context, fn func(tx *gorm.DB) er
 	})
 }
 
+// cartTxKey carries the transaction opened by WithCartLock, so Get and Save called from its
+// callback run inside it.
+type cartTxKey struct{}
+
+// conn returns the transaction WithCartLock put in ctx, else the plain connection.
+func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
+	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
+		return tx
+	}
+	return r.db.WithContext(ctx)
+}
+
+// WithCartLock runs fn in one transaction holding a per-cart lock, so a read-modify-write of
+// the cart (Get then Save) cannot interleave with another command for the same cart, in this
+// process or in another replica. The lock is pg_advisory_xact_lock on a hash of the cart id:
+// unlike SELECT ... FOR UPDATE it also serialises the creation of a cart that has no row yet,
+// and it is released at commit or rollback. fn must pass the ctx it is given to Get and Save,
+// which then join the transaction (and its app.current_user for the audit trigger).
+func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
+	return r.WithUser(ctx, func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", cartID).Error; err != nil {
+			return err
+		}
+		return fn(context.WithValue(ctx, cartTxKey{}, tx))
+	})
+}
+
 func (r *postgresCartRepo) Get(ctx context.Context, id string) (*domain.Cart, error) {
 	var dao CartTable
-	err := r.db.WithContext(ctx).Preload("Items").First(&dao, "id = ?", id).Error
+	err := r.conn(ctx).Preload("Items").First(&dao, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -80,36 +107,43 @@ func (r *postgresCartRepo) Save(ctx context.Context, cart *domain.Cart, events [
 	dao := toDAOCart(cart)
 	outboxDAOs := toDAOOutbox(events, outboxHeaders(ctx))
 
+	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
+		return saveCart(tx, dao, outboxDAOs)
+	}
 	return r.WithUser(ctx, func(tx *gorm.DB) error {
-		// UPSERT Strategy using Clauses to ensure Parent exists before Children
-		// 1. Save Parent (Cart)
-		if err := tx.Clauses(clause.OnConflict{
-			UpdateAll: true,
-		}).Omit("Items").Create(dao).Error; err != nil {
-			return err
-		}
-
-		// 2. Save Items
-		// Strategy: Delete all existing items and re-insert (easiest for full replace)
-		// Or Upsert items. Given we append in UseCase, full replace is safer to sync state.
-		if err := tx.Delete(&CartItemTable{}, "cart_id = ?", dao.ID).Error; err != nil {
-			return err
-		}
-
-		if len(dao.Items) > 0 {
-			if err := tx.Create(&dao.Items).Error; err != nil {
-				return err
-			}
-		}
-
-		// 3. Save Events
-		if len(outboxDAOs) > 0 {
-			if err := tx.Create(&outboxDAOs).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return saveCart(tx, dao, outboxDAOs)
 	})
+}
+
+func saveCart(tx *gorm.DB, dao *CartTable, outboxDAOs []OutboxTable) error {
+	// UPSERT Strategy using Clauses to ensure Parent exists before Children
+	// 1. Save Parent (Cart)
+	if err := tx.Clauses(clause.OnConflict{
+		UpdateAll: true,
+	}).Omit("Items").Create(dao).Error; err != nil {
+		return err
+	}
+
+	// 2. Save Items
+	// Strategy: Delete all existing items and re-insert (easiest for full replace)
+	// Or Upsert items. Given we append in UseCase, full replace is safer to sync state.
+	if err := tx.Delete(&CartItemTable{}, "cart_id = ?", dao.ID).Error; err != nil {
+		return err
+	}
+
+	if len(dao.Items) > 0 {
+		if err := tx.Create(&dao.Items).Error; err != nil {
+			return err
+		}
+	}
+
+	// 3. Save Events
+	if len(outboxDAOs) > 0 {
+		if err := tx.Create(&outboxDAOs).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *postgresCartRepo) UpsertPrice(ctx context.Context, price *domain.ProductPrice) error {

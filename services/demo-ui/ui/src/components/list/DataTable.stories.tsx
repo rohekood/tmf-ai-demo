@@ -6,6 +6,7 @@ import { useReactTable } from '../../hooks/useReactTable';
 import { EmptyState } from '../state/EmptyState';
 import { StatusBadge } from '../StatusBadge/StatusBadge';
 import { DataTable } from './DataTable';
+import type { LoadError } from '../state/variants';
 import { ButtonLink } from '../button/Button';
 
 interface Spec { id: string; name: string; status: string }
@@ -21,7 +22,7 @@ const rows: Spec[] = [
     { id: '3', name: 'Legacy ADSL', status: 'Retired' },
 ];
 
-interface Props { data: Spec[]; isLoading?: boolean; error?: Error | null; searched?: boolean; sorting?: SortingState }
+interface Props { data: Spec[]; isLoading?: boolean; error?: LoadError | null; searched?: boolean; sorting?: SortingState }
 
 function Demo({ data, isLoading = false, error = null, searched = false, sorting = [] }: Props) {
     const table = useReactTable({
@@ -33,6 +34,7 @@ function Demo({ data, isLoading = false, error = null, searched = false, sorting
             table={table}
             isLoading={isLoading}
             error={error}
+            onRetry={() => undefined}
             subject="specifications"
             empty={
                 <EmptyState
@@ -66,6 +68,10 @@ export const Narrow: Story = {
     decorators: [(Story) => <div style={{ width: 320 }}><Story /></div>],
 };
 export const Loading: Story = { args: { data: [], isLoading: true } };
-export const ErrorState: Story = { args: { data: [], error: new Error('Request failed with status code 500') } };
+/** A failed load: friendly text (no raw Axios message) and a Retry button that refetches the list. */
+export const ErrorState: Story = {
+    args: { data: [], error: Object.assign(new Error('Request failed with status code 500'), { response: { status: 500 } }) },
+};
+export const OfflineErrorState: Story = { args: { data: [], error: Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }) } };
 export const Empty: Story = { args: { data: [] } };
 export const SearchedEmpty: Story = { args: { data: [], searched: true } };

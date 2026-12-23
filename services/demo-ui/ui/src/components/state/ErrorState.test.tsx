@@ -8,7 +8,8 @@ describe('ErrorState', () => {
     it('renders an alert with the load error message', () => {
         render(<ErrorState subject="catalog" error={new Error('boom')} />);
         const el = screen.getByRole('alert');
-        expect(el).toHaveTextContent('Failed to load catalog: boom');
+        expect(el).toHaveTextContent('Could not load catalog. Please try again.');
+        expect(el).not.toHaveTextContent('boom');
         expect(el.parentElement).toHaveClass('card', 'state', 'state-error', 'state-page');
     });
 
@@ -25,12 +26,14 @@ describe('ErrorState', () => {
 
     it('keeps an HTTP 404 as a load failure when mapNotFound is false', () => {
         render(<ErrorState subject="things" variant="card" mapNotFound={false} error={{ message: 'gone', response: { status: 404 } }} />);
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load things: gone');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load things. The requested data was not found.');
+        expect(screen.getByRole('alert')).not.toHaveTextContent('gone');
     });
 
     it('keeps other HTTP errors as load failures', () => {
         render(<ErrorState subject="catalog" error={{ message: 'bad gateway', response: { status: 502 } }} />);
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load catalog: bad gateway');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load catalog because of a server problem. Please try again in a moment.');
+        expect(screen.getByRole('alert')).not.toHaveTextContent('bad gateway');
     });
 
     it('needs no subject when an explicit message is given', () => {
@@ -63,6 +66,25 @@ describe('ErrorState', () => {
         expect(onRetry).toHaveBeenCalledTimes(1);
         rerender(<ErrorState subject="x" error={new Error('boom')} />);
         expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it.each([
+        ['a network error', { message: 'Network Error', code: 'ERR_NETWORK' }, 'Could not load things. Check your internet connection and try again.'],
+        ['an error with no response or code', { message: 'boom' }, 'Could not load things. Please try again.'],
+        ['an axios Network Error message', { message: 'Network Error' }, 'Could not load things. Check your internet connection and try again.'],
+        ['a timeout', { message: 'timeout of 5000ms exceeded', code: 'ECONNABORTED' }, 'Loading things took too long. Please try again.'],
+        ['an ETIMEDOUT', { message: 'connect ETIMEDOUT', code: 'ETIMEDOUT' }, 'Loading things took too long. Please try again.'],
+        ['a 401', { message: 'Request failed with status code 401', response: { status: 401 } }, 'You are not signed in or not allowed to view things. Try signing in again.'],
+        ['a 403', { message: 'Request failed with status code 403', response: { status: 403 } }, 'You are not signed in or not allowed to view things. Try signing in again.'],
+        ['a 404 on a list', { message: 'Request failed with status code 404', response: { status: 404 } }, 'Could not load things. The requested data was not found.'],
+        ['a 500', { message: 'Request failed with status code 500', response: { status: 500 } }, 'Could not load things because of a server problem. Please try again in a moment.'],
+        ['a 503', { message: 'Request failed with status code 503', response: { status: 503 } }, 'Could not load things because of a server problem. Please try again in a moment.'],
+        ['another status', { message: 'Request failed with status code 400', response: { status: 400 } }, 'Could not load things. Please try again.'],
+        ['a response without a status', { message: 'weird', response: {} }, 'Could not load things. Please try again.'],
+    ])('errorMessage maps %s to friendly text without the technical message', (_name, error, expected) => {
+        const text = errorMessage('things', error, false);
+        expect(text).toBe(expected);
+        expect(text).not.toContain(error.message);
     });
 
     it('errorMessage treats a null error as not found', () => {

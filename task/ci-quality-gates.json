@@ -33,6 +33,14 @@
     {
       "step": "shellcheck is available (add to the harness `setup`/devcontainer) and linted on scripts/*.sh in a harness check and CI; coverage-gate.sh and coverage-gate.test.sh are already clean, check-dockerfile-go-version.test.sh has 9 intentional SC2016 infos to annotate or disable (from coverage-100-e2e-followups-followups)",
       "done": false
+    },
+    {
+      "step": "Wire scripts/check-helm-charts.sh into CI as a job on PRs touching releases/ or the script; install its prerequisites in the job: helm, and PyYAML (pip install pyyaml; the script exits with a clear message when PyYAML is missing); kubeconform optional (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
+      "done": false
+    },
+    {
+      "step": "Extend scripts/check-helm-charts.sh to assert the HPA/PDB counts for the umbrella, and that autoscaling enabled with both CPU and memory targets null is rejected or documented (it renders empty metrics) (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
+      "done": false
     }
   ]
 }

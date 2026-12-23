@@ -201,7 +201,7 @@ describe('OrderStatusPage', () => {
     it('shows an error state with Retry and a link back to the cart when the status fails to load', async () => {
         const refetch = vi.fn();
         renderPage({ data: undefined, isLoading: false, error: new Error('Network Error'), refetch });
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load order status: Network Error');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load order status. Check your internet connection and try again.');
         await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
         expect(refetch).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('link', { name: 'Back to Cart' })).toHaveAttribute('href', '/order/cart');

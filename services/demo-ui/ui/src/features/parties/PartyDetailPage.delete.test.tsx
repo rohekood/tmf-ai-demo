@@ -120,7 +120,7 @@ describe('PartyDetailPage rendering branches', () => {
         vi.mocked(api.useParty).mockReturnValue({ data: undefined, isLoading: false, error: new Error('nope') } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
         vi.mocked(api.useDeleteParty).mockReturnValue({ mutate: vi.fn(), isPending: false } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
         renderPage();
-        expect(screen.getByText(/Failed to load party: nope/)).toBeInTheDocument();
+        expect(screen.getByText('Could not load party. Please try again.')).toBeInTheDocument();
     });
 });
 
