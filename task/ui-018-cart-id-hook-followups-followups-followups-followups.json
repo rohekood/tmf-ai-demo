@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/511).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/router.test.tsx",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Document `yarn test:shuffle` (and replaying a failure with --sequence.seed=<seed>) in the scripts table of services/demo-ui/ui/README.md",
-      "done": false
+      "done": true
     },
     {
       "step": "router.test.tsx now takes ~21s vs ~10s because vi.resetModules() + re-import of the router graph runs before each of 63 tests: measure and, if worthwhile, reset only for the PageLoader-pending tests (or a describe block) while keeping order independence",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:43:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Reset the router module graph only inside the 26 PageLoader-pending tests (loadFreshGraph helper); all other router tests share one graph loaded in beforeAll. Test count unchanged at 63.",
+      "rationale": "Measured router.test.tsx before: 21.6/20.9/21.1 s; after: 18.3/18.3/19.0 s (about 13% faster, not the 2x hoped for). Per-test timings show the dominant cost is the ~300 ms first lazy load of each page, not vi.resetModules, so the saving is modest; kept it because it is simple and still order independent. Verified order independence with --sequence.shuffle seeds 1,7,42,1234,99999 on the file and 3,17,2026 on the full suite (1457 tests, all pass). Mutation: Suspense fallback={null} in LazyRoute makes exactly the 26 pending tests fail; restored via git checkout. Rejected: dropping the reset entirely (pending tests would depend on order) and per-describe reset (pending tests are one it.each, no gain)."
     }
   ]
 }
