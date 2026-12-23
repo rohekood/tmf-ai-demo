@@ -48,6 +48,25 @@ export default defineConfig([
     },
   },
   {
+    // Layering: the design system is the bottom of the UI stack. It may import
+    // shared presentational building blocks (src/components) and leaf
+    // utilities (src/lib), never app code. See README "Source layout".
+    files: ['src/design-system/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/api', '**/api/**', '**/auth', '**/auth/**', '**/features', '**/features/**', '**/pages', '**/pages/**', '**/hooks', '**/hooks/**', '**/config', '**/config/**', '**/router', '**/router.*'],
+              message: 'design-system may only import from src/lib and src/components, never from api/, auth/, features/, pages/, hooks/, config/ or the router (see README "Source layout").',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.mjs'],
     extends: [js.configs.recommended],
     languageOptions: {

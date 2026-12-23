@@ -25,6 +25,24 @@ Run from `services/demo-ui/ui`:
 
 Coverage is gated at 100% by `scripts/coverage-gate.sh ui` from the repository root.
 
+## Source layout and import direction
+
+Under `src/`, dependencies point downwards only:
+
+1. `design-system/`: reusable, app-agnostic UI primitives.
+2. `components/`: shared presentational building blocks (forms, dialogs, state views, layout) and app shell pieces.
+3. `lib/`: leaf utilities (formatting, storage, claims). `lib/` imports nothing from the app.
+4. `api/`, `auth/`, `hooks/`, `config/`, `features/`, `router.tsx`: application code.
+
+Rule for `design-system/`: it may import from other `design-system/` files, from `lib/` (leaf
+utilities such as `lib/format`'s `APP_LOCALE`) and from `components/` (today `Modal`, `FormField`
+and `LoadingState`, all free of app imports). It must never import from `api/`, `auth/`,
+`features/`, `pages/`, `hooks/`, `config/` or the router. This is enforced by a
+`no-restricted-imports` rule scoped to `src/design-system/**` in `eslint.config.js`, so `yarn lint`
+fails on a violation. Do not widen it with allow-lists: if the design system needs app data, pass
+it in as props. `components/` already imports `design-system/` (e.g. Toast), so a `components/`
+file imported by the design system must stay free of app code to avoid a cycle.
+
 ## Smoke test
 
 `yarn smoke` (`smoke/run.mjs`) drives headless Chromium through the main pages with no Auth0
