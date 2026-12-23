@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from ui-component-confirm-dialog-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #576 (https://github.com/rohekood/tmf-ai-demo/pull/576), parent task ui-component-confirm-dialog-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-confirm-dialog-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Error toast close button keyboard focus: the global :focus-visible ring (--primary #6366f1, 2px) is 2.94:1 against --danger-surface #382c3f (below 3:1; 3.27:1 on the plain toast). Decide a ring colour for .toast--error .toast-close:focus-visible and add a contrast test plus a smoke focus assertion (nothing measures focus on the toast close today).",
+      "done": true
+    },
+    {
+      "step": "Smoke scenario confirm-dialog failed once with 'focus did not return to the Delete button after Escape' and passed on rerun with no change: investigate the flake (wait for focus restore instead of reading it immediately) and make it deterministic.",
+      "done": true
+    },
+    {
+      "step": "Optional: make the smoke alert-danger-category-list scenario also assert role/visibility of the alert for the other .alert-danger users (ErrorState sign-in failure, OrderStatusPage, CategoryEditPage), which share the rule but are only covered by the unit contrast test.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T15:55:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Error toast close focus ring: scope `.toast-close:focus-visible { outline-color: var(--primary-text) }` to all toasts (Toast.css), keeping the global 2px width/offset.",
+      "rationale": "--primary-text (#818cf8) is 4.40:1 on --danger-surface, 4.90:1 on --surface-2, so one token covers every toast fill. Rejected: changing the global --primary ring (affects every control and its other contrast measurements), a new token (unneeded), a hex (banned by the toast token test)."
+    },
+    {
+      "timestamp": "2026-12-23T15:55:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Added role=\"alert\" to CategoryListPage's 'Error loading categories.' alert-danger, with a unit assertion.",
+      "rationale": "A load failure replaces the whole page; every other .alert-danger user (ErrorState sign-in failure, OrderStatusPage, CategoryEditPage) already has role=alert so it is announced. Rejected: role=status (a failure is assertive, as ErrorState does)."
+    },
+    {
+      "timestamp": "2026-12-23T15:55:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke confirm-dialog flake fixed with expectDialogClosedFocusOn: wait for the dialog to detach, then waitForFunction until the trigger is the active element (5s bounds). Same pattern fixed in log-interaction Escape, checkConfirmFlow Cancel, debug drawer Escape and the list Retry focus read.",
+      "rationale": "Radix restores focus a frame after the close; the old code read count() and activeElement immediately. Rejected: fixed sleeps."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog-followups-followups-followups-followups",
+    "pr_number": 578,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/578",
+    "pushed_at": "2026-12-23T15:59:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T16:10:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/578",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, classes, tsc, build, storybook, stories, vitest 1646, coverage gate 100%, full smoke, board validator, CI and CodeQL all green. Ring mutation caught by the contrast test; removing the wait in expectDialogClosedFocusOn stayed green (non-blocking). 3 non-blocking findings in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T16:20:23Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Fixed the loosened smoke gate: failingWrites console tolerance is now scoped by the failing URL (m.location().url) instead of sharing the failing /status of 500/ branch; proved by temporarily making an unrelated route return 500, which failed the alert-danger-category-edit-save scenario (reverted). Added the defensive-wait comment on expectDialogClosedFocusOn and the ErrorState-only comment on the sign-in failure scenario; removed the three items from the followups-followups-followups-followups-followups task (file deleted). Re-ran on the final tree: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1646 passed), coverage-gate ui 100%, full yarn smoke passed; skimmed the full diff; toast-error-close-focused.png shows the error toast with a visible primary-colored focus ring on the close button. Method is not reported by the smoke (only URL, not HTTP method, is visible to console messages)."
+  }
+}

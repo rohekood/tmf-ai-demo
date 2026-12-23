@@ -459,6 +459,20 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
     if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
 }
 
+// The wait is defensive against focus-return timing under load, since the original flake was observed once.
+// A dialog closes and Radix hands focus back to its trigger a frame or two AFTER the key press / click, so neither is
+// read immediately (that raced, and failed once with "focus did not return to the Delete button after Escape"):
+// wait, with a bounded timeout, until the dialog is gone and `trigger` is the active element, then report which
+// half failed. `triggerName` null skips the focus half (a caller whose trigger is re-rendered by the action).
+async function expectDialogClosedFocusOn(page, problems, dialog, trigger, how, what, triggerName = 'Delete button') {
+    try { await dialog.waitFor({ state: 'detached', timeout: 5_000 }); } catch { problems.push(`${how} did not close the ${what}`); return; }
+    if (triggerName === null) return;
+    const handle = await trigger.elementHandle({ timeout: 5_000 });
+    try {
+        await page.waitForFunction((el) => el === globalThis.document.activeElement, handle, { timeout: 5_000 });
+    } catch { problems.push(`focus did not return to the ${triggerName} after ${how}`); }
+}
+
 // A delete confirm on a list/detail page: opening it shows a modal dialog named `title` that mentions `mention`,
 // Cancel closes it without a DELETE, and confirming sends exactly the DELETE to `deletePath`.
 async function checkConfirmFlow(page, problems, requests, shot, { open, title, mention, deletePath, shotName }) {
@@ -469,13 +483,52 @@ async function checkConfirmFlow(page, problems, requests, shot, { open, title, m
     if (await dialog.getAttribute('aria-modal') === 'false') problems.push(`${title} dialog is not modal`);
     await shot(shotName);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    if (await dialog.count()) problems.push(`Cancel did not close the ${title} dialog`);
+    await expectDialogClosedFocusOn(page, problems, dialog, open(), 'Cancel', `${title} dialog`, null);
     if (requests.some((r) => r.startsWith('DELETE '))) problems.push(`a cancelled ${title} still sent DELETE`);
     await open().click();
     await dialog.waitFor({ timeout: 5_000 });
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForFunction(() => !globalThis.document.querySelector('[role=dialog]'), null, { timeout: 5_000 });
     if (!requests.includes(`DELETE ${deletePath}`)) problems.push(`confirming ${title} did not send DELETE ${deletePath}`);
+}
+
+// WCAG contrast ratio of two opaque computed colours (`rgb(r, g, b)`).
+function rgbRatio(a, b) {
+    const lum = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+}
+
+// Tabs (a real keyboard, so :focus-visible applies) onto the close button of `toast`, then asserts its ring: a solid
+// >= 2px ring in the --primary-text token colour that is not clipped, and >= 3:1 against the toast's own fill
+// (WCAG 1.4.11; the global --primary ring was 2.94:1 on the error toast).
+async function checkToastCloseFocus(page, problems, toast, kind, shot) {
+    const sel = `.toast--${kind} .toast-close`;
+    await page.evaluate(() => { globalThis.document.activeElement?.blur(); });
+    let m = null;
+    for (let i = 0; i < MAX_TABS && !m; i++) {
+        await page.keyboard.press('Tab');
+        m = await page.evaluate(measureActiveInPage, { sel, track: false });
+    }
+    if (!m) { problems.push(`toast--${kind} close button never received keyboard focus in ${MAX_TABS} Tab presses`); return; }
+    const fill = await toast.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+    const ratio = rgbRatio(m.outlineColor, fill);
+    console.log(`       focus toast--${kind} close: outline ${m.outline}; ring ${m.outlineColor} on ${fill} = ${ratio.toFixed(2)}:1 (needs 3:1)`);
+    assertFocusRing(m, await ringColour(page), false, problems);
+    if (ratio < 3) problems.push(`toast--${kind} close focus ring ${m.outlineColor} on ${fill} is ${ratio.toFixed(2)}:1, needs 3:1`);
+    await shot(`toast-${kind}-close-focused`);
+}
+
+// Every .alert-danger user must be an alert for assistive technology and actually visible: exactly one matching
+// `.alert-danger` element with role=alert that is visible with a non-empty box. Contrast is measured on the paint.
+async function expectAlertDanger(alert, problems, label, shot, shotName) {
+    try { await alert.waitFor({ state: 'visible', timeout: 15_000 }); } catch { problems.push(`${label} is not visible`); return; }
+    if (await alert.getAttribute('role') !== 'alert') problems.push(`${label} has no role=alert`);
+    if (!(await alert.getAttribute('class'))?.split(' ').includes('alert-danger')) problems.push(`${label} is not an .alert-danger`);
+    const box = await alert.boundingBox();
+    if (!box || box.width < 1 || box.height < 1) problems.push(`${label} has an empty box: ${JSON.stringify(box)}`);
+    await expectContrast(alert, problems, `${label} text`);
+    if (shotName) await alert.screenshot({ path: join(outDir, `${shotName}.png`) });
 }
 
 // A toast is an alert (role=alert does the announcing; its container is aria-live=off) and stays exposed to
@@ -628,11 +681,12 @@ const scenarios = [
     {
         name: 'order-status-timed-out', path: '/order/status/saga-timed-out', expect: 'Order timed out',
         // TIMED_OUT is terminal: danger badge, failed step, alert, a way back to the cart, no polling.
-        async check(page, problems, requests) {
+        async check(page, problems, requests, shot) {
             const badge = await page.getByText('TIMED_OUT', { exact: true }).getAttribute('class');
             if (!badge?.includes('badge-danger')) problems.push(`TIMED_OUT badge is not danger: ${badge}`);
             if (await page.getByTestId('step-payment').getAttribute('data-status') !== 'failed') problems.push('payment step is not failed');
             const alert = page.getByRole('alert');
+            await expectAlertDanger(alert, problems, 'order status terminal alert', shot);
             const text = (await alert.textContent()) ?? '';
             if (!/could not confirm your order in time/i.test(text)) problems.push(`alert copy unexpected: ${text}`);
             if (/cancel/i.test(text)) problems.push(`alert must not say cancelled: ${text}`);
@@ -718,7 +772,7 @@ const scenarios = [
             await retry.click();
             try { await refetched; } catch { problems.push('Retry did not refetch the list'); }
             // Keyboard focus must stay inside the list (the Retry button unmounts while it reloads).
-            if (!(await page.evaluate(() => globalThis.document.activeElement?.closest('[data-list-anchor]') != null))) problems.push('focus left the list after Retry');
+            try { await page.waitForFunction(() => globalThis.document.activeElement?.closest('[data-list-anchor]') != null, null, { timeout: 5_000 }); } catch { problems.push('focus left the list after Retry'); }
             // The list reloads (and may retry) before it errors again: wait for the error with its Retry button
             // (however many attempts that takes) so the screenshot shows it, and fail if it never comes back.
             try {
@@ -813,12 +867,10 @@ const scenarios = [
             }
             await shot('confirm-dialog-open');
             await page.keyboard.press('Escape');
-            if (await dialog.count()) problems.push('Escape did not close the dialog');
-            if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Escape');
+            await expectDialogClosedFocusOn(page, problems, dialog, del, 'Escape', 'dialog');
             await del.click();
             await dialog.getByRole('button', { name: 'Cancel' }).click();
-            if (await dialog.count()) problems.push('Cancel did not close the dialog');
-            if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Cancel');
+            await expectDialogClosedFocusOn(page, problems, dialog, del, 'Cancel', 'dialog');
             if (requests.some((r) => r.startsWith('DELETE '))) problems.push('a cancelled confirmation still sent DELETE');
         },
     },
@@ -894,8 +946,7 @@ const scenarios = [
             if (!(await dialog.count())) problems.push('dialog closed after a failed save');
             await shot('log-interaction-error-open');
             await page.keyboard.press('Escape');
-            if (await dialog.count()) problems.push('Escape did not close the log-interaction dialog');
-            if (!(await opener.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Log Interaction button');
+            await expectDialogClosedFocusOn(page, problems, dialog, opener, 'Escape', 'log-interaction dialog', 'Log Interaction button');
         },
     },
     {
@@ -1087,7 +1138,7 @@ const scenarios = [
             if (!m.outline.endsWith('+-2px')) problems.push(`drawer ring is not drawn inside its edge: ${m.outline}`);
             await shot(`debug-console-drawer-focused-${width}`);
             await page.keyboard.press('Escape');
-            if (await drawer.getByRole('button', { name: 'Copy Payload' }).isVisible()) problems.push('Escape did not close the drawer');
+            try { await drawer.getByRole('button', { name: 'Copy Payload' }).waitFor({ state: 'hidden', timeout: 5_000 }); } catch { problems.push('Escape did not close the drawer'); }
         },
     },
     {
@@ -1175,6 +1226,7 @@ const scenarios = [
                 if (hover === rest) problems.push(`toast--${kind} close hover did not change the colour (${hover})`);
                 await shot(shotName);
                 await page.mouse.move(0, 0);
+                await checkToastCloseFocus(page, problems, toast, kind, shot);
             };
             await confirmDelete(/Ada/);
             await measureToast('error', 'toast-error-hover');
@@ -1187,11 +1239,39 @@ const scenarios = [
         // .alert-danger (the category list load failure): text measured on its own translucent tint over the card, shot for the eye.
         name: 'alert-danger-category-list', path: '/catalog/categories', expect: 'Error loading categories.',
         failing: ['/api/categories'],
-        async check(page, problems) {
+        async check(page, problems, requests, shot) {
             const alert = page.locator('.alert-danger');
             await alert.waitFor({ timeout: 30_000 });
-            await expectContrast(alert, problems, 'alert-danger text');
-            await alert.screenshot({ path: join(outDir, 'alert-danger-category-list.png') });
+            await expectAlertDanger(alert, problems, 'category list alert-danger', shot, 'alert-danger-category-list');
+        },
+    },
+    {
+        // The other .alert-danger users, which share the rule with the list: a failed category save (CategoryEditPage's
+        // form error, role=alert) and a failed sign-in start (ErrorState's "Could not start sign in", role=alert).
+        name: 'alert-danger-category-edit-save', path: '/catalog/categories/cg-3/edit', expect: 'Mobile',
+        routes: { '/api/categories': categoryTree },
+        failingWrites: ['PUT /api/categories/cg-3'],
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Save Changes' }).click();
+            const alert = page.locator('.alert-danger');
+            await expectAlertDanger(alert, problems, 'category edit alert-danger', shot, 'alert-danger-category-edit');
+            if (!(await alert.textContent())?.includes('smoke: forced failure')) problems.push(`category edit alert text: ${await alert.textContent()}`);
+        },
+    },
+    {
+        name: 'alert-danger-sign-in-failure', path: '/parties/p-1', expect: 'Please sign in again',
+        unauthorized: ['/api/parties/p-1'], signInFails: true,
+        sessionStorage: { 'auth.401-login-redirect-at': String(Date.now() + 86_400_000) },
+        async check(page, problems, requests, shot, login) {
+            // The digest override is installed after the session is established, so this exercises ErrorState only, not
+            // useSessionCleanup's fail-closed path.
+            // loginWithRedirect hashes its PKCE verifier with crypto.subtle: make that reject so starting the sign-in fails.
+            await page.evaluate(() => { Object.defineProperty(globalThis.SubtleCrypto.prototype, 'digest', { value: () => Promise.reject(new Error('smoke: digest unavailable')), configurable: true }); });
+            await page.getByRole('button', { name: 'Sign in' }).click();
+            const alert = page.locator('.alert-danger');
+            await expectAlertDanger(alert, problems, 'sign-in failure alert-danger', shot, 'alert-danger-sign-in-failure');
+            if (!(await alert.textContent())?.includes('Could not start sign in')) problems.push(`sign-in failure alert text: ${await alert.textContent()}`);
+            if (login.authorize.length) problems.push('a failed sign-in still navigated to /authorize');
         },
     },
     {
@@ -1471,6 +1551,8 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}, l
         if (scenario.stall?.includes(pathname)) return new Promise(() => {});
         // `unauthorized`: the BFF rejects the token with a 401.
         if (scenario.unauthorized?.includes(pathname)) return route.fulfill({ status: 401, json: { error: 'smoke: unauthorized' } });
+        // `failingWrites`: `METHOD /api/...` keys that fail with a 500 while the GETs of the same path still answer.
+        if (scenario.failingWrites?.includes(`${route.request().method()} ${pathname}`)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         const routes = { ...apiRoutes, ...scenario.routes };
         if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
@@ -1538,7 +1620,7 @@ async function main() {
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.failingWrites && /status of 500/.test(m.text()) && s.failingWrites.some((key) => m.location().url.endsWith(key.slice(key.indexOf(' ') + 1)))) && !(s.signInFails && /^Error starting sign in/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
