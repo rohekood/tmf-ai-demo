@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:11:15Z",
@@ -31,5 +31,11 @@
       "decision": "coverage-gate.sh runs go test -count=1; the shell test asserts it with a go stub that logs go test arguments (case tests-run-fresh), and the selftest runs a copy of the suite against a gate with -count=1 stripped and requires the tests-run-fresh failure.",
       "rationale": "Rejected GOFLAGS=-count=1 because an inherited GOFLAGS would be overridden or merged unpredictably and the flag would be invisible in the script's command line. The selftest uses an isolated env (-u CC, CGO_ENABLED=1, REQUIRE_CGO empty) like the existing cgo case."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups-followups-followups",
+    "pr_number": 572,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/572",
+    "pushed_at": "2026-12-23T14:33:18Z"
+  }
 }
