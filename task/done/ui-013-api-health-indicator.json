@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: the four named mutants (drop query signal from AbortSignal.any, remove .trim(), staleTime 0->60000, remove dot aria-hidden) are each killed by the new tests. A 25-mutant sweep of useApiHealth.ts and ApiStatus.tsx killed all but one: swapping the collapsed sr-only/sidebar-status-text classes (CSS-level, text stays in the DOM; filed as follow-up). Full UI gates, shuffled suite, coverage 100%, smoke and CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:09:05Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts), confirmed reviewer commit 2f3538ac present. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories all exit 0; full vitest 156 files / 1448 tests pass; scripts/coverage-gate.sh ui 100%; yarn smoke passed (incl. api-status-online/offline); board validator exit 0. Own mutations all killed: failure threshold 2->1, credentials omit->include, removing failures reset, cache no-store->default, removing role=status. The reviewer's one claimed survivor (swap of sr-only/sidebar-status-text in the collapsed ternary) is NOT a survivor: Sidebar.apiHealth.test.tsx 'keeps the status text for assistive tech when collapsed' renders collapsed=true and asserts toHaveClass('sr-only'); I applied the swap and that test fails. So the last checklist item of ui-013-api-health-indicator-followups is already satisfied for the collapsed side and can be trimmed (optionally add an expanded-side sidebar-status-text assertion). No blocking issues; diff skimmed in full."
   }
 }
