@@ -8,6 +8,7 @@ script="$here/coverage-gate.test.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
+skipped=0
 
 # check <name> <expected exit> <expected last line, or "" for none> <required substring or ""> <env...>
 check() {
@@ -30,8 +31,14 @@ check no-compiler-require-cgo-fails 1 "" "FAIL: cgo-only-nontest-file: cgo unava
 check cgo-disabled-skips 0 "all cases passed (1 skipped)" "" CGO_ENABLED=0 REQUIRE_CGO=
 check cgo-disabled-require-cgo-fails 1 "" "REQUIRE_CGO=1" CGO_ENABLED=0 REQUIRE_CGO=1
 if command -v "$(go env CC)" >/dev/null 2>&1; then
-  check cgo-available-no-skip 0 "all cases passed" "ok: cgo-only-nontest-file" REQUIRE_CGO=1
+  # isolate the parent env: a parent CGO_ENABLED=0 or CC must not skew this case
+  check cgo-available-no-skip 0 "all cases passed" "ok: cgo-only-nontest-file" -u CC CGO_ENABLED=1 REQUIRE_CGO=1
+else
+  echo "skip: cgo-available-no-skip (no C compiler)"
+  skipped=$((skipped + 1))
 fi
 
-if [ "$failures" -eq 0 ]; then echo "all self-tests passed"; fi
+if [ "$failures" -eq 0 ]; then
+  if [ "$skipped" -gt 0 ]; then echo "all self-tests passed ($skipped skipped)"; else echo "all self-tests passed"; fi
+fi
 exit "$failures"
