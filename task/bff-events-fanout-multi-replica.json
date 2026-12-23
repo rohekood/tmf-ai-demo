@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:59:50Z",
@@ -53,5 +53,11 @@
       "decision": "gitops follow-up recorded as a new task (bff-events-exclusive-queue-gitops) instead of editing tmf-gitops: confirm the broker user may declare exclusive queues and bind them to ex.domain.order and ex.domain.market, set env.eventsQueueMode (shared until confirmed), and retire the now-unused q.bff.events Queue/Binding when exclusive is confirmed.",
       "rationale": "tmf-gitops is out of this task's scope and read-only here; the default chart value (exclusive) takes effect for any release that picks up chart 0.5.0, so gitops must pin shared or grant the rights before bumping."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-events-fanout-multi-replica",
+    "pr_number": 530,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/530",
+    "pushed_at": "2026-12-23T03:24:25Z"
+  }
 }
