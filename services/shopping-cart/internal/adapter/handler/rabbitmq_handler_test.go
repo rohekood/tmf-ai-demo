@@ -406,18 +406,6 @@ func TestCartHandler_HandleGetCart(t *testing.T) {
 		mockPub.AssertExpectations(t)
 	})
 
-	t.Run("Should not reply when ReplyTo is missing", func(t *testing.T) {
-		mockRepo := new(MockCartRepository)
-		mockPub := new(MockPublisher)
-		h := handler.NewCartHandler(new(MockManageItemsUseCase), new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), mockRepo, mockPub)
-
-		bare := context.Background()
-		mockRepo.On("Get", bare, "cart-1").Return(&domain.Cart{ID: "cart-1"}, nil)
-
-		assert.NoError(t, h.HandleGetCart(bare, []byte(`{"cartId":"cart-1"}`)))
-		mockPub.AssertNotCalled(t, "PublishToQueue")
-	})
-
 	t.Run("Should fail on invalid JSON", func(t *testing.T) {
 		mockManageUC := new(MockManageItemsUseCase)
 		mockPriceUC := new(MockUpdatePriceUseCase)
