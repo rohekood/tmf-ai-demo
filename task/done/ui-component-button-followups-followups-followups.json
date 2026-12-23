@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Gates run on head 085f3b9b: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116, run twice, identical), vitest (1653), coverage-gate ui 100%, full yarn smoke passed, board validator no violations, PR checks incl. CodeQL green, 0 open code-scanning alerts. Mutations: danger tone focusing Confirm fails ConfirmDangerFocus; Cancel button wired to onConfirm (Enter on danger confirms) fails ConfirmDangerFocus; both restored. Stories sit in Modal.stories.tsx beside ConfirmDefault/ConfirmDestructive (title Components/Dialogs), matching the existing convention. Focus is awaited with waitFor; Escape asserts onCancel exactly 2 calls and onConfirm never. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T19:41:25Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (1 commit behind) into branch. Skimmed full diff (Modal.stories.tsx plus task move). Own mutation: default tone focusing Cancel fails ConfirmDefaultFocus (1 failed, 115 passed); restored. On merged head: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories x2 (116 passed), vitest (1653 passed), coverage-gate ui 100%, yarn smoke passed, board validator exit 0."
   }
 }
