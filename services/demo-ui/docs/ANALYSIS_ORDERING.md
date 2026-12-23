@@ -456,7 +456,7 @@ Response 422:
 - Returns current cart state
 
 **New BFF Endpoint**: `DELETE /api/cart/{cartId}/items/{itemId}`
-- RPC to `cmd.cart.item.remove` (implemented in the Cart service). The cart replies once the removal is committed, and an item already gone (a redelivery) is answered as a success. An unknown cart is answered with `{"error":"cart not found","code":"NOT_FOUND"}`, which the BFF maps to 404. The request must carry a `replyTo` (a request without one is dead-lettered).
+- RPC to `cmd.cart.item.remove` (implemented in the Cart service). The cart replies once the removal is committed, and an item already gone (a redelivery) is answered as a success. An unknown cart is answered with `{"error":"cart not found","code":"NOT_FOUND"}`, which the BFF maps to 404; the command is then acked (not dead-lettered), since the caller already has its answer. The request must carry a `replyTo` (a request without one is dead-lettered).
 
 ### 2.11 UI Implementation Requirements
 

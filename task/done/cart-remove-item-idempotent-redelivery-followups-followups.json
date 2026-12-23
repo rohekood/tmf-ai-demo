@@ -1,0 +1,78 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups (PR #540).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether an unknown-cart cmd.cart.item.remove should still be dead-lettered after the NOT_FOUND reply (HandleRemoveItem returns the Permanent error), or just ack after replying: the caller already got the client error, so every stale UI click adds a DLQ entry (noise). If acking, align HandleRemoveItem, its tests, the ARCHITECTURE.md/ANALYSIS_ORDERING.md lines and the #540 decision.",
+      "done": true
+    },
+    {
+      "step": "HandleGetCart replies with the (nil) cart for an unknown cart rather than a NOT_FOUND envelope, unlike HandleRemoveItem; decide whether to make the two consistent.",
+      "done": true
+    },
+    {
+      "step": "services/demo-ui/ui CartPage handleRemove (useRemoveCartItem) has no onError: a 404 or 504 from DELETE /api/cart/{cartId}/items/{itemId} is silently swallowed (pre-existing; the old behaviour was a silent failure after 15s). Show an error to the user and add a test.",
+      "done": true
+    },
+    {
+      "step": "Add one test (usecase+handler, or e2e) for the whole retry-after-failed-reply path: remove commits, reply publish fails, redelivery finds the item absent, success reply is sent, and exactly one cart-updated outbox event exists. Today the pieces are covered separately (handler failed-reply tests, usecase RemoveItem_Redelivery).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the #540 decision on the unknown-cart remove: HandleRemoveItem now acks (returns nil) after a successful NOT_FOUND reply instead of returning the Permanent error. Only a NOT_FOUND reply that fails to publish returns its (retryable) error. A request without replyTo is still dead-lettered before the DB is touched.",
+      "rationale": "The caller already received its client error (BFF 404), so a dead-letter entry per stale UI click is pure noise and cannot be acted on. Rejected: keep dead-lettering (noise); ack even when the reply fails (the caller would then time out after 15s with no answer and no retry). Handler doc comment, its tests (permanent_errors_test.go), shopping-cart ARCHITECTURE.md and ANALYSIS_ORDERING.md aligned; the #540 record is left unchanged."
+    },
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleGetCart keeps replying with a nil (null) cart for an unknown cart; it does not become a NOT_FOUND envelope. A test now pins this and documents why.",
+      "rationale": "Callers traced: (1) BFF GetCart passes the reply through (200 null); (2) UI CartPage, CartBadge and CheckoutPage use useCart(cartId) and read null/undefined items as an empty cart, and the UI stores the cartId as soon as the BFF accepts the fire-and-forget cmd.cart.item.add, i.e. before the cart row exists, so a NOT_FOUND (404) would put CartPage into its error state and make the badge/checkout fail on a normal first visit; (3) pocv cart_client.GetCart unmarshals the reply into a map and treats null as an empty cart (pocv is in flight and untouched; an error envelope would be a behaviour change there, with {\"error\":..} read as cart content). Remove differs because it is a mutation on a cart that must already exist. Rejected: NOT_FOUND for consistency, as it breaks the first-visit flow. No behaviour change, so no failing-first test; the pinning test passes before and after."
+    },
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "CartPage handleRemove gets an onError that shows an error toast through useNotification, with saveErrorMessage(err, actionErrorMessage('remove the item', err)) (the CheckoutPage/PartyListPage pattern): 404 reads 'Could not remove the item. The item was not found.', 504 (any 5xx) 'Could not remove the item because of a server problem. Please try again in a moment.', and a reason in the response body wins.",
+      "rationale": "Reuses the app's existing toast and friendly-message helpers rather than a new inline error. Rejected: an inline ErrorState (it replaces the whole cart on a transient failure) and a 504-specific string (actionErrorMessage has no 504 case; the 5xx text is accurate)."
+    },
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "The retry-after-failed-reply path is covered by one handler+use-case test (TestHandleRemoveItem_RetryAfterFailedReply) using the real handler and use case over an in-memory repo, not e2e.",
+      "rationale": "It exercises every step (commit, failed reply returns a retryable error, redelivery, success reply, exactly one outbox event) deterministically and fast; the broker cannot be made to fail a reply on demand in the e2e suite. The repository and worker packages are another PR's and are not touched."
+    },
+    {
+      "timestamp": "2026-12-23T08:16:45Z",
+      "recorded_by": "task-worker",
+      "decision": "CartPage maps a 404 on remove to its own message ('your cart no longer exists or has expired. Use Browse Services to start a new cart.') regardless of the response body, and invalidates the ['cart', id] query; 504 keeps saveErrorMessage (BFF reason wins, generic fallback otherwise).",
+      "rationale": "The BFF answers 404 on DELETE only for an unknown cart (absent items succeed since #540) and its real body is {error:'cart not found'}, which saveErrorMessage would show verbatim. Rejected: changing the shared actionErrorMessage (other pages' 404 means the item); keeping the server body (terse, no next step). For 504 the real body is 'Failed to remove cart item: the service did not respond in time. Reference: <id>', which is informative so it stays. The next step points at Browse Services, the empty-state button shown after the refetch."
+    }
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery-followups-followups",
+    "pr_number": 547,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/547",
+    "pushed_at": "2026-12-23T08:05:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T08:30:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/547",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review of head 05f6f380. Round-1 blocker fixed: CartPage has its own 404 text (cart no longer exists or has expired; Browse Services is the real empty-state button) regardless of body, and invalidates ['cart', id]; GET of an unknown cart is nil -> JSON null (shopping-cart postgres_repo Get returns nil,nil), so the refetch yields the empty state. 504 shows the BFF reason via saveErrorMessage with actionErrorMessage fallback, consistent with PartyListPage and CheckoutPage. settleToasts is bounded (50 x 100ms per toast). Gates on the merged head: gofmt, golangci-lint 9/9, coverage-gate go and ui 100%, check-modules-standalone, e2e TestE2ESuite, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1587, yarn smoke (cart-remove-error ok), CodeQL pass, 0 open code-scanning alerts, no root yarn.lock, go.work.sum clean. Mutations killed: 404 using body text -> the 404 test fails; invalidate removed -> the refetch test fails. Non-blocking findings are on cart-remove-item-idempotent-redelivery-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T08:36:30Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Fixed the cart-remove-error smoke scenario myself: 504 now runs first (lines stay), then the 404 makes the GET mock return null so the empty state (Your cart is empty. / Browse Services) shows with the toast; screenshots checked; item removed from the followups-followups-followups task. Mutation: invalidating the cart query on the 504 path also fails a CartPage test (killed). Re-ran lint, lint:classes, tsc -b, build, test:stories, vitest 1587, coverage-gate ui 100%, full yarn smoke passed, board validator exit 0. No Go change since 308b2ddd so Go gates not re-run."
+  }
+}

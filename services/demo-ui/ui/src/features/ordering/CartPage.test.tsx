@@ -3,7 +3,9 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CartPage from './CartPage';
+import { useQueryClient } from '@tanstack/react-query';
 import * as api from './api';
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
 
 vi.mock('./api', () => ({
     useCart: vi.fn(),
@@ -41,7 +43,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
         expect(screen.getByText('Loading cart...')).toBeInTheDocument();
@@ -55,7 +57,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -76,7 +78,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -117,7 +119,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -139,7 +141,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -158,7 +160,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -166,5 +168,56 @@ describe('CartPage', () => {
         await user.click(screen.getByRole('button', { name: 'Retry' }));
         expect(refetch).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('link', { name: 'Check Availability' })).toHaveAttribute('href', '/order/qualify');
+    });
+
+    describe('when removing an item fails', () => {
+        const invalidateQueries = vi.fn();
+        const renderAndRemove = async (error: unknown) => {
+            const user = userEvent.setup();
+            const mutate = vi.fn().mockImplementation((_, options) => options.onError(error));
+            vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof api.useRemoveCartItem>);
+            vi.mocked(useQueryClient).mockReturnValue({ invalidateQueries } as unknown as ReturnType<typeof useQueryClient>);
+            vi.mocked(api.useCart).mockReturnValue({
+                data: { id: 'c1', items: [{ id: 'i1', name: 'Fiber Plan', quantity: 1, price: 50, currency: 'EUR' }], totalPrice: 50, currency: 'EUR' },
+                isLoading: false,
+            } as unknown as ReturnType<typeof api.useCart>);
+            render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+            await user.click(screen.getByRole('button', { name: 'Remove' }));
+        };
+        const gone = 'Could not remove the item: your cart no longer exists or has expired. Use Browse Services to start a new cart.';
+
+        // The BFF's real 404 body (shopping-cart NOT_FOUND through writeRPCFailure).
+        const notFoundBody = { error: 'cart not found', correlationId: '6f1c1d0e-0000-4000-8000-000000000001' };
+
+        it('404: shows the cart-gone message, not the BFF body, and does not blame the item', async () => {
+            await renderAndRemove({ response: { status: 404, data: notFoundBody } });
+            expect(screen.getByText(gone)).toBeInTheDocument();
+            expect(screen.queryByText('cart not found')).not.toBeInTheDocument();
+            expect(screen.queryByText(/item was not found/)).not.toBeInTheDocument();
+        });
+
+        it('404 with an empty body shows the same message', async () => {
+            await renderAndRemove({ response: { status: 404 } });
+            expect(screen.getByText(gone)).toBeInTheDocument();
+        });
+
+        it('404: refetches the cart so the stale lines clear', async () => {
+            invalidateQueries.mockClear();
+            await renderAndRemove({ response: { status: 404, data: notFoundBody } });
+            expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['cart', 'test-cart-id'] });
+        });
+
+        it('504: shows the BFF reason and leaves the cart query alone', async () => {
+            invalidateQueries.mockClear();
+            const reason = 'Failed to remove cart item: the service did not respond in time. Reference: 6f1c1d0e-0000-4000-8000-000000000002';
+            await renderAndRemove({ response: { status: 504, data: { error: reason, correlationId: '6f1c1d0e-0000-4000-8000-000000000002' } } });
+            expect(screen.getByText(reason)).toBeInTheDocument();
+            expect(invalidateQueries).not.toHaveBeenCalled();
+        });
+
+        it('504 with an empty body falls back to the generic server-problem text', async () => {
+            await renderAndRemove({ response: { status: 504 } });
+            expect(screen.getByText('Could not remove the item because of a server problem. Please try again in a moment.')).toBeInTheDocument();
+        });
     });
 });

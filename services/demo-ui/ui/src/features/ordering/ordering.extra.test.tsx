@@ -37,7 +37,7 @@ describe('CartPage', () => {
             data: { items: [{ id: 'i1', offeringId: 'off-7', quantity: 1, price: 5, currency: 'EUR' }], totalPrice: 5, currency: 'EUR' },
             isLoading: false, error: null,
         } as never)
-        wrap(<CartPage />)
+        wrap(<NotificationProvider><CartPage /></NotificationProvider>)
         expect(screen.getByText('Offering: off-7')).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
         expect(mutate).toHaveBeenCalledWith({ cartId: 'cart-9', itemId: 'i1' }, expect.any(Object))
@@ -47,11 +47,11 @@ describe('CartPage', () => {
     it('shows an error and treats a missing cart as empty', () => {
         vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate: vi.fn(), isPending: false } as never)
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false, error: new Error('x') } as never)
-        const { unmount } = wrap(<CartPage />)
+        const { unmount } = wrap(<NotificationProvider><CartPage /></NotificationProvider>)
         expect(screen.getByText('Could not load cart. Please try again.')).toBeInTheDocument()
         unmount()
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false, error: null } as never)
-        wrap(<CartPage />)
+        wrap(<NotificationProvider><CartPage /></NotificationProvider>)
         expect(api.useCart).toHaveBeenLastCalledWith(undefined)
         expect(screen.getByText('Your cart is empty.')).toBeInTheDocument()
     })

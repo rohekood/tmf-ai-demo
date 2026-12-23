@@ -415,6 +415,21 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
 
 // ---- Scenarios -------------------------------------------------------------
 // `expect` is text that must be visible (`alsoExpect`: a second one, waited for too); the shot is written to smoke/screenshots/<name>.png.
+// Toasts slide in; wait until each box stops moving (and is inside the viewport) before a screenshot.
+async function settleToasts(...toasts) {
+    const vp = (toasts[0].page()).viewportSize();
+    for (const t of toasts) {
+        let prev = await t.boundingBox();
+        for (let i = 0; i < 50; i++) {
+            await t.page().waitForTimeout(100);
+            const next = await t.boundingBox();
+            const still = prev && next && ['x', 'y', 'width', 'height'].every((k) => Math.abs(prev[k] - next[k]) < 0.5);
+            prev = next;
+            if (still && next.x >= 0 && next.x + next.width <= vp.width) break;
+        }
+    }
+}
+
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
     // The sidebar's API status follows the health probe (UI-013); offline needs two failed probes.
@@ -1001,6 +1016,40 @@ const scenarios = [
         },
     },
     {
+        // Removing a cart line that fails (the BFF answers 404 {error:"cart not found"} for an unknown cart, 504 when the
+        // cart service does not reply) shows an error toast instead of failing silently. The 404 toast is the CartPage's
+        // own text (the terse BFF body is not shown); the 504 toast shows the BFF's reason.
+        name: 'cart-remove-error', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
+        deleteStatus: { '/api/cart/cart-1/items/ci-1': 404, '/api/cart/cart-1/items/ci-2': 504 },
+        // The BFF's real error envelopes (writeRPCFailure): the shopping-cart NOT_FOUND reply and the RPC deadline.
+        deleteBody: {
+            '/api/cart/cart-1/items/ci-1': { error: 'cart not found', correlationId: '6f1c1d0e-0000-4000-8000-000000000001' },
+            '/api/cart/cart-1/items/ci-2': { error: 'Failed to remove cart item: the service did not respond in time. Reference: 6f1c1d0e-0000-4000-8000-000000000002', correlationId: '6f1c1d0e-0000-4000-8000-000000000002' },
+        },
+        // After the 404 the cart is gone: GET of an unknown cart is null, so the refetch shows the empty state.
+        afterDelete: { '/api/cart/cart-1': [null] },
+        async check(page, problems, requests, shot) {
+            // 504 first: the cart service did not reply, so the cart is still there and the lines stay.
+            await page.getByRole('button', { name: 'Remove' }).nth(1).click();
+            const gateway = page.getByRole('alert').filter({ hasText: 'Failed to remove cart item: the service did not respond in time.' });
+            await gateway.waitFor({ timeout: 10_000 });
+            await settleToasts(gateway);
+            if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed (504) remove must leave the cart lines in place');
+            await shot('cart-remove-error-504');
+            // 404 next: the cart no longer exists, so the stale lines give way to the empty state.
+            await page.getByRole('button', { name: 'Remove' }).first().click();
+            const notFound = page.getByRole('alert').filter({ hasText: 'Could not remove the item: your cart no longer exists or has expired.' });
+            await notFound.waitFor({ timeout: 10_000 });
+            if (await page.getByText('cart not found', { exact: true }).count()) problems.push('the terse BFF body must not replace the cart-gone message');
+            await page.getByRole('button', { name: 'Browse Services', exact: true }).waitFor({ timeout: 10_000 });
+            await page.getByText('Your cart is empty.').waitFor({ timeout: 10_000 });
+            if (await page.getByText('Fibre 500').count()) problems.push('the cart lines must be gone after the 404');
+            await settleToasts(notFound, gateway);
+            if (!requests.includes('DELETE /api/cart/cart-1/items/ci-1') || !requests.includes('DELETE /api/cart/cart-1/items/ci-2')) problems.push('both removes were not sent');
+            await shot('cart-remove-error-404-empty');
+        },
+    },
+    {
         // The red error line under the address form (.field-error, text on the card) and the cart's red "Remove" link:
         // both were var(--danger) (4.48:1 on the card); measured here as rendered.
         name: 'qualify-field-error', path: '/order/qualify', expect: 'Street', failing: ['/api/qualification/check'],
@@ -1137,6 +1186,11 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         const { pathname } = new URL(route.request().url());
         requests.push(pathname);
         if (route.request().method() === 'DELETE') requests.push(`DELETE ${pathname}`);
+        // `deleteStatus`: DELETEs of these paths fail with the given HTTP status (the BFF's 404 / 504).
+        if (route.request().method() === 'DELETE' && scenario.deleteStatus?.[pathname]) {
+            if (scenario.deleteStatus[pathname] === 404) deleted = true; // the cart is gone: `afterDelete` GETs apply
+            return route.fulfill({ status: scenario.deleteStatus[pathname], json: scenario.deleteBody?.[pathname] ?? {} });
+        }
         if (route.request().method() === 'DELETE' && scenario.deletes?.includes(pathname)) {
             deleted = true;
             return route.fulfill({ status: 202, json: {} });
@@ -1200,7 +1254,7 @@ async function main() {
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
