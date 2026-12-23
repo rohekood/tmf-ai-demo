@@ -11,10 +11,6 @@
     {
       "step": "Add a tmf-gitops board task (tmf-gitops/task/) for the cmd.cart.price.update binding to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, depending on gap-023-pricing-service",
       "done": false
-    },
-    {
-      "step": "HandleUpdatePrice doc comment '(Deprecated/Internal)' stays misleading until gap-023-pricing-service wires it; confirm that task's item replaces it (Go change, needs the Go gates)",
-      "done": false
     }
   ]
 }
