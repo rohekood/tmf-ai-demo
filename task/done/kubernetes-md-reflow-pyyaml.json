@@ -1,7 +1,7 @@
 {
   "title": "Reflow the PyYAML sentence in docs/KUBERNETES.md",
   "description": "Split out of gap-030-chart-resources-hpa-pdb-netpol-followups-followups (review of PR #527): in the Prometheus/OTLP subsection of docs/KUBERNETES.md the PyYAML sentence is a very long line. Reflow it to the file's wrap width. Kept separate because PR #530 is editing the same file; do it after that PR merges.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/KUBERNETES.md",
   "depends_on": [],
@@ -11,7 +11,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T05:54:07Z",
@@ -25,5 +24,12 @@
     "pr_number": 538,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/538",
     "pushed_at": "2026-12-23T05:54:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:57:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/538",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Whitespace-normalised text identical to main; no code span, link or list item broken by new breaks; diff limited to doc and task JSON; CodeQL ran on ac1fe84a and passed; no open code-scanning alerts for refs/pull/538/merge. Non-blocking findings filed in kubernetes-md-reflow-pyyaml-followups."
   }
 }
