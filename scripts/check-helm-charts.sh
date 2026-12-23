@@ -18,6 +18,7 @@ cd "$tmp/charts"
 rm -rf tmf-platform/charts
 helm dependency update tmf-platform >/dev/null
 
+python3 -I -c 'import yaml' 2>/dev/null || { echo "FAIL: this script needs python3 with PyYAML (python3 -c 'import yaml' failed)" >&2; exit 1; }
 count() { grep -c "^kind: $1\$" "$2" || true; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # containers_missing_resources FILE: prints "<kind>/<name>/<container>: <what>" for every container
