@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-019-db-pool-settings-followups-followups review",
   "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/494).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "pkg/dbpool/gormpool, task",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:29:12Z",
@@ -27,5 +26,12 @@
     "pr_number": 589,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/589",
     "pushed_at": "2026-12-23T18:49:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:09:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/589",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt, vet, golangci-lint (9 modules), coverage gate (100%), check-modules-standalone, e2e TestE2ESuite, board validator all pass; CodeQL green, 0 open alerts. Mutation (direct gorm.Open in qualification main.go, -count=1) fails the guard. pocv bounds its pool itself in openDB (tested); docs already say so. Non-blocking: test-cache caveat not documented in test file, and pkg guard needs full checkout; tracked in -followups task."
   }
 }
