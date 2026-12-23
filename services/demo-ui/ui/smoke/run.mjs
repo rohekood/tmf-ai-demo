@@ -1184,6 +1184,17 @@ const scenarios = [
         },
     },
     {
+        // .alert-danger (the category list load failure): text measured on its own translucent tint over the card, shot for the eye.
+        name: 'alert-danger-category-list', path: '/catalog/categories', expect: 'Error loading categories.',
+        failing: ['/api/categories'],
+        async check(page, problems) {
+            const alert = page.locator('.alert-danger');
+            await alert.waitFor({ timeout: 30_000 });
+            await expectContrast(alert, problems, 'alert-danger text');
+            await alert.screenshot({ path: join(outDir, 'alert-danger-category-list.png') });
+        },
+    },
+    {
         // The Shopping Cart count badge on a nav item that is NOT the current page (the party list is): the badge
         // is its own filled pill, so it must read the same whether or not its item is active.
         name: 'sidebar-badge-inactive', path: '/parties', expect: 'Ada', storage: { cartId: 'cart-1' },

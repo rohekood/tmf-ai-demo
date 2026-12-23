@@ -1,9 +1,9 @@
 package config
 
 import (
-	"fmt"
 	"os"
-	"strconv"
+
+	"tmf/pkg/httpport"
 )
 
 type Config struct {
@@ -22,12 +22,9 @@ type Config struct {
 // 0 would let the kernel pick a port nothing can probe, and a non-numeric value only fails at
 // bind time. Tests that need a kernel-assigned port rewrite the address where the server binds.
 func Load() (*Config, error) {
-	port := getEnv("HTTP_PORT", "8080")
-	if port == "" {
-		port = "8080"
-	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return nil, fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", port)
+	port, err := httpport.Resolve(getEnv("HTTP_PORT", "8080"), "8080")
+	if err != nil {
+		return nil, err
 	}
 	return &Config{
 		RabbitMQURL:         getEnv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/"),

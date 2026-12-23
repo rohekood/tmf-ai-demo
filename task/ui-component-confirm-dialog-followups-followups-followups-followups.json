@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-component-confirm-dialog-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #576 (https://github.com/rohekood/tmf-ai-demo/pull/576), parent task ui-component-confirm-dialog-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-confirm-dialog-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Error toast close button keyboard focus: the global :focus-visible ring (--primary #6366f1, 2px) is 2.94:1 against --danger-surface #382c3f (below 3:1; 3.27:1 on the plain toast). Decide a ring colour for .toast--error .toast-close:focus-visible and add a contrast test plus a smoke focus assertion (nothing measures focus on the toast close today).",
+      "done": false
+    },
+    {
+      "step": "Smoke scenario confirm-dialog failed once with 'focus did not return to the Delete button after Escape' and passed on rerun with no change: investigate the flake (wait for focus restore instead of reading it immediately) and make it deterministic.",
+      "done": false
+    },
+    {
+      "step": "Optional: make the smoke alert-danger-category-list scenario also assert role/visibility of the alert for the other .alert-danger users (ErrorState sign-in failure, OrderStatusPage, CategoryEditPage), which share the rule but are only covered by the unit contrast test.",
+      "done": false
+    }
+  ]
+}
