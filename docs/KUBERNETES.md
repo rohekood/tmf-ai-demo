@@ -182,6 +182,8 @@ conservative starting points chosen from the services' footprint (one process, a
       reconnect (it exits and the pod restarts with a fresh queue), and its websocket clients
       reconnect and refetch. This is acceptable for a push stream of UI refresh hints.
     - A handler error drops that event for that replica (auto-ack, no retries, no dead-letter queue).
+  - demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to
+    scale.
   - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
     connections, so keep `maxReplicas x maxOpenConns`, summed over all services, below Postgres
     `max_connections`.
