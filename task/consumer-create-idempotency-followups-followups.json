@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T09:36:25Z",
@@ -41,5 +41,28 @@
     "pr_number": 554,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/554",
     "pushed_at": "2026-12-23T10:00:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T10:07:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/554",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "False statement: the docs say the reply's timestamps are 'rounded to microseconds'. Verified with a scratch repository test against Postgres 15: a built time of ...05.9999999 is stored and read back as ...05.999999 (truncated, not rounded to 1.000000; the pgx driver truncates ns on encode); readback is UTC even with TZ=Asia/Tokyo. Say 'truncated to microseconds' (or 'microsecond precision').",
+        "file": "services/customer-management/docs/ARCHITECTURE.md",
+        "line": 58
+      },
+      {
+        "summary": "False statement: the docs say the reply's timestamps are 'rounded to microseconds'. Verified with a scratch repository test against Postgres 15: a built time of ...05.9999999 is stored and read back as ...05.999999 (truncated, not rounded to 1.000000; the pgx driver truncates ns on encode); readback is UTC even with TZ=Asia/Tokyo. Say 'truncated to microseconds' (or 'microsecond precision').",
+        "file": "services/party-management/docs/ARCHITECTURE.md",
+        "line": 67
+      },
+      {
+        "summary": "False statement: the docs say the reply's timestamps are 'rounded to microseconds'. Verified with a scratch repository test against Postgres 15: a built time of ...05.9999999 is stored and read back as ...05.999999 (truncated, not rounded to 1.000000; the pgx driver truncates ns on encode); readback is UTC even with TZ=Asia/Tokyo. Say 'truncated to microseconds' (or 'microsecond precision').",
+        "file": "services/product-catalog-management/docs/ARCHITECTURE.md",
+        "line": 99
+      }
+    ],
+    "notes": "Everything else verified: events carry the built entity in all 7 paths (outbox marshals the entity inside the tx), no read-replica routing, no true text deleted, decision rationale (duplicate-key tx aborted) accurate, log keys follow repo convention and carry no PII, both mutations killed by tests, gofmt, lint x9, coverage 100%, check-modules-standalone, e2e, CodeQL green and 0 open alerts. Only the rounded/truncated wording blocks."
   }
 }

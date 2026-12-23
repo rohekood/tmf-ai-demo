@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from consumer-create-idempotency-followups-followups review",
+  "description": "Non-blocking findings from the review of task consumer-create-idempotency-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/554).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/",
+  "depends_on": [
+    "consumer-create-idempotency-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The 7 create-path code comments say 'Postgres rounds timestamps to microseconds'; the driver truncates (verified: .9999999 reads back .999999). Fix the wording in customer handlers.go, party handlers.go (2), and the catalog/category/offering/specification create use cases.",
+      "done": false
+    },
+    {
+      "step": "PR #554 shows only CodeQL checks in gh pr checks; confirm the Go test/lint CI jobs actually run on PRs touching only services/ Go and docs, so the gates reviewed locally are also enforced in CI.",
+      "done": false
+    }
+  ]
+}
