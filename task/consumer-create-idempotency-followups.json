@@ -19,6 +19,10 @@
     {
       "step": "Duplicate-detection is not verified to be kind-safe beyond the scope string in the id: add a test that the same correlation id on two different create commands in one service (for example catalog offering and category) yields two rows, not a stored-row reply of the other kind.",
       "done": false
+    },
+    {
+      "step": "Doc wording: 'a fire-and-forget publish sets none' (docs/KUBERNETES.md, pkg/rabbitmq/README.md, DeriveCreateID comment) is true for RPCClient.publishFireAndForget but not for Publisher.Publish, which copies the flow-wide X-Correlation-ID header into the AMQP CorrelationId (pkg/rabbitmq/publisher.go:282). A create published that way would get a flow-shared id and hit the reuse hazard. No current publisher does; either reword or make Publish not set it for creates.",
+      "done": false
     }
   ]
 }
