@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-saga-retry-dlq-integration-test review",
   "description": "Non-blocking findings from the review of PR #537 (https://github.com/rohekood/tmf-ai-demo/pull/537, task gap-006-saga-retry-dlq-integration-test).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, pkg/rabbitmq",
   "depends_on": [
@@ -36,6 +36,7 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/545",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Topology is declared by the production rabbitmq.Consumer in a per-test vhost, read back via the management API and diffed both ways against definitions.json. Mutations of pkg/rabbitmq/consumer.go (DLX arg value, extra queue arg, DLQ binding key, DLX type) each failed TestSagaTopology_MatchesDefinitionsJSON; all restored. Gates: gofmt, golangci-lint x9, coverage-gate 100%, check-modules-standalone, E2E, CI/CodeQL green, 0 code-scanning alerts. Non-blocking findings tracked in gap-006-saga-retry-dlq-integration-test-followups-followups."
-  }
+    "notes": "Topology is declared by the production rabbitmq.Consumer in a per-test vhost, read back via the management API and diffed both ways against definitions.json. Mutations of pkg/rabbitmq/consumer.go (DLX arg value, extra queue arg, DLQ binding key, DLX type) each failed TestSagaTopology_MatchesDefinitionsJSON; all restored. Gates: gofmt, golangci-lint x9, coverage-gate 100%, check-modules-standalone, E2E, CI/CodeQL green, 0 code-scanning alerts. Non-blocking findings tracked in gap-006-saga-retry-dlq-integration-test-followups-followups. [Orchestrator override 2026-12-23T07:55:04Z: acceptance overridden on 3 points this PR introduced: test used its own exchange/queue/binding constants instead of production values; TestMain container leak on panic/signal; per-test cleanup errors ignored. Rework round 1.]"
+  },
+  "stage": "needs_work"
 }
