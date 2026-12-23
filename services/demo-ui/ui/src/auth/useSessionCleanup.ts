@@ -8,13 +8,17 @@ import {
     setCartOwner,
 } from '../features/ordering/storage';
 
-/** Hex SHA-256 of the user id, or undefined when crypto.subtle is unavailable (non-secure context) or fails. */
-async function hashUser(userId: string): Promise<string | undefined> {
+/**
+ * Hex SHA-256 of the user id, "unavailable" when crypto.subtle is missing (non-secure context), or "failed"
+ * when crypto.subtle.digest throws in a secure context (possibly transient).
+ */
+async function hashUser(userId: string): Promise<string | 'unavailable' | 'failed'> {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return 'unavailable';
     try {
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId));
         return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
     } catch {
-        return undefined;
+        return 'failed';
     }
 }
 
@@ -30,13 +34,14 @@ async function hashUser(userId: string): Promise<string | undefined> {
  *   - no owner (an anonymous cart): the user claims it; nothing is cleared;
  *   - the same owner: nothing happens.
  *   The hash is async, so a result for a superseded state is discarded.
- * - If the owner cannot be verified (hashUser returns undefined), fail safe: clear the cart id and the
- *   qualified addresses and store no marker. Real auth reaches this branch only if crypto.subtle.digest
- *   fails; insecure origins never mount AuthBridge, so useSessionCleanup does not run there. This clear is
- *   unconditional, so it also drops a cart created inside the async window: that cart could not be given an
- *   owner marker and a later verifiable user
- *   would otherwise claim it. `keepCartWhenUnverifiable` (the dev-only local login, which has one shared owner
- *   and no real users) keeps the cart instead; real auth never sets it.
+ * - If the owner cannot be verified, fail safe, but tell the two causes apart:
+ *   - "unavailable" (no crypto.subtle): clear the cart id and the qualified addresses and store no marker.
+ *     Insecure origins never mount AuthBridge, so only the dev-only local login hits this in practice;
+ *     `keepCartWhenUnverifiable` (one shared owner, no real users) keeps the cart instead.
+ *   - "failed" (digest threw in a secure context, possibly transient): a transient failure must not cost a
+ *     user their cart, so when no owner marker is stored (an anonymous or unowned cart, which the next
+ *     verifiable user would claim anyway) the cart is kept and no marker is stored. When a marker is stored
+ *     the cart belongs to someone, a user switch cannot be ruled out, so it is cleared (never leak A's cart to B).
  * - A verified different-owner clear is compare-and-clear: it removes the cart id only if it still equals the id
  *   read when the check started (otherwise only the stale cart's own snapshot goes), so a cart created inside the
  *   async window survives (it is stamped with the new owner's marker).
@@ -82,9 +87,10 @@ export function useSessionCleanup(
         };
         void hashUser(userId).then((owner) => {
             if (cancelled) return;
-            if (owner === undefined) {
-                // Fail closed: no marker can be stored, so drop whatever cart exists now, even one created in the window.
-                if (!keepCart) {
+            if (owner === 'unavailable' || owner === 'failed') {
+                // No marker can be stored. Unavailable: fail closed. Failed: keep an unowned cart, clear an owned one.
+                const keepUnowned = owner === 'failed' && getCartOwner() === undefined;
+                if (!keepCart && !keepUnowned) {
                     clearAllQualifiedServices();
                     clearCartId();
                 }

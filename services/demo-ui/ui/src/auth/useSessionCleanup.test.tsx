@@ -169,6 +169,43 @@ describe('useSessionCleanup', () => {
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
     });
 
+    describe('hashUser failure modes', () => {
+        it('subtle missing: clears the cart even with no owner stored (fail closed)', async () => {
+            vi.stubGlobal('crypto', {});
+            const { result } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+        });
+
+        it('digest throws, no owner stored: a transient failure keeps the cart and stores no marker', async () => {
+            digest.mockRejectedValue(new Error('transient'));
+            const { result } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(cartKept()).toBe(true);
+            expect(snapshotKept()).toBe(true);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+        });
+
+        it('digest throws with an owner stored: a user switch cannot be ruled out, so the cart is cleared', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            digest.mockRejectedValue(new Error('transient'));
+            const { result } = setup(B);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
+        });
+
+        it('digest ok and the user changed: clears and records the new owner', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            setup(B);
+            await ownerIs(hashB);
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+        });
+    });
+
     it('reports the owner as unverified from the first render until the hash for that id is done', async () => {
         const { result, rerender } = setup(A);
         expect(result.current).toBe(false); // the very first render of an authenticated user, before any effect
@@ -260,19 +297,18 @@ describe('useSessionCleanup', () => {
             expect(snapshotKept()).toBe(false);
         });
 
-        it('clears a cart created during the window when the owner is unverifiable (fail closed, no unowned cart survives)', async () => {
+        it('keeps a cart created during the window when the digest throws and no owner is stored', async () => {
             let release!: () => void;
             const gate = new Promise<void>((r) => (release = r));
-            vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('no subtle'); } } });
+            vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('transient'); } } });
             const { result } = setup(A);
             saveQualifiedService('cart-new', addr, 'o2', 'Fibre 1000');
             localStorage.setItem(CART_ID_KEY, 'cart-new');
             act(() => release());
             await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
             expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
-            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(0);
-            expect(snapshotKept()).toBe(false);
+            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(1);
         });
     });
 });
