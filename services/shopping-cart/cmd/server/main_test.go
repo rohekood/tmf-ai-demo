@@ -17,6 +17,7 @@ import (
 	"time"
 
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/shopping-cart/internal/adapter/health"
 	"tmf/services/shopping-cart/internal/adapter/worker"
 
@@ -587,22 +588,12 @@ func TestRun_ConsumedUserAndCorrelationReachTheRelayedEvent(t *testing.T) {
 func brokerConnectionNames(t *testing.T, rmq *rabbitmq.RabbitMQContainer) []string {
 	t.Helper()
 	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
-	require.NoError(t, err)
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
-	require.NoError(t, err)
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
+	if err != nil {
+		t.Fatal(err)
 	}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
+	names, err := rabbittest.ConnectionNames(base)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return names
 }

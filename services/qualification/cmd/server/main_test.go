@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/qualification/internal/adapter/health"
 
 	"github.com/alicebob/miniredis/v2"
@@ -679,27 +679,9 @@ func brokerConnectionNames(t *testing.T, rmq *tcrabbit.RabbitMQContainer) []stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	names, err := rabbittest.ConnectionNames(base)
 	if err != nil {
 		t.Fatal(err)
-	}
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&conns); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
 	}
 	return names
 }

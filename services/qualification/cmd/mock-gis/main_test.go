@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/qualification/internal/infrastructure/amqpconn"
-	"tmf/services/qualification/internal/testsupport"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
@@ -474,7 +474,7 @@ func TestDefaultDial_NamesTheBrokerConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := testsupport.AwaitConnectionName(base, "tmf-mock-gis", 30*time.Second, 200*time.Millisecond); err != nil {
+	if err := rabbittest.AwaitConnectionName(base, "tmf-mock-gis", 30*time.Second, 200*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 }
