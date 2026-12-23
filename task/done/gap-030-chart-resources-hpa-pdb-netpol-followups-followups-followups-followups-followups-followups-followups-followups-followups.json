@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups (PR #566, https://github.com/rohekood/tmf-ai-demo/pull/566).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:54:05Z",
@@ -37,5 +36,12 @@
     "pr_number": 575,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/575",
     "pushed_at": "2026-12-23T15:13:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T15:34:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/575",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "No behaviour change in the six services (default, empty, unset, 0, 65536, abc, whitespace and error text identical; no test or log asserted the old wording separately). pocv app.Run rejects 0, consistent with cmd. Coverage gate 100% all modules, gofmt, golangci-lint 9 modules, check-modules-standalone, e2e TestE2ESuite, CodeQL green, no open code-scanning alerts, go.work.sum unchanged. Mutations (Resolve ignores default; customer default 8081->8080) each fail a test. Branch is 1 commit behind main (note). Non-blocking findings in the followups task."
   }
 }
