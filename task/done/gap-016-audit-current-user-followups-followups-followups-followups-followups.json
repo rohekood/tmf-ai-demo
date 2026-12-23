@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-016-audit-current-user-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 572 (task gap-016-audit-current-user-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/572).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "gap-016-audit-current-user-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pocv write guard exempts getDB by function name (ExemptFuncs), so a write added inside the getDB body itself is not reported; only call sites are caught. Pin getDB's body (a test asserting it is a single `return GetTx(ctx, r.db)`), or scan it with a narrower exemption",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:00:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Close the getDB gap with a pocv go/ast test pinning getDB's body to exactly `return GetTx(ctx, r.db)` (option b); pkg/writeguard unchanged.",
+      "rationale": "Rejected a narrower ExemptFuncs in pkg/writeguard (option a): pkg is a shared area with another PR in flight, and an API change would touch four other services. The pin is local, needs no pkg coverage work, and fails on any added statement, not only writes."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups-followups-followups-followups",
+    "pr_number": 587,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/587",
+    "pushed_at": "2026-12-23T18:21:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:41:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/587",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations (write added, rename, changed arg) all fail the test; gofmt, vet, golangci-lint (9 modules), full scripts/coverage-gate.sh go (100%), check-modules-standalone, board validator, PR checks incl. CodeQL green, 0 code-scanning alerts. One non-blocking finding (test pins only postgres_repo.go, name-only match) tracked in gap-016-audit-current-user-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T20:46:36Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 5 behind). Skimmed full diff (test-only: getDB pin test + task files). Own mutation: write inside getDB fails TestGetDB_IsDeclaredOnceAndItsBodyIsExactlyTheGetTxReturn; restored. coverage-gate.sh go clean first run, 100% all modules, tests/e2e passed. gofmt, golangci-lint on 9 modules, check-modules-standalone, validate_tasks.py exit 0; go.work.sum unchanged. gh pr checks incl. CodeQL pass, code-scanning alerts for refs/pull/587/merge empty, mergeStateStatus CLEAN."
+  }
+}
