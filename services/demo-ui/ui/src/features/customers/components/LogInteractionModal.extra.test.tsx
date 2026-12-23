@@ -29,6 +29,17 @@ describe('LogInteractionModal extras', () => {
         expect(onClose).toHaveBeenCalled()
     })
 
+    it('shows the BFF reason without its trailing correlation id', async () => {
+        const id = '6f1c1d0e-0000-4000-8000-000000000002'
+        mutateAsync.mockRejectedValueOnce({ response: { status: 502, data: { error: `Interaction store unavailable. Reference: ${id}` } } })
+        render(<LogInteractionModal customerId="c1" onClose={onClose} />)
+        fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'called' } })
+        fireEvent.submit(screen.getByLabelText('Description').closest('form')!)
+        const alert = await screen.findByRole('alert')
+        expect(alert).toHaveTextContent('Interaction store unavailable.')
+        expect(alert).not.toHaveTextContent(/Reference|6f1c1d0e/)
+    })
+
     it('shows the failure inside the modal, keeps it open and clears the error on the next attempt', async () => {
         mutateAsync.mockRejectedValueOnce(Object.assign(new Error('boom'), { response: { status: 502, data: { error: 'Interaction store unavailable' } } }))
         render(<LogInteractionModal customerId="c1" onClose={onClose} />)

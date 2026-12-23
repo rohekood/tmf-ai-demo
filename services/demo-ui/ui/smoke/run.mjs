@@ -422,6 +422,35 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
     if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
 }
 
+// A delete confirm on a list/detail page: opening it shows a modal dialog named `title` that mentions `mention`,
+// Cancel closes it without a DELETE, and confirming sends exactly the DELETE to `deletePath`.
+async function checkConfirmFlow(page, problems, requests, shot, { open, title, mention, deletePath, shotName }) {
+    const dialog = page.getByRole('dialog', { name: title });
+    await open().click();
+    await dialog.waitFor({ timeout: 5_000 });
+    if (mention && !(await dialog.textContent())?.includes(mention)) problems.push(`${title} dialog does not mention ${mention}`);
+    if (await dialog.getAttribute('aria-modal') === 'false') problems.push(`${title} dialog is not modal`);
+    await shot(shotName);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    if (await dialog.count()) problems.push(`Cancel did not close the ${title} dialog`);
+    if (requests.some((r) => r.startsWith('DELETE '))) problems.push(`a cancelled ${title} still sent DELETE`);
+    await open().click();
+    await dialog.waitFor({ timeout: 5_000 });
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.waitForFunction(() => !globalThis.document.querySelector('[role=dialog]'), null, { timeout: 5_000 });
+    if (!requests.includes(`DELETE ${deletePath}`)) problems.push(`confirming ${title} did not send DELETE ${deletePath}`);
+}
+
+// A toast is an alert (role=alert does the announcing; its container is aria-live=off) and stays exposed to
+// assistive technology: it is not inside an aria-hidden subtree.
+async function expectToast(page, problems, text, kind) {
+    const toast = page.getByRole('alert').filter({ hasText: text });
+    await toast.waitFor({ timeout: 10_000 });
+    if (!(await toast.getAttribute('class'))?.includes(`toast--${kind}`)) problems.push(`toast "${text}" is not a ${kind} toast`);
+    if (await toast.evaluate((el) => !!el.closest('[aria-hidden=true]'))) problems.push(`toast "${text}" is inside an aria-hidden subtree`);
+    return toast;
+}
+
 // ---- Scenarios -------------------------------------------------------------
 // `expect` is text that must be visible (`alsoExpect`: a second one, waited for too); the shot is written to smoke/screenshots/<name>.png.
 // Toasts slide in; wait until each box stops moving (and is inside the viewport) before a screenshot.
@@ -593,6 +622,46 @@ const scenarios = [
         },
     },
     {
+        // A list that is still loading: in a real browser the DataTable wrapper is a named, busy group.
+        // The accessibility tree (Playwright ariaSnapshot) exposes `group "customers list"` containing the
+        // "Loading customers..." status; aria-busy is checked on the element. No screen reader is run here.
+        name: 'customers-list-loading-group', path: '/customers', expect: 'Loading customers...',
+        stall: ['/api/customers'],
+        async check(page, problems) {
+            const group = page.getByRole('group', { name: 'customers list' });
+            if ((await group.count()) !== 1) { problems.push('no role=group named "customers list" while loading'); return; }
+            if (await group.getAttribute('aria-busy') !== 'true') problems.push('loading wrapper is not aria-busy=true');
+            const tree = await group.ariaSnapshot();
+            if (!/- group "customers list"/.test(tree) || !tree.includes('Loading customers...')) problems.push(`unexpected accessibility tree for the loading wrapper: ${tree}`);
+            if (await page.getByRole('region', { name: 'customers table' }).count()) problems.push('table region shown while loading');
+        },
+    },
+    {
+        // A 401 on a detail page with auth enabled (stubbed Auth0): "Please sign in again" plus a Sign in button
+        // that starts loginWithRedirect; the stubbed /authorize navigation proves returnTo is the current
+        // path+search+hash (recorded from the SDK's login transaction, `a0.spajs.txs.<clientId>`, as it is written).
+        // The API client's own 401 redirect is held off by a future-dated cooldown in sessionStorage.
+        name: 'party-detail-unauthorized', path: '/parties/p-1?tab=x#top', expect: 'Please sign in again',
+        unauthorized: ['/api/parties/p-1'],
+        sessionStorage: { 'auth.401-login-redirect-at': String(Date.now() + 86_400_000) },
+        async check(page, problems, requests, shot, login) {
+            const alert = page.getByRole('alert');
+            if (!/Please sign in again to view party\./.test((await alert.textContent()) ?? '')) problems.push('401 copy missing "Please sign in again to view party."');
+            await shot('party-detail-unauthorized-state');
+            await page.getByRole('button', { name: 'Sign in' }).click();
+            try { await page.waitForURL(/\/authorize/, { timeout: 15_000 }); } catch { problems.push(`Sign in did not navigate to /authorize (at ${page.url()})`); return; }
+            if (login.authorize.length !== 1) problems.push(`expected one /authorize navigation, saw ${login.authorize.length}`);
+            const state = login.authorize[0]?.searchParams.get('state');
+            if (!state) problems.push('/authorize has no state');
+            const txn = login.transactions.at(-1);
+            if (!txn) { problems.push('no stored login transaction'); return; }
+            if (txn.state !== state) problems.push('stored transaction state does not match the /authorize state');
+            const returnTo = txn.appState?.returnTo;
+            if (returnTo !== '/parties/p-1?tab=x#top') problems.push(`returnTo is ${returnTo}, expected /parties/p-1?tab=x#top`);
+            await page.screenshot({ path: join(outDir, 'party-detail-unauthorized-authorize.png') });
+        },
+    },
+    {
         // A failing list load: friendly text (no raw Axios message), Retry, and Retry refetches the list.
         name: 'customers-list-error', path: '/customers', expect: 'Could not load customers',
         failing: ['/api/customers'],
@@ -709,6 +778,43 @@ const scenarios = [
             if (await dialog.count()) problems.push('Cancel did not close the dialog');
             if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Cancel');
             if (requests.some((r) => r.startsWith('DELETE '))) problems.push('a cancelled confirmation still sent DELETE');
+        },
+    },
+    {
+        // The other delete confirms share ConfirmDialog: catalog list (row icon button), category tree and customer detail.
+        name: 'confirm-catalog-delete', path: '/catalog/catalogs', expect: 'Broadband Catalog',
+        deletes: ['/api/catalogs/cat-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Broadband Catalog/ }).getByTitle('Delete'),
+            title: 'Delete catalog', mention: 'Broadband Catalog', deletePath: '/api/catalogs/cat-1', shotName: 'confirm-catalog-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-category-delete', path: '/catalog/categories', expect: 'Broadband',
+        routes: { '/api/categories': categoryTree }, deletes: ['/api/categories/cg-3'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.locator('.category-item').filter({ hasText: 'Mobile' }).getByRole('button', { name: 'Delete category' }),
+            title: 'Delete category', mention: 'delete this category', deletePath: '/api/categories/cg-3', shotName: 'confirm-category-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-customer-detail-delete', path: '/customers/c-1', expect: 'Main account',
+        deletes: ['/api/customers/c-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('button', { name: 'Delete', exact: true }),
+            title: 'Delete customer', mention: 'Zed Communications', deletePath: '/api/customers/c-1', shotName: 'confirm-customer-detail-delete-open',
+        }),
+    },
+    {
+        // Checkout failure: the refused order shows an error toast (role=alert) and the page stays on checkout.
+        name: 'checkout-error-toast', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        failing: ['/api/orders/checkout'],
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Place Order' }).click();
+            const toast = await expectToast(page, problems, /complete checkout|forced failure/i, 'error');
+            await settleToasts(toast);
+            if (!/\/order\/checkout$/.test(page.url())) problems.push(`left the checkout page: ${page.url()}`);
+            await shot('checkout-error-toast');
         },
     },
     {
@@ -1027,7 +1133,7 @@ const scenarios = [
     {
         // Removing a cart line that fails (the BFF answers 404 {error:"cart not found"} for an unknown cart, 504 when the
         // cart service does not reply) shows an error toast instead of failing silently. The 404 toast is the CartPage's
-        // own text (the terse BFF body is not shown); the 504 toast shows the BFF's reason.
+        // own text (the terse BFF body is not shown); the 504 toast shows the BFF's reason without its trailing "Reference: <id>".
         name: 'cart-remove-error', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
         deleteStatus: { '/api/cart/cart-1/items/ci-1': 404, '/api/cart/cart-1/items/ci-2': 504 },
         // The BFF's real error envelopes (writeRPCFailure): the shopping-cart NOT_FOUND reply and the RPC deadline.
@@ -1042,6 +1148,7 @@ const scenarios = [
             await page.getByRole('button', { name: 'Remove' }).nth(1).click();
             const gateway = page.getByRole('alert').filter({ hasText: 'Failed to remove cart item: the service did not respond in time.' });
             await gateway.waitFor({ timeout: 10_000 });
+            if (await page.getByText(/Reference:|6f1c1d0e/).count()) problems.push('the 504 toast must not show the raw correlation id');
             await settleToasts(gateway);
             if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed (504) remove must leave the cart lines in place');
             await shot('cart-remove-error-504');
@@ -1230,7 +1337,7 @@ async function startVite() {
     throw new Error(`vite did not start:\n${log}`);
 }
 
-async function newContext(browser, baseURL, problems, requests, scenario = {}) {
+async function newContext(browser, baseURL, problems, requests, scenario = {}, login = { authorize: [], transactions: [] }) {
     let deleted = false;
     const context = await browser.newContext({ baseURL, viewport: scenario.viewport ?? { width: 1280, height: 800 } });
     const host = new URL(baseURL).hostname;
@@ -1238,6 +1345,16 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
     await context.addInitScript((entries) => {
         for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, JSON.stringify(v));
     }, authSeed());
+    // The Auth0 SDK keeps the login transaction (state, appState.returnTo) in the app origin's sessionStorage,
+    // which is unreachable once the page has navigated to the Auth0 origin: record writes as they happen.
+    await context.exposeBinding('smokeLoginTransaction', (_source, value) => { login.transactions.push(JSON.parse(value)); });
+    await context.addInitScript(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (String(key).startsWith('a0.spajs.txs.')) globalThis.smokeLoginTransaction(String(value));
+            return set.call(this, key, value);
+        };
+    });
 
     if (scenario.storage) {
         await context.addInitScript((entries) => {
@@ -1272,6 +1389,10 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         // After a mocked delete, GETs of these paths answer from a queue; the last entry repeats.
         const queue = deleted && route.request().method() === 'GET' ? scenario.afterDelete?.[pathname] : undefined;
         if (queue) return route.fulfill({ json: queue.length > 1 ? queue.shift() : queue[0] });
+        // `stall`: the request is held open (never answered), so the page stays in its loading state.
+        if (scenario.stall?.includes(pathname)) return new Promise(() => {});
+        // `unauthorized`: the BFF rejects the token with a 401.
+        if (scenario.unauthorized?.includes(pathname)) return route.fulfill({ status: 401, json: { error: 'smoke: unauthorized' } });
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         const routes = { ...apiRoutes, ...scenario.routes };
         if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
@@ -1280,6 +1401,16 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         if (methodKey in routes) return route.fulfill({ json: routes[methodKey] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
+    });
+    // The Auth0 tenant: token refreshes fail, and the /authorize navigation that loginWithRedirect starts
+    // is recorded in `login.authorize` (and answered with a stub page) instead of leaving for the network.
+    await context.route((url) => url.hostname === DOMAIN, (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === '/authorize' && route.request().resourceType() === 'document') {
+            login.authorize.push(url);
+            return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>stub authorize</title><p>stub Auth0 /authorize</p>' });
+        }
+        return route.abort();
     });
     // The sidebar's API status probes the public readiness route (outside /api). `apiDown` makes it 503.
     await context.route((url) => url.pathname === '/readyz', (route) =>
@@ -1324,18 +1455,19 @@ async function main() {
             if (only && !only.test(s.name)) continue;
             const problems = [];
             const requests = []; // /api paths requested, in order
-            const context = await newContext(browser, baseURL, problems, requests, s);
+            const login = { authorize: [], transactions: [] }; // Auth0 /authorize navigations and stored login transactions
+            const context = await newContext(browser, baseURL, problems, requests, s, login);
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
                 // Optional second text, so the screenshot shows the loaded page rather than its "Loading..." state.
                 if (s.alsoExpect) await page.getByText(s.alsoExpect).first().waitFor({ timeout: 15_000 });
                 if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile|category-picker)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
-                if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
+                if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }), login);
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));
                 if (pageW.sw > pageW.iw) problems.push(`page is wider than the viewport (${pageW.sw} > ${pageW.iw})`);

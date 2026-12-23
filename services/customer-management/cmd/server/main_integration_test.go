@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +31,7 @@ import (
 	gormLogger "gorm.io/gorm/logger"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
 )
 
@@ -534,22 +534,8 @@ func brokerConnectionNames(t *testing.T, rmq *rabbitContainer.RabbitMQContainer)
 	t.Helper()
 	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
 	require.NoError(t, err)
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	names, err := rabbittest.ConnectionNames(base)
 	require.NoError(t, err)
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
-	}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
-	}
 	return names
 }
 

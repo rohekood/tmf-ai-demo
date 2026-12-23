@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from ui-component-confirm-dialog review",
+  "description": "Non-blocking findings from the review of PR #464 (task ui-component-confirm-dialog).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-confirm-dialog"
+  ],
+  "checklist": [
+    {
+      "step": "ui-016-remove-unused-dependencies: @radix-ui/react-dialog is now used by Modal and must be kept; update that task's title/description/checklist so only @radix-ui/react-dropdown-menu, @radix-ui/react-slot and @tanstack/react-virtual are removed (re-grep src first)",
+      "done": true
+    },
+    {
+      "step": "Smoke run only exercises the customers-list delete confirm and LogInteractionModal; add smoke coverage (or a decision) for the other confirm pages and the checkout/onboard toasts, which are covered by unit tests only",
+      "done": true
+    },
+    {
+      "step": "Add a code comment at ToastProvider.tsx toast-container explaining why aria-live=\"off\" is set (aria-hidden/Radix hideOthers exempts [aria-live] elements, keeping toasts exposed while a Modal is open; role=alert on toasts does the announcing); the test documents it but the source does not",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T12:15:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Added smoke scenarios confirm-catalog-delete, confirm-category-delete, confirm-customer-detail-delete (shared checkConfirmFlow helper: dialog role/name, Cancel sends no DELETE, confirm sends the DELETE) and checkout-error-toast (role=alert error toast, stays on checkout). Party deletes and the customers-list confirm were already covered by party-delete-*, toast-error-info and confirm-dialog.",
+      "rationale": "These are the main confirm flows with existing fixtures. Offering and specification list deletes use the same useConfirm call shape as the catalog list and would need new list fixtures for no extra signal, so unit tests suffice for them."
+    },
+    {
+      "timestamp": "2026-12-23T12:15:01Z",
+      "recorded_by": "task-worker",
+      "decision": "No smoke for the checkout 'customer account is not ready' toast or the onboard 'select a party' toast; unit tests cover them.",
+      "rationale": "Tried it: with /api/me/customer pending the route guard redirects /order/checkout to /complete-profile, so the toast is unreachable. On the onboard page the submit button is disabled until a party and name are set (and implicit submit is blocked), so the toast is a defensive guard that no user action reaches. Forcing them would need bypassing the UI and would not be a user-path smoke."
+    },
+    {
+      "timestamp": "2026-12-23T12:15:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Verified the aria-live claim against node_modules/aria-hidden before writing the ToastProvider comment.",
+      "rationale": "aria-hidden/dist/es2015/index.js line ~131-133 pushes every [aria-live] element into the targets it will not hide, and @radix-ui/react-dialog calls hideOthers(content); the comment states exactly that."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog-followups",
+    "pr_number": 564,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/564",
+    "pushed_at": "2026-12-23T12:20:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T12:30:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/564",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 989034af. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1628), coverage-gate ui 100%, yarn smoke all pass; CodeQL green, 0 open code-scanning alerts. ui-016 correction verified by re-grep (no import of react-dropdown-menu, react-slot, react-virtual in src/smoke/stories/tests; react-dialog used by Modal.tsx). Mutation (Cancel also calls onConfirm) fails confirm-dialog, confirm-catalog/category/customer-detail-delete and party-delete-list; restored. Request counting is per scenario (requests array created in the scenario loop). ToastProvider comment matches aria-hidden index.js (skips [aria-live]). Non-blocking findings tracked in ui-component-confirm-dialog-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T12:40:58Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Skimmed full diff. Verified route guard: /order/checkout is nested under ProvisioningGate (router.tsx), which redirects to /complete-profile when status!=='ready' or isError, so the decision text is true. Own mutation (CategoryListPage dialog message without 'delete this category') made confirm-category-delete fail; restored. lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1628/1628, coverage-gate ui 100%, yarn smoke passed, validator exit 0 all re-run."
+  }
+}

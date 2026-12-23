@@ -23,6 +23,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     return (
         <NotificationContext.Provider value={{ showToast }}>
             {children}
+            {/* aria-live="off" is deliberate. aria-hidden's hideOthers (what Radix Dialog calls for a Modal) skips
+                every [aria-live] element, so this container stays exposed to assistive technology while a Modal is
+                open; without the attribute the toasts would be hidden with the rest of the page. The container is
+                not a live region itself: each toast has role="alert", which does the announcing. */}
             <div className="toast-container" aria-live="off">
                 {toasts.map((toast) => (
                     <ToastItem key={toast.id} toast={toast} onClose={removeToast} />
