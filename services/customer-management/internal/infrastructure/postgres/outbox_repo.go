@@ -17,9 +17,15 @@ func NewOutboxRepository(db *gorm.DB) *OutboxRepository {
 	return &OutboxRepository{db: db}
 }
 
+// Save stores the event on the transaction in ctx, so it commits or rolls back with the change it
+// announces; without one it fails with ErrNoTransaction.
 func (r *OutboxRepository) Save(ctx context.Context, event *domain.OutboxEvent) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	m := outboxEventToModel(*event)
-	return GetTx(ctx, r.db).Create(&m).Error
+	return tx.Create(&m).Error
 }
 
 // relayTimeout bounds one claimed batch (the transaction holding the row locks). The transaction
@@ -28,6 +34,10 @@ func (r *OutboxRepository) Save(ctx context.Context, event *domain.OutboxEvent) 
 // publisher's confirm wait.
 const relayTimeout = 2 * time.Minute
 
+// Relay is the one write path that owns its transaction instead of taking the context's: it
+// only touches outbox_events, which has no audit trigger (migration 000011), so there is no
+// audit user to set and nothing for WriteTx to guard.
+//
 // Relay claims up to limit PENDING events, oldest first, with SELECT ... FOR UPDATE SKIP LOCKED
 // inside a transaction, calls publish for each and marks the ones it published PUBLISHED in that
 // same transaction. The row locks are held until the commit, so replicas relaying the same table

@@ -16,8 +16,8 @@ func TestSearchCustomers_Generic(t *testing.T) {
 
 	cust1 := &domain.Customer{ID: "gen-1", Name: "John Doe", Status: domain.CustomerStatusActive, PartyID: "p-1", PartyType: "Individual"}
 	cust2 := &domain.Customer{ID: "gen-2", Name: "Jane Smith", Status: domain.CustomerStatusSuspended, PartyID: "p-2", PartyType: "Organization"}
-	require.NoError(t, repo.CreateCustomer(ctx, cust1))
-	require.NoError(t, repo.CreateCustomer(ctx, cust2))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust1))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust2))
 
 	// Search Generic "John" (Name)
 	results, err := repo.SearchCustomers(ctx, map[string]any{"search": "John"})
@@ -59,7 +59,7 @@ func TestSearchCustomers_WithAccounts(t *testing.T) {
 			{ID: "acc-1", Name: "Main Account", AccountStatus: "active", AccountType: "postpaid"},
 		},
 	}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust))
 
 	// Search and verify accounts are loaded
 	results, err := repo.SearchCustomers(ctx, map[string]any{"name": "Customer With Account"})
@@ -81,7 +81,7 @@ func TestSearchCustomers_SeesUncommittedWritesInTransaction(t *testing.T) {
 	ctx := context.WithValue(context.Background(), domain.UserContextKey, "search-tx-user")
 
 	err := tm.RunInTransaction(ctx, func(txCtx context.Context) error {
-		require.NoError(t, repo.CreateCustomer(txCtx, &domain.Customer{
+		require.NoError(t, repo.CreateCustomer(asTx(txCtx, repo.db), &domain.Customer{
 			ID: "search-tx-1", Name: "Uncommitted", Status: domain.CustomerStatusActive, PartyID: "p-tx", PartyType: "Individual",
 		}))
 

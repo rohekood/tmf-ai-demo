@@ -65,7 +65,7 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 		Status:     "PENDING",
 		CreatedAt:  time.Now(),
 	}
-	require.NoError(t, repo.Save(ctx, event))
+	require.NoError(t, repo.Save(asTx(ctx, repo.db), event))
 
 	// Run processEvents once manually (to avoid timing issues with Start loop)
 	worker.processEvents(ctx)
@@ -88,7 +88,7 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 		Status:     "PENDING",
 		CreatedAt:  time.Now(),
 	}
-	require.NoError(t, repo.Save(ctx, eventHeaders))
+	require.NoError(t, repo.Save(asTx(ctx, repo.db), eventHeaders))
 
 	worker.processEvents(ctx)
 
@@ -117,7 +117,7 @@ func TestOutboxWorker_ProcessEvents(t *testing.T) {
 		Status:     "PENDING",
 		CreatedAt:  time.Now(),
 	}
-	require.NoError(t, repo.Save(ctx, eventPubErr))
+	require.NoError(t, repo.Save(asTx(ctx, repo.db), eventPubErr))
 
 	// Test Invalid Headers JSON
 	// We can't insert invalid JSON into JSON column, but if headers is a bytea/text, we could.

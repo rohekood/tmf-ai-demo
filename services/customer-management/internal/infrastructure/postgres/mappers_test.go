@@ -48,9 +48,9 @@ func TestMappers_OutboxEventRoundTrip(t *testing.T) {
 func TestPatchCustomer_RejectsWrongUpdateType(t *testing.T) {
 	db, _ := setupTestDB(t)
 	repo := NewCustomerRepository(db)
-	require.NoError(t, repo.CreateCustomer(context.Background(), &domain.Customer{ID: "wt", Status: domain.CustomerStatusActive, PartyID: "p"}))
+	require.NoError(t, repo.CreateCustomer(asTx(context.Background(), repo.db), &domain.Customer{ID: "wt", Status: domain.CustomerStatusActive, PartyID: "p"}))
 
-	err := repo.PatchCustomer(context.Background(), "wt", map[string]any{"accounts": []string{"nope"}})
+	err := repo.PatchCustomer(asTx(context.Background(), repo.db), "wt", map[string]any{"accounts": []string{"nope"}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid accounts update")
 }

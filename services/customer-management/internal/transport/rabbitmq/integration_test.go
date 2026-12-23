@@ -342,7 +342,7 @@ func TestUseCase_UpdateCustomerProfile(t *testing.T) {
 		Accounts:       []domain.CustomerAccount{{ID: "acc-old", Name: "Old Acc", CustomerID: custID}},
 		CreditProfiles: []domain.CreditProfile{{ID: "cp-old", CreditScore: 600, CustomerID: custID}},
 	}
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, initialCust))
+	require.NoError(t, seedCustomer(ctx, initialCust))
 
 	// Update Payload
 	payload := UpdateCustomerPayload{
@@ -430,7 +430,7 @@ func TestUseCase_RetrieveCustomer(t *testing.T) {
 
 		PrivacyConsents: []domain.PrivacyConsent{{ID: "pc1", ConsentType: "All", CustomerID: custID}},
 	}
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, fullCust))
+	require.NoError(t, seedCustomer(ctx, fullCust))
 
 	// Prepare RPC reply queue
 	ch, err := sharedConn.Channel()
@@ -485,7 +485,7 @@ func TestUseCase_SearchCustomers(t *testing.T) {
 	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
 
 	// Setup
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, &domain.Customer{
+	require.NoError(t, seedCustomer(ctx, &domain.Customer{
 		ID: "cust-search-1", Name: "UniqueTarget", Status: domain.CustomerStatusActive, PartyID: "some-party",
 	}))
 
@@ -527,7 +527,7 @@ func TestUseCase_DeleteCustomer(t *testing.T) {
 
 	// Setup
 	custID := "cust-del-1"
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, &domain.Customer{ID: custID, Name: "To Delete", Status: domain.CustomerStatusActive}))
+	require.NoError(t, seedCustomer(ctx, &domain.Customer{ID: custID, Name: "To Delete", Status: domain.CustomerStatusActive}))
 
 	// Execute
 	ch, err := sharedConn.Channel()
@@ -557,7 +557,7 @@ func TestUseCase_PartyEvent_Update(t *testing.T) {
 	// Setup: Customer linked to a party
 	custID := "cust-pe-upd-1"
 	partyID := "party-pe-1"
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, &domain.Customer{
+	require.NoError(t, seedCustomer(ctx, &domain.Customer{
 		ID: custID, Name: "Old Name", PartyID: partyID, Status: domain.CustomerStatusActive,
 	}))
 
@@ -594,7 +594,7 @@ func TestUseCase_PartyEvent_Delete(t *testing.T) {
 	// Setup
 	custID := "cust-pe-del-1"
 	partyID := "party-pe-del-1"
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, &domain.Customer{
+	require.NoError(t, seedCustomer(ctx, &domain.Customer{
 		ID: custID, Name: "To Close", PartyID: partyID, Status: domain.CustomerStatusActive,
 	}))
 
@@ -658,7 +658,7 @@ func TestUseCase_PartyEvent_DeletionInitiated_ActiveCustomer(t *testing.T) {
 	// Setup: Active Customer linked to party
 	custID := "cust-saga-active-1"
 	partyID := "party-saga-active-1"
-	require.NoError(t, sharedRepo.CreateCustomer(ctx, &domain.Customer{
+	require.NoError(t, seedCustomer(ctx, &domain.Customer{
 		ID: custID, Name: "Active Customer", PartyID: partyID, Status: domain.CustomerStatusActive,
 	}))
 
@@ -758,4 +758,12 @@ func TestUseCase_PartyEvent_DeletionInitiated_NoCustomer(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Timeout waiting for finalize command")
 	}
+}
+
+// seedCustomer stores c the way every production write does, in a transaction the transaction
+// manager opens; a repository write on a bare context is refused.
+func seedCustomer(ctx context.Context, c *domain.Customer) error {
+	return sharedTM.RunInTransaction(ctx, func(ctx context.Context) error {
+		return sharedRepo.CreateCustomer(ctx, c)
+	})
 }
