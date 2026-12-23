@@ -42,5 +42,11 @@
       "rationale": "Re-grep of the whole ui tree (src, stories, tests, smoke, .storybook, configs, scripts) found no import. Rejected re-pinning slot or editing ARCHITECTURE.md (checklist defers docs to gap-027)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-016-remove-unused-dependencies",
+    "pr_number": 574,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/574",
+    "pushed_at": "2026-12-23T15:06:50Z"
+  }
 }
