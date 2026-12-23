@@ -49,8 +49,8 @@ const tsSpecifiers = (text: string): string[] =>
 const cssSpecifiers = (text: string): string[] => {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '')
     const found = [
-        ...code.matchAll(/@import\s+(?:url\(\s*)?(['"])(.*?)\1/g),
-        ...code.matchAll(/url\(\s*(['"]?)([^'")]*?)\1\s*\)/g),
+        ...code.matchAll(/@import\s+(?:url\(\s*)?(['"])(.*?)\1/gi),
+        ...code.matchAll(/url\(\s*(['"]?)([^'")]*?)\1\s*\)/gi),
     ].map((m) => m[2])
     return [...new Set(found)]
 }
@@ -58,10 +58,19 @@ const cssSpecifiers = (text: string): string[] => {
 const specifiers = (text: string, file = 'x.ts'): string[] =>
     file.endsWith('.css') ? cssSpecifiers(text) : tsSpecifiers(text)
 
+/** CSS specifiers that never point into the source tree: data URIs, scheme/protocol URLs, absolute paths, fragments. */
+const CSS_NON_RELATIVE = /^(data:|[a-z][a-z0-9+.-]*:|\/|#)/i
+
+/** Whether a specifier is resolved against the importing file. In CSS a bare `sub/x.png` is relative too. */
+const isRelative = (file: string, specifier: string): boolean =>
+    file.endsWith('.css') ? specifier !== '' && !CSS_NON_RELATIVE.test(specifier) : specifier.startsWith('.')
+
 /** The violation message for one import, or undefined when it is allowed. Packages are allowed. */
 const violation = (file: string, specifier: string, src: string = SRC): string | undefined => {
-    if (!specifier.startsWith('.')) return undefined
-    const target = relative(src, resolve(dirname(file), specifier)).split(sep).join('/')
+    if (!isRelative(file, specifier)) return undefined
+    const target = relative(src, resolve(dirname(file), specifier))
+        .split(sep)
+        .join('/')
     return ALLOWED.some((re) => re.test(target))
         ? undefined
         : `${relative(src, file)} imports "${specifier}" (resolves to ${target})`
@@ -123,7 +132,11 @@ describe('walker over a temporary tree', () => {
     })
 
     it('flags a file with an unknown extension', () => {
-        const { dir } = tree({ 'A.ts': '', 'deep/Hidden.js': "import '../../features/x'", 'Doc.mdx': '' })
+        const { dir } = tree({
+            'A.ts': '',
+            'deep/Hidden.js': "import '../../features/x'",
+            'Doc.mdx': '',
+        })
         expect(unknownFiles(dir).sort()).toEqual([join('deep', 'Hidden.js'), 'Doc.mdx'].sort())
     })
 
@@ -137,6 +150,20 @@ describe('walker over a temporary tree', () => {
         expect(violations).toHaveLength(2)
         expect(violations.join('\n')).toContain('features/x.css')
         expect(violations.join('\n')).toContain('auth/y.png')
+    })
+
+    it('catches upper-case URL( and @IMPORT, and bare-relative paths that escape the tree', () => {
+        const { dir, base } = tree({
+            'bad/Upper.css': '.a { background: URL(../../features/x.png) }\n@IMPORT "../../hooks/z.css";\n',
+            'bad/Bare.css': '.a { background: url(sub/../../../features/d.png) }\n',
+            'ok/Fine.css':
+                ".a { background: url(sub/x.png) }\n.b { background: url(https://h/x.png) }\n.c { background: url(//h/x.png) }\n.d { background: url('/abs.png') }\n.e { filter: url(#f) }\n",
+        })
+        const violations = violationsIn(dir, base)
+        expect(violations).toHaveLength(3)
+        expect(violations.join('\n')).toContain('features/x.png')
+        expect(violations.join('\n')).toContain('hooks/z.css')
+        expect(violations.join('\n')).toContain('features/d.png')
     })
 
     it('reports nothing for a clean tree', () => {
@@ -172,6 +199,31 @@ describe('violation()', () => {
     })
 })
 
+describe('violation() for css', () => {
+    const css = join(DESIGN_SYSTEM, 'components/common/X.css')
+
+    it.each([
+        'sub/x.png',
+        './x.png',
+        'data:image/png;base64,AA',
+        'http://h/x.png',
+        'https://h/x',
+        '//h/x',
+        '/abs/x.png',
+        '#frag',
+        '',
+    ])('allows %s', (spec) => {
+        expect(violation(css, spec)).toBeUndefined()
+    })
+
+    it.each(['sub/../../../../features/d.png', '../../../features/x.png', 'sub/../../../../auth/y.css'])(
+        'rejects %s',
+        (spec) => {
+            expect(violation(css, spec)).toContain('imports')
+        },
+    )
+})
+
 describe('cssSpecifiers()', () => {
     it('finds @import string, @import url() and url() targets, ignoring comments', () => {
         const text = [
@@ -182,6 +234,13 @@ describe('cssSpecifiers()', () => {
             '/* @import "./e.css" */',
         ].join('\n')
         expect(cssSpecifiers(text)).toEqual(['./a.css', './b.css', './c.css', '../d.png'])
+    })
+
+    it('matches case-insensitively', () => {
+        expect(cssSpecifiers('@IMPORT "./a.css"; .x { background: URL(./b.png) }')).toEqual([
+            './a.css',
+            './b.png',
+        ])
     })
 })
 
