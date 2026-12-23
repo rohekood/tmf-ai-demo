@@ -76,6 +76,11 @@
       "name": "helm-lint",
       "run": "for c in releases/charts/*/; do helm lint \"$c\" || exit 1; done",
       "blocking": true
+    },
+    {
+      "name": "shellcheck",
+      "run": "shellcheck -x scripts/*.sh scripts/seed/*.sh",
+      "blocking": true
     }
   ],
   "coverage": {

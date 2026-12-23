@@ -1,0 +1,45 @@
+{
+  "title": "Fix shellcheck findings in scripts/*.sh and consider a shellcheck check",
+  "description": "Split from gap-003-mock-billing-deployable-followups. shellcheck 0.10.0 reports: check-dockerfile-go-version.test.sh SC2016 (lines 26-30,32,34-36, likely intentional single-quoted patterns: quote or disable with a justification) and coverage-gate.sh SC2164 (lines 24 and 50: cd without || exit). scripts/smoke-mock-billing.sh is clean. Once clean, add shellcheck to the checks in .claude/harness.json (humanMergePaths: needs a human merge) and to the devcontainer/setup.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "scripts/, .claude/harness.json",
+  "skill": null,
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Fix or justify each shellcheck finding in scripts/*.sh",
+      "done": true
+    },
+    {
+      "step": "Add a shellcheck check to .claude/harness.json (human merge) and document how to install it",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-003-shellcheck-scripts-followup",
+    "pr_number": 399,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/399",
+    "pushed_at": "2026-12-21T23:33:22Z"
+  },
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T23:33:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs go in a new scripts/README.md linked from README.md Contribution; SC2016 silenced with one file-level directive.",
+      "rationale": "No CONTRIBUTING exists. A directive before a single run_case only covers that command, so a file-level one with a reason was used instead of nine; rejected rewriting the fixtures with double quotes, which would need escaping that obscures intent."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2026-12-21T23:34:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/399",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shellcheck 0.10.0 clean on scripts/*.sh and scripts/seed/*.sh; check-dockerfile-go-version.test.sh passes. coverage-gate.sh go (shimmed to pkg) passes at 100% WITH TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal and TESTCONTAINERS_RYUK_DISABLED=true, on the PR script and on origin/main's script, so the '|| exit 1' change is neutral (the worker's pkg/rabbitmq failure was missing testcontainers env). Missing shellcheck: run-checks reports an uninstalled command as 'not run', not pass/fail, so not blocking; follow-up to install it in the devcontainer. Not a smoke-visible change. Needs human merge (.claude/ is a humanMergePaths entry)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-21T23:35:24Z",
+    "verdict": "merge",
+    "notes": "Read full diff. harness.json parses and the only change is the new blocking shellcheck check. shellcheck 0.10.0 -x on scripts/*.sh scripts/seed/*.sh clean; check-dockerfile-go-version.test.sh passes. coverage-gate '|| exit 1' change is behaviour-neutral. git merge-tree is clean against origin/main and against origin/chore/max-parallel-3 (PR #382, only changes maxParallel); #382 and main also merge cleanly, so the two harness.json PRs do not conflict. Board validator: 253 files, no violations. Follow-up task for devcontainer shellcheck install exists. Human merge required (humanMergePaths)."
+  }
+}
