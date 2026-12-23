@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups (PR #490, https://github.com/rohekood/tmf-ai-demo/pull/490).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/lib/format.ts, services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-017-copy-and-number-formatting-followups-followups",
     "pr_number": 555,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/555",
     "pushed_at": "2026-12-23T10:15:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T10:21:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/555",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "DateInput lang test kills the et-EE mutation (restored). New task ui-debug-console-narrow-layout is accurate, area exists, no duplicate, M3 consistent. UI gates, coverage 100%, CodeQL green. Non-blocking nits filed in ui-017-copy-and-number-formatting-followups-followups-followups."
   }
 }
