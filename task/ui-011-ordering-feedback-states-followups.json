@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:44:00Z",
@@ -25,5 +25,11 @@
       "decision": "Verified the clear goes through useCartId/clearCartId (no code change); added OrderStatusPage.cartBadge.test.tsx. Marked UI-011 resolved in the Fixed-on-main table, noting that list pages still show the raw axios message.",
       "rationale": "Failing-first confirmed: removing the listener notify in clearCartId makes the test fail. The UI-011 claim about list-page raw text (variants.ts) is still true on main, so declaring it fully resolved would be wrong; rejected rewriting variants.ts here as out of scope for a follow-up."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups",
+    "pr_number": 524,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/524",
+    "pushed_at": "2026-12-23T01:46:00Z"
+  }
 }
