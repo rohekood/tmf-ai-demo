@@ -23,6 +23,22 @@
     {
       "step": "Smoke: add a checkout scenario with malformed snapshot data and one with no snapshot, to look at the hidden-block layout.",
       "done": false
+    },
+    {
+      "step": "Auth0 session expiry/redirect does not call logout, so qualifiedService:* survives it in that tab (only LogoutButton clears). Same-tab scope and the cart id (localStorage) is not cleared on logout either; decide whether to clear on isAuthenticated false.",
+      "done": false
+    },
+    {
+      "step": "Ambiguous lines (same offering added for two addresses) are silently hidden at checkout, and mixed-cart blocks do not say which cart row belongs to which block beyond the service name; consider a visible hint or per-row address when an offering is ambiguous.",
+      "done": false
+    },
+    {
+      "step": "Failed/timed-out/cancelled orders keep the snapshot by design (Modify Cart); add a test or comment pinning that so a later change does not drop it.",
+      "done": false
+    },
+    {
+      "step": "removeQualifiedService leaves its entry in the qualifiedItems Map (same as the earlier map-growth item); delete it on remove.",
+      "done": false
     }
   ]
 }
