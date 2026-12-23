@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { flexRender, type Table } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
@@ -26,6 +26,21 @@ export interface DataTableProps<T> {
  * a row-count footer. The first matching state wins, in that order.
  */
 export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
+    // The Retry button unmounts while the list reloads, which would drop keyboard focus to <body>.
+    // This wrapper stays mounted across error, loading and data: Retry moves focus onto it.
+    const anchor = useRef<HTMLDivElement>(null);
+    const retry = () => {
+        anchor.current?.focus();
+        onRetry();
+    };
+    return (
+        <div ref={anchor} tabIndex={-1} role="group" aria-label={`${subject} list`}>
+            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} empty={empty} />
+        </div>
+    );
+}
+
+function DataTableBody<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
     if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;

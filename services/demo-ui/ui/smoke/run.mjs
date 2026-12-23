@@ -521,10 +521,16 @@ const scenarios = [
             const retry = page.getByRole('button', { name: 'Retry' });
             if (!(await retry.isVisible())) { problems.push('Retry button missing on the list error'); return; }
             const before = requests.filter((r) => r.endsWith('/api/customers')).length;
+            // The route handler fills `requests` asynchronously: wait for the refetch instead of counting right after the click.
+            const refetched = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/customers', { timeout: 15_000 });
             await retry.click();
-            if (requests.filter((r) => r.endsWith('/api/customers')).length <= before) problems.push('Retry did not refetch the list');
-            // The query retries a failing load before it errors again: wait for the error so the screenshot shows it.
+            try { await refetched; } catch { problems.push('Retry did not refetch the list'); }
+            // Keyboard focus must stay inside the list (the Retry button unmounts while it reloads).
+            if (!(await page.evaluate(() => globalThis.document.activeElement?.closest('[aria-label="customers list"]') != null))) problems.push('focus left the list after Retry');
+            // The list reloads (and retries once) before it errors again: wait for the error with Retry so the screenshot shows it.
+            for (let i = 0; i < 300 && requests.filter((r) => r.endsWith('/api/customers')).length < before + 2; i++) await page.waitForTimeout(100);
             await page.getByRole('alert').waitFor({ timeout: 30_000 });
+            await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 30_000 });
         },
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',

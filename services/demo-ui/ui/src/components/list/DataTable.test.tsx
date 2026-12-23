@@ -132,6 +132,26 @@ describe('DataTable', () => {
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
+    it('keeps keyboard focus inside the list after Retry, through loading and back to the error', async () => {
+        const rejects: Array<(e: Error) => void> = [];
+        const fetcher = vi.fn()
+            .mockRejectedValueOnce(new Error('down'))
+            .mockImplementation(() => new Promise((_, reject) => { rejects.push(reject); }));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        function QueryHarness() {
+            const { data = [], isLoading, error, refetch } = useQuery({ queryKey: ['things'], queryFn: fetcher });
+            const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel() });
+            return <DataTable table={table} isLoading={isLoading} error={error} subject="things" onRetry={() => void refetch()} empty={<p>Nothing here</p>} />;
+        }
+        render(<QueryClientProvider client={client}><QueryHarness /></QueryClientProvider>);
+        await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+        expect(await screen.findByRole('status')).toHaveTextContent('Loading things...');
+        expect(document.activeElement).toBe(screen.getByRole('group', { name: 'things list' }));
+        rejects[0]?.(new Error('still down'));
+        expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(document.activeElement).not.toBe(document.body);
+    });
+
     it('shows the empty slot when there are no rows', () => {
         render(<Harness data={[]} />);
         expect(screen.getByText('Nothing here')).toBeInTheDocument();

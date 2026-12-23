@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:14:00Z",
@@ -50,6 +50,12 @@
       "recorded_by": "task-worker",
       "decision": "Added the smoke scenario customers-list-error and moved cart-error and order-status-error expectations to the new copy.",
       "rationale": "No smoke scenario showed a list error state."
+    },
+    {
+      "timestamp": "2026-12-23T02:39:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: DataTable wraps its states in a persistent focusable group (tabIndex -1); Retry focuses it before refetching. Smoke awaits the refetch request with page.waitForRequest and screenshots the error state with Retry.",
+      "rationale": "Focus stays on a mounted element through error, loading and data states. Rejected: focusing the loading status (it unmounts again when the list errors) and an outline:none rule (index.contrast.test forbids removing focus outlines)."
     }
   ],
   "git": {

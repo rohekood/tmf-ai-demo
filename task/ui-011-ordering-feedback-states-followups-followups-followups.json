@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "Focus after Retry: on a list error, clicking Retry unmounts the focused button (the list shows the loading state, then data or error), so keyboard focus drops to body. Move focus to the state/heading or keep the button mounted and disabled while refetching; add a test",
-      "done": false
-    },
-    {
       "step": "401 copy ('You are not signed in ... Try signing in again.') appears only after the client's one-time login redirect was suppressed or for 403; add a sign-in action or reword for 403 ('not allowed') separately, and cover it in ErrorState tests",
       "done": false
     }
