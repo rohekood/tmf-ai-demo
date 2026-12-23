@@ -6,11 +6,11 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/handler"
 	"tmf/services/shopping-cart/internal/adapter/health"
@@ -61,14 +61,7 @@ var defaultHealthPort = "8080"
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenProbes seam; the configuration never admits 0.
 func portOf(getEnv func(string) string) (string, error) {
-	p := defaultHealthPort
-	if v := getEnv("HTTP_PORT"); v != "" {
-		p = v
-	}
-	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", p)
-	}
-	return p, nil
+	return httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
 }
 
 func main() {
