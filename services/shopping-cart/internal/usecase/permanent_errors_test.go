@@ -36,14 +36,14 @@ func TestManageItemsUseCase_PermanentErrors(t *testing.T) {
 		assert.True(t, rabbitmq.IsPermanent(err))
 	})
 
-	t.Run("RemoveItem on a missing item is permanent", func(t *testing.T) {
+	t.Run("RemoveItem on a missing item is an idempotent success", func(t *testing.T) {
 		repo := new(MockCartRepository)
 		uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
 		repo.On("Get", ctx, "c").Return(&domain.Cart{ID: "c"}, nil)
 
 		err := uc.RemoveItem(ctx, "c", "i")
 
-		assert.True(t, rabbitmq.IsPermanent(err))
+		assert.NoError(t, err)
 	})
 
 	t.Run("AddItem with an offering absent from the session is permanent", func(t *testing.T) {
