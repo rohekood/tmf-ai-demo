@@ -1,0 +1,15 @@
+{
+  "title": "Follow-ups from demo-ui-dependency-security-updates-followups review",
+  "description": "Non-blocking findings from the review of PR 601 (task demo-ui-dependency-security-updates-followups, which pinned node-gyp with a yarn resolution).",
+  "status": "open",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
+  "depends_on": [
+    "demo-ui-dependency-security-updates-followups"
+  ],
+  "checklist": [
+    {
+      "step": "yarn npm audit --all --recursive reports 4 advisories (parse5 7.3.0/8.0.1 via jsdom, semver 7.8.1 via chromatic, ws 8.21.0 via jsdom/@vitest/browser, zod 4.4.3 via eslint-plugin-react-hooks), all pre-existing on main and all dev-scope transitive; Dependabot auto-dismissed them (alerts 676, 671, 630, 586), hence 0 open alerts. No task tracks them: decide per advisory whether to bump via resolution/upgrade or accept as dev-only, and record the decision",
+      "done": false
+    }
+  ]
+}
