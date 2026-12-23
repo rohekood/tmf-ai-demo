@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 on 698ce590. Both prior blockers resolved: DataTable 401 comment and the matching decision now say 'may mean' and cover the anonymous rethrow (verified against api/client.ts:189: no bridge or no Authorization header is rethrown as a plain 401); new test 'shows the server-supplied reason on checkout failure' exercises a 402 body reason. No other overclaim found in the PR diff. Own mutations: dropping saveErrorMessage at PartyListPage delete (l.81), purge (l.102) and CheckoutPage (l.72) each fail a test (3 of 3 caught; restored with git checkout). Delta vs 335bb5ef limited to DataTable.tsx comment, ordering.extra.test.tsx, PartyListPage.actions.test.tsx and task JSON. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (159 files, 1503 tests), coverage-gate ui 100%, yarn smoke passed, no root yarn.lock, gh pr checks incl. CodeQL green, 0 open code-scanning alerts on refs/pull/529/merge. The mutation-test follow-up is now closed in the followups task; remaining follow-up (auth-disabled 401 wording) stays tracked there."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T03:32:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 120678b5: lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (159 files, 1503 tests), coverage-gate ui 100%, yarn smoke passed (customers-list-error png shows the friendly 500 text with a single Retry, no raw Axios message, no wrapper group). Mutations caught and restored: Sign in also shown for 403 fails ErrorState and DataTable tests; dropping the focus move to the new Retry button fails the DataTable focus test. Verified returnTo goes through safeReturnTo in both auth providers (client.tsx onRedirectCallback, LocalAuthProvider.loginWithRedirect). Skimmed the full diff; the auth-disabled 401 wording follow-up is tracked on the followups task. gh pr checks incl. CodeQL green, 0 open code-scanning alerts, merge state CLEAN, branch not behind main."
   }
 }
