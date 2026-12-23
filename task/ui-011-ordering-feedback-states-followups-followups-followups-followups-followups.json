@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T11:46:45Z",
@@ -41,5 +41,11 @@
       "decision": "A failed Sign in shows 'Could not start sign in. Please try again.' as a role=alert paragraph under the buttons, cleared on the next attempt; console.error is kept.",
       "rationale": "Inline text beside the action is the least intrusive place; role=alert so it is announced like the load failure. Rejected: a toast (the state components do not depend on the toast provider)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups-followups-followups-followups",
+    "pr_number": 562,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/562",
+    "pushed_at": "2026-12-23T11:56:08Z"
+  }
 }
