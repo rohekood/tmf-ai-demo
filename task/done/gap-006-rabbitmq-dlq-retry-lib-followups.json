@@ -79,5 +79,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 2 at 58d95f88, mergeStateStatus CLEAN. Prior blocker fixed: the failed Subscribe now uses its own counting handler and export_test.go HandlerCount(c) (test-only, reads under c.mu) asserts 0 after the failed Subscribe and 1 after the retry, in both qos and consume subtests. My mutations both fail: handlers append before startConsuming (fails 'failed start must not register its handler', both subtests) and started=true before startConsuming (fails both subtests); consumer.go restored each time. The test passes -race -count=5. HandlerCount exists only in export_test.go. Diff 351afce3..HEAD is only consumer_retry_integration_test.go, export_test.go and the task JSON. Full PR diff re-skimmed, nothing new. Gates: gofmt, vet, golangci-lint clean on all modules; coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok. gh pr checks 528 green including CodeQL; 0 open code-scanning alerts for refs/pull/528/merge. No new non-blocking findings; existing follow-ups stay in gap-006-rabbitmq-dlq-retry-lib-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T04:07:30Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (UI-only change, no Go impact) into the branch. Re-ran: gofmt, go vet, golangci-lint on all 9 modules clean; scripts/coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok; go test -race -count=2 ./pkg/rabbitmq/... ok; board validator exit 0. Mutations (restored): dropping the Qos call fails 5 prefetch/start-failure tests; inverting the isDataException SQLSTATE class check fails TestIsPermanent_DatabaseErrors. Read full diff of consumer.go, README, export_test.go, retry_test.go; all 4 checklist items match code and docs; follow-ups are tracked in -followups task. go.work.sum untouched."
   }
 }
