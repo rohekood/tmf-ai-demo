@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -135,4 +136,19 @@ func PublisherPending(p Publisher) (pending, got int) {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
 	return len(pc.pending), len(pc.got)
+}
+
+// FailQos makes the Consumer's prefetch call fail with err.
+func FailQos(c Consumer, err error) { c.(*rabbitConsumer).qos = func(int) error { return err } }
+
+// PrefetchFromEnvForTest exposes prefetchFromEnv.
+func PrefetchFromEnvForTest() int { return prefetchFromEnv() }
+
+// PrefetchOf returns the prefetch a consumer configured with opts would use.
+func PrefetchOf(_ testing.TB, opts ...ConsumerOption) int {
+	c := &rabbitConsumer{prefetch: prefetchFromEnv()}
+	for _, o := range opts {
+		o(c)
+	}
+	return c.prefetch
 }

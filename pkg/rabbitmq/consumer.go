@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,39 @@ const (
 	DeadLetterExchangeSuffix = ".dlx"
 	DeadLetterQueueSuffix    = ".dlq"
 )
+
+// DefaultPrefetch is the number of unacknowledged deliveries the broker lets a consumer hold.
+//
+// Deliveries are handled one at a time, so a prefetch above 1 only hides the broker round trip
+// between messages; it also means that while one handler is stuck (a retry backoff of up to 3.5s,
+// or a hung handler bounded by WithMessageTimeout) up to DefaultPrefetch-1 other messages sit
+// unacknowledged on this replica and cannot be taken by another replica: head-of-line blocking.
+// 10 bounds that exposure (and the redelivery burst after a crash) without a per-message round
+// trip. Override per consumer with WithPrefetch or per process with the PrefetchEnv variable.
+const DefaultPrefetch = 10
+
+// PrefetchEnv names the environment variable that overrides DefaultPrefetch for consumers that
+// do not set WithPrefetch. A value that is not a non-negative integer is ignored.
+const PrefetchEnv = "RABBITMQ_PREFETCH"
+
+// WithPrefetch sets the QoS prefetch count: how many unacknowledged deliveries the broker sends
+// this consumer ahead of its acks. 0 removes the bound (the broker pushes the whole queue).
+// Negative values are ignored.
+func WithPrefetch(n int) ConsumerOption {
+	return func(c *rabbitConsumer) {
+		if n >= 0 {
+			c.prefetch = n
+		}
+	}
+}
+
+// prefetchFromEnv returns the PrefetchEnv override, or DefaultPrefetch.
+func prefetchFromEnv() int {
+	if n, err := strconv.Atoi(os.Getenv(PrefetchEnv)); err == nil && n >= 0 {
+		return n
+	}
+	return DefaultPrefetch
+}
 
 // WithMaxRetries sets how many times a transient failure is retried before the
 // message is dead-lettered. Zero dead-letters on the first failure.
@@ -104,6 +138,8 @@ type rabbitConsumer struct {
 	maxRetries   int
 	retryBackoff time.Duration
 	dlxName      string
+	prefetch     int
+	qos          func(prefetch int) error // channel.Qos; replaceable in tests
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -163,7 +199,9 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 		maxRetries:   DefaultMaxRetries,
 		retryBackoff: DefaultRetryBackoff,
 		dlxName:      queueName + DeadLetterExchangeSuffix,
+		prefetch:     prefetchFromEnv(),
 		done:         make(chan struct{}),
+		qos:          func(n int) error { return ch.Qos(n, 0, false) },
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -227,6 +265,10 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 	c.started = true
 	c.mu.Unlock()
 
+	if err := c.qos(c.prefetch); err != nil {
+		return fmt.Errorf("failed to set prefetch: %w", err)
+	}
+
 	msgs, err := c.channel.Consume(
 		c.queueName,
 		"",    // consumer tag
@@ -249,6 +291,14 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 		close(ready)
 
 		for d := range msgs {
+			// Close does not drain: deliveries the client already buffered must not run their
+			// handler (their ack would fail on the closed channel and the broker would redeliver
+			// them, processing twice). Leave them unacked; the broker requeues them.
+			select {
+			case <-c.done:
+				return
+			default:
+			}
 			slog.Info("[DEBUG] Message received on queue", "queue", c.queueName, "routingKey", d.RoutingKey, "replyTo", d.ReplyTo, "correlationId", d.CorrelationId)
 			handler, found := c.handlerForRoutingKey(d.RoutingKey)
 			if !found {

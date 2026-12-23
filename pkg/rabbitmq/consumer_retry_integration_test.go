@@ -285,3 +285,125 @@ func TestPermanentErrors(t *testing.T) {
 	assert.False(t, rabbitmq.IsPermanent(assert.AnError))
 	assert.False(t, rabbitmq.IsPermanent(nil))
 }
+
+func TestConsumer_CloseDoesNotRunHandlersForBufferedDeliveries(t *testing.T) {
+	var calls callLog
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	c, ex, q := startConsumer(t, "evt.buf", func(context.Context, []byte) error {
+		if calls.add() == 1 {
+			entered <- struct{}{}
+			<-release
+		}
+		return nil
+	}, rabbitmq.WithPrefetch(0))
+	_, ch := rawChannel(t)
+
+	for i := range 3 {
+		publishRaw(t, ch, ex, "evt.buf", amqp.Publishing{Body: []byte{byte('a' + i)}})
+	}
+	<-entered
+	// Every message has been pushed to the client (1 in the handler, 2 buffered).
+	require.Eventually(t, func() bool {
+		info, err := ch.QueueDeclarePassive(q, true, false, false, false, nil)
+		return err == nil && info.Messages == 0
+	}, waitFor, 10*time.Millisecond)
+
+	require.NoError(t, c.Close())
+	close(release)
+
+	// The handler that was already running finishes; the buffered two must not start.
+	// Absence check, so a fixed settle window is the only option.
+	time.Sleep(300 * time.Millisecond)
+	assert.Equal(t, 1, calls.count(), "buffered deliveries must not be handled after Close")
+}
+
+func TestConsumer_PrefetchBoundsUnackedDeliveries(t *testing.T) {
+	var calls callLog
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	_, ex, q := startConsumer(t, "evt.qos", func(context.Context, []byte) error {
+		if calls.add() == 1 {
+			entered <- struct{}{}
+			<-release
+		}
+		return nil
+	}, rabbitmq.WithPrefetch(2))
+	t.Cleanup(func() { close(release) })
+	_, ch := rawChannel(t)
+
+	for range 5 {
+		publishRaw(t, ch, ex, "evt.qos", amqp.Publishing{Body: []byte(`1`)})
+	}
+	<-entered
+	// The consumer holds at most 2 unacked (1 in the handler, 1 buffered): 3 stay ready.
+	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 3 }, waitFor, 10*time.Millisecond)
+	// Absence check (it must not grow beyond the bound): a fixed settle window.
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, 3, readyMessages(t, ch, q))
+}
+
+func TestConsumer_DefaultPrefetchIsBounded(t *testing.T) {
+	t.Setenv(rabbitmq.PrefetchEnv, "")
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var calls callLog
+	_, ex, q := startConsumer(t, "evt.dq", func(context.Context, []byte) error {
+		if calls.add() == 1 {
+			entered <- struct{}{}
+			<-release
+		}
+		return nil
+	})
+	t.Cleanup(func() { close(release) })
+	_, ch := rawChannel(t)
+
+	total := rabbitmq.DefaultPrefetch + 5
+	for range total {
+		publishRaw(t, ch, ex, "evt.dq", amqp.Publishing{Body: []byte(`1`)})
+	}
+	<-entered
+	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 5 }, waitFor, 10*time.Millisecond)
+}
+
+func TestConsumer_PrefetchEnvOverridesDefault(t *testing.T) {
+	t.Setenv(rabbitmq.PrefetchEnv, "1")
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var calls callLog
+	_, ex, q := startConsumer(t, "evt.env", func(context.Context, []byte) error {
+		if calls.add() == 1 {
+			entered <- struct{}{}
+			<-release
+		}
+		return nil
+	})
+	t.Cleanup(func() { close(release) })
+	_, ch := rawChannel(t)
+
+	for range 3 {
+		publishRaw(t, ch, ex, "evt.env", amqp.Publishing{Body: []byte(`1`)})
+	}
+	<-entered
+	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 2 }, waitFor, 10*time.Millisecond)
+}
+
+func TestConsumer_InvalidPrefetchFallsBack(t *testing.T) {
+	for _, v := range []string{"abc", "-3"} {
+		t.Setenv(rabbitmq.PrefetchEnv, v)
+		assert.Equal(t, rabbitmq.DefaultPrefetch, rabbitmq.PrefetchFromEnvForTest(), v)
+	}
+	assert.Equal(t, 7, rabbitmq.PrefetchOf(t, rabbitmq.WithPrefetch(7)))
+	assert.Equal(t, rabbitmq.DefaultPrefetch, rabbitmq.PrefetchOf(t, rabbitmq.WithPrefetch(-1)), "negative is ignored")
+}
+
+func TestConsumer_SubscribeReportsPrefetchFailure(t *testing.T) {
+	c, err := rabbitmq.NewConsumer(amqpURL, uniq("ex.qosfail"), uniq("q.qosfail"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	rabbitmq.FailQos(c, assert.AnError)
+
+	err = c.Subscribe("evt.a", collect(make(chan delivered, 1)))
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Contains(t, err.Error(), "failed to set prefetch")
+}
