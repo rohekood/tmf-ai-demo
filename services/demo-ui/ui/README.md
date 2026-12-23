@@ -41,12 +41,19 @@ and must not import app code (`api/`, `auth/`, `features/`, `hooks/`, `config/`,
 Any other `components/` file (for example `components/layout`) is off limits too.
 
 This is enforced by `src/design-system/importDirection.test.ts`, part of `yarn test`. It walks
-every `.ts`/`.tsx` file (test files included, since they obey the same direction) under `src/design-system`, resolves each relative import (static,
-`export ... from` and dynamic `import()`) against the file's path, and fails unless the target is
+every `.ts`/`.tsx`/`.css` file (test files included, since they obey the same direction) under `src/design-system`, resolves each relative import (static,
+`export ... from` and dynamic `import()`, and in CSS `@import` and `url()`) against the file's path, and fails unless the target is
 inside `design-system/`, `lib/` or one of the three leaf components above. It therefore holds at
 any folder depth and catches path re-entry such as `../../../../ui/src/auth/x`. Package imports are
-allowed; the project has no path aliases. To permit a new leaf component, add it to `ALLOWED` in
-the test and to the list above.
+allowed; the project has no path aliases. The tree may contain only `.ts`, `.tsx` and `.css`
+files: any other extension (`.js`, `.jsx`, `.mdx`, ...) fails the test, so nothing can bypass the
+scan unseen. In CSS every specifier except `data:`, scheme URLs (`http:`, `https:`, `//`), absolute
+`/` paths and `#fragment` is resolved relative to the file, bare `sub/x.png` included, and `@import`
+and `url()` are matched case-insensitively. To permit a new leaf component, add it to `ALLOWED` in
+the test and to the list above. To permit a legitimate new asset type (for example `.svg` or `.png`),
+add its extension to `KNOWN_EXTENSIONS` in the test; if files of that type can themselves import
+(like `.svg` with `<image href>` or `.css`), also add it to `SCANNED` and teach `specifiers()` how to
+read its imports, otherwise leave it out of `SCANNED` so it is only allowed, not scanned.
 
 A `no-restricted-imports` rule on `src/design-system/**` in `eslint.config.js` gives the same
 feedback in the editor and in `yarn lint`, but it is only a convenience: it matches the import
