@@ -1,0 +1,26 @@
+{
+  "title": "Fix the open Dependabot security alerts in the demo-ui dependencies",
+  "description": "GitHub reports 45 open Dependabot security alerts, all in services/demo-ui/ui/yarn.lock, and Dependabot has opened no PRs for them. Packages and alerts: vite (transitive 8.0.16 copy pulled in by vitest 4.1.11, critical; alerts 660, 576, 575, 564, 563, 562); react-router 7.17.0 (high/medium; alerts 668, 667, 627, 626, 617, 612, 360, 345, 344, 341, 337); tar 7.5.16 via node-gyp (critical/high/medium; alerts 658, 657, 644, 643, 642, 641, 640, 639, 638, 637, 636, 635, 634, 623, 622, 621, 620, 619, 618, 347, 334, 333, 332, 331); minimatch 10.2.5 (medium; alerts 633, 610); @vitest/mocker 4.1.11 (medium; alerts 674, 580). Update each to a patched release, preferring a direct bump within the current major, then a parent bump, and a resolutions entry only as a last resort. Only services/demo-ui/ui is in scope (yarn only, configured yarn version); no Go code and no pkg/ changes.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
+  "skill": null,
+  "checklist": [
+    {
+      "step": "Every vulnerable package (vite, react-router, tar, minimatch, @vitest/mocker) resolves only to patched versions: yarn why shows no vulnerable copy, and the before/after versions are in the PR body",
+      "done": false
+    },
+    {
+      "step": "No Dependabot alerts are left open for these packages after merge (checked by the reviewer; post-merge check: gh api repos/rohekood/tmf-ai-demo/dependabot/alerts?state=open)",
+      "done": false
+    },
+    {
+      "step": "UI gates pass on the final head: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest, scripts/coverage-gate.sh ui at 100%",
+      "done": false
+    },
+    {
+      "step": "Smoke run (yarn smoke, full app) passes on the final head, and the main bundle size is compared with main",
+      "done": false
+    }
+  ]
+}
