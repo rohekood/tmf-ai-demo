@@ -69,3 +69,30 @@ func TestRepositoriesAndWorkerNeverWriteOnTheBareConnection(t *testing.T) {
 	assert.Empty(t, found,
 		"these files issue a statement on a handle from GetTx or on db directly: use WriteTx so the write only happens under TxManager.Run")
 }
+
+// The outbox worker's statements (the claim and the status updates) are refused without a
+// transaction too, and nothing is claimed.
+func TestOutboxWorker_StatementsOutsideRunAreRefused(t *testing.T) {
+	db, _ := startPG(t)
+	w := postgres.NewOutboxWorker(db, nil, "ex", quietLogger())
+	_, err := w.ClaimOn(context.Background())
+	assert.ErrorIs(t, err, postgres.ErrNoTransaction)
+	_, err = w.ExecOn(context.Background(), `UPDATE outbox_events SET status = 'PUBLISHED'`)
+	assert.ErrorIs(t, err, postgres.ErrNoTransaction)
+}
+
+// Reads join the transaction of the context (GetTx), so a read inside Run sees what the same Run
+// wrote and has not committed yet.
+func TestReadsInsideRunSeeTheTransactionsUncommittedWrites(t *testing.T) {
+	db, _ := startPG(t)
+	repo := postgres.NewSessionRepository(db)
+	s := newSession()
+	require.NoError(t, runTx(db, context.Background(), func(ctx context.Context) error {
+		_, err := repo.CreateIfAbsent(ctx, s)
+		require.NoError(t, err)
+		got, err := repo.Get(ctx, s.ID)
+		require.NoError(t, err)
+		assert.Equal(t, s.ID, got.ID)
+		return nil
+	}))
+}

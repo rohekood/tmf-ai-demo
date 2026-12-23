@@ -158,31 +158,39 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 // transaction that attributes the change to the system user).
 func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) {
 	var events []domain.OutboxEvent
-	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) error {
-		tx, err := WriteTx(ctx)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-
-		for rows.Next() {
-			var e domain.OutboxEvent
-			if err := rows.Scan(&e.ID, &e.RoutingKey, &e.Payload, &e.Headers, &e.ClaimToken); err != nil {
-				return fmt.Errorf("scan outbox event: %w", err)
-			}
-			events = append(events, e)
-		}
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("iterate outbox events: %w", err)
-		}
-		return nil
+	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) (err error) {
+		events, err = w.claimOn(ctx)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim outbox events: %w", err)
+	}
+	return events, nil
+}
+
+// claimOn runs the claim statement on the transaction in ctx (an UPDATE ... RETURNING, so it
+// takes WriteTx: without a transaction the change would be audited as the database login).
+func (w *OutboxWorker) claimOn(ctx context.Context) ([]domain.OutboxEvent, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var events []domain.OutboxEvent
+	for rows.Next() {
+		var e domain.OutboxEvent
+		if err := rows.Scan(&e.ID, &e.RoutingKey, &e.Payload, &e.Headers, &e.ClaimToken); err != nil {
+			return nil, fmt.Errorf("scan outbox event: %w", err)
+		}
+		events = append(events, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate outbox events: %w", err)
 	}
 	return events, nil
 }
@@ -191,15 +199,20 @@ func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) 
 // user (the relay acts for the service, not for the user an event was raised for).
 func (w *OutboxWorker) execAsSystem(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	var res sql.Result
-	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) error {
-		tx, err := WriteTx(ctx)
-		if err != nil {
-			return err
-		}
-		res, err = tx.ExecContext(ctx, query, args...)
+	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) (err error) {
+		res, err = w.execOn(ctx, query, args...)
 		return err
 	})
 	return res, err
+}
+
+// execOn runs one worker statement on the transaction in ctx, through WriteTx.
+func (w *OutboxWorker) execOn(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return tx.ExecContext(ctx, query, args...)
 }
 
 // markPublished records a successful publish. It outlives ctx cancellation so a
