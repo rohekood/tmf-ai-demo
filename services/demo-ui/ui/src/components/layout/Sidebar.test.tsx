@@ -16,6 +16,7 @@ vi.mock("../../auth/context", () => ({
     })
 }));
 
+vi.mock('../../hooks/useApiHealth', () => ({ useApiHealth: () => 'online' }))
 vi.mock('../../features/ordering/CartBadge', () => ({
     CartBadge: () => null,
 }));

@@ -356,9 +356,12 @@ async function checkCheckout(page, problems, shot, name) {
 }
 
 // ---- Scenarios -------------------------------------------------------------
-// `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
+// `expect` is text that must be visible (`alsoExpect`: a second one, waited for too); the shot is written to smoke/screenshots/<name>.png.
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
+    // The sidebar's API status follows the health probe (UI-013); offline needs two failed probes.
+    { name: 'api-status-online', path: '/parties', expect: 'API online', alsoExpect: 'Ada' },
+    { name: 'api-status-offline', path: '/parties', expect: 'API offline', alsoExpect: 'Ada', apiDown: true },
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'catalog-list-search') },
@@ -892,6 +895,10 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
     });
+    // The sidebar's API status probes the public readiness route (outside /api). `apiDown` makes it 503.
+    await context.route((url) => url.pathname === '/readyz', (route) =>
+        scenario.apiDown ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'broker connection not ready' })
+            : route.fulfill({ contentType: 'text/plain', body: 'ok' }));
     await context.routeWebSocket(/\/ws\/debug/, (ws) => {
         ws.send(JSON.stringify({ id: 'm-1', timestamp: new Date().toISOString(), type: 'event', service: 'party', topic: 'tmf.party.smoke_debug_event', payload: { note: 'smoke' } }));
     });
@@ -933,11 +940,13 @@ async function main() {
             const context = await newContext(browser, baseURL, problems, requests, s);
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-            page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
+            page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                // Optional second text, so the screenshot shows the loaded page rather than its "Loading..." state.
+                if (s.alsoExpect) await page.getByText(s.alsoExpect).first().waitFor({ timeout: 15_000 });
                 if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile|category-picker)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
                 if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).

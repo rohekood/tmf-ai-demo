@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { AuthContext, fallbackAuthClient, type AuthClient } from '../../auth/context';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
@@ -10,6 +11,10 @@ const authenticated: AuthClient = {
     user: { name: 'Ada Lovelace', email: 'ada@example.com' },
 };
 
+// The sidebar polls the BFF health route; stories have no BFF, so the probe fails and the indicator
+// settles on offline (the ApiStatus stories show every state).
+const storyQueryClient = new QueryClient();
+
 const meta = {
     title: 'Components/Layout/Sidebar',
     component: Sidebar,
@@ -19,11 +24,13 @@ const meta = {
     argTypes: { onToggleCollapse: { action: 'toggleCollapse' }, onClose: { action: 'close' } },
     decorators: [
         (Story) => (
-            <AuthContext.Provider value={authenticated}>
-                <div style={{ height: '100vh', display: 'flex' }}>
-                    <Story />
-                </div>
-            </AuthContext.Provider>
+            <QueryClientProvider client={storyQueryClient}>
+                <AuthContext.Provider value={authenticated}>
+                    <div style={{ height: '100vh', display: 'flex' }}>
+                        <Story />
+                    </div>
+                </AuthContext.Provider>
+            </QueryClientProvider>
         ),
     ],
 } satisfies Meta<typeof Sidebar>;

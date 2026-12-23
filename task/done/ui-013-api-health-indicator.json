@@ -1,0 +1,90 @@
+{
+  "title": "Replace the hard-coded \"API online\" indicator with a real health check",
+  "description": "Sidebar.tsx:173-180 always renders a green dot, role=status, title \"API connection online\" and `API online`, with no health query behind it (UI_ANALYSIS F8, UX L1); it misleads during outages. The BFF has no health handler yet (grep `health` in services/demo-ui/bff finds none), so this depends on gap-020-health-endpoints-probes. Requested by task ui-component-app-shell-followups.\n\nSource: docs/analysis/UI_ISSUES.md (UI-013). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx, services/demo-ui/ui/src/hooks/useApiHealth.ts",
+  "skill": "ui-architecture-review",
+  "depends_on": [
+    "ui-component-app-shell-followups",
+    "gap-020-health-endpoints-probes"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test written first that reproduces the defect (confirm it fails on main), then the fix makes it pass",
+      "done": true
+    },
+    {
+      "step": "useApiHealth (TanStack Query, refetchInterval, pauses when the tab is hidden) polls the BFF health endpoint",
+      "done": true
+    },
+    {
+      "step": "Sidebar shows online / offline / checking states with text (not colour only); no hard-coded `connected` class remains",
+      "done": true
+    },
+    {
+      "step": "Decide and record the polling interval and the failure threshold",
+      "done": true
+    },
+    {
+      "step": "Stories for the three states",
+      "done": true
+    },
+    {
+      "step": "`yarn lint`, `yarn lint:classes` and `yarn build` pass in services/demo-ui/ui",
+      "done": true
+    },
+    {
+      "step": "UI coverage stays 100/100/100/100 under the thresholds in vitest.config.ts (`scripts/coverage-gate.sh ui`)",
+      "done": true
+    },
+    {
+      "step": "Smoke run of the affected pages with screenshots looked at (harness:smoke-test), no console errors",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-21T10:16:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by analysis-ui-issues from docs/analysis/UI_ISSUES.md; milestone M3 by severity (M2 blocker/major, M3 otherwise).",
+      "rationale": "Evidence and line numbers were checked against origin/main 0d89394; the worker must re-verify them against current main before starting."
+    },
+    {
+      "timestamp": "2026-12-22T23:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Poll the BFF's existing public GET /readyz (gap-020) every 10 s; report offline after 2 consecutive failed probes (5 s probe timeout); one success resets to online; no BFF change.",
+      "rationale": "/readyz is 200 'ok' only while the BFF's broker connection is up, 503 otherwise, so it reflects whether /api can serve, unlike /healthz (process liveness). 10 s gives an outage verdict within 10-20 s without noisy load; the threshold of 2 stops one dropped probe flipping the dot. refetchIntervalInBackground is off, so hidden tabs do not poll. Rejected: /healthz (never reports a broker outage), a new BFF route (not needed)."
+    },
+    {
+      "timestamp": "2026-12-22T23:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The probe uses plain fetch (credentials omit, no Authorization), not the axios apiClient, and requires body 'ok'. nginx.conf gets an exact `location = /readyz` proxy to the BFF.",
+      "rationale": "The route is public, so no token is needed (works identically with Auth0 and the dev local issuer) and bypassing the axios interceptors guarantees a 401 can never trigger the login redirect or the token-readiness gate. Without the nginx location the SPA fallback would answer 200 index.html, a false 'online'; checking the body also covers `yarn dev` without a proxy. Rejected: routing through apiClient (auth/redirect coupling)."
+    },
+    {
+      "timestamp": "2026-12-22T23:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Indicator extracted to ApiStatus (online/offline/checking text; hollow ring for offline so it is not colour only; text is sr-only when collapsed). Existing Layout/Sidebar tests mock useApiHealth; new tests exercise the real hook with a stubbed fetch. Smoke mocks /readyz and has api-status-online/offline scenarios.",
+      "rationale": "Keeps the presentational states storyable without a QueryClient or network. Rejected: wrapping every legacy test in a QueryClientProvider (churn, and they do not test the status)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-013-api-health-indicator",
+    "pr_number": 513,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/513",
+    "pushed_at": "2026-12-22T23:27:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T00:03:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/513",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the four named mutants (drop query signal from AbortSignal.any, remove .trim(), staleTime 0->60000, remove dot aria-hidden) are each killed by the new tests. A 25-mutant sweep of useApiHealth.ts and ApiStatus.tsx killed all but one: swapping the collapsed sr-only/sidebar-status-text classes (CSS-level, text stays in the DOM; filed as follow-up). Full UI gates, shuffled suite, coverage 100%, smoke and CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:09:05Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts), confirmed reviewer commit 2f3538ac present. Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories all exit 0; full vitest 156 files / 1448 tests pass; scripts/coverage-gate.sh ui 100%; yarn smoke passed (incl. api-status-online/offline); board validator exit 0. Own mutations all killed: failure threshold 2->1, credentials omit->include, removing failures reset, cache no-store->default, removing role=status. The reviewer's one claimed survivor (swap of sr-only/sidebar-status-text in the collapsed ternary) is NOT a survivor: Sidebar.apiHealth.test.tsx 'keeps the status text for assistive tech when collapsed' renders collapsed=true and asserts toHaveClass('sr-only'); I applied the swap and that test fails. So the last checklist item of ui-013-api-health-indicator-followups is already satisfied for the collapsed side and can be trimmed (optionally add an expanded-side sidebar-status-text assertion). No blocking issues; diff skimmed in full."
+  }
+}

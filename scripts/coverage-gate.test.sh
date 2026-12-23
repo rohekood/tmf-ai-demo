@@ -20,7 +20,7 @@ run_case() {
     mkdir -p "$d/mod/$(dirname "${f%%=*}")"
     printf '%b' "${f#*=}" >"$d/mod/${f%%=*}"
   done
-  (cd "$d" && GOWORK="$d/go.work" scripts/coverage-gate.sh go >"$d/out" 2>&1)
+  (cd "$d" && PATH="${STUB_PATH:+$STUB_PATH:}$PATH" GOWORK="$d/go.work" scripts/coverage-gate.sh go >"$d/out" 2>&1)
   local got=$?
   if [ "$got" -ne "$want" ] || ! grep -qF -- "$match" "$d/out"; then
     echo "FAIL: $name: exit $got, want $want, output must contain: $match"; sed 's/^/  /' "$d/out"
@@ -41,6 +41,29 @@ run_case uncovered 1 "[fail] mod:" \
 # production code exists, so the gate must not report "no statements".
 run_case nontest-no-statements 1 "non-test .go files" 'a.go=package a\n\ntype T int\n' \
   'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = T(1) }\n'
+# Files go does not compile must not count as production code (these were false [fail]s).
+T='a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) {}\n'
+run_case ignores-testdata 0 "no statements" "$T" 'testdata/x.go=package x\n\nfunc X() {}\n'
+run_case ignores-underscore-dir 0 "no statements" "$T" '_tools/x.go=package x\n\nfunc X() {}\n'
+run_case ignores-dot-dir 0 "no statements" "$T" '.hidden/x.go=package x\n\nfunc X() {}\n'
+run_case ignores-nested-module 0 "no statements" "$T" 'sub/go.mod=module example.com/sub\n\ngo 1.22\n' \
+  'sub/x.go=package sub\n\nfunc X() {}\n'
+run_case ignores-build-constraint 0 "no statements" "$T" \
+  'x.go=//go:build ignore\n\npackage a\n\nfunc X() {}\n'
+
+# go list failing must be treated as "production code present": a mode-only profile must not pass,
+# and go list's stderr must be shown. The stub fails only `go list -f` and execs the real go otherwise.
+real_go="$(command -v go)"
+mkdir -p "$tmp/stub"
+cat >"$tmp/stub/go" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = list ] && [ "\$2" = -f ]; then echo "stub go: list exploded" >&2; exit 1; fi
+exec $real_go "\$@"
+EOF
+chmod +x "$tmp/stub/go"
+STUB_PATH="$tmp/stub" run_case go-list-fails 1 "non-test .go files" "$T"
+grep -qF "go list: stub go: list exploded" "$tmp/go-list-fails/out" || {
+  echo "FAIL: go-list-fails: go list stderr not shown"; failures=$((failures + 1)); }
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"
