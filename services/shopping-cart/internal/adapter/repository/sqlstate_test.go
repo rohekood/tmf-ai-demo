@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -10,8 +11,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
+// This is a pkg/rabbitmq contract test that lives in shopping-cart only because pkg must stay
+// driver-free and this module already depends on both drivers. The gorm path, where a real
+// PostgreSQL error comes back out of gorm, is covered with a real database in
+// TestIsPermanent_ThroughGormRealDatabase below and in permanent_error_test.go (repository code).
+//
 // IsPermanent recognises a database error through its SQLState() method, with no driver import
 // in pkg. This pins that contract against the real error types of both PostgreSQL drivers, so a
 // driver release that renames or changes SQLState() fails here and not in production, where a
@@ -45,6 +52,45 @@ func TestIsPermanent_RealDriverSQLStates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.permanent, rabbitmq.IsPermanent(tc.err))
+		})
+	}
+}
+
+// Real statements run against the testcontainers PostgreSQL through gorm, exactly as the
+// repository does, so the error IsPermanent sees is the one gorm hands back (not a constructed
+// value): class 22 data exceptions are permanent, everything else stays retryable.
+func TestIsPermanent_ThroughGormRealDatabase(t *testing.T) {
+	db := setupDB(t)
+	ctx := context.Background()
+	require.NoError(t, db.WithContext(ctx).Exec("CREATE TEMP TABLE sqlstate_probe (id int PRIMARY KEY, label varchar(1))").Error)
+	// Temp tables are per connection; pin one so the later statements see it.
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.WithContext(ctx).Exec("INSERT INTO sqlstate_probe VALUES (1)").Error)
+
+	cases := []struct {
+		name      string
+		sql       string
+		sqlState  string
+		permanent bool
+	}{
+		{"invalid text representation", "SELECT 'x'::int", "22P02", true},
+		{"string data right truncation", "INSERT INTO sqlstate_probe VALUES (2, 'abc')", "22001", true},
+		{"numeric value out of range", "SELECT 99999999999::int", "22003", true},
+		{"division by zero", "SELECT 1/0", "22012", true},
+		{"unique violation", "INSERT INTO sqlstate_probe VALUES (1)", "23505", false},
+		{"undefined table", "SELECT * FROM no_such_table_probe", "42P01", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := db.WithContext(ctx).Exec(tc.sql).Error
+			require.Error(t, err)
+			var sqlStateErr interface{ SQLState() string }
+			require.True(t, errors.As(err, &sqlStateErr), "gorm error carries SQLState: %v", err)
+			assert.Equal(t, tc.sqlState, sqlStateErr.SQLState())
+			assert.Equal(t, tc.permanent, rabbitmq.IsPermanent(err))
+			assert.Equal(t, tc.permanent, rabbitmq.IsPermanent(fmt.Errorf("wrapped: %w", err)))
 		})
 	}
 }
