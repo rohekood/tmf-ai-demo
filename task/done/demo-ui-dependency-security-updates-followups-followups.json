@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from demo-ui-dependency-security-updates-followups review",
   "description": "Non-blocking findings from the review of PR 601 (task demo-ui-dependency-security-updates-followups, which pinned node-gyp with a yarn resolution).",
-  "status": "inprogress",
+  "status": "closed",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
   "depends_on": [
     "demo-ui-dependency-security-updates-followups"
@@ -12,7 +12,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T23:11:00Z",
@@ -32,5 +31,12 @@
     "pr_number": 602,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/602",
     "pushed_at": "2026-12-23T23:11:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T23:18:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/602",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lockfile-only re-resolve verified (parse5 8.1.1, ws 8.23.4, semver 7.8.6, zod 4.6.7, entities 9.0.0 used only by parse5 8.1.1). Remaining audit advisory is the accepted dev-only parse5 7.3.0 via types-only @types/jsdom 27. All UI gates, 100% coverage, smoke, CodeQL green. Non-blocking: @types/jsdom 28.0.x also depends on parse5 ^8 (README says only 30.x; still accurate)."
   }
 }
