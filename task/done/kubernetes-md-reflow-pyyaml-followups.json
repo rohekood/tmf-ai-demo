@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from kubernetes-md-reflow-pyyaml review",
+  "description": "Non-blocking findings from the review of PR #538 (https://github.com/rohekood/tmf-ai-demo/pull/538), parent task kubernetes-md-reflow-pyyaml.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs/KUBERNETES.md",
+  "depends_on": [
+    "kubernetes-md-reflow-pyyaml"
+  ],
+  "checklist": [
+    {
+      "step": "docs/KUBERNETES.md prose lines still over the 100-column wrap: line 171 (101), line 184 (101), line 213 (102). Reflow them with no wording change (lines 3, 96, 108, 201, 203, 204 are long intro/table lines that cannot be wrapped).",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/kubernetes-md-reflow-pyyaml-followups",
+    "pr_number": 560,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/560",
+    "pushed_at": "2026-12-23T11:13:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T11:16:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/560",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Whitespace-normalised text (blockquote markers ignored) identical to origin/main; every hunk inspected: NOTE blockquote keeps '>' on continuation, wrapped bullets keep 6-space indent inside the list item, no break inside code spans or links, no paragraph break. Remaining over-100 lines (110, 233, 235, 236) are all table rows. Diff limited to docs/KUBERNETES.md and the task JSON. CI checks green, no open code-scanning alerts for refs/pull/560/merge. Branch is BEHIND main but merges cleanly (mergeStateStatus CLEAN). No non-blocking findings, so no follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T16:54:18Z",
+    "verdict": "merge",
+    "notes": "Merged current origin/main (f968fe69) into the PR branch with no conflicts. Compared the whitespace-normalised words of docs/KUBERNETES.md against origin/main (blockquote markers ignored): identical, so a pure re-wrap. Read the full diff: NOTE blockquote keeps '>' on continuation, wrapped list items keep their indent, code spans and the table are intact; the only lines still over 100 columns are table rows (110, 233, 235, 236). Ran validate_tasks.py: exit 0, 410 task files, no violations. go.work.sum unchanged versus origin/main. No docs/markdown check is configured in harness.json checks, and Go/UI checks were not run as the change is docs plus a task file only."
+  }
+}
