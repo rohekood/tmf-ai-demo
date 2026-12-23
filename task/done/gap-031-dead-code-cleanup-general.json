@@ -1,0 +1,83 @@
+{
+  "title": "Remove dead code and committed artefacts (independent of Q2)",
+  "description": "Minor. Split from gap-031-dead-code-cleanup so the items that do not depend on the Q2 pricing decision are not blocked. Cart AddItemUseCase and CartRepository.AddItem (services/shopping-cart adapter/repository/cart_repo.go:19-48), POCV ports.OrderRepository/EventPublisher/OrderUseCase, cmd.customer.patch bound without handler (customer-management listener.go:69 and the GetHandler switch), tests/e2e/test_output.log (2026-02-07) and antigravity_context.md at the repo root (carried from CS s.10; no dead-code tool was run). HandleUpdatePrice stays with gap-031-dead-code-cleanup (Q2). Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart, services/pocv, services/customer-management, tests/e2e, repo root",
+  "skill": "go-lint-validation",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Run a dead-code tool (e.g. staticcheck U1000 / deadcode) and list findings; verify each cited item still exists before removing",
+      "done": true
+    },
+    {
+      "step": "Dead items removed; tracked artefacts deleted (tests/e2e/test_output.log already removed and un-ignored by coverage-100-e2e, PR #430; antigravity_context.md remains) and ignored in .gitignore (HandleUpdatePrice is left to gap-031-dead-code-cleanup)",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-031-dead-code-cleanup in review round 3, with no depends_on.",
+      "rationale": "Only HandleUpdatePrice (rabbitmq_handler.go:55) is conditional on Q2 (kept if the Pricing service is built). The cart AddItem path, POCV ports, cmd.customer.patch binding and the committed artefacts are independent, so they form a ready task. None of these files is in a sharedArea (.claude/harness.json). Rejected: leaving one task blocked on Q2 (blocks cleanly separable work)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran staticcheck -checks U1000 on all 9 modules: no findings. Verified each cited item by reading: cart AddItemUseCase/CartRepository.AddItem and POCV ports.EventPublisher are already gone (earlier work); ports.OrderRepository/OrderUseCase, the cmd.customer.patch binding and antigravity_context.md still existed; test_output.log was removed by #430.",
+      "rationale": "U1000 ignores exported identifiers, so exported unused interfaces needed a manual grep. Rejected: adding deadcode/tools to go.mod (not allowed)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed ports.OrderRepository and ports.OrderUseCase plus the then-orphaned domain.Order, OrderItem, OrderStatus* constants and OrderCreated/Completed/FailedEvent in services/pocv/internal/core/domain/models.go.",
+      "rationale": "All are internal/ packages (not API surface), referenced by nothing including tests (grep), and have no statements so coverage is unaffected. Kept OrderItemDTO, SubmitOrderCommand and ReserveInventoryCommand (the first two are used; the latter is unused but not cited, left alone)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the cmd.customer.patch binding rather than adding a handler; removed it from listener.go and scripts/rabbitmq/definitions.json, and from the service ARCHITECTURE.md table. Left tmf-gitops untouched and a tmf-gitops board task is needed (filed there by the orchestrator) to remove Binding customer-commands-patch (routingKey cmd.customer.patch) from clusters/dev/release/rabbitmq/customer-management/bindings.yaml. services/demo-ui/docs/ANALYSIS.md (which lists patch as a capability) is left as is, it is out of scope.",
+      "rationale": "Nothing (BFF, e2e tests, other services) sends cmd.customer.patch; the BFF has no patch route and the handler would be new unrequested behaviour. The gitops Binding still exists, so until it is removed the broker routes such a message to the queue where it is nacked as before; no regression. Rejected: adding a handler (new feature without a consumer)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted antigravity_context.md, added it to .gitignore and dropped it from the source list in .github/skills/architecture-overview/SKILL.md.",
+      "rationale": "It is an AI-tool context dump; the skill listed it as a source, which would point at a missing file."
+    },
+    {
+      "timestamp": "2026-12-23T17:10:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the follow-up gitops task file from this PR. A tmf-gitops board task is needed to remove Binding customer-commands-patch (routingKey cmd.customer.patch) from clusters/dev/release/rabbitmq/customer-management/bindings.yaml; it is filed on the tmf-gitops board by the orchestrator. Docs reworded to say 'a tmf-gitops board task'. Also fixed the stale Unused ports bullet, the listener.go:69 status and the demo-ui ANALYSIS Patch Customer row.",
+      "rationale": "The owner decided gitops tasks live on the tmf-gitops board. Rejected: keeping the task on this board (wrong repository)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-031-dead-code-cleanup-general",
+    "pr_number": 580,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/580",
+    "pushed_at": "2026-12-23T16:47:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T17:12:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/580",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 on head 509b5154. Prior findings fixed: gitops task file removed from this board with a decision recorded; docs and PR body no longer name the removed task id; CURRENT_STATE Unused ports bullet matches ports.go (pocv ports has no Order*/EventPublisher); listener.go:69 citation gone; demo-ui ANALYSIS Patch Customer row removed; empty follow-ups file removed. Diff since 95c8b570 is docs and task files only (git diff --stat on *.go, go.mod/sum, go.work.sum, scripts/rabbitmq is empty), so the Go gates at 95c8b570 (gofmt, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e) still apply. Board validator exit 0, CodeQL and all checks green, 0 open code-scanning alerts on refs/pull/580/merge, mergeStateStatus CLEAN. No visible surface: smoke not applicable. Non-blocking: a tmf-gitops board task to remove Binding customer-commands-patch is needed; orchestrator files it (recorded in the decision)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T17:54:39Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (746ce6c3) into the branch and re-ran everything on that head. Skimmed full diff; grep of OrderRepository/OrderUseCase/cmd.customer.patch/antigravity_context leaves only .gitignore, docs that describe the removal, and historical task JSON. TestListener_Dispatch_UnknownRoutingKeyIsNacked exists (listener_failures_test.go:167) but uses key 'nope', so it covers the generic unknown-key nack that a patch message now takes, not the patch key by name. Mutation (re-add cmd.customer.patch to listener.go only, definitions.json unchanged): NOT caught; customer-management cmd/server topology_test.go only checks the RPC queue against definitions.json and the transport tests all pass. Non-blocking gap, no drift guard for command bindings; the binding set stays unguarded as before this PR. Restored with git checkout. gofmt clean; golangci-lint ok on 9 modules; coverage-gate go: first run failed in an unrelated package (pocv/cmd/mock-billing topology_test.go:26 'consumers recorded: []', under load from concurrent gates), full rerun 100% on all modules exit 0; check-modules-standalone ok; e2e TestE2ESuite ok; validate_tasks.py exit 0 (411 files); go.work.sum unchanged. CodeQL pass, mergeStateStatus CLEAN before push."
+  }
+}
