@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review at head 0241636b: ErrSessionUnavailable is only produced for the qualification NOT_FOUND envelope (unknown/expired session) and the ExpiresAt check; transport and INTERNAL errors stay retryable. Cart/item not found: itemIds only reach the UI after the add was processed, so no ordering race with the BFF or pocv publishers. Offering-in-session/eligibility are deterministic. Missing replyTo matches pkg/rabbitmq/README; all GetCart callers (BFF, pocv) use RPC; no doc made false. Mutations (replyTo, quantity, transient repo error wrapped) each fail a test. gofmt, vet, golangci-lint, coverage gate 100%, check-modules-standalone, TestE2ESuite pass; PR checks and CodeQL green, 0 open alerts."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T04:33:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 484686cb: gofmt, vet, golangci-lint on 9 modules clean; coverage-gate.sh go 100% all modules; check-modules-standalone ok; e2e TestE2ESuite ok; board validator exit 0; CodeQL green, 0 open alerts. Traced ErrSessionUnavailable: only NOT_FOUND envelope or expired session in qualification_client.GetSession; transport/INTERNAL stay retryable. Mutations each failed a test: cart-not-found non-permanent (RemoveItem_on_a_missing_cart_is_permanent), GetSession transport error permanent (TransientErrorsStayRetryable/AddItem_session_lookup_transport_failure). Redelivery after a lost ack on RemoveItem hits item-not-found and is dead-lettered: cart state is already correct, only effect is a DLQ entry; acceptable (idempotent success would be nicer, optional). UpdatePrice untouched by this PR."
   }
 }
