@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e-followups-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-e2e-followups-followups-followups (PR #521, https://github.com/rohekood/tmf-ai-demo/pull/521). Wiring scripts/coverage-gate.test.sh into CI is already tracked by task/ci-quality-gates.json (CI also runs the script self-tests), so it is not repeated here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "scripts/coverage-gate.test.sh: the cgo-only-nontest-file skip prints one line and the run still ends 'all cases passed' with exit 0, so a permanently skipped case is easy to miss. Count skips and print them in the summary ('all cases passed (1 skipped)'), and honour an opt-in REQUIRE_CGO=1 that turns the skip into a failure for environments known to have a C compiler",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T10:56:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented REQUIRE_CGO only in the script header; only a skip-vs-fail switch, no new docs files.",
+      "rationale": "grep of docs/ and READMEs found no description of coverage-gate.test.sh, so the header is the only place. Rejected adding a docs section: nothing there covers the script's self-tests."
     }
   ]
 }
