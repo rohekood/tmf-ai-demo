@@ -5959,6 +5959,7 @@ __metadata:
     jsdom: "npm:^27.3.0"
     lucide-react: "npm:^0.562.0"
     playwright: "npm:^1.57.0"
+    postcss: "npm:^8.5.33"
     react: "npm:^19.2.0"
     react-dom: "npm:^19.2.0"
     react-router-dom: "npm:^7.18.8"

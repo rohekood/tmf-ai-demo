@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #568 (https://github.com/rohekood/tmf-ai-demo/pull/568) for task ui-010-form-control-styles-tel-focus-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "focusRulesDroppingOutline (src/index.contrast.test.ts): a rule whose own body continues after a nested rule (`.a:focus { outline: none; .b { color: red } }`) is read as selector `.b` and missed (CSS nesting); `outline: calc(0px)` is collapsed to `()` and not seen as zero. Handle or document in the scanner comment; none occurs in the repo",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:40:48Z",
+      "recorded_by": "task-worker",
+      "decision": "focusRulesDroppingOutline parses with postcss, now declared as a devDependency (^8.5.33) in services/demo-ui/ui/package.json, and throws on CSS postcss cannot parse; the lenient brace-splitting fallback was removed.",
+      "rationale": "postcss is already in yarn.lock as vite's dependency and hoisted by the node-modules linker, so a real parser is available without adding a dependency. postcss throws on malformed input that existing tests deliberately feed the scanner (bare word in a body, unterminated block, hostile 50k-repeat input), so dropping the lenient scan would have meant weakening those tests; a test now asserts every real stylesheet parses so the fallback is never silently used on them. Rejected: regex-extending the brace scan for nesting (fragile). Rework round 1: postcss was only resolving through vite's hoisted copy, so it is declared (yarn.lock gains only the workspace entry, no version change). The lenient fallback was removed so there is a single nesting-aware detector; the malformed-input tests now expect a throw. outline: none paired with a box-shadow ring stays flagged on purpose (documented in the scanner comment): the project requires a visible outline and no convention accepts a shadow-only ring."
+    },
+    {
+      "timestamp": "2026-12-23T18:55:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the lenient fallback instead of keeping it, and kept flagging outline: none with a box-shadow ring.",
+      "rationale": "One detector that understands nesting beats a weaker second one; the malformed tests (stray brace, unterminated block, unterminated string, 50k-repeat hostile input) assert a clear throw. Rejected keeping the fallback: it silently misses nested rules. Rejected accepting box-shadow rings: docs/analysis/UX_ANALYSIS.md and the existing CSS use outlines only, and shadows vanish in forced-colours mode."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups-followups-followups-followups",
+    "pr_number": 588,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/588",
+    "pushed_at": "2026-12-23T18:46:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:09:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/588",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at d5c33be1. Prior finding fixed: postcss ^8.5.33 declared; package.json +1 line, yarn.lock +1 workspace line, no version changes. Unparseable CSS throws (CssSyntaxError rewrapped, other errors rethrown, no catch-and-skip) so a real stylesheet cannot be silently skipped; a test asserts every real sheet parses. Gates: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage-gate ui 100%, smoke passed, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Mutation (scan descends into nested rules) fails the nesting test; restored. No non-blocking findings, so no follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T19:16:15Z",
+    "verdict": "merge",
+    "notes": "At 485239fe (0 behind main): skimmed full diff; package.json and yarn.lock +1 line each (postcss ^8.5.33 workspace entry only). Own mutation (dropsOutline without unwrapZeroCalc) failed the calc() test, restored. Contrast test file 3 runs, 92/92 each. yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage-gate ui 100%, smoke passed, board validator exit 0 (415 files). gh pr checks all pass incl CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
