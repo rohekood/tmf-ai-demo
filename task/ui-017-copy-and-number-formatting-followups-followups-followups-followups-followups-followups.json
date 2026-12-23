@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Only .ts/.tsx files are scanned. A CSS @import, .js/.mdx/.jsx file under design-system would bypass the guard silently (none exist today: 5 css files, no @import). Either widen the file filter / scan css @import, or add a test asserting the tree contains only scanned extensions.",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -21,5 +21,11 @@
       "rationale": "A closed extension allow-list fails loudly for any new file type (.js/.jsx/.mdx), and CSS scanning keeps .css useful rather than banning @import outright. Rejected: banning @import entirely (would block legitimate intra-design-system CSS imports) and widening the scan to more extensions (would need a parser per type)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups-followups",
+    "pr_number": 600,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/600",
+    "pushed_at": "2026-12-23T22:24:37Z"
+  }
 }
