@@ -71,6 +71,15 @@ function setPolling(partyId: string, polling: boolean) {
     pollListeners.forEach((listener) => listener());
 }
 
+/**
+ * Test-only: forgets every registered poll. The registry is module-level state that outlives a test,
+ * so a test that fails mid-poll would otherwise leave its party registered and break later tests.
+ * Call it from `afterEach` in every test file that starts a deletion poll.
+ */
+export function __resetDeletionPollsForTests() {
+    activePolls.clear();
+}
+
 function subscribePolls(listener: () => void) {
     pollListeners.add(listener);
     return () => { pollListeners.delete(listener); };

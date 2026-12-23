@@ -2,6 +2,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import PartyListPage from './PartyListPage'
+import { __resetDeletionPollsForTests } from './useDeletionPolling'
 import * as api from './api'
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
@@ -43,7 +44,10 @@ beforeEach(() => {
     deleteMutation = { mutate: del, isPending: false }
     setup()
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+    vi.useRealTimers()
+    __resetDeletionPollsForTests()
+})
 
 describe('PartyListPage search and filters', () => {
     it('only lists Active parties by default, and drops the status filter when showing deleted', () => {
@@ -269,6 +273,24 @@ describe('PartyListPage deletion polling', () => {
         expect(getMock).toHaveBeenCalledTimes(2)
         expect(showToast).toHaveBeenCalledExactlyOnceWith('Party deleted successfully', 'success')
         expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: ['parties'] })
+    })
+
+    it('keeps the row disabled after leaving and reopening the list mid-poll, so no second DELETE is sent', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } })
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        const { unmount } = await startDelete()
+        expect(del).toHaveBeenCalledTimes(1)
+        unmount()
+        renderPage()
+        const button = within(screen.getAllByRole('row')[1]).getByTitle('Delete')
+        expect(button).toBeDisabled()
+        fireEvent.click(button)
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(del).toHaveBeenCalledTimes(1)
+        expect(within(screen.getAllByRole('row')[2]).getByTitle('Delete')).not.toBeDisabled()
+        // once the poll settles the remounted row is enabled again
+        await advancePolling(1010)
+        expect(within(screen.getAllByRole('row')[1]).getByTitle('Delete')).not.toBeDisabled()
     })
 
     it('declining the confirm starts no polling and leaves no timers', async () => {

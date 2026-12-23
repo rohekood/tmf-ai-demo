@@ -50,7 +50,7 @@ export default function PartyListPage() {
     const purgeMutation = usePurgeParty();
 
     const { showToast } = useNotification();
-    const { start: startDeletionPolling, deletingId } = useDeletionPolling({
+    const { start: startDeletionPolling, isPolling } = useDeletionPolling({
         maxAttempts: 11,
         onOutcome: (outcome) => {
             // A timeout or a failed status check leaves the list as it was.
@@ -187,8 +187,8 @@ export default function PartyListPage() {
                                     title="Delete"
                                     aria-label={`Delete ${getPartyDisplayName(party)}`}
                                     onClick={() => handleDelete(party.id, getPartyDisplayName(party))}
-                                    disabled={deleteMutation.isPending || deletingId === party.id}
-                                    icon={deletingId === party.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
+                                    disabled={deleteMutation.isPending || isPolling(party.id)}
+                                    icon={isPolling(party.id) ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
                                 />
                             )}
                         </IconButtonArea>
@@ -197,7 +197,7 @@ export default function PartyListPage() {
                 size: 140,
             }),
         ],
-        [deleteMutation.isPending, purgeMutation.isPending, handleDelete, handlePurge, deletingId]
+        [deleteMutation.isPending, purgeMutation.isPending, handleDelete, handlePurge, isPolling]
     );
 
     const table = useReactTable({
