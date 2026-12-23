@@ -1,7 +1,7 @@
 {
   "title": "Remove dead cart price handler unless the Pricing service is built",
   "description": "Minor. Split: the Q2-independent dead-code items moved to gap-031-dead-code-cleanup-general. This task keeps HandleUpdatePrice (services/shopping-cart rabbitmq_handler.go:55): remove it if the Q2 answer keeps qualification pricing, keep it (record as kept) if the Pricing service is built. Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "skill": "go-lint-validation",
@@ -11,15 +11,15 @@
   "checklist": [
     {
       "step": "Verify HandleUpdatePrice still exists and is unused; apply the Q2 answer (remove it, or record it as kept because the Pricing service consumes cmd.cart.price.update)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -34,6 +34,13 @@
       "recorded_by": "task-worker",
       "decision": "Review round 3: narrowed to the Q2-dependent HandleUpdatePrice; other items moved to gap-031-dead-code-cleanup-general.",
       "rationale": "Dependency on gap-023-pricing-scope-decision is a genuine prerequisite (the Q2 answer decides whether the handler is dead); this task holds no question of its own."
+    },
+    {
+      "timestamp": "2026-12-23T20:43:46Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleUpdatePrice (services/shopping-cart/internal/adapter/handler/rabbitmq_handler.go:88) is KEPT, not removed; no Go change.",
+      "rationale": "Evidence: the handler still exists; it is not subscribed (cmd/server/main.go subscribes only cmd.cart.item.add/remove and the catalog/query handlers; scripts/rabbitmq/definitions.json has no cmd.cart.price.update binding) but it is tested (TestCartHandler_HandleUpdatePrice, rabbitmq_handler_test.go:241) and the handler and usecase packages measure 100.0% statement coverage. The Q2 answer (gap-023-pricing-scope-decision) is A: Pricing is its own service. gap-023-pricing-service describes that service answering cmd.cart.price.update with for_version and says the cart's existing update_price.go path becomes the real consumer, i.e. the same mechanism HandleUpdatePrice feeds (UpdatePriceUseCase, built in main.go:141). Removing it would force the Pricing task to recreate it. Rejected: removal (contradicts Q2 A). The only gap was that the pricing task's checklist did not name the subscription, so the handler could stay dead; added an explicit checklist item to task/gap-023-pricing-service.json (wire the subscription and binding, replace the misleading Deprecated/Internal doc comment). The comment itself is left untouched here to keep this PR board-only. Verification: go vet, golangci-lint, go build on all 9 modules and gofmt clean; helm lint on all charts clean. shellcheck is not installed in this environment and the ui-lint/ui-build checks were not run (no UI or script files touched); coverage-gate.sh was not run because no Go file changed (package coverage measured directly instead)."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
