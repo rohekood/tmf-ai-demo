@@ -349,7 +349,7 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		}
 
 		slog.Info("created individual", "party_id", ind.ID)
-		// Reply with the stored row, the same shape a redelivery's reply has (Postgres rounds
+		// Reply with the stored row, the same shape a redelivery's reply has (Postgres truncates
 		// timestamps to microseconds and the repository fills in child timestamps). The create
 		// committed, so a failed read-back falls back to the entity that was built.
 		stored, getErr := h.repo.GetIndividual(ctx, ind.ID)

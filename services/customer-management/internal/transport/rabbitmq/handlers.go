@@ -279,7 +279,7 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		return err
 	}
 
-	// Reply with the stored row, the same shape a redelivery's reply has (Postgres rounds
+	// Reply with the stored row, the same shape a redelivery's reply has (Postgres truncates
 	// timestamps to microseconds). The create committed, so a failed read-back falls back to the
 	// entity that was built.
 	stored, getErr := h.repo.GetCustomer(ctx, customer.ID)

@@ -66,7 +66,7 @@ func (uc *CreateCategory) Execute(ctx context.Context, input ports.CreateCategor
 		return nil, err
 	}
 
-	// Reply with the row as stored, the same shape a redelivery's reply has (Postgres rounds
+	// Reply with the row as stored, the same shape a redelivery's reply has (Postgres truncates
 	// timestamps to microseconds and returns them in UTC). The create has committed, so a failed
 	// read-back falls back to the entity that was built.
 	stored, getErr := uc.repo.Get(ctx, category.ID)
