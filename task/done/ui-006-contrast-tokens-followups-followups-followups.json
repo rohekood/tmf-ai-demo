@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (1581 passed), coverage-gate ui 100%, yarn smoke passed (all scenarios), CodeQL and all PR checks green, 0 open code-scanning alerts, merge state CLEAN. Mutation: deleting the .skip-link background rule makes skip-link-contrast FAIL (background rgba(0,0,0,0) vs rgb(90,93,238)). smoke/run.mjs edits are additive only (+27/-0). The .action-btn family has no use in src, stories, smoke, index.html or dynamic className building; .action-buttons is equally unused, leaving it is acceptable scope-wise but is tracked as a follow-up. Test header comment is accurate."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T06:24:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently on ac3e4f1e: grep confirms .action-btn unused (only .action-buttons remains, tracked by the existing ...-followups-followups-followups-followups task); yarn smoke passed incl. debug-console-chip-active (screenshot: 'party' chip filled indigo with white text, others outlined) and skip-link-contrast (4.96:1); mutation .chip.active -> --primary makes smoke fail (4.47:1 and bg rgb(99,102,241)), restored; lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1581 passed, coverage-gate ui 100%; no root yarn.lock; PR checks incl. CodeQL pass, 0 open code-scanning alerts, merge state CLEAN. Decision texts accurate."
   }
 }
