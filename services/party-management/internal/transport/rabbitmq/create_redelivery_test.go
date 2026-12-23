@@ -68,6 +68,7 @@ func TestIntegration_CreateRedeliveryWithoutIDIsIdempotent(t *testing.T) {
 			first, second := nextReply(), nextReply()
 			assert.NotEmpty(t, first["id"], "first delivery replies with the created party: %v", first)
 			assert.Equal(t, first["id"], second["id"], "the redelivery replies with the same success, not a conflict: %v", second)
+			assert.Equal(t, first, second, "the redelivery reply equals the first reply in shape (timestamps, nested lists, nil vs empty)")
 			assert.EqualValues(t, 1, partyRows(t, "parties"), "same delivery handled twice yields one row")
 			assert.EqualValues(t, 1, partyRows(t, tc.table))
 		})
@@ -116,4 +117,77 @@ func TestHandleCreateParty_DuplicateDerivedIDWithoutStoredRowFails(t *testing.T)
 			require.ErrorIs(t, err, dup)
 		})
 	}
+}
+
+// Two different messages (different correlation ids) that create parties with the same contact
+// email collide on the email index, not on a derived id: the loser is answered with the original
+// ALREADY_EXISTS (no party row under its derived id exists to reply with), and the first party is
+// neither replaced nor returned.
+func TestIntegration_CreateSameEmailDifferentMessagesIsAlreadyExists(t *testing.T) {
+	email := func(v string) []map[string]any {
+		return []map[string]any{{"mediumType": "email", "value": v}}
+	}
+	cases := []struct {
+		name          string
+		first, second map[string]any
+	}{
+		{"individual then individual",
+			map[string]any{"@type": "Individual", "givenName": "First", "contactMediums": email("shared@example.com")},
+			map[string]any{"@type": "Individual", "givenName": "Second", "contactMediums": email("shared@example.com")}},
+		{"organization then organization (case differs)",
+			map[string]any{"@type": "Organization", "tradingName": "First Corp", "contactMediums": email("shared@example.com")},
+			map[string]any{"@type": "Organization", "tradingName": "Second Corp", "contactMediums": email("SHARED@example.com")}},
+		{"individual then organization",
+			map[string]any{"@type": "Individual", "givenName": "First", "contactMediums": email("shared@example.com")},
+			map[string]any{"@type": "Organization", "tradingName": "Second Corp", "contactMediums": email("shared@example.com")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			suite := setupTestSuite(t)
+			queue, nextReply := suite.replyQueue(t)
+			send := func(payload map[string]any, corr string) error {
+				body, err := json.Marshal(payload)
+				require.NoError(t, err)
+				return suite.Handlers.HandleCreateParty(context.Background(), amqp.Delivery{Body: body, ReplyTo: queue, CorrelationId: corr})
+			}
+
+			require.NoError(t, send(tc.first, "corr-email-1"))
+			firstReply := nextReply()
+			require.NotEmpty(t, firstReply["id"])
+
+			err := send(tc.second, "corr-email-2")
+
+			require.Error(t, err)
+			code, _ := classifyError(err)
+			assert.Equal(t, CodeAlreadyExists, code, "the email-index violation is the original conflict: %v", err)
+			assert.EqualValues(t, 1, partyRows(t, "parties"), "the colliding create stored nothing")
+			var stored []string
+			require.NoError(t, sharedDB.Table("parties").Pluck("id", &stored).Error)
+			assert.Equal(t, []string{firstReply["id"].(string)}, stored, "only the first party exists")
+		})
+	}
+}
+
+// The same correlation id on an Individual create and an Organization create is two different
+// creates (the entity kind is part of the derived id). Both parties share the parties table, so
+// a derived id that ignored the kind would make the second a primary key conflict.
+func TestIntegration_SameCorrelationIDForIndividualAndOrganizationCreatesTwoParties(t *testing.T) {
+	suite := setupTestSuite(t)
+	queue, nextReply := suite.replyQueue(t)
+	send := func(payload string) {
+		require.NoError(t, suite.Handlers.HandleCreateParty(context.Background(),
+			amqp.Delivery{Body: []byte(payload), ReplyTo: queue, CorrelationId: "one-correlation-id"}))
+	}
+
+	send(`{"@type":"Individual","givenName":"Kind"}`)
+	individual := nextReply()
+	send(`{"@type":"Organization","tradingName":"Kind Corp"}`)
+	organization := nextReply()
+
+	assert.Equal(t, "Individual", individual["@type"])
+	assert.Equal(t, "Organization", organization["@type"], "the organization is not answered with the individual's stored row: %v", organization)
+	assert.NotEqual(t, individual["id"], organization["id"])
+	assert.EqualValues(t, 2, partyRows(t, "parties"))
+	assert.EqualValues(t, 1, partyRows(t, "individuals"))
+	assert.EqualValues(t, 1, partyRows(t, "organizations"))
 }

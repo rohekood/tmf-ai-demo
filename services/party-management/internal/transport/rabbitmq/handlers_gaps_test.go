@@ -44,6 +44,7 @@ func TestHandleCreateParty_OrganizationGeneratesID(t *testing.T) {
 	repo.On("CreateOrganization", ctx, testifymock.Anything).Run(func(args testifymock.Arguments) {
 		created = args.Get(1).(*domain.Organization)
 	}).Return(nil)
+	repo.On("GetOrganization", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	pub.On("Publish", ctx, testifymock.Anything, testifymock.Anything, testifymock.Anything).Return(nil)
 
 	err := h.HandleCreateParty(ctx, amqp.Delivery{Body: []byte(`{"@type":"Organization","tradingName":"Acme"}`)})
