@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T23:29:52Z",
@@ -35,5 +35,11 @@
       "decision": "Moved the demo-ui-ci.yml pull_request trigger item to ci-quality-gates instead of creating a task.",
       "rationale": "ci-quality-gates already has 'UI: lint, build, vitest on PRs'; ui-stories-tests-ci-wiring only adds a test:stories step."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-detail-section-followups",
+    "pr_number": 604,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/604",
+    "pushed_at": "2026-12-23T23:34:56Z"
+  }
 }
