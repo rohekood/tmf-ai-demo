@@ -19,7 +19,7 @@ describe('SpecificationDetailPage without characteristics', () => {
         const section = screen.getByRole('region', { name: 'Characteristics' })
         const badge = section.querySelector('.badge') as HTMLElement
         expect(badge).toHaveTextContent(/^0\s*items$/)
-        expect(badge.querySelector('.sr-only')).toHaveTextContent(' items')
+        expect(badge.querySelector('.sr-only')).toHaveTextContent(/^items$/)
         expect(screen.getByText('No characteristics defined for this specification.')).toBeInTheDocument()
     })
 })
