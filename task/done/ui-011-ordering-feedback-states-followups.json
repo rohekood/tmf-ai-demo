@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: the three doc blockers are fixed in docs/analysis/UI_ISSUES.md (UI-011 row prefixed \"Partially fixed:\" with the unfixed list-page part named; UI-032 row says Cart/Status done and points at ui-011-ordering-feedback-states-followups-followups; inline note marked partially fixed with the same reference). Follow-up file exists with the list-page, retry, doc-update and real-useSagaStatus test items. Table has 5 columns on every row. Diff vs main touches only those lines. Code unchanged since round 1. Gates on d857f91f: lint, vitest 1465/1465, coverage-gate ui 100%, no root yarn.lock, CodeQL and checks green, 0 open code-scanning alerts on refs/pull/524/merge, merge state CLEAN."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T02:06:40Z",
+    "verdict": "merge",
+    "notes": "On 8e39153f: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1465/1465, coverage-gate ui 100%, yarn smoke passed, board validator exit 0, no root yarn.lock. Mutations (remove notify in clearCartId; useCartId stops subscribing) each fail the new test; restored. Doc citations CartPage.tsx:37, OrderStatusPage.tsx:80, OrderStepTracker.tsx:66, variants.ts:26-29 verified. Diff skimmed; test-only, no source change. CodeQL/checks pass, 0 open alerts, merge state CLEAN."
   }
 }
