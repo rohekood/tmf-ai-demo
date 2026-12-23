@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 494e6b58). Seeder: on the original head every message of a run used seed-<pid>-1, so with the derived catalog ids the second category create (Fiber) got the Internet row back and the offering got categoryIds [Internet, Internet]; e2e did not catch it (not exercised by the seed path). Now a per-message kernel uuid (fallback clock+RANDOM; /proc always exists in the alpine image, busybox date supports %N, and RANDOM is bash); creates are never retried with a reused id. seed-catalog.test.sh passes. pkg README, KUBERNETES.md and values.yaml statements checked against handlers (catalog ignores payload id; customer/party use a payload id as given). Mutation: reverting catalog Get-failure handling fails the renamed test, restored. Gates all pass: gofmt, golangci-lint x9, coverage-gate go 100% full, check-modules-standalone, e2e TestE2ESuite, check-helm-charts, seed test, CodeQL green, 0 open code-scanning alerts. Stash holds only the old unrelated go.work.sum entry; seed-catalog.sh equals HEAD. Follow-up items 1-3 (former 6-8) remain, plus one new item on the fire-and-forget wording."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T07:32:58Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts). Traced BFF RPCClient.RequestWithHeaders (fresh uuid CorrelationId per request, rpc.go:332) -> consumer ctx ContextKeyAMQPCorrelationID -> catalog handler DeriveCreateID -> repo; redelivery tests show one row. Mutations (restored): customer handler random id fails TestHandleOnboardCustomer_RedeliveryWithoutIDIsIdempotent; party duplicate branch disabled fails TestIntegration_CreateRedeliveryWithoutIDIsIdempotent. Re-ran seed-catalog.test.sh, gofmt, vet, golangci-lint x9, coverage-gate go 100% full, check-modules-standalone, check-helm-charts, e2e TestE2ESuite: all pass. Skimmed full diff. Fixed the 'fire-and-forget publish sets none' wording (KUBERNETES.md, pkg/rabbitmq/README.md, idempotency.go: Publisher.Publish copies X-Correlation-ID into the AMQP correlation id) and removed that item from the followups task."
   }
 }
