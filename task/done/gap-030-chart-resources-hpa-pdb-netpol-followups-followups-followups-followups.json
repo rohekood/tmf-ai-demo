@@ -45,5 +45,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head ce702d58. gofmt, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, CodeQL/PR checks green; 0 open code-scanning alerts. Mutation: dropping the ended defer fails the stale-ctx subtest. Non-blocking findings in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T08:04:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran on merged head: gofmt, go vet, golangci-lint (9 modules, 0 issues), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator exit 0. Traced WithCartLock callers (AddItem, RemoveItem, UpdatePrice): callbacks are synchronous, no goroutines, ctx not used after return, so no ErrStaleCartTx regression. Mutation: end() without the mutex is NOT caught by -race (no test races end against acquire); the mutex is defensive only, non-blocking. KUBERNETES.md sentences match code (ErrLockOrder permanent, raised before DB; ErrStaleCartTx). Full diff skimmed."
   }
 }
