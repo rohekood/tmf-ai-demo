@@ -55,6 +55,21 @@
     color: var(--danger-text);
 }
 
+/* The message reads as on .alert-danger (--danger-text-strong); the close button is tinted red too, so its hover is
+   a deeper red, not a slate square (--surface-3) on a red fill. */
+.toast--error .toast-message {
+    color: var(--danger-text-strong);
+}
+
+.toast--error .toast-close {
+    color: var(--danger-text);
+}
+
+.toast--error .toast-close:hover {
+    color: var(--danger-text-strong);
+    background-color: var(--danger-surface-hover);
+}
+
 .toast--info {
     border-left-color: var(--info);
 }

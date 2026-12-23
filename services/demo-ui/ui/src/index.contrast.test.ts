@@ -206,16 +206,38 @@ describe('toast colours', () => {
         expect(toastCss).not.toMatch(/#[0-9a-f]{3,8}\b|\bwhite\b/i);
     });
 
+    // A kind may restyle a part (the error toast tints its message and close button); the part's own rule is read first.
+    const partDecl = (kind: string, part: string, property: string, state = '') => {
+        try { return decl(`.toast--${kind} ${part}${state}`, property); } catch { return decl(`${part}${state}`, property); }
+    };
     const fills: Array<[string, string]> = [['success', '--surface-2'], ['info', '--surface-2'], ['error', '--danger-surface']];
     for (const [kind, fill] of fills) {
         it(`toast--${kind}: message, close button and icon reach WCAG AA on ${fill}`, () => {
             const bg = hex(`var(${fill})`);
-            expect(contrast(hex(decl('.toast-message', 'color')), bg), 'message').toBeGreaterThanOrEqual(4.5);
-            expect(contrast(hex(decl('.toast-close', 'color')), bg), 'close').toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hex(partDecl(kind, '.toast-message', 'color')), bg), 'message').toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hex(partDecl(kind, '.toast-close', 'color')), bg), 'close').toBeGreaterThanOrEqual(4.5);
             expect(contrast(hex(decl(`.toast--${kind} .toast-icon`, 'color')), bg), 'icon').toBeGreaterThanOrEqual(3);
-            expect(contrast(hex(decl('.toast-close:hover', 'color')), hex(decl('.toast-close:hover', 'background-color'))), 'close:hover').toBeGreaterThanOrEqual(4.5);
+            const hoverBg = hex(partDecl(kind, '.toast-close', 'background-color', ':hover'));
+            expect(contrast(hex(partDecl(kind, '.toast-close', 'color', ':hover')), hoverBg), 'close:hover').toBeGreaterThanOrEqual(4.5);
+            // The hovered close button is a button-sized fill on the toast: it must show against it, and (3:1 icon rule) so must its glyph.
+            expect(hoverBg, 'close:hover fill differs from the toast fill').not.toBe(bg);
         });
     }
+
+    it('the error toast tints its close button: hover fill is --danger-surface-hover, not the slate --surface-3', () => {
+        expect(decl('.toast--error .toast-close:hover', 'background-color')).toBe('var(--danger-surface-hover)');
+        expect(decl('.toast-close:hover', 'background-color')).toBe('var(--surface-3)');
+        const blended = blend(parseColour('var(--danger-soft)')!, parseColour('var(--danger-surface)')!);
+        const actual = parseColour('var(--danger-surface-hover)')!;
+        expect(actual.a).toBe(1);
+        for (const k of ['r', 'g', 'b'] as const) expect(Math.abs(actual[k] - blended[k]), k).toBeLessThanOrEqual(1);
+    });
+
+    it('the error toast and .alert-danger share one text treatment: --danger-text-strong, from the token, not a hex', () => {
+        expect(decl('.toast--error .toast-message', 'color')).toBe('var(--danger-text-strong)');
+        const alertRule = /\.alert-danger\s*\{([^}]*)\}/.exec(indexCss)![1];
+        expect(/(?:^|[;\s])color:\s*([^;]+?)\s*;/.exec(alertRule)![1]).toBe('var(--danger-text-strong)');
+    });
 
     it('the error toast is told apart from the plain one: tinted fill, red edge and outline', () => {
         expect(hex(decl('.toast--error', 'background'))).not.toBe(hex(decl('.toast', 'background')));
@@ -223,6 +245,20 @@ describe('toast colours', () => {
         expect(decl('.toast--error', 'border-color')).toBe('var(--danger-border)');
         // The tint reads against the plain toast and the page it floats over (non-text, 1.4.11 does not need it, but it must show).
         expect(contrast(hex('var(--danger-surface)'), hex('var(--surface-2)'))).toBeGreaterThan(1.05);
+    });
+});
+
+describe('.alert-danger and the error toast: --danger-text-strong on every tint it sits on', () => {
+    const strong = resolve('var(--danger-text-strong)');
+    it('.alert-danger: the translucent --danger-soft tint over each base surface and raised surface', () => {
+        for (const surface of ['--bg-app', '--bg-app-2', '--surface', '--surface-2', '--surface-3', '--surface-input']) {
+            const bg = toHex(blend(parseColour('var(--danger-soft)')!, parseColour(`var(${surface})`)!));
+            expect(contrast(strong, bg), `on the tint over ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+    it('the error toast: on --danger-surface and on its hovered close button', () => {
+        expect(contrast(strong, resolve('var(--danger-surface)'))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(strong, resolve('var(--danger-surface-hover)'))).toBeGreaterThanOrEqual(4.5);
     });
 });
 
