@@ -34,5 +34,12 @@
       "answer": "Close as obsolete: PR #458 removed the const/var queue-name resolver (queues are now recorded at runtime by the topology recorder), so there is nothing to add fixtures for.",
       "answered_at": "2026-12-23T17:06:27Z"
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2026-12-23T17:09:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/516",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Verified #458 (c4e62269) removed the const/var queue-name resolver and nothing references it. The harness has no won't-do status; the validator rejects a closed task with unchecked items, so items are marked done with an explicit OBSOLETE prefix and a decisions entry explains it. Validator exit 0; CodeQL and checks green; 0 open code-scanning alerts on refs/pull/516/merge. No code to run: tests, coverage and smoke not applicable."
+  }
 }
