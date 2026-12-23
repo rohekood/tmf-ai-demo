@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from kubernetes-md-reflow-pyyaml review",
   "description": "Non-blocking findings from the review of PR #538 (https://github.com/rohekood/tmf-ai-demo/pull/538), parent task kubernetes-md-reflow-pyyaml.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/KUBERNETES.md",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "docs/KUBERNETES.md prose lines still over the 100-column wrap: line 171 (101), line 184 (101), line 213 (102). Reflow them with no wording change (lines 3, 96, 108, 201, 203, 204 are long intro/table lines that cannot be wrapped).",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
