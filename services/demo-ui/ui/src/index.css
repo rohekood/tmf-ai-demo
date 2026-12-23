@@ -43,7 +43,7 @@
   --success-soft: rgba(16, 185, 129, 0.12);
   --danger: #f43f5e;
   --danger-solid: #e11d48;    /* filled-button background: white text is 4.70:1 (--danger is 3.67:1) */
-  --danger-text: #fb7185;     /* danger as TEXT on dark surfaces: 6.11:1 on --surface, 4.90:1 on --surface-3 (--danger itself is 4.47:1 on --surface, 3.7:1 under white text) */
+  --danger-text: #fb7185;     /* danger as TEXT on dark surfaces: 6.11:1 on --surface, 4.90:1 on --surface-3 (--danger itself is 4.48:1 on --surface, 3.7:1 under white text) */
   --danger-soft: rgba(244, 63, 94, 0.12);
   --danger-border: rgba(244, 63, 94, 0.3);
   --warning: #f59e0b;

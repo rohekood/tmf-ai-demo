@@ -62,6 +62,7 @@ describe('text tokens reach WCAG AA (4.5:1) on the surfaces they sit on', () => 
         ['--primary-text', ['--bg-app', '--bg-app-2', '--surface', '--surface-input']],
         ['--primary-text-hover', SURFACES],
         ['--text-faint', ['--bg-app', '--bg-app-2', '--surface-input']],
+        ['--danger-text', SURFACES],
     ];
     for (const [fg, surfaces] of cases) {
         for (const bg of surfaces) {
@@ -114,6 +115,7 @@ describe('no hard-coded text colour that fails contrast', () => {
     const BACKGROUND_OF: Record<string, string> = {
         // .toast paints `background: white`; the message is a child.
         'design-system/components/common/Toast.css|.toast-message': '#ffffff',
+        'design-system/components/common/Toast.css|.toast-close': '#ffffff',
         // The dev-login dialog card is `background: '#fff'`; the error line is a child.
         'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
     };
