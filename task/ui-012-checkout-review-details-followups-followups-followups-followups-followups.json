@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #571 (https://github.com/rohekood/tmf-ai-demo/pull/571), parent task ui-012-checkout-review-details-followups-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "useSessionCleanup: hashUser returns undefined both when crypto.subtle is missing and when crypto.subtle.digest throws in a secure context, so on real auth a transient digest failure clears the user's cart. Decide whether to accept it or distinguish 'no subtle' from 'digest failed'.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T20:30:59Z",
+      "recorded_by": "task-worker",
+      "decision": "hashUser now distinguishes 'unavailable' (no crypto.subtle) from 'failed' (digest threw). On 'failed' with no stored owner marker the cart and snapshots are kept and no marker is stored; on 'failed' with a stored marker, and always on 'unavailable' (unless keepCartWhenUnverifiable), the cart is cleared.",
+      "rationale": "A transient digest failure should not cost an anonymous or first-login user their cart. The parent decision (fail closed) has a concrete reason that still holds when an owner marker exists: the cart belongs to a known user and a switch A -> B cannot be ruled out, so keeping it would leak A's cart to B. With no marker the cart is unowned and the next verifiable user would claim it anyway (existing 'anonymous cart' rule). Rejected: keeping the cart unconditionally on digest failure (cross-user leak); accepting the old behaviour (clears carts on a transient failure); retrying the digest (adds timing, no certainty)."
     }
   ]
 }
