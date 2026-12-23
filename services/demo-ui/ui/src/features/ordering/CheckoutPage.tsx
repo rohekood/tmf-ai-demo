@@ -8,7 +8,7 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
-import { getQualifiedService } from './storage';
+import { qualifiedGroups } from './storage';
 import { formatMoney } from '../../lib/format';
 import { saveErrorMessage } from '../../lib/saveError';
 import { actionErrorMessage } from '../../components/state/variants';
@@ -76,7 +76,7 @@ export default function CheckoutPage() {
         );
     };
 
-    const qualified = getQualifiedService(cartId);
+    const qualified = qualifiedGroups(cartId, cart?.items ?? []);
 
     return (
         <div className="page page--narrow">
@@ -116,14 +116,14 @@ export default function CheckoutPage() {
                 </DetailSection>
 
                 <DetailSection title="Order Summary" className="checkout-summary">
-                    {qualified && (
-                        <dl className="summary-qualified">
+                    {qualified.map((group) => (
+                        <dl key={JSON.stringify(group.address)} className="summary-qualified">
                             <dt>Service address</dt>
-                            <dd>{`${qualified.address.street} ${qualified.address.number}, ${qualified.address.zip} ${qualified.address.city}`}</dd>
+                            <dd>{`${group.address.street} ${group.address.number}, ${group.address.zip} ${group.address.city}`}</dd>
                             <dt>Qualified service</dt>
-                            <dd>{qualified.services.join(', ')}</dd>
+                            <dd>{group.services.join(', ')}</dd>
                         </dl>
-                    )}
+                    ))}
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>

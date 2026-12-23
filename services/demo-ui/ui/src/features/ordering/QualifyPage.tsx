@@ -97,7 +97,7 @@ export default function QualifyPage() {
                     if (response?.cartId) {
                         setCartId(response.cartId);
                         // The address that was actually qualified (not later edits to the form).
-                        saveQualifiedService(response.cartId, variables?.address ?? address, offeringName);
+                        saveQualifiedService(response.cartId, variables?.address ?? address, offeringId, offeringName);
                     }
                     navigate('/order/cart');
                 },

@@ -25,8 +25,8 @@
     {
       "timestamp": "2026-12-23T04:07:23Z",
       "recorded_by": "task-worker",
-      "decision": "Qualified address/service are persisted frontend-only: on add-to-cart success QualifyPage saves {address, services[]} in sessionStorage under qualifiedService:<cartId> (storage.ts), and CheckoutPage reads it for the Order Summary. No BFF change and no split task.",
-      "rationale": "The task assumed persisting the session id and fetching GET /api/qualification/session/{id}, but that payload has no street number and sessions can expire, so a fetch adds failure modes and a BFF dependency; the snapshot of what the user actually qualified is exact and needs no network. Rejected: cart-side persistence (needs BFF/cart service changes, areas in flight) and localStorage (address is personal data and would outlive the session). Missing, malformed or other-tab data simply hides the block. Terms are still omitted since no API has them."
+      "decision": "Qualified address/service are a frontend-only hint, never the source of truth for the cart: on add-to-cart success QualifyPage merges {address, service} per offering id into sessionStorage under qualifiedService:<cartId> (storage.ts), and CheckoutPage derives the Order Summary rows from the CURRENT cart lines (qualifiedGroups): only lines still in the cart get a row, lines for different addresses are shown as separate address blocks, and lines with no remembered qualification (e.g. Static IP add-ons) are not labelled. The record is removed when the order completes (OrderStatusPage, by the completed cart id) and every record is cleared on logout (both auth providers). No BFF change and no split task.",
+      "rationale": "The task assumed persisting the session id and fetching GET /api/qualification/session/{id}, but that payload has no street number and sessions can expire, so a fetch adds failure modes and a BFF dependency. The first version stored one address and a service list per cart, which was not exact: removing an item left it listed and a second address overwrote the first, so a mixed cart showed one address (review of PR 532). Now the data is per offering and reconciled against the cart at render time. The same offering added for two different addresses is marked ambiguous and not shown (rejected: guessing which address). Missing, malformed, other-tab or logged-out data hides the affected rows (no address is better than a wrong one). Rejected: cart-side persistence (needs BFF/cart service changes, areas in flight) and localStorage (address is personal data and would outlive the session). Terms are still omitted since no API has them."
     },
     {
       "timestamp": "2026-12-23T04:07:23Z",
@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "DetailSection title weight stays at 700 (global h2); no change and no alignment across pages.",
       "rationale": "Every DetailSection page already renders 700 consistently; the 600 .section-title is only used by the qualify results h2s at a larger 1.25rem size, a different role (page-level result headings), so aligning would restyle unrelated pages for no consistency gain."
+    },
+    {
+      "timestamp": "2026-12-23T04:26:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Logout clears all qualifiedService:* records (not just the current cart's), in LocalAuthProvider.logout and the Auth0 AuthBridge logout wrapper.",
+      "rationale": "A later user in the same tab must never see an earlier user's address, even if the cart id is reused; the cart id is not tied to a user on the client, so wiping every record is the only safe scope. Rejected: clearing only the current cart's record (misses carts left behind)."
     }
   ],
   "stage": "needs_work",

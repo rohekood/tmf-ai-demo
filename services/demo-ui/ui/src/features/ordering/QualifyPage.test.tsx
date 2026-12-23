@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import QualifyPage from './QualifyPage';
 import * as api from './api';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
-import { getQualifiedService } from './storage';
+import { getQualifiedLines } from './storage';
 
 vi.mock('./api', () => ({
     useCheckQualification: vi.fn(),
@@ -218,10 +218,9 @@ describe('QualifyPage', () => {
         );
 
         await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
-        expect(getQualifiedService('cart-q')).toEqual({
-            address: { street: 'Qualified St', number: '7', city: 'Tartu', zip: '50050' },
-            services: ['Super Fiber'],
-        });
+        expect(Object.values(getQualifiedLines('cart-q'))).toEqual([
+            { address: { street: 'Qualified St', number: '7', city: 'Tartu', zip: '50050' }, service: 'Super Fiber' },
+        ]);
     });
 
     it('falls back to the form address when the mutation has no variables', async () => {
@@ -249,8 +248,9 @@ describe('QualifyPage', () => {
         );
         await user.type(screen.getByLabelText(/street/i), 'Form St');
         await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
-        expect(getQualifiedService('cart-f')?.address.street).toBe('Form St');
-        expect(getQualifiedService('cart-f')?.services).toEqual(['Super Fiber']);
+        const [saved] = Object.values(getQualifiedLines('cart-f'));
+        expect(saved.address.street).toBe('Form St');
+        expect(saved.service).toBe('Super Fiber');
     });
 
     it('remembers the service when an eligible offer is added from an Unqualified result', async () => {
@@ -277,7 +277,7 @@ describe('QualifyPage', () => {
             </NotificationProvider>
         );
         await user.click(screen.getByRole('button', { name: /Add to Cart/i }));
-        expect(getQualifiedService('cart-u')?.services).toEqual(['Super Fiber']);
+        expect(Object.values(getQualifiedLines('cart-u')).map((l) => l.service)).toEqual(['Super Fiber']);
     });
 
     it('anonymous add-to-cart starts login and stashes the address instead of adding', async () => {

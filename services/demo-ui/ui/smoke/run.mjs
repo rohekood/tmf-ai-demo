@@ -379,13 +379,19 @@ async function checkQualifyOffers(page, problems) {
 
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
 // visible and the order summary shows each cart line and the total.
-async function checkCheckout(page, problems, shot, name) {
+async function checkCheckout(page, problems, shot, name, mixed = false) {
     const group = page.getByRole('group', { name: 'Payment method' });
     if (await group.getByRole('radio').count() !== 2) problems.push('payment method group does not hold the two radios');
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
     if (!plainSpaces(summary).includes('Main St 10, 10001 Tallinn')) problems.push('order summary lacks the qualified address');
+    // Rows come from the cart lines: Fibre 500 (qualified) gets its address; the Static IP add-on has no
+    // qualification data and is never labelled; a line qualified for another address gets its own block.
+    const blocks = await page.locator('.checkout-summary dl.summary-qualified').allTextContents();
+    if (blocks.length !== (mixed ? 2 : 1)) problems.push(`expected ${mixed ? 2 : 1} qualified block(s), got ${blocks.length}`);
+    if (!plainSpaces(blocks[0] ?? '').includes('Qualified serviceFibre 500')) problems.push('first qualified block is not Fibre 500');
+    if (mixed ? !plainSpaces(blocks[1] ?? '').includes('Side Rd 2, 50050 Tartu') : blocks.some((b) => b.includes('Static IP'))) problems.push(mixed ? 'mixed cart lacks the second address' : 'the add-on without qualification data is labelled');
     if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the demo notice');
     for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
@@ -583,12 +589,18 @@ const scenarios = [
         // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
         // order summary lists the cart.
         name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
-        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, services: ['Fibre 500'] }) },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout'),
     },
     {
+        // Mixed cart: each line shows the address it was qualified for, never one address for both.
+        name: 'checkout-mixed', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' }, 'off-2': { address: { street: 'Side Rd', number: '2', city: 'Tartu', zip: '50050' }, service: 'Static IP' } } }) },
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-mixed', true),
+    },
+    {
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
-        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, services: ['Fibre 500'] }) },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
         viewport: { width: 390, height: 800 },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-narrow'),
     },

@@ -3,6 +3,7 @@ import { AuthContext, type AuthClient } from './context';
 import { safeReturnTo } from './returnTo';
 import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAuth';
 import { Button } from '../components/button/Button';
+import { clearAllQualifiedServices } from '../features/ordering/storage';
 import { safeSessionItem } from '../lib/safeStorage';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
@@ -60,6 +61,7 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback<AuthClient['logout']>((options) => {
     sessionItem.remove();
+    clearAllQualifiedServices();
     window.location.assign(options?.logoutParams?.returnTo ?? window.location.origin);
   }, []);
 
