@@ -22,8 +22,14 @@
     },
     {
       "step": "Checks and the coverage gate pass on the final head",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-006-saga-retry-dlq-integration-test",
+    "pr_number": 537,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/537",
+    "pushed_at": "2026-12-23T05:51:23Z"
+  }
 }
