@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -356,7 +357,9 @@ func TestHTTPPort(t *testing.T) {
 }
 
 func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
-	migrated := false
+	migrated, dialed := false, false
+	// Every dependency is a stub that fails cleanly, so a broken validation surfaces as an
+	// assertion failure below instead of a nil-pointer panic.
 	err := run(context.Background(),
 		func(k, f string) string {
 			if k == "HTTP_PORT" {
@@ -364,11 +367,18 @@ func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
 			}
 			return f
 		},
-		nil, nil,
+		func(string) (*gorm.DB, error) { dialed = true; return nil, errors.New("db dialed") },
+		func(string) (*amqp.Connection, error) { dialed = true; return nil, errors.New("rabbit dialed") },
 		func(string) error { migrated = true; return nil },
 		nil, nil, nil, slog.New(slog.NewTextHandler(os.Stdout, nil)))
-	if err == nil || !strings.Contains(err.Error(), `invalid HTTP_PORT "0"`) {
+	if err == nil {
+		t.Fatal("expected an invalid port error, got nil")
+	}
+	if !strings.Contains(err.Error(), `invalid HTTP_PORT "0"`) {
 		t.Fatalf("expected an invalid port error, got %v", err)
+	}
+	if dialed {
+		t.Fatal("a dependency was dialed before the port was validated")
 	}
 	if migrated {
 		t.Fatal("migrations ran before the port was validated")
