@@ -119,16 +119,38 @@ conservative starting points chosen from the services' footprint (one process, a
 - `autoscaling.enabled` renders an `autoscaling/v2` HorizontalPodAutoscaler (CPU target 80 %,
   `minReplicas: 1`, `maxReplicas: 3`, optional memory target and `behavior`). While it is on, the
   Deployment omits `replicas` so the HPA owns the count. It needs metrics-server and the CPU
-  request above. Not available for the `mock-*` charts (a mock must stay a single consumer).
-- GAP-013 constraint: all six outbox relays (customer-management, party-management, shopping-cart,
-  product-catalog-management, pocv, qualification) now claim rows with `FOR UPDATE SKIP LOCKED`, so
-  more than one replica no longer double-publishes. Every chart is still `replicaCount: 1` and the
-  HPA stays off by default: turn it on per service deliberately. Each replica opens up to
-  `dbPool.maxOpenConns` Postgres connections, so keep `maxReplicas x maxOpenConns`, summed over all
-  services, below Postgres `max_connections`.
+  request above. Every chart is still `replicaCount: 1` and the HPA stays off by default: turn it
+  on per service deliberately. It is not available for the `mock-*` charts (a mock must stay a
+  single consumer) nor for the `bff` (see below).
+- What makes more than one replica safe, and what does not:
+  - The `FOR UPDATE SKIP LOCKED` claim covers only the six outbox relays (customer-management,
+    party-management, shopping-cart, product-catalog-management, pocv, qualification): replicas
+    never publish the same outbox row twice.
+  - The pocv timeout monitor is a separate loop: it lists stale sagas without a lock, then
+    re-reads each saga under `SELECT ... FOR UPDATE` and only transitions it while it is still
+    pending and stale, so the replica that loses the race does nothing.
+  - Command and RPC consumers read from named durable queues, so replicas are competing
+    consumers: each message is delivered to one replica (at-least-once, so a message can be
+    redelivered). Redelivery is safe where the handler is idempotent: pocv saga transitions
+    re-check state under the row lock and ignore a repeated reply, qualification derives the
+    session id from the correlation id so a redelivery maps to the same session, and the catalog
+    price sync into shopping-cart is an upsert. The CRUD handlers (customer, party, catalog) rely
+    on unique keys: a repeated create comes back as a conflict error reply.
+  - Caveat, shopping-cart: cart commands (add/remove item) load the cart and save it back without
+    a row lock or version check, so two replicas handling concurrent commands for the same cart
+    can lose an update. Scale it only if that is acceptable.
+  - Exception, bff: it consumes the single shared durable queue `q.bff.events` and pushes each event
+    to its own `/ws/events` websocket clients. With several replicas each event reaches only one
+    replica, so clients connected to the others miss it. The bff chart therefore has no HPA and
+    fails to render with `autoscaling.enabled=true` or `replicaCount` above 1.
+  - demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to
+    scale.
+  - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
+    connections, so keep `maxReplicas x maxOpenConns`, summed over all services, below Postgres
+    `max_connections`.
 - `podDisruptionBudget.enabled` renders a policy/v1 PDB with `maxUnavailable: 1` (never blocks a
   drain, even with a single replica). Set `minAvailable` (takes precedence) only with two or more
-  replicas, otherwise a node drain waits for the pod forever.
+  replicas, otherwise a node drain waits for the pod forever (never on the single-replica bff).
 
 ### NetworkPolicy (off by default)
 
