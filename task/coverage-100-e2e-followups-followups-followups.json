@@ -11,6 +11,18 @@
     {
       "step": "scripts/coverage-gate.sh runs `go list` for every module even when the profile has statements and the result is unused; compute prod_files only inside the mode-only-profile branch",
       "done": false
+    },
+    {
+      "step": "Add a coverage-gate.test.sh fixture case with a module whose only non-test file is a cgo file (import \"C\") and a mode-only profile, asserting it is not treated as \"no statements\" (kills the CgoFiles-drop mutation)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:38:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The cgo fixture case runs with CGO_ENABLED=1 and is skipped with a printed message when cgo is unusable (CGO_ENABLED=0 or no C compiler).",
+      "rationale": "With cgo off, go list moves the file to IgnoredGoFiles so the case cannot be meaningful; failing there would make the test env-dependent. Rejected: asserting go list counts directly (would not exercise the gate) and an unconditional case (breaks on compiler-less machines)."
     }
   ]
 }
