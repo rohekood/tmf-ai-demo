@@ -15,8 +15,8 @@
     {
       "timestamp": "2026-12-23T05:54:07Z",
       "recorded_by": "task-worker",
-      "decision": "Reflowed only the PyYAML paragraph (greedy wrap at 100 columns). Left the Markdown table rows and the one-column-over line 213 (102 chars, in the NetworkPolicy section, outside the Prometheus subsection) alone.",
-      "rationale": "Prevailing prose wrap is 100 columns (measured). Table rows cannot be wrapped; line 213 is outside the scoped subsection and 2 over, so reflowing it would churn an unrelated paragraph."
+      "decision": "Reflowed only the PyYAML paragraph (greedy wrap at 100 columns). Left the Markdown table rows and three prose lines slightly over 100 columns alone: lines 171 and 184 (101 chars each) and line 213 (102 chars, 2 over, in the NetworkPolicy section). All three are outside the Prometheus subsection.",
+      "rationale": "Prevailing prose wrap is 100 columns (measured). Table rows cannot be wrapped; the three over-width prose lines are outside the scoped subsection and only 1-2 columns over, so reflowing them would churn unrelated paragraphs (filed as a follow-up)."
     }
   ],
   "git": {
@@ -31,5 +31,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Whitespace-normalised text identical to main; no code span, link or list item broken by new breaks; diff limited to doc and task JSON; CodeQL ran on ac1fe84a and passed; no open code-scanning alerts for refs/pull/538/merge. Non-blocking findings filed in kubernetes-md-reflow-pyyaml-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:57:22Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 1 behind). Whitespace-normalised KUBERNETES.md text identical to origin/main; new breaks fall inside plain prose, none inside a code span, link or list item, so rendering unchanged. Diff limited to the doc and task JSONs. Corrected the decision wording (lines 171, 184 at 101 chars and 213 at 102 chars) and dropped the wording item from the follow-ups. Docs-only, so tests, coverage and smoke not applicable. Board validator and PR checks and code-scanning verified."
   }
 }
