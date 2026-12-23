@@ -10,15 +10,47 @@
   "checklist": [
     {
       "step": "Per service, route every write to an audited table through a helper that errors without a context transaction (or, for party, document why withUser already guarantees it), keeping reads and system workers (explicit RunAs/system user) working",
-      "done": false
+      "done": true
     },
     {
       "step": "Per service, add a test that drives each write method on a bare context and a source scan like catalog's write_guard_test.go; mutation-check both",
-      "done": false
+      "done": true
     },
     {
       "step": "Update docs/architecture/POSTGRES_STANDARDS.md s.2 accordingly",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Enumerated every production write path per service before changing it; all four fit one PR, no split. pocv: SagaRepository.Create/Update/CreateAlias are only reached from sagaUseCase (StartSaga, aliasToExisting, inLockedTx for every reply handler) and TimeoutMonitor.timeOut, all inside TransactionManager.Run; the outbox worker's claim/save run in RunAs(SystemUser) and now take WriteTx inside it (its reportDead read stays on the connection). No startup seed writes. qualification: CreateIfAbsent and outboxRepository.Add only run in CheckEligibility.store under tm.Run; the outbox worker's claim (UPDATE...RETURNING via QueryContext) and its markPublished/release (execAsSystem) run in RunAs(SystemUser). customer-management: CreateCustomer/PatchCustomer/DeleteCustomer and outbox Save run inside RunInTransaction in the onboard/update/delete handlers, but HandleLogInteraction (AddInteraction) and the party-event handlers (PatchCustomer per linked customer) wrote on the bare context: both are now wrapped in tm.RunInTransaction (party events one transaction per customer, so one failing patch is still only logged and does not roll back the others), and tests pin it. party-management: see the withUser decision.",
+      "rationale": "Rejected alternatives: leaving the bare handler writes on an exempt path (they are real production paths that would start failing with ErrNoTransaction, and they audited as the database login), and failing fast on them without wrapping."
+    },
+    {
+      "timestamp": "2026-12-23T00:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Party: withUser already guarantees the audit user, so no WriteTx was added. Every repository write goes through withUser, which sets app.current_user on the very transaction that writes (the context's, or one it opens), and the handlers all run in tm.Run; a message without a user is audited as 'unknown', never as the database login. Guard is a source scan (no write on a GetTx or db handle, so none bypasses withUser) plus a runtime test over every write method on a bare and a user context asserting the audit user; both mutation-checked (a bypassing write; withUser without set_config). party outbox_events has no audit trigger (created after the audit migration), so OutboxRepository.Save is the one scan exemption and a test pins the no-trigger premise.",
+      "rationale": "Rejected: a refusing WriteTx for party (withUser opens its own transaction for a bare context and tests/handlers rely on it, so a refusal would change behaviour without closing an audit gap) and renaming 'unknown' to a system user (behaviour change outside this task; not recorded as a question as nothing depends on it)."
+    },
+    {
+      "timestamp": "2026-12-23T00:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "One shared scanner, pkg/writeguard (Config: write methods, bare calls, bare fields, ResultMethods, ExemptFuncs, FlagBareArguments), instead of four copies of catalog's test-local scan; it carries the tainting/alias rules from PR #512 and adds one rule, reporting a bare handle passed as an argument to a helper (catalog's documented false negative), which the pocv outbox worker needed (it hands its tx to skipIfStale/publishEvent: without that rule swapping its WriteTx back to GetTx went unnoticed by the scan, found by mutation check). A field read off a chain (.Error, .RowsAffected) is not a handle. pkg/writeguard is non-test code with its own 100% tests; no service imports it from production code. Catalog's own copy is left untouched to keep this PR scoped (it could adopt the shared one later).",
+      "rationale": "Rejected: copying the scan into each service (four diverging copies of subtle taint logic) and changing catalog's tests here."
+    },
+    {
+      "timestamp": "2026-12-23T00:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "qualification scans queries as well as Exec (Exec, ExecContext, Query, QueryContext, QueryRow, QueryRowContext) on a bare handle, with only the two read methods Get and FindExpired exempt by name, because its worker's claim is an UPDATE...RETURNING run through QueryContext and the SQL is a field (claimSQL) the scan cannot read. Fail-closed: a new statement on a bare handle must take WriteTx or be listed as a read on purpose.",
+      "rationale": "Rejected: scanning SQL string literals for INSERT/UPDATE/DELETE (cannot see claimSQL or query variables)."
+    },
+    {
+      "timestamp": "2026-12-23T00:26:13Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management: RunInTransaction now sets the audit user always, falling back to 'system.customer-management' when the context has no (or an empty) user, as the other services do (it used to run no set_config, so such writes were audited as the database login). Customer's Relay keeps its own transaction (outbox_events has no audit trigger, migration 000011) and needs no WriteTx; its outbox Save does take WriteTx so an event can only be stored with the change it announces. Repository tests that wrote on a bare context use a test-only asTx(ctx, repo.db) helper (writes straight on the db, so cancelled-context and failure-injecting-db branches stay reachable); the refusal itself is tested in write_guard_test.go.",
+      "rationale": "Rejected: wrapping every test write in a real transaction (breaks the cancelled-context and failing-db tests that exist to reach the repository's error branches)."
     }
   ]
 }

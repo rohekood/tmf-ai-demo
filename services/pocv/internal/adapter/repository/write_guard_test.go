@@ -43,8 +43,11 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 
 	saga := auditedSaga()
 	require.NoError(t, inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, nil) }))
-	var sagasBefore int64
+	// The in-memory database is shared with other tests, so compare with what was there before.
+	var sagasBefore, aliasesBefore, outboxBefore int64
 	require.NoError(t, db.Model(&SagaTable{}).Count(&sagasBefore).Error)
+	require.NoError(t, db.Model(&SagaAliasTable{}).Count(&aliasesBefore).Error)
+	require.NoError(t, db.Model(&OutboxTable{}).Count(&outboxBefore).Error)
 
 	event := []domain.OutboxEvent{{ID: "bare-evt", Topic: "t", Payload: []byte(`{}`)}}
 	renamed := auditedSaga()
@@ -68,9 +71,9 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 	require.NoError(t, db.Model(&SagaTable{}).Where("cart_id = ?", "renamed-cart").Count(&n).Error)
 	assert.Zero(t, n, "no update may have reached the table")
 	require.NoError(t, db.Model(&SagaAliasTable{}).Count(&n).Error)
-	assert.Zero(t, n, "no alias may have been stored")
+	assert.Equal(t, aliasesBefore, n, "no alias may have been stored")
 	require.NoError(t, db.Model(&OutboxTable{}).Count(&n).Error)
-	assert.Zero(t, n, "no outbox event may have been stored")
+	assert.Equal(t, outboxBefore, n, "no outbox event may have been stored")
 }
 
 // writeGuardConfig is the scan configuration of this service: its repository and its outbox
