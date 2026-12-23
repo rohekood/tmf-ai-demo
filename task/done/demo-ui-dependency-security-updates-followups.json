@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from demo-ui-dependency-security-updates review",
   "description": "Non-blocking findings from the review of PR 586 (task demo-ui-dependency-security-updates).",
-  "status": "inprogress",
+  "status": "closed",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
   "depends_on": [
     "demo-ui-dependency-security-updates"
@@ -12,7 +12,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T22:43:44Z",
@@ -26,5 +25,12 @@
     "pr_number": 601,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/601",
     "pushed_at": "2026-12-23T22:48:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T22:56:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/601",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lockfile diff is the single descriptor line; install --immutable, all UI gates, coverage 100%, smoke, CodeQL pass. Non-blocking findings tracked in demo-ui-dependency-security-updates-followups-followups."
   }
 }
