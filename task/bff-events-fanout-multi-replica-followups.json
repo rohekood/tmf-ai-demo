@@ -11,6 +11,10 @@
     {
       "step": "Add a test (or helm check) that the HPA scale-down stabilizationWindowSeconds default is rendered for the bff, not only the HPA presence",
       "done": false
+    },
+    {
+      "step": "Restore the bullet 'demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to scale.' in docs/KUBERNETES.md (section on what makes more than one replica safe); the PR deleted it while rewriting the bff exception",
+      "done": false
     }
   ]
 }

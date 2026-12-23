@@ -1,7 +1,7 @@
 {
   "title": "Fix BFF /ws/events fan-out for more than one replica",
   "description": "The bff consumes one shared durable queue q.bff.events and pushes each event to its own /ws/events websocket clients, so with several replicas each event reaches only one replica and clients on the others miss it. The bff chart therefore has no HPA and refuses to render with autoscaling.enabled or replicaCount > 1 (from gap-030-chart-resources-hpa-pdb-netpol-followups, review of PR #523).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:59:50Z",
@@ -79,26 +78,10 @@
     "pushed_at": "2026-12-23T03:24:25Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T03:46:35Z",
+    "reviewed_at": "2026-12-23T04:53:35Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/530",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Unsafe default for the live deployment: tmf-gitops consumes releases/charts/tmf-platform from a GitRepository tracking tmf-ai-demo main (no pin) with the bff image auto-updated by an ImagePolicy, and runs the bff with RABBITMQ_PASSIVE_DECLARE=true. Merging switches the chart default to exclusive and the next bff image (also exclusive by default) starts declaring queues. Passive mode covers only the exchanges; the server-named queue is always declared actively, so it needs configure rights that gitops does not declare and this PR cannot prove. If they are missing, NewFanoutConsumer fails (ACCESS_REFUSED), run() returns an error and the bff crash-loops. The order/market exchanges are declared in gitops, so they are not the problem. Make shared the default: env.eventsQueueMode: shared in releases/charts/bff/values.yaml, and config.Load defaulting EVENTS_QUEUE_MODE to shared (config.go, config_test.go); flip check-helm-charts.sh (default renders shared; exclusive with replicaCount=2/HPA renders), keep the shared+HPA guard; update KUBERNETES.md, values comments, the runbook and the gitops follow-up task (exclusive becomes the opt-in once rights are verified).",
-        "file": "releases/charts/bff/values.yaml",
-        "line": 35
-      },
-      {
-        "summary": "Orphan queue not addressed: in exclusive mode the operator-declared durable q.bff.events (clusters/dev/release/rabbitmq/bff/queues.yaml, no max-length, TTL or consumer) keeps its catalog_events binding and fills broker memory/disk without bound. The PR neither documents it nor mitigates it. Document in KUBERNETES.md section 4 and the values comment that switching to exclusive requires removing the Queue and Binding in gitops (or setting x-max-length/x-message-ttl) in the same change, and add it to the gitops follow-up task as a precondition, not a later cleanup (it is currently listed last, after exclusive is already live).",
-        "file": "docs/KUBERNETES.md",
-        "line": 172
-      },
-      {
-        "summary": "Flaky test: TestEventsFanout_ReplicaReconnect_GapEventsLost failed in 5 of 6 filtered runs of ./cmd/server (-run 'Fanout|Topology|Events'; the same test passes alone and passed inside the full coverage-gate run). startReplica runs hub.StartConsumer in a goroutine, and the test publishes the 'after' event right after dialling, before the new queue is bound, so the event is lost and the read times out (20 s). Wait for the replica's queue to be bound (poll the broker, or signal after Subscribe) before publishing, in this and any other test that publishes straight after startReplica.",
-        "file": "services/demo-ui/bff/cmd/server/main_fanout_test.go",
-        "line": 191
-      }
-    ],
-    "notes": "Head 941e4c14, mergeState CLEAN, CodeQL and all checks green, 0 open code-scanning alerts. Passed: gofmt, vet, golangci-lint (all modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, check-helm-charts.sh, helm renders (default exclusive; shared+replicas 2 and unknown mode both fail; HPA scale-down window 300 s; chart 0.5.0 / umbrella 0.6.0). Mutations caught: fixed shared queue name fails the two-replica tests, dropping the market binding fails TestEventBindings_MatchSharedQueueDefinitions and the two-replica websocket test. Test cleanup deleting exchanges is safe (package-local broker, no t.Parallel). Binding set matches definitions.json; gitops binds only catalog_events to q.bff.events so exclusive actually adds the saga and qualification events. User isolation unchanged (hub routes on X-User-ID only). Auto-ack plus dropped event on handler error is acceptable for UI hints. Broker-closed channel: lost() calls closeOnLost, which closes the connection, run() exits once (no loop). No UI surface, so no browser smoke; fan-out proven by real-broker websocket tests."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 at f510ac62; all three prior blockers resolved. (1) Default is shared in config.Load, chart values and check-helm-charts; mutating config default to exclusive fails TestLoad_EventsQueueMode, TestRun_EventsChain_BrokerToUserWebSocket, TestEventsShared_TwoReplicas, TestEventsFanout_ReplicaReconnect and TestRun_ConsumedQueuesMatchDefinitions. Helm render of tmf-platform with the tmf-gitops dev values gives bff EVENTS_QUEUE_MODE=shared, RABBITMQ_PASSIVE_DECLARE=true, replicas 1, no HPA; the shared path calls NewConsumerWithConnection(conn, catalog_events, q.bff.events) exactly as before, so the live dev bff declares nothing new. (2) Orphan queue in exclusive mode is documented as a precondition (KUBERNETES, values, runbook, gitops task first step); definitions.json unchanged. (3) go test -count=5 Fanout|Topology|Events passes 5/5 (582s); Subscribe does a synchronous QueueBind (noWait=false) for every binding and Consume before returning, so readyConsumer's 'Subscribe returned means bound' holds. Removing the readyConsumer wait still passed 4/4 (race is narrow; the wait is correct, not provably needed). Gates: gofmt, vet, golangci-lint all 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, check-helm-charts all green; PR checks incl. CodeQL green, 0 open code-scanning alerts. mergeStateStatus CLEAN; branch is BEHIND main but a trial merge is conflict-free (pkg/rabbitmq/README.md auto-merges)."
   }
 }
