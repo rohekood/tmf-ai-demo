@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:54:59Z",
@@ -87,16 +87,16 @@
     "pushed_at": "2026-12-23T04:55:19Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T05:02:29Z",
+    "reviewed_at": "2026-12-23T05:19:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "useSessionCleanup cannot clear the cart id for a user switch in practice. The previous-user ref is reset to undefined on every authenticated->unauthenticated step, and Auth0 logout/login (or expiry then re-login) always passes through unauthenticated or a full reload, so 'previous === undefined' returns early and user B keeps user A's cart id. Only a direct A->B prop change clears it, which Auth0 never produces. Probe test (A auth, unauth, B auth) leaves cartId=cart-A; remount as B with cartId set also leaves it. The hook doc comment and the decision ('A different user must not be pointed at it, hence the user-change clear') claim protection that is not delivered; the unit test only covers the unreachable direct switch. Fix: remember the last authenticated user id across the unauthenticated gap in a persisted form that is not raw personal data (e.g. store a hash of sub, or store the owner user id/hash alongside the cart id when it is set) and compare on authentication; or drop the cart-id clear and correct the comment, decision and tests to say it is not done.",
-        "file": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
-        "line": 17
+        "summary": "The new test 'A -> logout -> B clears the cart id and the snapshots and records B as the owner' is timing-flaky: the coverage gate failed 3 of 4 runs of scripts/coverage-gate.sh ui (and 1 of 1 direct 'vitest --coverage' runs of the full suite) with \"expected 'cart-1' to be null\" at line 48, while it passes in isolation and in a plain full run. flush() waits a single setTimeout(0), but the SHA-256 digest is resolved on a worker thread, so under load A's hash has not landed when the test rerenders out then B; A's effect is cancelled before it records an owner, B then finds no owner and claims the cart instead of clearing. Fix the test, not the hook: wait on the observable outcome (vi.waitFor / waitFor on CART_OWNER_KEY equal to sha256(A) before rerendering, and on the final state after) instead of a fixed macrotask; audit the other flush()-based tests for the same pattern. The 100% coverage gate is a blocking check and must be reliably green.",
+        "file": "services/demo-ui/ui/src/auth/useSessionCleanup.test.tsx",
+        "line": 48
       }
     ],
-    "notes": "Everything else passes: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 161 files/1572 tests, coverage gate 100%, CodeQL and 3 analyze checks green, 0 open code-scanning alerts on refs/pull/535/merge, merge state CLEAN at 575555c5. Mutations killed: skipping the isLoading guard fails 1 test, clearing on any first login fails 4 tests, unstable getSnapshot gives 'getSnapshot should be cached' and 20 failures. Reload (isLoading then authenticated) and token refresh (same sub) do not clear; a failed refresh that empties the Auth0 cache is a real session end. LocalAuthProvider and auth-disabled paths do not use AuthBridge, so neither clears anything (LocalAuthProvider has no user-switch cleanup at all; non-blocking). Smoke looked at: checkout-ambiguous shows muted small hint 'Added for more than one address: Fibre 500. No address is shown for these.' above the rows, no layout shift; checkout-malformed and checkout-no-snapshot are identical, no address block, Fibre 500/Static IP rows, total 79.90."
+    "notes": "Prior blocker is fixed in the code: the owner hash persists across logout and a different owner clears. Mutations (skip clear on different owner: 3 tests fail; raw sub stored: 6 fail; clear on same owner: 3 fail) all killed. Grep confirms only the hash is stored (cartOwner via setCartOwner(owner), raw sub never written). Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, plain vitest 161 files/1581 tests, yarn smoke (foreground, passed), CodeQL and 3 analyze green, 0 open code-scanning alerts on refs/pull/535/merge, mergeStateStatus CLEAN at 32f8d567. Fails: coverage gate flaky (see comment). No regression vs main found: documented dev UI URLs are all http://localhost (compose 8088, vite 5173), a secure context where crypto.subtle exists; Auth0 is disabled on non-localhost http (isSecureOrigin), so the fail-safe clear cannot hit a real Auth0 session. Same-user reload and re-login keep the cart (tests). See follow-up task for non-blocking items."
   }
 }
