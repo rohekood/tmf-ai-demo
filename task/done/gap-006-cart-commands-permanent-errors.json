@@ -1,7 +1,7 @@
 {
   "title": "Dead-letter non-retryable shopping-cart command and RPC errors at once",
   "description": "Split out of gap-006-rabbitmq-dlq-retry-lib-followups, which left the shopping-cart command path alone because a parallel task was changing manage_items.go, the cart repository and their handlers (lost-update fix). Once that has merged: in services/shopping-cart HandleAddItem, HandleRemoveItem and HandleGetCart return the raw json error (already permanent via IsPermanent) and domain/validation errors from ManageItems (unknown offering, invalid cart or item id, missing reply destination) are returned unmarked, so they are retried for 3.5s before dead-lettering. A PostgreSQL data exception (SQLSTATE class 22, such as 22P02) is already permanent through rabbitmq.IsPermanent; classify the remaining domain errors with rabbitmq.Permanent and keep transient database errors retryable, with a test per path.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:10:00Z",
@@ -35,5 +34,12 @@
     "pr_number": 533,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/533",
     "pushed_at": "2026-12-23T04:26:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T04:31:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/533",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review at head 0241636b: ErrSessionUnavailable is only produced for the qualification NOT_FOUND envelope (unknown/expired session) and the ExpiresAt check; transport and INTERNAL errors stay retryable. Cart/item not found: itemIds only reach the UI after the add was processed, so no ordering race with the BFF or pocv publishers. Offering-in-session/eligibility are deterministic. Missing replyTo matches pkg/rabbitmq/README; all GetCart callers (BFF, pocv) use RPC; no doc made false. Mutations (replyTo, quantity, transient repo error wrapped) each fail a test. gofmt, vet, golangci-lint, coverage gate 100%, check-modules-standalone, TestE2ESuite pass; PR checks and CodeQL green, 0 open alerts."
   }
 }
