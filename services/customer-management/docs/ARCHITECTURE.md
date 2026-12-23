@@ -67,7 +67,6 @@ A create command's reply and its `{evt}` event are not the same snapshot, so con
 | `cmd.customer.create` | `CustomerCreateEvent` | Request to onboard a new customer (linked to a Party). |
 | `cmd.customer.update` | `CustomerUpdateEvent` | Request to update customer attributes or preferences. |
 | `cmd.customer.delete` | `CustomerDeleteEvent` | Request to terminate/remove a customer record. |
-| `cmd.customer.patch` | `CustomerPatchEvent` | Request for partial updates to the customer profile. |
 
 *   **Behavior**: The service acknowledges receipt immediately (ACK), but processing is asynchronous.
 *   **Outcome**: If successful, an event is emitted. If failed, a failure notification is published.

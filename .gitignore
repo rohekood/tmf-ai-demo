@@ -20,3 +20,6 @@ services/demo-ui/bff/server
 **/.yarn/cache/
 **/main
 **/coverage.out
+
+# AI-tool context dumps are not committed
+antigravity_context.md

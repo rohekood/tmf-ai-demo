@@ -7,18 +7,6 @@ import (
 	"tmf/services/pocv/internal/core/domain"
 )
 
-type OrderRepository interface {
-	Create(ctx context.Context, order *domain.Order) error
-	GetByID(ctx context.Context, id string) (*domain.Order, error)
-	UpdateStatus(ctx context.Context, id string, status string) error
-}
-
-type OrderUseCase interface {
-	SubmitOrder(ctx context.Context, cmd domain.SubmitOrderCommand) (*domain.Order, error)
-	HandleInventoryReserved(ctx context.Context, orderID string) error
-	HandleInventoryFailed(ctx context.Context, orderID string, reason string) error
-}
-
 // TransactionManager is owned by the use case layer: Run executes fn in one database
 // transaction (committed when fn returns nil, rolled back otherwise) and passes it a context
 // that carries the transaction, so every repository call made with that context joins it. The

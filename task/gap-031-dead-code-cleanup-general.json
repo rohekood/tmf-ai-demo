@@ -1,7 +1,7 @@
 {
   "title": "Remove dead code and committed artefacts (independent of Q2)",
   "description": "Minor. Split from gap-031-dead-code-cleanup so the items that do not depend on the Q2 pricing decision are not blocked. Cart AddItemUseCase and CartRepository.AddItem (services/shopping-cart adapter/repository/cart_repo.go:19-48), POCV ports.OrderRepository/EventPublisher/OrderUseCase, cmd.customer.patch bound without handler (customer-management listener.go:69 and the GetHandler switch), tests/e2e/test_output.log (2026-02-07) and antigravity_context.md at the repo root (carried from CS s.10; no dead-code tool was run). HandleUpdatePrice stays with gap-031-dead-code-cleanup (Q2). Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart, services/pocv, services/customer-management, tests/e2e, repo root",
   "skill": "go-lint-validation",
@@ -9,11 +9,11 @@
   "checklist": [
     {
       "step": "Run a dead-code tool (e.g. staticcheck U1000 / deadcode) and list findings; verify each cited item still exists before removing",
-      "done": false
+      "done": true
     },
     {
       "step": "Dead items removed; tracked artefacts deleted (tests/e2e/test_output.log already removed and un-ignored by coverage-100-e2e, PR #430; antigravity_context.md remains) and ignored in .gitignore (HandleUpdatePrice is left to gap-031-dead-code-cleanup)",
-      "done": false
+      "done": true
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
@@ -30,6 +30,31 @@
       "recorded_by": "task-worker",
       "decision": "Split out of gap-031-dead-code-cleanup in review round 3, with no depends_on.",
       "rationale": "Only HandleUpdatePrice (rabbitmq_handler.go:55) is conditional on Q2 (kept if the Pricing service is built). The cart AddItem path, POCV ports, cmd.customer.patch binding and the committed artefacts are independent, so they form a ready task. None of these files is in a sharedArea (.claude/harness.json). Rejected: leaving one task blocked on Q2 (blocks cleanly separable work)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran staticcheck -checks U1000 on all 9 modules: no findings. Verified each cited item by reading: cart AddItemUseCase/CartRepository.AddItem and POCV ports.EventPublisher are already gone (earlier work); ports.OrderRepository/OrderUseCase, the cmd.customer.patch binding and antigravity_context.md still existed; test_output.log was removed by #430.",
+      "rationale": "U1000 ignores exported identifiers, so exported unused interfaces needed a manual grep. Rejected: adding deadcode/tools to go.mod (not allowed)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed ports.OrderRepository and ports.OrderUseCase plus the then-orphaned domain.Order, OrderItem, OrderStatus* constants and OrderCreated/Completed/FailedEvent in services/pocv/internal/core/domain/models.go.",
+      "rationale": "All are internal/ packages (not API surface), referenced by nothing including tests (grep), and have no statements so coverage is unaffected. Kept OrderItemDTO, SubmitOrderCommand and ReserveInventoryCommand (the first two are used; the latter is unused but not cited, left alone)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the cmd.customer.patch binding rather than adding a handler; removed it from listener.go and scripts/rabbitmq/definitions.json, and from the service ARCHITECTURE.md table. Left tmf-gitops untouched and added follow-up task gap-031-gitops-customer-patch-binding. services/demo-ui/docs/ANALYSIS.md (which lists patch as a capability) is left as is, it is out of scope.",
+      "rationale": "Nothing (BFF, e2e tests, other services) sends cmd.customer.patch; the BFF has no patch route and the handler would be new unrequested behaviour. The gitops Binding still exists, so until it is removed the broker routes such a message to the queue where it is nacked as before; no regression. Rejected: adding a handler (new feature without a consumer)."
+    },
+    {
+      "timestamp": "2026-12-23T16:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Deleted antigravity_context.md, added it to .gitignore and dropped it from the source list in .github/skills/architecture-overview/SKILL.md.",
+      "rationale": "It is an AI-tool context dump; the skill listed it as a source, which would point at a missing file."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

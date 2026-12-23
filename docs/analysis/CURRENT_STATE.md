@@ -184,7 +184,7 @@ Files: `consumer.go` (390 lines), `publisher.go` (123), `rpc.go` (393), `context
 | mock-billing | `ex.domain.order`: `cmd.payment.transaction.authorize` (`pocv/cmd/mock-billing/main.go:68`); declines when `amount > 1000` (`:56-58`) | `evt.payment.transaction.{authorized,declined}` |
 
 Defined but with no consumer anywhere: `cmd.cart.price.update` (`pkg/rabbitmq/topics.go:10`), `cmd.customer.patch`
-(bound but has no handler, see 5.1), `evt.cart.updated` (emitted only by a dead repository path, see 5.5).
+(no handler; the repo binding is removed, only the gitops binding remains, see 5.1), `evt.cart.updated` (emitted only by a dead repository path, see 5.5).
 Emitted with no consumer in the repo: `cmd.order.management.create`, `cmd.inventory.resource.release`
 (no one consumes release, `mock-inventory` binds only reserve), `evt.customer.*` other than `created`,
 `evt.cart.session.updated`, `evt.qual.checked` (only the e2e tests and the BFF debug stream listen).
@@ -236,9 +236,9 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 - **Purpose:** TMF629 Customer Management on a Party; owns customers, accounts, credit profile, contact mediums,
   characteristics, privacy consents, payment methods, related parties, market segments, interactions.
 - **Endpoints:** none over HTTP except `/health`, `/metrics` (`cmd/server/main.go:172-190`). Handled routing keys in 4.2.
-  `GetHandler` maps six keys (`transport/rabbitmq/listener.go:21-36`). **Dead binding:** `cmd.customer.patch`
-  is bound (`listener.go:69`) and in gitops, but `GetHandler` has no case for it, so a patch message hits
-  "unknown routing key" and is nacked (`listener.go:165-170`). The BFF has no patch route to customers.
+  `GetHandler` maps six keys (`transport/rabbitmq/listener.go:21-36`). **Dead binding (repo side removed):** `cmd.customer.patch`
+  had no `GetHandler` case, so a patch message hit "unknown routing key" and was nacked. The `listener.go` and
+  `definitions.json` bindings are gone; the gitops binding remains until `gap-031-gitops-customer-patch-binding`. The BFF has no patch route to customers.
 - **Domain/persistence:** GORM + golang-migrate; 10 migrations (`internal/infrastructure/postgres/migrations/000001-000010`, 10 up/down pairs),
   tables `customers`, `customer_accounts`, `credit_profiles`, `contact_mediums`, `customer_characteristics`,
   `tax_exemptions` (later removed, migration 8), `privacy_consents`, `related_parties`, `payment_methods`, `market_segments`,
@@ -545,10 +545,10 @@ Every module except `pkg` is below the 100% bar, so the Go gate still fails on m
 
 Dead or unreachable code found by reading (no tool-based dead-code scan was run **[unverified: no `deadcode`/`staticcheck -U1000` run]**):
 
-- customer-management: `cmd.customer.patch` binding without handler (5.1); tracing middleware disabled.
+- customer-management: `cmd.customer.patch` binding without handler (5.1; removed from the repo, gitops pending); tracing middleware disabled.
 - shopping-cart (`AddItemUseCase`, `CartRepository.AddItem` and `evt.cart.updated` since deleted; `HandleUpdatePrice`/`UpdatePriceUseCase` remain): `AddItemUseCase`, `CartRepository.AddItem` + `evt.cart.updated`, `HandleUpdatePrice`/`UpdatePriceUseCase` wiring (`cmd/server/main.go:91` builds it, nothing calls it), topics `CmdCartPriceUpdate`, `EvtCartSessionPriced`.
-- pocv: unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain events; SQL migrations never run; `HandleOrderCreated` unreachable in production.
-- `antigravity_context.md` (an AI-tool context dump at the repo root) is a committed artefact. (`tests/e2e/test_output.log` was one too; removed by #430.)
+- pocv: (the unused `OrderRepository`/`EventPublisher`/`OrderUseCase` ports and `Order*` domain types were removed); SQL migrations never run; `HandleOrderCreated` unreachable in production.
+- `antigravity_context.md` (an AI-tool context dump at the repo root) was a committed artefact (now deleted and git-ignored). (`tests/e2e/test_output.log` was one too; removed by #430.)
 - `services/demo-ui/ui`: re-derived after #209. `src/App.tsx` and `src/App.css` no longer exist (`git ls-files | grep 'App\.'` is empty; `src/` has only `main.tsx` and `router.tsx` as entry files; the old `src/design-system/components/layout/` shell was deleted by #244), so they are not dead code any more. With every `src/**/*.{ts,tsx}` file at 100% coverage no source file is unreferenced by tests, but this does not prove it is reachable from `main.tsx`; no `knip`/`ts-prune` run **[unverified]**. It has only `yarn.lock` (`package-lock.json` was removed in ui-015); `scripts/check-dead-classes.mjs` backs the `lint:classes` script (`package.json`), not part of `yarn lint`.
 
 Doc drift:
