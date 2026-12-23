@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-write-guard-other-services review",
   "description": "Non-blocking findings from the review of gap-016-write-guard-other-services (PR #520, https://github.com/rohekood/tmf-ai-demo/pull/520).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
   "depends_on": [
@@ -19,6 +19,18 @@
     {
       "step": "Add a test that fails if pkg/writeguard is imported from non-test code (go list -deps of each service binary, or a source scan of non-_test.go imports); the doc states it is a test aid no production code imports but nothing enforces it",
       "done": true
+    },
+    {
+      "step": "Fix the hole in pkg/writeguard/production_import_test.go (introduced by this PR): the walk skips every directory NAMED writeguard at any depth (case \"node_modules\", \".git\", \".worktrees\", \"writeguard\"), so a production file in e.g. services/pocv/internal/writeguard/x.go importing tmf/pkg/writeguard is not reported (reproduced by pr-decision). Skip only the package's own directory, by path (compare the absolute path to the package dir, i.e. the test's working directory), not by name",
+      "done": false
+    },
+    {
+      "step": "Extend TestProductionImporters_FlagsOnlyNonTestImports with a fixture where a nested directory named writeguard (e.g. svc/internal/writeguard/x.go) holds a production import that must be flagged, while the package's own directory stays skipped",
+      "done": false
+    },
+    {
+      "step": "Assert the repo-root walk scanned at least N non-test Go files (a few hundred exist today; pick a conservative floor), so a wrong root or a broken skip rule cannot make the guard a silent no-op",
+      "done": false
     }
   ],
   "decisions": [
@@ -50,7 +62,7 @@
   "review": {
     "reviewed_at": "2026-12-23T02:09:26Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/525",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: production-import guard skips every directory named writeguard at any depth, so a production import from e.g. services/pocv/internal/writeguard is not reported (reproduced). Tracked in the follow-ups task.",
@@ -61,8 +73,19 @@
         "summary": "Non-blocking: the guard asserts go.work exists but not that it scanned a minimum number of files. Tracked in the follow-ups task.",
         "file": "pkg/writeguard/production_import_test.go",
         "line": 57
+      },
+      {
+        "summary": "Blocking (pr-decision): the production-import guard introduced by this PR skips every directory named writeguard at any depth. Reproduced: a temporary services/pocv/internal/writeguard/tmp_hole.go importing tmf/pkg/writeguard left TestProductionCodeNeverImportsWriteguard passing. The guard the task adds has a real hole; defects in new code are fixed in this PR, not deferred.",
+        "file": "pkg/writeguard/production_import_test.go",
+        "line": 21
+      },
+      {
+        "summary": "Blocking (pr-decision): the walk never asserts it scanned any files, so a wrong root or broken skip rule makes the guard a silent no-op. Add a minimum-files assertion.",
+        "file": "pkg/writeguard/production_import_test.go",
+        "line": 57
       }
     ],
-    "notes": "Full gates green (gofmt, vet, golangci-lint 9 modules, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite incl. Test14-16, CodeQL, 0 open code-scanning alerts). Mutations caught: unwrapped patchCustomer fails Test15/16; dropping SystemUser fallback fails Test14; catalog alias/var and method-value mutations caught by the shared scanner. Catalog fixtures were identical to pkg/writeguard's (12/allowed/2). No visible surface: smoke not applicable. Branch is 1 commit behind main, merge state CLEAN."
-  }
+    "notes": "Full gates green (gofmt, vet, golangci-lint 9 modules, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite incl. Test14-16, CodeQL, 0 open code-scanning alerts). Mutations caught: unwrapped patchCustomer fails Test15/16; dropping SystemUser fallback fails Test14; catalog alias/var and method-value mutations caught by the shared scanner. Catalog fixtures were identical to pkg/writeguard's (12/allowed/2). No visible surface: smoke not applicable. Branch is 1 commit behind main, merge state CLEAN. OVERRIDE by pr-decision: the two findings reviewer called non-blocking are defects in new code this PR introduces; the accept does not hold. Both items moved from the follow-ups task into this task's checklist. pr-decision (more_work, 2026-12-23T02:10:25Z): Reproduced the hole: added services/pocv/internal/writeguard/tmp_hole.go importing tmf/pkg/writeguard; TestProductionCodeNeverImportsWriteguard still passed (file removed afterwards). Required fix: skip only the package's own directory by path; add a fixture with a nested writeguard dir that must be flagged; assert the walk scanned at least N files."
+  },
+  "stage": "needs_work"
 }
