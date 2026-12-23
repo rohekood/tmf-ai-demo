@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #546 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/546).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups",
     "pr_number": 549,
@@ -35,5 +34,12 @@
       "decision": "No production seam added; DB-error subtest calls the existing test-only ProcessEvents synchronously; leak guard tags connections with a unique application_name.",
       "rationale": "A global pg_stat_activity count would be flaky under parallel runs; a unique application_name is deterministic. Rejected asserting on Start plus sleep (non-deterministic)."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2026-12-23T09:09:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/549",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations verified: removing migrate Close, removing pool Close, removing the 'Outbox worker error' log, disabling the lock-order guard (reports 40P01), and making barrier.await a no-op each fail a test. Full Go gates green (gofmt, lint x9, coverage 100%, standalone, e2e, -race -count=3 worker). CodeQL green, 0 open alerts. No visible surface, smoke n/a."
+  }
 }
