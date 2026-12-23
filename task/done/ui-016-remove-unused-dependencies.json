@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head 17589892. Re-grep of services/demo-ui (src, stories, smoke, .storybook, configs, docs) finds no reference to the three packages or their direct transitives; yarn.lock diff has 282 deletions and 0 additions; yarn install --immutable passes; yarn why shows react-slot@1.2.3 kept via react-dialog and react-primitive. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1641), coverage-gate ui 100%, yarn smoke passed, board validator clean, CodeQL green, 0 open code-scanning alerts. Two non-blocking findings in ui-016-remove-unused-dependencies-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T15:20:06Z",
+    "verdict": "merge",
+    "notes": "Independent re-check on head f1e2582b (0 behind main). Skimmed full diff (package.json -3, yarn.lock -282/+0, board files). yarn install --immutable ok; grep of ui tree (excl node_modules, dist, .yarn) finds no reference to the three packages outside yarn.lock. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1641), coverage-gate ui 100%, yarn smoke (smoke passed), board validator exit 0 all pass. CodeQL and all PR checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN. Bundle comparison done here: entry chunk main 431.22 kB (gzip 131.87) vs branch 429.89 kB (gzip 131.81), so the follow-up bundle item was dropped and task/ui-016-remove-unused-dependencies-followups.json removed (its review.notes mention is now historical). The false 'docs left to gap-027' claim was made true: gap-027-documentation-drift has a new checklist item for docs/analysis/UI_ANALYSIS.md lines 62-63, 191, 206 and UI_ISSUES.md UI-016 (line 205)."
   }
 }

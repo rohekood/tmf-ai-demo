@@ -26,6 +26,10 @@
     {
       "step": "docs/design/04 Order Mgmt participant kept as a target and aligned with the delivered Order Management service; docs/ARCHITECTURE.md describes the order-to-cash target and links the component table in docs/ANALYSIS.md s.2.6",
       "done": false
+    },
+    {
+      "step": "Doc drift left by ui-016 / PR #574, which removed @radix-ui/react-dropdown-menu, @radix-ui/react-slot and @tanstack/react-virtual from services/demo-ui/ui/package.json: update docs/analysis/UI_ANALYSIS.md lines ~62-63 (F9 table rows), ~191 (the grep evidence) and ~206 (bundle note) and the UI-016 entry in docs/analysis/UI_ISSUES.md (line ~205), which still describe the three packages as present; mark them removed/resolved by ui-016 (PR #574). Note @radix-ui/react-dialog stays and is now used by Modal",
+      "done": false
     }
   ],
   "decisions": [
