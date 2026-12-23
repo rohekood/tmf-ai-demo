@@ -54,7 +54,7 @@ describe('useSessionCleanup', () => {
         const { rerender } = setup(A);
         await ownerIs(hashA);
         rerender(out);
-        await vi.waitFor(() => expect(snapshotKept()).toBe(false));
+        await vi.waitFor(() => expect(snapshotKept()).toBe(false), { timeout: 5000 });
         expect(cartKept()).toBe(true);
         expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
     });
@@ -167,5 +167,109 @@ describe('useSessionCleanup', () => {
         await vi.waitFor(() => expect(localStorage.getItem(CART_ID_KEY)).toBeNull(), { timeout: 5000 });
         expect(snapshotKept()).toBe(false);
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+    });
+
+    it('reports the owner as unverified from the first render until the hash for that id is done', async () => {
+        const { result, rerender } = setup(A);
+        expect(result.current).toBe(false); // the very first render of an authenticated user, before any effect
+        await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+        rerender(B); // a direct switch is unverified again at once
+        expect(result.current).toBe(false);
+        await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+        rerender(out);
+        expect(result.current).toBe(true);
+        rerender(B); // verified state does not survive a logout
+        expect(result.current).toBe(false);
+        await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+    });
+
+    it('is ready while loading, anonymous, or without an id', () => {
+        expect(setup({ auth: false, loading: true }).result.current).toBe(true);
+        expect(setup(out).result.current).toBe(true);
+        expect(setup({ auth: true, loading: false }).result.current).toBe(true);
+    });
+
+    it('is ready after failing safe without crypto.subtle (the cart was cleared)', async () => {
+        vi.stubGlobal('crypto', {});
+        const { result } = setup(A);
+        await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+        expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+    });
+
+    it('keepCartWhenUnverifiable keeps the cart and snapshots without crypto.subtle and stores no marker', async () => {
+        vi.stubGlobal('crypto', {});
+        const { result } = renderHook(() => useSessionCleanup(true, false, 'dev', { keepCartWhenUnverifiable: true }));
+        await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+        expect(cartKept()).toBe(true);
+        expect(snapshotKept()).toBe(true);
+        expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+    });
+
+    it('keepCartWhenUnverifiable still clears a different verified owner', async () => {
+        localStorage.setItem(CART_OWNER_KEY, hashA);
+        const { result } = renderHook(() => useSessionCleanup(true, false, 'dev', { keepCartWhenUnverifiable: true }));
+        await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+        expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+    });
+
+    describe('compare-and-clear while the digest is pending', () => {
+        const gateDigest = () => {
+            // the spy is installed on the instance; the prototype still has the real digest
+            const real = SubtleCrypto.prototype.digest.bind(crypto.subtle);
+            let release!: () => void;
+            const gate = new Promise<void>((r) => (release = r));
+            digest.mockImplementation(async (...a: Parameters<SubtleCrypto['digest']>) => {
+                await gate;
+                return real(...a);
+            });
+            return release;
+        };
+
+        it('keeps a cart id created during the window, and drops only the stale cart snapshot', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            const release = gateDigest();
+            const { result } = setup(B);
+            localStorage.setItem(CART_ID_KEY, 'cart-new'); // a cart created while the digest is pending
+            saveQualifiedService('cart-new', addr, 'o2', 'Fibre 1000');
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(1);
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashB);
+        });
+
+        it('keeps a cart created during the window when there was no cart id when the check started', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            localStorage.removeItem(CART_ID_KEY);
+            const release = gateDigest();
+            const { result } = setup(B);
+            localStorage.setItem(CART_ID_KEY, 'cart-new');
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+        });
+
+        it('still clears the cart id when it is unchanged during the window', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            const release = gateDigest();
+            const { result } = setup(B);
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+        });
+
+        it('keeps a cart created during the window when the owner is unverifiable', async () => {
+            let release!: () => void;
+            const gate = new Promise<void>((r) => (release = r));
+            vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('no subtle'); } } });
+            const { result } = setup(A);
+            localStorage.setItem(CART_ID_KEY, 'cart-new');
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+            expect(snapshotKept()).toBe(false);
+        });
     });
 });

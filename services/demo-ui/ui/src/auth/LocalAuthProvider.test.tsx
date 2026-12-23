@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { LocalAuthProvider } from './LocalAuthProvider';
 import { useAuth, type AuthClient } from './context';
-import { getQualifiedLines, saveQualifiedService } from '../features/ordering/storage';
+import { CART_ID_KEY, CART_OWNER_KEY, getQualifiedLines, saveQualifiedService } from '../features/ordering/storage';
 
 const seen = {} as { auth: AuthClient };
 function Probe() {
@@ -155,5 +155,37 @@ describe('LocalAuthProvider', () => {
     expect(assign).toHaveBeenCalledWith('http://localhost/bye');
     seen.auth.logout();
     expect(assign).toHaveBeenLastCalledWith('http://localhost');
+  });
+
+  describe('the cart across dev logins', () => {
+    const session = (role: string) =>
+      window.sessionStorage.setItem('dev-auth.session', JSON.stringify({ role, token: 't', expiresAt: Date.now() + 3600_000 }));
+    const cartKept = () => localStorage.getItem(CART_ID_KEY) === 'cart-1';
+    beforeEach(() => {
+      localStorage.clear();
+      localStorage.setItem(CART_ID_KEY, 'cart-1');
+    });
+
+    it('keeps the cart when the role changes (customer -> admin): the dev owner is role independent', async () => {
+      session('customer');
+      const first = renderProvider();
+      await waitFor(() => expect(localStorage.getItem(CART_OWNER_KEY)).not.toBeNull());
+      const owner = localStorage.getItem(CART_OWNER_KEY);
+      first.unmount();
+      session('admin');
+      renderProvider();
+      await waitFor(() => expect(seen.auth.ownerVerified).toBe(true));
+      expect(cartKept()).toBe(true);
+      expect(localStorage.getItem(CART_OWNER_KEY)).toBe(owner);
+    });
+
+    it('keeps the cart across reloads without crypto.subtle (an insecure dev origin)', async () => {
+      vi.stubGlobal('crypto', {});
+      session('customer');
+      renderProvider();
+      await waitFor(() => expect(seen.auth.ownerVerified).toBe(true));
+      expect(cartKept()).toBe(true);
+      expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+    });
   });
 });

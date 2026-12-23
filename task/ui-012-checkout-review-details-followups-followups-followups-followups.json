@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups review",
+  "description": "Non-blocking finding from the re-review of PR #548 (https://github.com/rohekood/tmf-ai-demo/pull/548), parent task ui-012-checkout-review-details-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "useSessionCleanup: when the owner is unverifiable on real auth (no crypto.subtle) and a cart is created inside the digest window, the new cart survives but no owner marker is stored, so a later verifiable user could claim it. Unreachable in practice (auth0-spa-js needs crypto.subtle); decide whether to clear or document.",
+      "done": false
+    }
+  ]
+}

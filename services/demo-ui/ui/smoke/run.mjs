@@ -401,6 +401,15 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
     const hint = await page.locator('.checkout-summary .summary-qualified-hint').allTextContents();
     if (hint.length !== (kind === 'ambiguous' ? 1 : 0)) problems.push(`expected ${kind === 'ambiguous' ? 1 : 0} ambiguity hint(s), got ${hint.length}`);
     if (kind === 'ambiguous' && !/more than one address: Fibre 500/.test(hint[0] ?? '')) problems.push('ambiguity hint does not name Fibre 500');
+    if (kind === 'ambiguous') {
+        // Accessibility tree of the Order Summary region: the hint is plain paragraph text read in order
+        // after the section name, and the region carries no aria-describedby (decision: not wanted, the
+        // hint is part of the content a screen reader walks through, not a description of the region).
+        const tree = await page.getByRole('region', { name: 'Order Summary' }).ariaSnapshot();
+        console.log(`[checkout-ambiguous a11y tree]\n${tree}`);
+        if (!/- paragraph: .*more than one address: Fibre 500/.test(tree)) problems.push('a11y tree: the ambiguity hint is not a plain paragraph in the Order Summary region');
+        if (await page.getByRole('region', { name: 'Order Summary' }).getAttribute('aria-describedby') !== null) problems.push('Order Summary region has an aria-describedby');
+    }
     if (kind === 'single' || kind === 'mixed') {
         if (!plainSpaces(summary).includes('Main St 10, 10001 Tallinn')) problems.push('order summary lacks the qualified address');
         if (!plainSpaces(blocks[0] ?? '').includes('Qualified serviceFibre 500')) problems.push('first qualified block is not Fibre 500');
