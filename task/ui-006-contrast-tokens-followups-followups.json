@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T03:43:24Z",
@@ -71,5 +71,11 @@
       "decision": "Failing-first: each guard extension was mutated on a committed tree (rgb, rgba, hsl, 8-digit hex, named gray, nested and function var() fallbacks, non-hex defined token, var(--danger) in css and in CartPage.tsx, rgba and 8-digit tints, unreadable background, a low-contrast colour in a RAISED rule, a stale table key) and each failed the guard; every file was restored with git checkout.",
       "rationale": "Required by the task; mutations ran in one-line CSS appends, never committed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-006-contrast-tokens-followups-followups",
+    "pr_number": 531,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/531",
+    "pushed_at": "2026-12-23T03:45:40Z"
+  }
 }
