@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,9 +46,8 @@ func TestRun_Success(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	_ = os.Setenv("HTTP_PORT", "0")
-	defer func() { _ = os.Unsetenv("HTTP_PORT") }()
-	envFn := func(s string) string { return "0" } // random port
+	t.Setenv("HTTP_PORT", testHTTPPort) // bound to a kernel-assigned port by TestMain's wrapper
+	envFn := func(s string) string { return "0" }
 
 	dbDialFn := func(dsn string) (*gorm.DB, error) {
 		return &gorm.DB{}, nil
@@ -200,4 +200,23 @@ func TestWaitDone(t *testing.T) {
 			t.Fatal("the wait was not bounded")
 		}
 	})
+}
+
+func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
+	t.Setenv("HTTP_PORT", "0")
+	dialed := false
+	dbDialFn := func(string) (*gorm.DB, error) {
+		dialed = true
+		return nil, fmt.Errorf("must not be reached")
+	}
+
+	err := run(context.Background(), func(string) string { return "" }, dbDialFn, nil, nil, nil, nil,
+		slog.New(slog.NewTextHandler(os.Stdout, nil)))
+
+	if err == nil || !strings.Contains(err.Error(), `invalid HTTP_PORT "0"`) {
+		t.Fatalf("expected an invalid port error, got %v", err)
+	}
+	if dialed {
+		t.Fatal("the database was dialled before the port was validated")
+	}
 }
