@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-events-fanout-multi-replica-followups review",
   "description": "Non-blocking findings from the review of PR #551 (task bff-events-fanout-multi-replica-followups, https://github.com/rohekood/tmf-ai-demo/pull/551).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:31:51Z",
@@ -31,5 +30,12 @@
     "pr_number": 591,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/591",
     "pushed_at": "2026-12-23T19:32:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:35:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/591",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran scripts/check-helm-charts.sh (OK), helm lint bff, scripts/*.test.sh, shellcheck 0.12.0 on the changed script (clean). Mutations: hard-coded template, removed --set pass-through, removed values default all fail loudly; changing the default alone passes by design. Pre-existing SC2337 in check-dockerfile-go-version.sh and a PyYAML preflight tracked in bff-events-fanout-multi-replica-followups-followups-followups. No smoke run: no visible surface."
   }
 }
