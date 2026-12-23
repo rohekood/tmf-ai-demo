@@ -522,8 +522,9 @@ const scenarios = [
             if (!(await retry.isVisible())) { problems.push('Retry button missing on the list error'); return; }
             const before = requests.filter((r) => r.endsWith('/api/customers')).length;
             await retry.click();
-            await page.waitForTimeout(300);
             if (requests.filter((r) => r.endsWith('/api/customers')).length <= before) problems.push('Retry did not refetch the list');
+            // The query retries a failing load before it errors again: wait for the error so the screenshot shows it.
+            await page.getByRole('alert').waitFor({ timeout: 30_000 });
         },
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',

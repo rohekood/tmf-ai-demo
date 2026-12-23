@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states-followups review",
   "description": "Findings from the review of PR #524 (https://github.com/rohekood/tmf-ai-demo/pull/524) for task ui-011-ordering-feedback-states-followups. The list-page half of UI-011 (raw 'Failed to load <x>: <axios message>' in components/state/variants.ts:26-29, DataTable ErrorState with no retry) was never covered by ui-011-ordering-feedback-states and has no owner.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
   "depends_on": [
@@ -10,19 +10,52 @@
   "checklist": [
     {
       "step": "List pages: replace the raw axios message in errorMessage (components/state/variants.ts) with user-facing text, keep the technical reason out of the visible copy; update tests/stories",
-      "done": false
+      "done": true
     },
     {
       "step": "List pages: DataTable's ErrorState gets a Retry (onRetry wired to the query refetch), like Cart/OrderStatus; update the DataTable story and tests",
-      "done": false
+      "done": true
     },
     {
       "step": "When done, update the UI-011 row and the UI-032 row in docs/analysis/UI_ISSUES.md to fully fixed",
-      "done": false
+      "done": true
     },
     {
       "step": "Add an OrderStatusPage+CartBadge test that uses the real useSagaStatus (QueryClient, mocked getSagaStatus, polling to COMPLETED) instead of a mocked store, so the react-query to clearCartId path is covered end to end",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "errorMessage wording: 'Could not load <subject>. Check your internet connection and try again.' (network: no response and code ERR_NETWORK or message 'Network Error'); 'Loading <subject> took too long. Please try again.' (ECONNABORTED/ETIMEDOUT); 'You are not signed in or not allowed to view <subject>. Try signing in again.' (401/403); 'Could not load <subject>. The requested data was not found.' (404 on lists, mapNotFound false); 'Could not load <subject> because of a server problem. Please try again in a moment.' (5xx); 'Could not load <subject>. Please try again.' otherwise. Detail pages, Cart and OrderStatus share it.",
+      "rationale": "The raw Axios message and status code never appear. Rejected a collapsible technical detail and console logging: the design system has no such pattern, and logging inside render is a side effect. A plain Error with no response and no network code gets the generic text, not the offline text, so a programming error is not blamed on the user's connection."
+    },
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "DataTable's onRetry prop is required, and each list page passes () => void refetch().",
+      "rationale": "A required prop makes tsc fail if a list page forgets the wiring; rejected an optional prop (the Retry would silently vanish). PartySelector renders its own table, not DataTable, so is unaffected."
+    },
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga test mocks apiClient.get (the HTTP layer) rather than adding msw, and uses vi.useFakeTimers({ shouldAdvanceTime: true }).",
+      "rationale": "The repo has no msw and other tests mock apiClient the same way. With plain fake timers react-query never delivered the polled result, so shouldAdvanceTime is needed."
+    },
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the smoke scenario customers-list-error and moved cart-error and order-status-error expectations to the new copy.",
+      "rationale": "No smoke scenario showed a list error state."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups",
+    "pr_number": 526,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/526",
+    "pushed_at": "2026-12-23T02:18:28Z"
+  }
 }
