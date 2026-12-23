@@ -94,7 +94,7 @@ export default function SpecificationDetailPage() {
                         </div>
                     </DetailSection>
 
-                    <DetailSection title="Characteristics" count={characteristicEntries.length} countLabel="Items" emptyText="No characteristics defined for this specification." className="mt-4">
+                    <DetailSection title="Characteristics" count={characteristicEntries.length} emptyText="No characteristics defined for this specification." className="mt-4">
                         <div className="characteristics-list">
                             {characteristicEntries.map(([name, char]) => (
                                 <div key={name} className="char-item card">

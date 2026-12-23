@@ -16,7 +16,7 @@ describe('SpecificationDetailPage without characteristics', () => {
                 <Routes><Route path="/catalog/specifications/:id" element={<SpecificationDetailPage />} /></Routes>
             </MemoryRouter>,
         )
-        expect(screen.getByText('0 Items')).toBeInTheDocument()
+        expect(screen.getByRole('region', { name: 'Characteristics' })).toHaveTextContent(/0\s*items/i)
         expect(screen.getByText('No characteristics defined for this specification.')).toBeInTheDocument()
     })
 })

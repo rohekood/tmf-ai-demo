@@ -136,7 +136,7 @@ export default function OfferingDetailPage() {
                     </DetailSection>
 
                     {categories.length > 0 && (
-                        <DetailSection title="Categories" count={categories.length} countLabel="Items" className="mt-4">
+                        <DetailSection title="Categories" count={categories.length} className="mt-4">
                             <div className="values-cloud">
                                 {categories.map(cat => (
                                     <span key={cat.id} className="value-tag">
@@ -148,7 +148,7 @@ export default function OfferingDetailPage() {
                     )}
 
                     {attachments.length > 0 && (
-                        <DetailSection title="Attachments" count={attachments.length} countLabel="Items" className="mt-4">
+                        <DetailSection title="Attachments" count={attachments.length} className="mt-4">
                             <div className="characteristics-list">
                                 {attachments.map(att => (
                                     <div key={att.id} className="char-item card">

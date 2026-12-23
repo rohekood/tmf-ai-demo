@@ -15,7 +15,7 @@
       "done": false
     },
     {
-      "step": "UI: lint, build, vitest with coverage on PRs",
+      "step": "UI: lint, build, vitest with coverage on PRs. The workflow must trigger on pull_request: demo-ui-ci.yml currently triggers only on push to main/feature/feat/fix, so UI PRs from task/* branches get no UI CI check, only CodeQL (moved from ui-component-detail-section-followups).",
       "done": false
     },
     {
@@ -41,6 +41,14 @@
     {
       "step": "Extend scripts/check-helm-charts.sh to assert the HPA/PDB counts for the umbrella, and that autoscaling enabled with both CPU and memory targets null is rejected or documented (it renders empty metrics) (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
       "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:29:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Took over the demo-ui-ci.yml pull_request trigger finding from ui-component-detail-section-followups into the UI checklist item.",
+      "rationale": "Its UI job on pull requests is exactly this finding; a separate task would duplicate it. ui-stories-tests-ci-wiring only adds a test:stories step and does not touch triggers."
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-detail-section review",
   "description": "Non-blocking findings from the review of PR #474 (https://github.com/rohekood/tmf-ai-demo/pull/474) of task ui-component-detail-section.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "Offering Categories section shows the visible count label 'Items' ('1 Items'); use singular/plural or the default sr-only count. Pre-existing text, now more visible beside the title.",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke/run.mjs customer-detail fixture has no credit profile, consents, segments or interactions, so the populated Customer page (Log Interaction in the section) and the category/specification/offering detail pages are not screenshot by yarn smoke; add scenarios.",
-      "done": false
+      "done": true
     },
     {
-      "step": "demo-ui-ci.yml has no pull_request trigger (push to main/feature/feat/fix only), so UI PRs from task/* branches get no UI CI check, only CodeQL; add a pull_request job running lint, tests and build (needs a human merge: .github/workflows/)",
-      "done": false
+      "step": "MOVED to ci-quality-gates (UI checklist item, which now names the missing pull_request trigger): demo-ui-ci.yml has no pull_request trigger, so UI PRs from task/* branches get no UI CI check. Not edited here: .github/workflows/ needs a human merge.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:29:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the '1 Items' label by dropping countLabel=\"Items\" on the Characteristics, Categories and Attachments sections so DetailSection's default sr-only 'items' count is used.",
+      "rationale": "The same wrong plural affected all three call sites. Rejected adding pluralisation to DetailSection: nouns are call-site specific. Left 'N Prices' on Pricing as is (also reads '1 Prices'); noted for the reviewer, not in scope of the item."
+    },
+    {
+      "timestamp": "2026-12-23T23:29:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the demo-ui-ci.yml pull_request trigger item to ci-quality-gates instead of creating a task.",
+      "rationale": "ci-quality-gates already has 'UI: lint, build, vitest on PRs'; ui-stories-tests-ci-wiring only adds a test:stories step."
     }
   ]
 }

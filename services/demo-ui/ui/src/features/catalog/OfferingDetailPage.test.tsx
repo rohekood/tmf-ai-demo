@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -67,6 +67,21 @@ describe('OfferingDetailPage', () => {
             'href',
             '/catalog/offerings/off-1/edit'
         );
+    });
+
+    it('does not show a plural noun for a single category (no "1 Items")', () => {
+        vi.mocked(api.useOffering).mockReturnValue({
+            data: sampleOffering,
+            isLoading: false,
+            error: null,
+        } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+        renderComponent();
+
+        const section = screen.getByRole('region', { name: 'Categories' });
+        expect(within(section).queryByText('1 Items')).not.toBeInTheDocument();
+        expect(within(section).getByText('1', { exact: false })).toHaveTextContent(/^1\s*items$/i);
+        expect(section.querySelector('.sr-only')).toHaveTextContent('items');
     });
 
     it('shows a loading state while fetching', () => {
