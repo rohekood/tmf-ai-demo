@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:45:03Z",
@@ -31,5 +31,11 @@
       "decision": "Dropped deletingId from useDeletionPolling's return value and its internal state.",
       "rationale": "grep shows no page uses it (PartyListPage and PartyDetailPage use isPolling only). Tests now assert isPolling(id) instead. Keeping it would be dead state duplicating isPolling, and per-hook state also misreports polls started elsewhere."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-deletion-polling-followups-followups",
+    "pr_number": 593,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/593",
+    "pushed_at": "2026-12-23T19:50:09Z"
+  }
 }
