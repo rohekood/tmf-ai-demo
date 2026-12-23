@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T11:18:30Z",
@@ -21,5 +21,11 @@
       "decision": "CartPage 5xx toast drops the trailing 'Reference: <correlation id>' from the BFF reason (withoutReference in CartPage.tsx); Go BFF unchanged.",
       "rationale": "No page shows a raw correlation id: ErrorState/failureText/actionErrorMessage (variants.ts) are friendly text only, and ui-011 set that error-copy rule; the id only appears in the Debug console and stays in the response body's correlationId. Rejected: keeping it as a labelled 'Reference' line (would be the only such UI in the app, with no support-flow to use it) and changing the BFF reason format (the id in the reason is useful in logs/other clients). Covered by a CartPage unit test and the cart-remove-error smoke assertion."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery-followups-followups-followups",
+    "pr_number": 561,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
+    "pushed_at": "2026-12-23T11:18:53Z"
+  }
 }
