@@ -30,11 +30,13 @@ async function hashUser(userId: string): Promise<string | undefined> {
  *   - no owner (an anonymous cart): the user claims it; nothing is cleared;
  *   - the same owner: nothing happens.
  *   The hash is async, so a result for a superseded state is discarded.
- * - Without crypto.subtle (a non-secure context) the owner cannot be verified, so fail safe: clear the cart
- *   id and the qualified addresses and store no marker. This clear is unconditional, so it also drops a cart
- *   created inside the async window: that cart could not be given an owner marker and a later verifiable user
+ * - If the owner cannot be verified (hashUser returns undefined), fail safe: clear the cart id and the
+ *   qualified addresses and store no marker. Real auth reaches this branch only if crypto.subtle.digest
+ *   fails; insecure origins never mount AuthBridge, so useSessionCleanup does not run there. This clear is
+ *   unconditional, so it also drops a cart created inside the async window: that cart could not be given an
+ *   owner marker and a later verifiable user
  *   would otherwise claim it. `keepCartWhenUnverifiable` (the dev-only local login, which has one shared owner
- *   and no real users) keeps the cart instead; real auth never sets it (auth0-spa-js needs crypto.subtle).
+ *   and no real users) keeps the cart instead; real auth never sets it.
  * - A verified different-owner clear is compare-and-clear: it removes the cart id only if it still equals the id
  *   read when the check started (otherwise only the stale cart's own snapshot goes), so a cart created inside the
  *   async window survives (it is stamped with the new owner's marker).

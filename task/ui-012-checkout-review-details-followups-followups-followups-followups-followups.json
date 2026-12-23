@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "useSessionCleanup: hashUser also returns undefined when crypto.subtle.digest throws in a secure context (not only when it is missing), so on real auth a transient digest failure now clears the user's cart. Decide whether to accept it (and say so in the doc comment, which currently claims real auth never reaches this branch) or distinguish 'no crypto.subtle' from 'digest failed'.",
+      "step": "useSessionCleanup: hashUser returns undefined both when crypto.subtle is missing and when crypto.subtle.digest throws in a secure context, so on real auth a transient digest failure clears the user's cart. Decide whether to accept it or distinguish 'no subtle' from 'digest failed'.",
       "done": false
     }
   ]

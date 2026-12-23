@@ -17,8 +17,8 @@
     {
       "timestamp": "2026-12-23T14:18:40Z",
       "recorded_by": "task-worker",
-      "decision": "Fail closed: with an unverifiable owner on real auth (no crypto.subtle) and keepCartWhenUnverifiable unset, useSessionCleanup clears the cart id and all qualified snapshots unconditionally, including a cart created inside the digest window.",
-      "rationale": "No owner marker can be stored for that cart, so a later verifiable user could claim it. The change is two lines and real users never reach it (auth0-spa-js needs crypto.subtle). Rejected: documenting the gap only, which leaves a cross-user leak path; and storing a placeholder marker, which would add a new marker semantic. The dev-only local login (keepCartWhenUnverifiable) still keeps the cart."
+      "decision": "Fail closed: with an unverifiable owner (hashUser returns undefined) and keepCartWhenUnverifiable unset, useSessionCleanup clears the cart id and all qualified snapshots unconditionally, including a cart created inside the digest window.",
+      "rationale": "No owner marker can be stored for that cart, so a later verifiable user could claim it. The change is two lines. Real auth reaches it only if crypto.subtle.digest fails (insecure origins never mount AuthBridge, so the hook does not run there); that case is tracked in a follow-up task. Rejected: documenting the gap only, which leaves a cross-user leak path; and storing a placeholder marker, which would add a new marker semantic. The dev-only local login (keepCartWhenUnverifiable) still keeps the cart."
     }
   ],
   "git": {
@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Reviewed at 1ec99a49. Fail-closed branch is reachable only from AuthBridge (real Auth0) and LocalAuthProvider (dev, keepCartWhenUnverifiable). Insecure origins never mount Auth0Provider/AuthBridge (getDisabledReason returns insecure-origin, fallback client, ownerVerified true), so no real-auth user on http loses a cart; anonymous visitors never authenticate so the branch is skipped; localhost/127.0.0.1 are secure contexts. Cart creation (QualifyPage setCartId) is not gated on the digest, so a cart created inside the window is cleared by design and the test pins it; useCartId hides the id until ownerVerified. Mutation: forcing the clear on the dev local login path fails 2 tests (the keepCartWhenUnverifiable test and one more). Gates green: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1640), coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open code-scanning alerts, CLEAN. Residue tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T14:37:48Z",
+    "verdict": "merge",
+    "notes": "Origin head was 5bf963c5, up to date with main. Skimmed full diff. Corrected the over-claim in the useSessionCleanup doc comment and in the decision text: real auth reaches the unverifiable branch only if crypto.subtle.digest fails; insecure origins never mount AuthBridge (AuthProvider returns the fallback client when getDisabledReason is insecure-origin), so the hook does not run there; local dev login is the only caller passing keepCartWhenUnverifiable. Narrowed the follow-up task to the behavioural question only. Own mutation: reverting the fail-closed branch to clearStale() fails the 'clears a cart created during the window' test; restored. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), full vitest (1640), coverage-gate ui 100%, smoke passed, board validator exit 0."
   }
 }
