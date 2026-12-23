@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-confirm-dialog review",
   "description": "Non-blocking findings from the review of PR #464 (task ui-component-confirm-dialog).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T12:15:01Z",
@@ -47,5 +46,12 @@
     "pr_number": 564,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/564",
     "pushed_at": "2026-12-23T12:20:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T12:30:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/564",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 989034af. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1628), coverage-gate ui 100%, yarn smoke all pass; CodeQL green, 0 open code-scanning alerts. ui-016 correction verified by re-grep (no import of react-dropdown-menu, react-slot, react-virtual in src/smoke/stories/tests; react-dialog used by Modal.tsx). Mutation (Cancel also calls onConfirm) fails confirm-dialog, confirm-catalog/category/customer-detail-delete and party-delete-list; restored. Request counting is per scenario (requests array created in the scenario loop). ToastProvider comment matches aria-hidden index.js (skips [aria-live]). Non-blocking findings tracked in ui-component-confirm-dialog-followups-followups."
   }
 }
