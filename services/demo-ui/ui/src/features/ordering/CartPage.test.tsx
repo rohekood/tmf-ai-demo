@@ -207,11 +207,12 @@ describe('CartPage', () => {
             expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['cart', 'test-cart-id'] });
         });
 
-        it('504: shows the BFF reason and leaves the cart query alone', async () => {
+        it('504: shows the BFF reason without the raw correlation id and leaves the cart query alone', async () => {
             invalidateQueries.mockClear();
             const reason = 'Failed to remove cart item: the service did not respond in time. Reference: 6f1c1d0e-0000-4000-8000-000000000002';
             await renderAndRemove({ response: { status: 504, data: { error: reason, correlationId: '6f1c1d0e-0000-4000-8000-000000000002' } } });
-            expect(screen.getByText(reason)).toBeInTheDocument();
+            expect(screen.getByText('Failed to remove cart item: the service did not respond in time.')).toBeInTheDocument();
+            expect(screen.queryByText(/Reference|6f1c1d0e/)).not.toBeInTheDocument();
             expect(invalidateQueries).not.toHaveBeenCalled();
         });
 
