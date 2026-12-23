@@ -9,6 +9,12 @@ import {
 } from '../features/ordering/storage';
 
 /**
+ * Owner marker for a cart whose owner could not be verified (the digest threw). It is not a hash, so it never
+ * equals a real owner: the next verified user clears that cart instead of claiming it.
+ */
+const UNVERIFIED_OWNER = 'unverified';
+
+/**
  * Hex SHA-256 of the user id, "unavailable" when crypto.subtle is missing (non-secure context), or "failed"
  * when crypto.subtle.digest throws in a secure context (possibly transient).
  */
@@ -39,9 +45,11 @@ async function hashUser(userId: string): Promise<string | 'unavailable' | 'faile
  *     Insecure origins never mount AuthBridge, so only the dev-only local login hits this in practice;
  *     `keepCartWhenUnverifiable` (one shared owner, no real users) keeps the cart instead.
  *   - "failed" (digest threw in a secure context, possibly transient): a transient failure must not cost a
- *     user their cart, so when no owner marker is stored (an anonymous or unowned cart, which the next
- *     verifiable user would claim anyway) the cart is kept and no marker is stored. When a marker is stored
- *     the cart belongs to someone, a user switch cannot be ruled out, so it is cleared (never leak A's cart to B).
+ *     user their cart, so when no owner marker is stored (an anonymous cart) or the marker is already the
+ *     "unverified" one, the cart is kept and stamped with the "unverified" marker. That marker never equals a real
+ *     owner hash, so the next verified user (A or B) clears the cart instead of claiming it: a cart that was
+ *     touched while its owner was unverifiable never reaches a different user. When a real owner marker is stored
+ *     the cart belongs to someone, a user switch cannot be ruled out, so it is cleared right away.
  * - A verified different-owner clear is compare-and-clear: it removes the cart id only if it still equals the id
  *   read when the check started (otherwise only the stale cart's own snapshot goes), so a cart created inside the
  *   async window survives (it is stamped with the new owner's marker).
@@ -88,9 +96,12 @@ export function useSessionCleanup(
         void hashUser(userId).then((owner) => {
             if (cancelled) return;
             if (owner === 'unavailable' || owner === 'failed') {
-                // No marker can be stored. Unavailable: fail closed. Failed: keep an unowned cart, clear an owned one.
-                const keepUnowned = owner === 'failed' && getCartOwner() === undefined;
-                if (!keepCart && !keepUnowned) {
+                // No owner hash. Unavailable: fail closed. Failed: keep a cart with no real owner, stamped
+                // "unverified" so a later verified user clears it; clear a cart owned by a real hash.
+                const current = getCartOwner();
+                const keepUnverified = owner === 'failed' && (current === undefined || current === UNVERIFIED_OWNER);
+                if (keepUnverified) setCartOwner(UNVERIFIED_OWNER);
+                else if (!keepCart) {
                     clearAllQualifiedServices();
                     clearCartId();
                 }
