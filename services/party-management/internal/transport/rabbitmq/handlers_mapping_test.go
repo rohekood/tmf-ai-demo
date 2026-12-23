@@ -64,6 +64,7 @@ func TestHandleCreateParty_MappingLogic(t *testing.T) {
 
 		return true
 	})).Return(nil)
+	mockRepo.On("GetIndividual", mock.Anything, mock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 
 	// Execute
 	err := h.HandleCreateParty(context.Background(), amqp.Delivery{Body: body})

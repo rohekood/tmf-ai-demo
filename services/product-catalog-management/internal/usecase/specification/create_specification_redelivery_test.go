@@ -62,3 +62,19 @@ func TestCreateProductSpecification_ConflictWithoutIDIsReturned(t *testing.T) {
 }
 
 var _ ports.CreateProductSpecificationUseCase = (*CreateProductSpecification)(nil)
+
+// The create committed but the read-back failed: the caller still gets the entity that was built,
+// not an error for a create that succeeded.
+func TestCreateSpecification_FirstDeliveryFallsBackToBuiltEntityWhenReadBackFails(t *testing.T) {
+	uc, repo := newCreateProductSpecificationRedelivery()
+	input := ports.CreateProductSpecificationInput{Name: "S", ProductNumber: "P"}
+	repo.On("Create", mock.Anything, mock.Anything).Return(nil)
+	repo.On("Get", mock.Anything, mock.Anything).Return((*domain.ProductSpecification)(nil), errors.New("db down"))
+	uc.publisher.(*MockEventPublisher).On("PublishProductSpecificationCreated", mock.Anything, mock.Anything).Return(nil)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, got)
+	assert.Equal(t, input.Name, got.Name)
+}

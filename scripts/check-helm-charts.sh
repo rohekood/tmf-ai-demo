@@ -99,6 +99,11 @@ for c in */; do
       grep -A1 'name: EVENTS_QUEUE_MODE' "$tmp/bff.two.yaml" | grep -q 'value: "exclusive"' || fail "bff exclusive mode not rendered as EVENTS_QUEUE_MODE=exclusive"
       helm template r bff --set env.eventsQueueMode=exclusive --set autoscaling.enabled=true >"$tmp/bff.hpa.yaml" || fail "bff exclusive does not render with autoscaling.enabled"
       grep -q '^kind: HorizontalPodAutoscaler' "$tmp/bff.hpa.yaml" || fail "bff exclusive autoscaling.enabled renders no HPA"
+      # The long scale-down stabilization window (300s) must actually be rendered in the HPA, not only the HPA itself.
+      win=$(grep -A3 '^  behavior:' "$tmp/bff.hpa.yaml" | grep -A2 'scaleDown:' | grep -c 'stabilizationWindowSeconds: 300$' || true)
+      [ "$win" = 1 ] || fail "bff HPA does not render scaleDown stabilizationWindowSeconds: 300"
+      # Shared mode (the default) renders no HPA; shared + autoscaling.enabled is rejected above.
+      [ "$(count HorizontalPodAutoscaler "$tmp/bff.default.yaml")" = 0 ] || fail "bff default (shared) renders an HPA"
       helm template r bff --set env.eventsQueueMode=bogus >/dev/null 2>&1 && fail "bff renders with an unknown eventsQueueMode"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"

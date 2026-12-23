@@ -33,6 +33,16 @@ func replyID(t *testing.T, reply any) string {
 	return id
 }
 
+// replyJSON is the wire form of a reply: what the caller actually receives.
+func replyJSON(t *testing.T, reply any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(reply)
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(b, &m))
+	return m
+}
+
 func countRows(t *testing.T, table string) int64 {
 	t.Helper()
 	var n int64
@@ -59,6 +69,7 @@ func TestHandleOnboardCustomer_RedeliveryWithoutIDIsIdempotent(t *testing.T) {
 	require.Len(t, *replies, 2)
 	assert.NotEmpty(t, replyID(t, (*replies)[0]))
 	assert.Equal(t, replyID(t, (*replies)[0]), replyID(t, (*replies)[1]), "the redelivery replies with the same customer")
+	assert.Equal(t, replyJSON(t, (*replies)[0]), replyJSON(t, (*replies)[1]), "the redelivery reply equals the first reply in shape")
 	assert.EqualValues(t, 1, countRows(t, "customers"), "same delivery handled twice yields one row")
 }
 
@@ -106,7 +117,7 @@ func TestHandleLogInteraction_RedeliveryWithoutIDIsIdempotent(t *testing.T) {
 
 	require.Len(t, *replies, 2)
 	assert.NotEmpty(t, replyID(t, (*replies)[0]))
-	assert.Equal(t, (*replies)[0], (*replies)[1], "the redelivery replies with the same success")
+	assert.Equal(t, replyJSON(t, (*replies)[0]), replyJSON(t, (*replies)[1]), "the redelivery reply equals the first reply in shape")
 	assert.EqualValues(t, 1, countRows(t, "customer_interactions"), "same delivery handled twice yields one row")
 }
 

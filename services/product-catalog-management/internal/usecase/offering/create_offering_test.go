@@ -47,11 +47,16 @@ func TestCreateOffering_Execute(t *testing.T) {
 		return e.ProductOffering.Name == "Internet Plan"
 	})).Return(nil)
 
+	// The reply is the row read back from storage, so a first delivery replies in the same
+	// shape as a redelivery.
+	stored := &domain.ProductOffering{ID: "stored-id", Name: "Internet Plan"}
+	mockRepo.On("Get", mock.Anything, mock.Anything).Return(stored, nil)
+
 	ctx := context.Background()
 	result, err := useCase.Execute(ctx, input)
 
 	assert.NoError(t, err)
-	assert.NotNil(t, result)
+	assert.Same(t, stored, result, "replies with the stored row")
 	assert.Equal(t, "Internet Plan", result.Name)
 
 	mockRepo.AssertExpectations(t)

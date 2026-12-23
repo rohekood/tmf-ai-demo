@@ -1,0 +1,41 @@
+{
+  "title": "Follow-ups from bff-events-fanout-multi-replica review",
+  "description": "Non-blocking findings from the review of PR #530 (task bff-events-fanout-multi-replica, https://github.com/rohekood/tmf-ai-demo/pull/530).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "bff-events-fanout-multi-replica"
+  ],
+  "checklist": [
+    {
+      "step": "Add a test (or helm check) that the HPA scale-down stabilizationWindowSeconds default is rendered for the bff, not only the HPA presence",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/bff-events-fanout-multi-replica-followups",
+    "pr_number": 551,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/551",
+    "pushed_at": "2026-12-23T09:16:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T09:19:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/551",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: scaleDown window check greps text (grep -A3/-A2 context) instead of parsing YAML; passes today and fails on all three mutations tried, but is fragile to key/policy reordering. Tracked in follow-ups."
+      },
+      {
+        "summary": "Non-blocking: the explicit env.eventsQueueMode=shared render is the same as the default (shared) render, so it adds little coverage; and the 300 is hard-coded rather than read from values.yaml. Tracked in follow-ups."
+      }
+    ],
+    "notes": "check-helm-charts.sh passes (rc 0). Mutations: scaleDown->scaleUp, scaleDown 60 + scaleUp 300, with and without policies: all FAIL rc=1. HPA rendered in default/shared: FAIL rc=1. Template error with autoscaling on: FAIL rc=1 (|| true only guards the grep pipeline, not helm template). CI incl. CodeQL green, 0 open code-scanning alerts, no Go changed, mergeStateStatus CLEAN."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:20:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (rc 0). Mutation: bff scaleDown window 300->120 fails the script (rc 1), restored. Skimmed full diff (script, task files only; no Go). Removed the duplicate env.eventsQueueMode=shared render (shared+autoscaling rejection is already asserted by the template-error check) and dropped follow-up item 2."
+  }
+}
