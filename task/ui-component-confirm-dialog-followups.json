@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T12:15:01Z",
@@ -41,5 +41,11 @@
       "decision": "Verified the aria-live claim against node_modules/aria-hidden before writing the ToastProvider comment.",
       "rationale": "aria-hidden/dist/es2015/index.js line ~131-133 pushes every [aria-live] element into the targets it will not hide, and @radix-ui/react-dialog calls hideOthers(content); the comment states exactly that."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog-followups",
+    "pr_number": 564,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/564",
+    "pushed_at": "2026-12-23T12:20:40Z"
+  }
 }
