@@ -36,5 +36,10 @@
       }
     ],
     "notes": "gofmt, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, customer-management cmd/server x2 (deterministic), validator rc=0, CodeQL green, 0 open alerts. Mutation: non-test import of rabbittest in services/qualification and topologytest in services/pocv both make the guard fail; removed. Guard root ../.. matches definitions_guard_test.go. No visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T12:18:48Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase). Fixed the review's two follow-ups myself in pkg/rabbitmq/import_guard_test.go (per-service and >=50 file scan assertions, vendor skip, skip-dir coverage in self-test) and removed the follow-up task. Mutations: empty temp root fails the guard; non-test rabbittest import in services/pocv fails it; both restored. Skimmed full diff. On final head: gofmt clean, golangci-lint 9 modules 0 issues, coverage-gate go 100%, check-modules-standalone ok, customer-management cmd/server integration ok, e2e TestE2ESuite ok, validator rc=0."
   }
 }
