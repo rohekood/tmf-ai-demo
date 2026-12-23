@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T12:29:12Z",
@@ -41,5 +41,11 @@
       "decision": "pocv HTTP_PORT is validated in cmd/server run (the config parse), not in app.Run; qualification validates in portOf, called first in run. Qualification tests now use the sentinel via a TestMain listenProbes rewrite.",
       "rationale": "app.Run is called by many tests with a zero Config (HealthPort empty, bound as an ephemeral port); validating there would force every such test onto the default 8080. The cmd layer is where HTTP_PORT is parsed into the config, matching the other services."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 566,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/566",
+    "pushed_at": "2026-12-23T12:44:19Z"
+  }
 }
