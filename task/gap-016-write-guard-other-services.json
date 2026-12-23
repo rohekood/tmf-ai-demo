@@ -1,7 +1,7 @@
 {
   "title": "Guard audited-table writes to happen only under the transaction manager in customer, pocv and qualification (and party)",
   "description": "Follow-up of gap-016-audit-current-user-followups, which added repository.WriteTx (ErrNoTransaction without a context transaction) to product-catalog-management so a write outside TransactionManager.Run cannot be audited with no user. The other services still fall back to the bare connection for writes: pocv GetTx, qualification GetTx (DBTX), customer GetTx (which also sets the user only when UserContextKey is present), party GetTx (its repository's withUser sets the user itself). Apply the same guard where each service's write path allows it, with tests that fail on revert.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
   "depends_on": [
@@ -52,5 +52,12 @@
       "decision": "customer-management: RunInTransaction now sets the audit user always, falling back to 'system.customer-management' when the context has no (or an empty) user, as the other services do (it used to run no set_config, so such writes were audited as the database login). Customer's Relay keeps its own transaction (outbox_events has no audit trigger, migration 000011) and needs no WriteTx; its outbox Save does take WriteTx so an event can only be stored with the change it announces. Repository tests that wrote on a bare context use a test-only asTx(ctx, repo.db) helper (writes straight on the db, so cancelled-context and failure-injecting-db branches stay reachable); the refusal itself is tested in write_guard_test.go.",
       "rationale": "Rejected: wrapping every test write in a real transaction (breaks the cancelled-context and failing-db tests that exist to reach the repository's error branches)."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-016-write-guard-other-services",
+    "pr_number": 520,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/520",
+    "pushed_at": "2026-12-23T00:51:57Z"
+  }
 }
