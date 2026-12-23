@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:00:32Z",
@@ -21,5 +21,11 @@
       "decision": "Close the getDB gap with a pocv go/ast test pinning getDB's body to exactly `return GetTx(ctx, r.db)` (option b); pkg/writeguard unchanged.",
       "rationale": "Rejected a narrower ExemptFuncs in pkg/writeguard (option a): pkg is a shared area with another PR in flight, and an API change would touch four other services. The pin is local, needs no pkg coverage work, and fails on any added statement, not only writes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups-followups-followups-followups",
+    "pr_number": 587,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/587",
+    "pushed_at": "2026-12-23T18:21:32Z"
+  }
 }
