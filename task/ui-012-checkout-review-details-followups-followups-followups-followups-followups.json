@@ -13,19 +13,13 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "implementing",
   "decisions": [
     {
-      "timestamp": "2026-12-23T20:30:59Z",
+      "timestamp": "2026-12-23T20:49:51Z",
       "recorded_by": "task-worker",
-      "decision": "hashUser now distinguishes 'unavailable' (no crypto.subtle) from 'failed' (digest threw). On 'failed' with no stored owner marker the cart and snapshots are kept and no marker is stored; on 'failed' with a stored marker, and always on 'unavailable' (unless keepCartWhenUnverifiable), the cart is cleared.",
-      "rationale": "A transient digest failure should not cost an anonymous or first-login user their cart. The parent decision (fail closed) has a concrete reason that still holds when an owner marker exists: the cart belongs to a known user and a switch A -> B cannot be ruled out, so keeping it would leak A's cart to B. With no marker the cart is unowned and the next verifiable user would claim it anyway (existing 'anonymous cart' rule). Rejected: keeping the cart unconditionally on digest failure (cross-user leak); accepting the old behaviour (clears carts on a transient failure); retrying the digest (adds timing, no certainty)."
-    },
-    {
-      "timestamp": "2026-12-23T20:40:26Z",
-      "recorded_by": "task-worker",
-      "decision": "Correction of the 20:30:59Z decision: a markerless cart is NOT safe to keep silently. On a failed digest the cart is now kept (when no real owner hash is stored, or the marker is already 'unverified') but stamped with an 'unverified' owner marker, which never equals a real hash. The next verified user, A or B, therefore clears that cart instead of claiming it. A stored real owner hash still clears the cart on a failed digest; 'unavailable' still fails closed.",
-      "rationale": "The earlier text said a markerless cart 'would be claimed anyway' by the next verifiable user. That only holds for a cart made before login (anonymous). A cart created or filled while the owner was unverifiable is that user's, and with no marker a different verified user would claim it (A fails digest, creates cart, logs out, B logs in and claims it; reproduced by the reviewer). Chosen: the unverified marker, because it keeps the transient-failure benefit within one session and is a few lines. Rejected: keeping only a pre-login cart (still lets A's later additions to the same cart id reach B, and needs cart-creation tracking); reverting to fail closed (loses the benefit; acceptable but not needed). Cost: the same user verified later also starts from a clean cart, which is fail safe. The removed guard 'clears a cart created during the window when unverifiable' is replaced by 'A fails -> cart created -> logout -> B ok: B gets nothing', plus the window test now asserting the unverified stamp."
+      "decision": "Accept the clear-on-failure behaviour: both 'no crypto.subtle' and 'digest threw' clear the cart id and qualified addresses (fail closed), as on main. hashUser is unchanged; no unverified marker. The change is tests only, pinning fail-closed.",
+      "rationale": "A marker cannot identify an unverifiable owner, so every keep-variant leaks across users: with a persistent digest failure A's kept cart is seen by B, who also cannot be verified. The benefit of keeping is tiny anyway, because a kept cart only survives until the next verified load. Rejected: keeping unconditionally (cross-user leak); an 'unverified' marker (cannot tell A's cart from B's, so B keeps A's cart when B's digest also fails); keeping only a pre-login cart (needs cart-creation tracking and still lets later additions to the same cart id reach another user, for little gain). The checklist item says to accept or distinguish; accepting is the safe resolution. Tests added: digest throws with and without a marker, A fails/B ok, A ok/B fails, A fails/B fails, and the original window guard restored."
     }
   ],
   "git": {
