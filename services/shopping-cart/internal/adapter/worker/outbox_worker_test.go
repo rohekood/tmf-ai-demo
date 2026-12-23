@@ -3,7 +3,11 @@ package worker_test
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net/url"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -63,8 +67,11 @@ func closePool(db *gorm.DB) {
 }
 
 func setupDB(t *testing.T) *gorm.DB {
-	dbURL := testDBURL()
+	return setupDBFor(t, testDBURL())
+}
 
+// setupDBFor is setupDB against an explicit URL, so a test can tag its connections.
+func setupDBFor(t *testing.T, dbURL string) *gorm.DB {
 	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", dbURL)
 	require.NoError(t, err)
 	// migrate holds its own connection; leaking it exhausts max_connections under -count=N.
@@ -76,6 +83,35 @@ func setupDB(t *testing.T) *gorm.DB {
 	// Every test opens its own pool; close it so repeated runs do not hit "too many clients" (53300).
 	t.Cleanup(func() { closePool(db) })
 	return db
+}
+
+// TestSetupDB_ClosesItsConnections guards the setupDB cleanups. Its connections carry a unique
+// application_name, so the pg_stat_activity count is ours alone and cannot be skewed by tests
+// running in parallel against the same database.
+func TestSetupDB_ClosesItsConnections(t *testing.T) {
+	appName := "setupdb-leak-" + uuid.NewString()
+	u, err := url.Parse(testDBURL())
+	require.NoError(t, err)
+	q := u.Query()
+	q.Set("application_name", appName)
+	u.RawQuery = q.Encode()
+
+	observer := setupDB(t) // untagged connection used only to count
+	count := func() int {
+		var n int
+		require.NoError(t, observer.Raw("SELECT count(*) FROM pg_stat_activity WHERE application_name = ?", appName).Scan(&n).Error)
+		return n
+	}
+
+	t.Run("open", func(t *testing.T) {
+		db := setupDBFor(t, u.String())
+		require.NoError(t, db.Exec("SELECT 1").Error)
+		require.Positive(t, count(), "the tagged connections must be visible while open")
+	})
+
+	// The subtest's cleanups have run; the server drops closed sessions asynchronously.
+	require.Eventually(t, func() bool { return count() == 0 }, 10*time.Second, 50*time.Millisecond,
+		"setupDB leaked a pool or migrate connection")
 }
 
 func TestOutboxWorker(t *testing.T) {
@@ -149,12 +185,42 @@ func TestOutboxWorker(t *testing.T) {
 		require.NoError(t, err)
 		closePool(dbBad)
 
-		wBad := worker.NewOutboxWorker(dbBad, new(MockPublisher), exchangeName)
-		ctx, cancel := context.WithCancel(context.Background())
-		go wBad.Start(ctx)
-		time.Sleep(600 * time.Millisecond)
-		cancel()
+		logs := captureLogs(t)
+		pub := new(MockPublisher) // no expectations: any Publish call panics and fails the test
+		// One synchronous pass instead of Start plus a sleep: deterministic.
+		worker.NewOutboxWorker(dbBad, pub, exchangeName).ProcessEvents(context.Background())
+
+		pub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		assert.Contains(t, logs.String(), "Outbox worker error")
 	})
+}
+
+// syncBuffer is a goroutine-safe log sink.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLogs routes the default slog logger to a buffer until the test ends.
+func captureLogs(t *testing.T) *syncBuffer {
+	t.Helper()
+	out := &syncBuffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return out
 }
 
 func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {

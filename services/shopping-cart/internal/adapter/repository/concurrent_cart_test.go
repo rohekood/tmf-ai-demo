@@ -18,6 +18,71 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// barrier releases its waiters once n of them have arrived. Both sides honour ctx, so an infra
+// failure (a first lock that errors before the callback, or a slow database) fails the test
+// instead of hanging it.
+type barrier struct {
+	arrived chan struct{}
+	release chan struct{}
+	done    chan struct{} // closed when the watcher goroutine has exited
+}
+
+func newBarrier(ctx context.Context, n int) *barrier {
+	b := &barrier{arrived: make(chan struct{}, n), release: make(chan struct{}), done: make(chan struct{})}
+	go func() {
+		defer close(b.done)
+		for i := 0; i < n; i++ {
+			select {
+			case <-b.arrived:
+			case <-ctx.Done():
+				return
+			}
+		}
+		close(b.release)
+	}()
+	return b
+}
+
+// await reports arrival and blocks until everyone arrived, or returns ctx.Err() once ctx is done.
+func (b *barrier) await(ctx context.Context) error {
+	b.arrived <- struct{}{}
+	select {
+	case <-b.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestBarrier(t *testing.T) {
+	t.Run("releases every waiter once all have arrived", func(t *testing.T) {
+		ctx := context.Background()
+		b := newBarrier(ctx, 2)
+		errs := runConcurrently(2, func(int) error { return b.await(ctx) })
+		assert.NoError(t, errs[0])
+		assert.NoError(t, errs[1])
+		<-b.done
+	})
+
+	t.Run("a cancelled ctx returns instead of hanging", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		b := newBarrier(ctx, 2) // the second participant never arrives
+		// Only one waiter arrives, so release is never closed: only ctx.Done can end the wait.
+		require.ErrorIs(t, b.await(ctx), context.Canceled)
+		select {
+		case <-b.done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the watcher goroutine did not exit on a cancelled ctx")
+		}
+		select {
+		case <-b.release:
+			t.Fatal("release must not be closed when not everyone arrived")
+		default:
+		}
+	})
+}
+
 // runConcurrently starts n goroutines at once and returns the errors they produced.
 func runConcurrently(n int, fn func(i int) error) []error {
 	errs := make([]error, n)
@@ -376,31 +441,15 @@ func TestWithCartLock_NestedLocksMustAscend(t *testing.T) {
 	t.Run("opposite orders: the descending one is rejected, no deadlock", func(t *testing.T) {
 		// Both transactions hold their first lock before either asks for the second (a
 		// barrier, not a sleep). Without the guard this is the classic A->B / B->A deadlock.
-		// A channel barrier that also honours ctx, so an infra failure (a first lock that errors
-		// before the callback, or a slow database) fails the test instead of hanging it.
-		arrived := make(chan struct{}, 2)
-		release := make(chan struct{})
-		go func() {
-			for i := 0; i < 2; i++ {
-				select {
-				case <-arrived:
-				case <-ctx.Done():
-					return
-				}
-			}
-			close(release)
-		}()
+		bar := newBarrier(ctx, 2)
 		errs := runConcurrently(2, func(i int) error {
 			first, second := lo, hi
 			if i == 1 {
 				first, second = hi, lo
 			}
 			return repo.WithCartLock(ctx, first, func(outer context.Context) error {
-				arrived <- struct{}{}
-				select {
-				case <-release:
-				case <-ctx.Done():
-					return ctx.Err()
+				if err := bar.await(ctx); err != nil {
+					return err
 				}
 				return repo.WithCartLock(outer, second, func(context.Context) error { return nil })
 			})

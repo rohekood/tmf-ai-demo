@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #546 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/546).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "concurrent_cart_test.go opposite-orders barrier: the ctx.Done() select branches (hang prevention) are not exercised by any test; removing them leaves the suite green. Either add a test with a cancelled ctx or accept as untestable and note it in a comment.",
+      "done": true
+    },
+    {
+      "step": "outbox_worker_test.go setupDB: removing the new t.Cleanup closes of the migrate handle and pool does not fail `-race -count=5 ./internal/adapter/worker/`, so the connection-leak fix has no regression guard; consider a test asserting pg_stat_activity connection count does not grow across setupDB calls.",
+      "done": true
+    },
+    {
+      "step": "outbox_worker_test.go 'Should handle DB error' has no assertion (sleeps 600ms then cancels); assert the worker publishes nothing / logs the error, and replace the sleep with a deterministic wait.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups",
+    "pr_number": 549,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/549",
+    "pushed_at": "2026-12-23T09:03:31Z"
+  },
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T09:03:31Z",
+      "recorded_by": "task-worker",
+      "decision": "No production seam added; DB-error subtest calls the existing test-only ProcessEvents synchronously; leak guard tags connections with a unique application_name.",
+      "rationale": "A global pg_stat_activity count would be flaky under parallel runs; a unique application_name is deterministic. Rejected asserting on Start plus sleep (non-deterministic)."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2026-12-23T09:09:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/549",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations verified: removing migrate Close, removing pool Close, removing the 'Outbox worker error' log, disabling the lock-order guard (reports 40P01), and making barrier.await a no-op each fail a test. Full Go gates green (gofmt, lint x9, coverage 100%, standalone, e2e, -race -count=3 worker). CodeQL green, 0 open alerts. No visible surface, smoke n/a."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:12:59Z",
+    "verdict": "merge",
+    "notes": "Diff is test-only (2 shopping-cart test files plus task JSON), no production change. Re-ran gofmt, vet+golangci-lint x9, coverage-gate go (100% all modules), check-modules-standalone, e2e TestE2ESuite, board validator (rc 0): all pass. TestSetupDB_ClosesItsConnections stable 3/3 separate runs. Mutation: captureLogs without restoring slog default is NOT caught by any later test (package still passes); helper hygiene only, non-blocking. CodeQL green, 0 open alerts."
+  }
+}
