@@ -101,7 +101,7 @@ export default function PartySelector({ selectedPartyId, onSelect }: PartySelect
                 <input
                     type="text"
                     placeholder="Search by name..."
-                    aria-label="Search parties by name"
+                    aria-label="Search by name"
                     className="search-input-full"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}

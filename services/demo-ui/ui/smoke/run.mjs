@@ -136,10 +136,17 @@ async function checkCustomersTable(page, problems, { narrow }) {
 }
 
 // Every visible text control on a form page has an accessible name (an associated label, aria-label or
-// aria-labelledby). A placeholder alone is not a name.
+// aria-labelledby). A placeholder alone is not a name, nor is a blank aria-label or an aria-labelledby
+// whose ids resolve to nothing with text.
 async function checkFormFields(page, problems) {
     const unnamed = await page.evaluate(() => [...globalThis.document.querySelectorAll('main input:not([type=checkbox]):not([type=radio]), main select, main textarea')]
-        .filter((el) => el.offsetParent !== null && !el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
+        .filter((el) => {
+            if (el.offsetParent === null || el.labels?.length) return false;
+            if (el.getAttribute('aria-label')?.trim()) return false;
+            // aria-labelledby names the control only if some id resolves to an element with text.
+            const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+            return !ids.some((id) => globalThis.document.getElementById(id)?.textContent?.trim());
+        })
         .map((el) => el.outerHTML.slice(0, 80)));
     for (const u of unnamed) problems.push(`form control without a label: ${u}`);
 }
