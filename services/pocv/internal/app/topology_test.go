@@ -7,6 +7,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/topologytest"
 	"tmf/services/pocv/internal/app"
@@ -27,7 +28,8 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 
 	cfg := app.DefaultConfig()
 	cfg.DatabaseURL, cfg.RabbitMQURL = pgConnStr, rabbitURL(t)
-	cfg.HealthPort = "0" // a free port, never the default 8080
+	cfg.HealthPort = porttest.Sentinel // a free port (rewritten to 0 at the bind), never the default 8080
+	boundProbePort(t)                  // rewrites the sentinel to a kernel-assigned port
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)

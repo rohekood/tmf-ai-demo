@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
@@ -107,14 +107,7 @@ func newRPCConsumer(conn *amqp.Connection) (rabbitmq.Consumer, error) {
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenHTTP seam; the configuration never admits 0.
 func httpPort(getEnvFn func(string, string) string) (string, error) {
-	p := getEnvFn("HTTP_PORT", "8081")
-	if p == "" {
-		p = "8081"
-	}
-	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", p)
-	}
-	return p, nil
+	return httpport.Resolve(getEnvFn("HTTP_PORT", "8081"), "8081")
 }
 
 func run(ctx context.Context,

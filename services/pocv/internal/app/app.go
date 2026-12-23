@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
 	"tmf/services/pocv/internal/adapter/health"
@@ -49,8 +50,9 @@ var (
 	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
-	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
-	// HealthPort "0", instead of probing for a free port and racing other processes for it.
+	// listenProbes binds the probe server; tests wrap it to rewrite the porttest Sentinel to port 0
+	// and learn the port the kernel assigned (an empty HealthPort is also kernel-assigned), instead
+	// of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
 )
 
@@ -60,7 +62,11 @@ type Config struct {
 	RabbitMQURL string
 	Exchange    string
 	QueueName   string
-	// HealthPort is the port of the probe server (/healthz, /readyz, /health).
+	// HealthPort is the port of the probe server (/healthz, /readyz, /health). Run rejects a
+	// non-empty value that is not an integer from 1 to 65535 (pkg/httpport), so a second entry
+	// point cannot bypass the check cmd/server makes. Empty is left to the kernel, which picks
+	// a free port (the zero Config in tests); the services' configuration never produces it,
+	// because an empty HTTP_PORT resolves to the default 8080 before Run is called.
 	HealthPort string
 	// SagaTimeout is how long a saga may wait for a provider reply before the
 	// TimeoutMonitor times it out; TimeoutInterval is how often it looks.
@@ -115,6 +121,11 @@ func openDB(dialector gorm.Dialector, pool dbpool.Config) (*gorm.DB, *sql.DB, er
 // Run wires up all application components and runs until ctx is cancelled.
 // Returns an error if any component fails to initialize.
 func Run(ctx context.Context, cfg Config) error {
+	if cfg.HealthPort != "" {
+		if err := httpport.Validate(cfg.HealthPort); err != nil {
+			return err
+		}
+	}
 	db, sqlDB, err := openDB(gormPostgres.Open(cfg.DatabaseURL), cfg.DBPool)
 	if err != nil {
 		return err

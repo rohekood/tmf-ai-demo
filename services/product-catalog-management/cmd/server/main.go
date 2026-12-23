@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
 	"tmf/services/product-catalog-management/internal/adapter/health"
@@ -68,11 +68,7 @@ func getenvDefault(key, def string) string {
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenProbes seam; the configuration never admits 0.
 func healthPort() (string, error) {
-	p := getenvDefault("HTTP_PORT", defaultHealthPort)
-	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", p)
-	}
-	return p, nil
+	return httpport.Resolve(os.Getenv("HTTP_PORT"), defaultHealthPort)
 }
 
 func main() {
