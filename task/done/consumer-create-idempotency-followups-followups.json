@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-create-idempotency-followups review",
   "description": "Non-blocking findings from the review of task consumer-create-idempotency-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/550).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T09:36:25Z",
@@ -43,26 +42,10 @@
     "pushed_at": "2026-12-23T10:00:04Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T10:07:24Z",
+    "reviewed_at": "2026-12-23T10:11:58Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/554",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "False statement: the docs say the reply's timestamps are 'rounded to microseconds'. Verified with a scratch repository test against Postgres 15: a built time of ...05.9999999 is stored and read back as ...05.999999 (truncated, not rounded to 1.000000; the pgx driver truncates ns on encode); readback is UTC even with TZ=Asia/Tokyo. Say 'truncated to microseconds' (or 'microsecond precision').",
-        "file": "services/customer-management/docs/ARCHITECTURE.md",
-        "line": 58
-      },
-      {
-        "summary": "False statement: the docs say the reply's timestamps are 'rounded to microseconds'. Verified with a scratch repository test against Postgres 15: a built time of ...05.9999999 is stored and read back as ...05.999999 (truncated, not rounded to 1.000000; the pgx driver truncates ns on encode); readback is UTC even with TZ=Asia/Tokyo. Say 'truncated to microseconds' (or 'microsecond precision').",
-        "file": "services/party-management/docs/ARCHITECTURE.md",
-        "line": 67
-      },
-      {
-        "summary": "False statement: the docs say the reply's timestamps are 'rounded to microseconds'. Verified with a scratch repository test against Postgres 15: a built time of ...05.9999999 is stored and read back as ...05.999999 (truncated, not rounded to 1.000000; the pgx driver truncates ns on encode); readback is UTC even with TZ=Asia/Tokyo. Say 'truncated to microseconds' (or 'microsecond precision').",
-        "file": "services/product-catalog-management/docs/ARCHITECTURE.md",
-        "line": 99
-      }
-    ],
-    "notes": "Everything else verified: events carry the built entity in all 7 paths (outbox marshals the entity inside the tx), no read-replica routing, no true text deleted, decision rationale (duplicate-key tx aborted) accurate, log keys follow repo convention and carry no PII, both mutations killed by tests, gofmt, lint x9, coverage 100%, check-modules-standalone, e2e, CodeQL green and 0 open alerts. Only the rounded/truncated wording blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Round-1 blocker fixed: 'rounded' -> 'truncated to microseconds' in 3 ARCHITECTURE.md and 'Postgres rounds' -> 'truncates' in 6 create-path comments; no remaining round claim about timestamps (grep over every changed file); KUBERNETES.md 'microsecond timestamps in UTC' stays true. Diff since round 1 is 9 wording-only lines. Verified: gofmt, golangci-lint x3 touched modules 0 issues, coverage-gate.sh go 100% all modules, check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts for refs/pull/554/merge, mergeStateStatus CLEAN. One non-blocking CI-coverage note tracked in the -followups task. No user-visible surface (docs and comments only), so no smoke run."
   }
 }
