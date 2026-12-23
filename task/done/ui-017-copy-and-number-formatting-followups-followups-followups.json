@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups (PR #555, https://github.com/rohekood/tmf-ai-demo/pull/555).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/design-system/components/common/DateInput.tsx",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:40:12Z",
@@ -27,5 +26,12 @@
     "pr_number": 573,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/573",
     "pushed_at": "2026-12-23T14:45:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:52:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/573",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All UI gates, coverage 100%, smoke, CodeQL green; mutation to hardcoded en-IE caught by DateInput.locale.test. Non-blocking: design-system -> lib import is undocumented (follow-up). PR is 1 commit behind main."
   }
 }
