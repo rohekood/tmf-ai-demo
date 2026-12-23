@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-deletion-polling-followups review",
   "description": "Non-blocking findings from the review of PR #585 (task ui-component-deletion-polling-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "PartyListPage: isPolling is a fresh function every render, so the columns useMemo (deps include isPolling) recomputes every render. Make isPolling stable (useCallback) or read activePolls through a stable accessor.",
-      "done": false
+      "done": true
     },
     {
       "step": "useDeletionPolling still returns deletingId, but no page uses it any more (only useDeletionPolling.test.tsx asserts it). Drop it or note why it stays.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T19:45:03Z",
+      "recorded_by": "task-worker",
+      "decision": "isPolling is a useCallback keyed on the activePolls registry version (the useSyncExternalStore snapshot), not on an empty dependency list.",
+      "rationale": "It is stable across rerenders while no poll starts or ends, which stops the PartyListPage columns useMemo recomputing every render. Its identity still changes when a poll starts or ends, which is what makes the memoised columns re-render rows (deleting spinner on, then off). A permanently stable accessor was rejected: the memoised cells would never refresh. Tests cover both (identity unchanged on rerender; changes on start and end); reverting to a fresh function per render fails the first."
+    },
+    {
+      "timestamp": "2026-12-23T19:45:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped deletingId from useDeletionPolling's return value and its internal state.",
+      "rationale": "grep shows no page uses it (PartyListPage and PartyDetailPage use isPolling only). Tests now assert isPolling(id) instead. Keeping it would be dead state duplicating isPolling, and per-hook state also misreports polls started elsewhere."
     }
   ]
 }
