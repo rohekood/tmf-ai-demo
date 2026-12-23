@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-confirm-dialog-followups review",
   "description": "Non-blocking findings from the review of PR #564 (https://github.com/rohekood/tmf-ai-demo/pull/564), parent task ui-component-confirm-dialog-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Toast styling: .toast uses background: white on the dark theme (Toast.css:18) and the error variant differs only by a 4px red left border and red icon. Text contrast is fine, but decide whether toasts should follow the dark theme tokens and whether the error state needs a stronger cue (tinted background); add a smoke contrast check if changed.",
-      "done": false
+      "done": true
     },
     {
       "step": "Defensive unreachable toasts: CustomerOnboardPage.tsx:51 (\"Please select a party...\") is unreachable through the UI because the submit button is disabled (line 120) and implicit submission is blocked; CheckoutPage.tsx:58 (\"not ready yet\") is behind a route guard per the worker. Decide whether to remove the guards, or keep them as defensive code and cover them by unit tests only (they are covered by vitest today).",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke scenarios for offering and specification delete confirms were skipped (same shape as the covered ones); add them via checkConfirmFlow if cheap.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T12:51:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Toasts use the dark-theme tokens (--surface-2, --text, --text-muted, --surface-3 hover, --success/--info/--danger-text icons). Error toasts get a new opaque token --danger-surface (#382c3f = --danger-soft over --surface-2), a --danger-border outline and the red left edge.",
+      "rationale": "The app has a single (dark) theme, so there is no light token set to follow; 'both themes' reduces to the old white box vs the new themed toast. A tint needs an opaque fill (a toast floats over content), and no existing token is opaque, so one derived token was added; index.contrast.test.ts asserts it equals --danger-soft blended over --surface-2. Rejected: a translucent --danger-soft fill (page shows through, smoke contrast measure walks ancestors) and a gradient layer (smoke cannot measure it)."
+    },
+    {
+      "timestamp": "2026-12-23T12:51:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep both defensive toasts (CheckoutPage not-ready, CustomerOnboardPage select-a-party) and add comments saying they are defensive and why unreachable.",
+      "rationale": "Both are covered by existing unit tests and cost nothing; CheckoutPage's customerId guard also narrows the optional type, and the onboard guard protects against a future change to the disabled submit button posting an empty payload. Removing them would delete tests for no user benefit."
+    },
+    {
+      "timestamp": "2026-12-23T12:51:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Offering and specification delete smoke scenarios assert the dialog mentions the item name (delete offering \"Fibre 500\" / delete specification \"Fibre Access Spec\").",
+      "rationale": "Those two pages do put the item name in the message (unlike the category dialog, which says 'delete this category'); asserting what is actually shown."
     }
   ]
 }

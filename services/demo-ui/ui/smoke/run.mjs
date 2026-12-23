@@ -798,6 +798,24 @@ const scenarios = [
         }),
     },
     {
+        // Offering and specification lists: the same row Delete button; the dialog message names the item.
+        name: 'confirm-offering-delete', path: '/catalog/offerings', expect: 'Fibre 500',
+        routes: { '/api/offerings': [apiRoutes['/api/offerings/off-1']] }, deletes: ['/api/offerings/off-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Fibre 500/ }).getByTitle('Delete'),
+            title: 'Delete offering', mention: 'delete offering "Fibre 500"', deletePath: '/api/offerings/off-1', shotName: 'confirm-offering-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-specification-delete', path: '/catalog/specifications', expect: 'Fibre Access Spec',
+        routes: { '/api/specifications': [{ id: 'spec-1', name: 'Fibre Access Spec', description: 'FTTH access', lifecycleStatus: 'Active', isBundle: false, lastUpdate: '2026-01-15T10:00:00Z', validFor: { startDateTime: '2026-01-01T00:00:00Z' } }] },
+        deletes: ['/api/specifications/spec-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Fibre Access Spec/ }).getByTitle('Delete'),
+            title: 'Delete specification', mention: 'delete specification "Fibre Access Spec"', deletePath: '/api/specifications/spec-1', shotName: 'confirm-specification-delete-open',
+        }),
+    },
+    {
         name: 'confirm-customer-detail-delete', path: '/customers/c-1', expect: 'Main account',
         deletes: ['/api/customers/c-1'],
         check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
@@ -1095,9 +1113,15 @@ const scenarios = [
                 await dialog.waitFor({ timeout: 5_000 });
                 await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
             };
+            const fills = {};
             const measureToast = async (kind, shotName) => {
                 const toast = page.locator(`.toast--${kind}`);
                 await toast.waitFor({ timeout: 10_000 });
+                // The toast paints its own opaque theme fill (not white): the dark surface, a red tint for an error.
+                await expectContrast(toast, problems, `toast--${kind} text on its fill`, 4.5, { ownFill: true });
+                const fill = await toast.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+                if (fill === 'rgb(255, 255, 255)') problems.push(`toast--${kind} is a white box on the dark theme`);
+                fills[kind] = fill;
                 await expectContrast(toast.locator('.toast-message'), problems, `toast--${kind} message`);
                 await expectContrast(toast.locator('.toast-icon'), problems, `toast--${kind} icon`, 3);
                 const close = toast.locator('.toast-close');
@@ -1114,6 +1138,7 @@ const scenarios = [
             await measureToast('error', 'toast-error-hover');
             await confirmDelete(/Analytical Engines/);
             await measureToast('info', 'toast-info-hover');
+            if (fills.error === fills.info) problems.push(`the error toast has the same fill as the info toast (${fills.error}): no tint`);
         },
     },
     {

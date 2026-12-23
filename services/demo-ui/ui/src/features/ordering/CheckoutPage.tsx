@@ -54,6 +54,8 @@ export default function CheckoutPage() {
     // Defined after the empty-cart guard so cartId is narrowed to a string here.
     const handleCheckout = (e: React.FormEvent) => {
         e.preventDefault();
+        // Defensive, unreachable through the UI: ProvisioningGate renders this page only once the customer exists.
+        // Kept because customerId is typed optional here and a silent no-op submit would be worse than a toast.
         if (!customerId) {
             showToast('Your customer account is not ready yet. Please try again in a moment.', 'error');
             return;
