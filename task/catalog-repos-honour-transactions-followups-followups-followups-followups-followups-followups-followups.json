@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/597).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq TestPublisher_DefaultWaiterDoesNotSerialisePublishes: the 'A has not returned' select after B returns is now near-tautological (A's bound is 30s, B's deadline 2s); the discriminating assertion is require.ErrorIs(bErr, context.DeadlineExceeded). Keep the select as documentation or drop it, and say in the comment which assertion carries the mutation-catching power (global mutex and p.mu held across waitConfirm were both caught in review, by different assertions)",
+      "done": false
+    },
+    {
+      "step": "pkg/rabbitmq WrapConfirmWaiter doc/hook: the hook fires just before the real WaitContext, not inside it, so 'A is in its wait' is true to within a few instructions; document this in the export_test.go comment so later tests do not read it as a hard guarantee",
+      "done": false
+    }
+  ]
+}

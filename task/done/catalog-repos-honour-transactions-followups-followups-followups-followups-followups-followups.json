@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/453).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T20:52:55Z",
@@ -35,5 +34,12 @@
     "pr_number": 597,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/597",
     "pushed_at": "2026-12-23T21:11:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T21:35:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/597",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Hook fires just before the real WaitContext without adding locks; global-mutex and p.mu-across-wait mutations both fail the test; -count=20 -race stable; cleanup and e2e Wait safe; gofmt, lint (9 modules), standalone, coverage 100%, validator, CI/CodeQL green. Non-blocking findings in catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups."
   }
 }
