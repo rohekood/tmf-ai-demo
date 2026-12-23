@@ -12,7 +12,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T23:11:00Z",
@@ -26,5 +26,11 @@
       "decision": "Accept parse5 7.3.0 (GHSA-wp8c-jm64-5g84, DoS via incorrect low-surrogate pairing) as dev-only, reached via @types/jsdom 27.0.0 (^7.0.0).",
       "rationale": "No 7.x release is patched (vulnerable >=7.0.0 <8.1.1), so the only fix is a different major than @types/jsdom 27 declares. @types/jsdom ships type declarations only: parse5 7.3.0 is never imported at runtime by the build, tests, Storybook or the app, so the vulnerable tokenizer path is unreachable. Rejected: resolution to parse5 ^8 (changes the types @types/jsdom 27 was written against, to silence an unreachable path) and @types/jsdom 30 (targets jsdom 30, mismatching installed jsdom 27). Documented in README with when to revisit."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/demo-ui-dependency-security-updates-followups-followups",
+    "pr_number": 602,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/602",
+    "pushed_at": "2026-12-23T23:11:06Z"
+  }
 }
