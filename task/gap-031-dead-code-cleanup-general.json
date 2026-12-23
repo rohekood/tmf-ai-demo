@@ -56,11 +56,34 @@
       "rationale": "It is an AI-tool context dump; the skill listed it as a source, which would point at a missing file."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-031-dead-code-cleanup-general",
     "pr_number": 580,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/580",
     "pushed_at": "2026-12-23T16:47:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T17:09:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/580",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "A tmf-gitops task does not belong on the tmf-ai-demo board. Remove task/gap-031-gitops-customer-patch-binding.json from this PR, record in the PR body or a task decision that a tmf-gitops board task is needed (the orchestrator files it), and reword the docs that name the removed task id.",
+        "file": "task/gap-031-gitops-customer-patch-binding.json",
+        "line": 1
+      },
+      {
+        "summary": "Stale doc: CURRENT_STATE 5.6 \"Unused ports\" bullet still says ports.OrderRepository/OrderUseCase and domain.Order* events exist; update or delete it.",
+        "file": "docs/analysis/CURRENT_STATE.md",
+        "line": 353
+      },
+      {
+        "summary": "Doc names gap-031-gitops-customer-patch-binding, which will not exist on this board; reword to say a tmf-gitops task is pending.",
+        "file": "docs/analysis/GAP_ANALYSIS.md",
+        "line": 347
+      }
+    ],
+    "notes": "Verified on head 95c8b570: gofmt, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, validate_tasks.py exit 0, CodeQL green, 0 open alerts. Mixed topology safe (nack as before). SKILL.md not under humanMergePaths. No smoke (no visible surface)."
   }
 }
