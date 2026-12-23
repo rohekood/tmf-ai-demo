@@ -132,7 +132,7 @@ func TestHandleRemoveItem_PermanentErrors(t *testing.T) {
 		pub.AssertNotCalled(t, "PublishToQueue", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("unknown cart replies NOT_FOUND and stays permanent", func(t *testing.T) {
+	t.Run("unknown cart replies NOT_FOUND and is acked, not dead-lettered", func(t *testing.T) {
 		uc, pub := new(MockManageItemsUseCase), new(MockPublisher)
 		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), pub)
 		uc.On("RemoveItem", rctx, "c", "i").Return(rabbitmq.Permanent(fmt.Errorf("%w: c", ports.ErrCartNotFound)))
@@ -140,8 +140,7 @@ func TestHandleRemoveItem_PermanentErrors(t *testing.T) {
 
 		err := h.HandleRemoveItem(rctx, []byte(`{"cartId":"c","itemId":"i"}`))
 
-		assert.True(t, rabbitmq.IsPermanent(err))
-		assert.ErrorIs(t, err, ports.ErrCartNotFound)
+		assert.NoError(t, err, "the caller already got NOT_FOUND: no DLQ entry")
 		pub.AssertExpectations(t)
 	})
 
@@ -187,6 +186,23 @@ func TestHandleGetCart_PermanentErrors(t *testing.T) {
 
 		assert.True(t, rabbitmq.IsPermanent(err))
 		repo.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+	})
+
+	// Deliberately NOT a NOT_FOUND envelope (unlike HandleRemoveItem): the UI stores the cartId
+	// when the add is accepted, but the cart row appears only once the async add is processed,
+	// so CartPage/CartBadge/Checkout read a `null` reply as an empty cart; a 404 would turn
+	// that first visit into an error state.
+	t.Run("unknown cart replies with a nil cart, not an error envelope", func(t *testing.T) {
+		uc, repo, pub := new(MockManageItemsUseCase), new(MockCartRepository), new(MockPublisher)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), repo, pub)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "reply")
+		repo.On("Get", ctx, "c").Return((*domain.Cart)(nil), nil)
+		pub.On("PublishToQueue", ctx, "reply", "", (*domain.Cart)(nil)).Return(nil)
+
+		err := h.HandleGetCart(ctx, []byte(`{"cartId":"c"}`))
+
+		assert.NoError(t, err)
+		pub.AssertExpectations(t)
 	})
 
 	t.Run("transient database error stays retryable", func(t *testing.T) {

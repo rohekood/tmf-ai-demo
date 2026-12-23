@@ -142,9 +142,10 @@ func (h *CartHandler) HandleCatalogEvent(ctx context.Context, payload []byte) er
 
 // HandleRemoveItem handles cmd.cart.item.remove, an RPC from the BFF: it replies once the
 // removal is committed, so the UI's refetch sees the item gone, and replies with an error
-// envelope when the cart does not exist. A redelivered remove (item already gone) is an
-// idempotent success and is answered like the first one; a reply that fails to publish returns
-// the error so the redelivery retries it. A request without replyTo can never be answered and
+// envelope when the cart does not exist; that command is acked after the NOT_FOUND reply (no
+// dead-letter entry: the caller already has its answer). A redelivered remove (item already
+// gone) is an idempotent success and is answered like the first one; a reply that fails to
+// publish returns the error so the redelivery retries it. A request without replyTo can never be answered and
 // is dead-lettered before the database is touched, as for HandleGetCart.
 func (h *CartHandler) HandleRemoveItem(ctx context.Context, payload []byte) error {
 	var cmd struct {
@@ -169,11 +170,11 @@ func (h *CartHandler) HandleRemoveItem(ctx context.Context, payload []byte) erro
 	slog.InfoContext(ctx, "Removing item from cart", "cartId", cmd.CartID, "itemId", cmd.ItemID)
 	if err := h.manageUC.RemoveItem(ctx, cmd.CartID, cmd.ItemID); err != nil {
 		if errors.Is(err, ports.ErrCartNotFound) {
-			// Tell the caller; the command itself still dead-letters (it can never succeed).
+			// Tell the caller, then ack: the caller already got its client error, so a
+			// dead-letter entry per stale click would be noise. Only a reply that cannot be
+			// sent returns the error (retryable), so the caller is never left to time out.
 			reply := map[string]string{"error": "cart not found", "code": "NOT_FOUND"}
-			if perr := h.publisher.PublishToQueue(ctx, replyTo, correlationID, reply); perr != nil {
-				return perr
-			}
+			return h.publisher.PublishToQueue(ctx, replyTo, correlationID, reply)
 		}
 		return err
 	}

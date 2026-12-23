@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/547).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CartPage 504/5xx toast: the BFF reason ends in 'Reference: <correlation id>' (a UUID); consider showing the friendly text without the raw id, or confirm with the ui-011 owner that exposing the id is intended (services/demo-ui/ui/src/features/ordering/CartPage.tsx).",
+      "done": false
+    }
+  ]
+}

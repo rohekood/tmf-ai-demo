@@ -8,13 +8,23 @@ import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { useCartId } from './useCartId';
 import { formatMoney } from '../../lib/format';
+import { useNotification } from '../../design-system/components/common/Toast';
+import { saveErrorMessage } from '../../lib/saveError';
+import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
+
+const CART_GONE_MESSAGE =
+    'Could not remove the item: your cart no longer exists or has expired. Use Browse Services to start a new cart.';
+
+const isCartGone = (err: unknown): boolean =>
+    (err as { response?: { status?: number } } | null)?.response?.status === 404;
 
 export default function CartPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const cartId = useCartId();
+    const { showToast } = useNotification();
 
     const { data: cart, isLoading, error, refetch } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
@@ -25,7 +35,19 @@ export default function CartPage() {
             {
                 onSuccess: () => {
                     queryClient.invalidateQueries({ queryKey: ['cart', id] });
-                }
+                },
+                // The BFF answers 404 only for an unknown cart (removing an absent item succeeds) and
+                // 504 when the cart service does not reply; without this the click would fail silently.
+                onError: (err) => {
+                    if (isCartGone(err)) {
+                        // The BFF's own body is the terse "cart not found", so the CartPage text wins.
+                        // Refetch: GET of an unknown cart is null, so the stale lines give way to the empty state.
+                        showToast(CART_GONE_MESSAGE, 'error');
+                        queryClient.invalidateQueries({ queryKey: ['cart', id] });
+                        return;
+                    }
+                    showToast(saveErrorMessage(err, actionErrorMessage('remove the item', err)), 'error');
+                },
             }
         );
     };

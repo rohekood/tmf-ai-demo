@@ -7,9 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -27,6 +32,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
 	"tmf/services/pocv/internal/adapter/repository"
+	"tmf/services/pocv/internal/app"
 	"tmf/services/pocv/internal/core/domain"
 	"tmf/services/pocv/internal/core/ports"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
@@ -38,12 +44,16 @@ import (
 // does to a saga step: a transient failure is retried and applied once, a permanent one is
 // dead-lettered after one attempt, an exhausted one is dead-lettered after the last retry.
 
+// The exchange, queue and binding key are the ones the service itself consumes with (the app
+// package's constants, which DefaultConfig and Run use), not copies: changing them in production
+// changes what these tests declare, and the drift test then compares that with definitions.json.
 const (
-	sagaExchange = "ex.domain.order"
-	sagaQueue    = "q.pocv.saga"
-	sagaDLQ      = sagaQueue + rabbitmq.DeadLetterQueueSuffix
-	retryBackoff = 20 * time.Millisecond
-	awaitTimeout = 30 * time.Second
+	sagaExchange   = app.SagaExchange
+	sagaQueue      = app.SagaQueue
+	sagaBindingKey = app.SagaBindingKey
+	sagaDLQ        = sagaQueue + rabbitmq.DeadLetterQueueSuffix
+	retryBackoff   = 20 * time.Millisecond
+	awaitTimeout   = 30 * time.Second
 )
 
 var errTransient = errors.New("injected transient database failure")
@@ -115,6 +125,7 @@ func (m *failingCommitTM) recorded() []probe {
 
 type sagaEnv struct {
 	mgmtURL  string
+	vhost    string
 	tm       *failingCommitTM
 	db       *gorm.DB
 	sqlDB    *sql.DB
@@ -123,33 +134,224 @@ type sagaEnv struct {
 	attempts atomic.Int64 // handler invocations
 }
 
-func startPostgres(t *testing.T) string {
-	t.Helper()
-	ctx := context.Background()
-	c, err := tcpostgres.Run(ctx, "postgres:15",
+// The package shares one Postgres and one RabbitMQ container, started lazily by the first
+// integration test. Isolation: every test gets its own Postgres database and its own RabbitMQ
+// virtual host, so the queue names stay the production ones (q.pocv.saga, checked against
+// definitions.json) while the management API's per-queue counters (ack, redeliver) are per test.
+//
+// The containers are terminated by terminateShared on every way out: the end of the run (TestMain),
+// a panic in TestMain's goroutine, SIGINT/SIGTERM, and a panic inside a test (see
+// terminateOnPanic, deferred by each test). With Ryuk enabled (the testcontainers default) Ryuk
+// reaps them when the process dies even by SIGKILL or a panic in another goroutine; the CI and
+// devcontainer runs disable it, so that backstop is not relied on. Every container carries
+// sharedLabels so a leftover one is attributable.
+var (
+	sharedOnce sync.Once
+	sharedErr  error
+	sharedPG   *tcpostgres.PostgresContainer
+	sharedMQ   *tcrabbit.RabbitMQContainer
+	sharedPGDB *sql.DB // admin connection to the shared server
+	sharedPGU  string  // its connection string
+	sharedAMQP string
+	sharedMgmt string
+
+	// runCtx is cancelled by SIGINT/SIGTERM; it also aborts a container start in progress.
+	runCtx = context.Background()
+	// terminateMu serialises terminateShared; terminated makes it idempotent.
+	terminateMu sync.Mutex
+	terminated  bool
+)
+
+// sharedLabels attribute the containers to this test binary: its package and process id.
+func sharedLabels() map[string]string {
+	return map[string]string{
+		"tmf.test.owner": "pocv-handler-saga-retry-dlq",
+		"tmf.test.pid":   fmt.Sprint(os.Getpid()),
+	}
+}
+
+// terminateShared closes the admin connection and terminates both containers. It is safe to call
+// more than once and from several paths; it waits for a container start in progress.
+func terminateShared() {
+	terminateMu.Lock()
+	defer terminateMu.Unlock()
+	if terminated {
+		return
+	}
+	terminated = true
+	sharedOnce.Do(func() {}) // wait for a start in progress; stop a later one from starting
+	// Not runCtx: a signal has cancelled it already.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if sharedPGDB != nil {
+		if err := sharedPGDB.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "closing the shared Postgres connection:", err)
+		}
+	}
+	if sharedPG != nil {
+		if err := sharedPG.Terminate(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "terminating the shared Postgres container:", err)
+		}
+	}
+	if sharedMQ != nil {
+		if err := sharedMQ.Terminate(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "terminating the shared RabbitMQ container:", err)
+		}
+	}
+}
+
+func TestMain(m *testing.M) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	runCtx = ctx
+	go func() {
+		<-ctx.Done()
+		if ctx.Err() != nil && !testsDone.Load() {
+			// Unregister first: a second Ctrl-C then takes the default action instead of being
+			// swallowed while the containers terminate.
+			stop()
+			terminateShared()
+			os.Exit(130)
+		}
+	}()
+	code := 1
+	func() {
+		defer func() {
+			// A panic in this goroutine: clean up, then let it continue.
+			if r := recover(); r != nil {
+				terminateShared()
+				panic(r)
+			}
+		}()
+		code = m.Run()
+	}()
+	testsDone.Store(true)
+	stop()
+	terminateShared()
+	os.Exit(code)
+}
+
+// testsDone stops the signal goroutine from exiting after the run has ended normally.
+var testsDone atomic.Bool
+
+// terminateOnPanic is deferred first thing in every integration test: if the test body panics it
+// terminates the shared containers, then re-panics. The testing package re-panics on the test's own
+// goroutine, which ends the process without returning to TestMain (so TestMain's recover never
+// sees it), and a panic in another goroutine (a consumer handler) skips even this; with Ryuk
+// disabled neither can be caught here, and Ryuk, when enabled, is the backstop for them. A pass,
+// a failure or a FailNow is not a panic and keeps the containers for the other tests.
+func terminateOnPanic() {
+	if r := recover(); r != nil {
+		terminateShared()
+		panic(r)
+	}
+}
+
+func startShared() error {
+	ctx := runCtx
+	var err error
+	sharedPG, err = tcpostgres.Run(ctx, "postgres:15",
+		testcontainers.WithLabels(sharedLabels()),
 		tcpostgres.WithDatabase("testdb"), tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("postgres"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
 			WithOccurrence(2).WithStartupTimeout(60*time.Second)))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = c.Terminate(ctx) })
-	url, err := c.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
-	require.NoError(t, pgmigrations.Migrate(url))
-	return url
+	if err != nil {
+		return err
+	}
+	if sharedPGU, err = sharedPG.ConnectionString(ctx, "sslmode=disable"); err != nil {
+		return err
+	}
+	if sharedPGDB, err = sql.Open("pgx", sharedPGU); err != nil {
+		return err
+	}
+	sharedMQ, err = tcrabbit.Run(ctx, "rabbitmq:3-management",
+		testcontainers.WithLabels(sharedLabels()),
+		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(60*time.Second)))
+	if err != nil {
+		return err
+	}
+	if sharedAMQP, err = sharedMQ.AmqpURL(ctx); err != nil {
+		return err
+	}
+	sharedMgmt, err = sharedMQ.PortEndpoint(ctx, "15672/tcp", "http")
+	return err
 }
 
-func startRabbit(t *testing.T) (amqpURL, mgmtURL string) {
+func requireShared(t *testing.T) {
 	t.Helper()
-	ctx := context.Background()
-	c, err := tcrabbit.Run(ctx, "rabbitmq:3-management",
-		testcontainers.WithWaitStrategy(wait.ForLog("Server startup complete").WithStartupTimeout(60*time.Second)))
+	sharedOnce.Do(func() { sharedErr = startShared() })
+	require.NoError(t, sharedErr)
+}
+
+// startPostgres creates a migrated database of its own on the shared server.
+func startPostgres(t *testing.T) string {
+	t.Helper()
+	requireShared(t)
+	name := "t_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	_, err := sharedPGDB.Exec("CREATE DATABASE " + name)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = c.Terminate(ctx) })
-	amqpURL, err = c.AmqpURL(ctx)
+	// A failed drop leaves a database behind on the shared server: that is a test failure, not noise.
+	t.Cleanup(func() {
+		if _, err := sharedPGDB.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)"); err != nil {
+			t.Errorf("cleanup: dropping database %s: %v", name, err)
+		}
+	})
+	u, err := url.Parse(sharedPGU)
 	require.NoError(t, err)
-	mgmtURL, err = c.PortEndpoint(ctx, "15672/tcp", "http")
+	u.Path = "/" + name
+	require.NoError(t, pgmigrations.Migrate(u.String()))
+	return u.String()
+}
+
+func mgmtDo(t *testing.T, base, method, path, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, base+path, strings.NewReader(body))
 	require.NoError(t, err)
-	return amqpURL, mgmtURL
+	req.SetBasicAuth("guest", "guest")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
+// startRabbit creates a virtual host of its own on the shared broker and returns the AMQP URL
+// into it plus the management URL and the vhost name.
+func startRabbit(t *testing.T) (amqpURL, mgmtURL, vhost string) {
+	t.Helper()
+	requireShared(t)
+	vhost = "t-" + uuid.NewString()
+	ev := url.PathEscape(vhost)
+	resp := mgmtDo(t, sharedMgmt, http.MethodPut, "/api/vhosts/"+ev, "")
+	_ = resp.Body.Close()
+	require.Less(t, resp.StatusCode, 300)
+	resp = mgmtDo(t, sharedMgmt, http.MethodPut, "/api/permissions/"+ev+"/guest",
+		`{"configure":".*","write":".*","read":".*"}`)
+	_ = resp.Body.Close()
+	require.Less(t, resp.StatusCode, 300)
+	t.Cleanup(func() {
+		if err := deleteVhost(sharedMgmt, ev); err != nil {
+			t.Errorf("cleanup: deleting virtual host %s: %v", vhost, err)
+		}
+	})
+	return sharedAMQP + "/" + ev, sharedMgmt, vhost
+}
+
+// deleteVhost deletes a virtual host through the management API (escaped is the path-escaped
+// name) and reports any failure, including a non-2xx status.
+func deleteVhost(base, escaped string) error {
+	req, err := http.NewRequest(http.MethodDelete, base+"/api/vhosts/"+escaped, nil)
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth("guest", "guest")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("management API answered %s", resp.Status)
+	}
+	return nil
 }
 
 // startSagaEnv starts Postgres and RabbitMQ and subscribes the real handler on q.pocv.saga with
@@ -158,7 +360,7 @@ func startRabbit(t *testing.T) (amqpURL, mgmtURL string) {
 func startSagaEnv(t *testing.T, failures int64, commitFailures int64, maxRetries int) *sagaEnv {
 	t.Helper()
 	pgURL := startPostgres(t)
-	amqpURL, mgmtURL := startRabbit(t)
+	amqpURL, mgmtURL, vhost := startRabbit(t)
 
 	db, err := gorm.Open(gormPostgres.Open(pgURL), &gorm.Config{})
 	require.NoError(t, err)
@@ -166,7 +368,7 @@ func startSagaEnv(t *testing.T, failures int64, commitFailures int64, maxRetries
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
-	env := &sagaEnv{db: db, sqlDB: sqlDB, mgmtURL: mgmtURL}
+	env := &sagaEnv{db: db, sqlDB: sqlDB, mgmtURL: mgmtURL, vhost: vhost}
 	env.repo = &flakyRepo{SagaRepository: repository.NewSagaRepository(db), failures: failures}
 	env.tm = &failingCommitTM{TransactionManager: repository.NewTransactionManager(db), env: env, failures: commitFailures}
 	uc := usecase.NewSagaUseCase(env.repo, env.tm, nil)
@@ -177,7 +379,7 @@ func startSagaEnv(t *testing.T, failures int64, commitFailures int64, maxRetries
 		rabbitmq.WithMaxRetries(maxRetries), rabbitmq.WithRetryBackoff(retryBackoff))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = consumer.Close() })
-	require.NoError(t, consumer.Subscribe("#", func(ctx context.Context, payload []byte) error {
+	require.NoError(t, consumer.Subscribe(sagaBindingKey, func(ctx context.Context, payload []byte) error {
 		env.attempts.Add(1)
 		return h.HandleSagaEvent(ctx, payload)
 	}))
@@ -282,11 +484,7 @@ type queueStats struct {
 
 func (e *sagaEnv) queueStats(t *testing.T, queue string) queueStats {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, e.mgmtURL+"/api/queues/%2F/"+queue, nil)
-	require.NoError(t, err)
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
+	resp := mgmtDo(t, e.mgmtURL, http.MethodGet, "/api/queues/"+url.PathEscape(e.vhost)+"/"+queue, "")
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	var qs queueStats
@@ -341,6 +539,7 @@ func (e *sagaEnv) requireNoFurtherDelivery(t *testing.T, acks int, attempts int6
 }
 
 func TestSagaRetryDLQ_TransientFailureIsRetriedAndAppliedOnce(t *testing.T) {
+	defer terminateOnPanic()
 	env := startSagaEnv(t, 2, 0, 3)
 	cartID := env.seedSaga(t, sagaID)
 
@@ -363,6 +562,7 @@ func TestSagaRetryDLQ_TransientFailureIsRetriedAndAppliedOnce(t *testing.T) {
 // and the delivery that finally succeeds must apply the step once, with exactly the outbox rows
 // of a first-try success.
 func TestSagaRetryDLQ_FailureAfterWritesRollsBackAndIsAppliedOnce(t *testing.T) {
+	defer terminateOnPanic()
 	const commitFailures = 2
 	env := startSagaEnv(t, 0, commitFailures, 3)
 	cartID := env.seedSaga(t, sagaID)
@@ -395,6 +595,7 @@ func TestSagaRetryDLQ_FailureAfterWritesRollsBackAndIsAppliedOnce(t *testing.T) 
 }
 
 func TestSagaRetryDLQ_PermanentFailureIsDeadLetteredAfterOneAttempt(t *testing.T) {
+	defer terminateOnPanic()
 	env := startSagaEnv(t, 0, 0, 3)
 	env.seedSaga(t, sagaID)
 	before := env.snapshot(t)
@@ -415,6 +616,7 @@ func TestSagaRetryDLQ_PermanentFailureIsDeadLetteredAfterOneAttempt(t *testing.T
 }
 
 func TestSagaRetryDLQ_ExhaustedRetriesAreDeadLettered(t *testing.T) {
+	defer terminateOnPanic()
 	const maxRetries = 2
 	env := startSagaEnv(t, -1, 0, maxRetries)
 	env.seedSaga(t, sagaID)
