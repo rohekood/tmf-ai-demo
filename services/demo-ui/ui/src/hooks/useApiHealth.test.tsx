@@ -115,6 +115,15 @@ describe('useApiHealth', () => {
         await waitFor(() => expect(signal.aborted).toBe(true))
     })
 
+    it('a non-2xx status is a failure even when the body says ok', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        fetchMock.mockResolvedValue(reply('ok', 503))
+        const { result } = setup()
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+        await act(() => vi.advanceTimersByTimeAsync(API_HEALTH_POLL_INTERVAL_MS))
+        await waitFor(() => expect(result.current).toBe('offline'))
+    })
+
     it('reads a body with surrounding whitespace as online', async () => {
         fetchMock.mockResolvedValue(reply('ok\n'))
         const { result } = setup()

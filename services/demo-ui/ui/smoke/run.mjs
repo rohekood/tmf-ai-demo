@@ -356,12 +356,12 @@ async function checkCheckout(page, problems, shot, name) {
 }
 
 // ---- Scenarios -------------------------------------------------------------
-// `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
+// `expect` is text that must be visible (`alsoExpect`: a second one, waited for too); the shot is written to smoke/screenshots/<name>.png.
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
     // The sidebar's API status follows the health probe (UI-013); offline needs two failed probes.
-    { name: 'api-status-online', path: '/parties', expect: 'API online' },
-    { name: 'api-status-offline', path: '/parties', expect: 'API offline', apiDown: true },
+    { name: 'api-status-online', path: '/parties', expect: 'API online', alsoExpect: 'Ada' },
+    { name: 'api-status-offline', path: '/parties', expect: 'API offline', alsoExpect: 'Ada', apiDown: true },
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'catalog-list-search') },
@@ -945,6 +945,8 @@ async function main() {
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                // Optional second text, so the screenshot shows the loaded page rather than its "Loading..." state.
+                if (s.alsoExpect) await page.getByText(s.alsoExpect).first().waitFor({ timeout: 15_000 });
                 if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile|category-picker)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
                 if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
