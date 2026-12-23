@@ -21,13 +21,6 @@
     font-style: italic;
 }
 
-/* Action Buttons */
-.action-buttons {
-    display: flex;
-    gap: 0.5rem;
-    justify-content: flex-end;
-}
-
 .show-deleted {
     display: flex;
     align-items: center;
