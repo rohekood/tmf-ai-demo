@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Mutations verified: removing migrate Close, removing pool Close, removing the 'Outbox worker error' log, disabling the lock-order guard (reports 40P01), and making barrier.await a no-op each fail a test. Full Go gates green (gofmt, lint x9, coverage 100%, standalone, e2e, -race -count=3 worker). CodeQL green, 0 open alerts. No visible surface, smoke n/a."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:12:59Z",
+    "verdict": "merge",
+    "notes": "Diff is test-only (2 shopping-cart test files plus task JSON), no production change. Re-ran gofmt, vet+golangci-lint x9, coverage-gate go (100% all modules), check-modules-standalone, e2e TestE2ESuite, board validator (rc 0): all pass. TestSetupDB_ClosesItsConnections stable 3/3 separate runs. Mutation: captureLogs without restoring slog default is NOT caught by any later test (package still passes); helper hygiene only, non-blocking. CodeQL green, 0 open alerts."
   }
 }
