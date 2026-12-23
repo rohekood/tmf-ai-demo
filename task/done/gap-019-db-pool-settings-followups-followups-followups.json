@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-019-db-pool-settings-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/494).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "pkg/dbpool/gormpool, task",
+  "depends_on": [
+    "gap-019-db-pool-settings-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Service-level tests no longer pin the 'fails startup when the pool cannot be bounded' path (only gormpool does); this is acceptable because dialDB/openDB are one-line calls and the service integration tests catch a swallowed error or an unbounded handle (mutation-checked), but revisit if a service ever injects its own dialector",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:29:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Added TestServicesOpenGormOnlyThroughGormpool in pkg/dbpool/gormpool (go/ast scan of all non-test Go files in the repo for any gorm.io/gorm selector Open, alias-aware, called or taken as value) with a one-entry allowlist for services/pocv/internal/app/app.go, plus a test of the scanner itself and non-vacuity floor.",
+      "rationale": "Follows the existing pkg/writeguard and pkg/rabbitmq import-guard pattern, stays inside pkg (stdlib + testify only, no service imports, test-only so pkg coverage is unchanged). pocv already opens gorm directly in openDB (it bounds the pool from a dbpool.Config and fails if gorm has no *sql.DB), so it is allowlisted by exact path with the reason, and a stale allowlist entry also fails. Rejected: migrating pocv to gormpool (out of scope, different pool-config contract); go/packages (heavier, needs type loading across 9 modules, no extra robustness for this syntactic rule)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-019-db-pool-settings-followups-followups-followups",
+    "pr_number": 589,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/589",
+    "pushed_at": "2026-12-23T18:49:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:09:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/589",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "gofmt, vet, golangci-lint (9 modules), coverage gate (100%), check-modules-standalone, e2e TestE2ESuite, board validator all pass; CodeQL green, 0 open alerts. Mutation (direct gorm.Open in qualification main.go, -count=1) fails the guard. pocv bounds its pool itself in openDB (tested); docs already say so. Non-blocking: test-cache caveat not documented in test file, and pkg guard needs full checkout; tracked in -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T19:28:23Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff; pocv claim verified (openDB -> applyPool = dbpool.Apply, TestRun_ZeroPoolConfigUsesDefaultsNotUnbounded exists, allowlist reason accurate). Mutation: direct gorm.Open in party-management cmd/server fails the guard with -count=1, restored. Added test-cache and full-checkout comment to open_guard_test.go and dropped the covered first item from the -followups-followups-followups-followups task. Re-ran: gofmt, golangci-lint 9 modules, coverage-gate go 100% (exit 0, one clean full pass), check-modules-standalone, e2e TestE2ESuite, board validator (exit 0), go.work.sum unchanged."
+  }
+}
