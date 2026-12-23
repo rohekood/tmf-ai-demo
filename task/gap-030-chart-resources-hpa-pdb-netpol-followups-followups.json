@@ -54,5 +54,5 @@
     "comments": [],
     "notes": "All gates green (fmt, vet, lint x9, coverage-gate 100%, modules-standalone, E2E, CodeQL, 0 open alerts). Mutations: no lock -> 5 tests fail; nested join without lock caught only by the injected-failure subtest. Non-blocking findings are in the follow-up task (gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups). Rolling-deploy lapse accepted for the demo (recorded decision). ORCHESTRATOR OVERRIDE: the verdict is overridden for two items that are defects in new code: (1) the rolling-deploy lock lapse (fixed by keeping the single-key lock), (2) the surviving nested-join mutant (fixed by a behavioural test)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
