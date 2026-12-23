@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups-followups review",
   "description": "Non-blocking findings from the review of PR 512 (task gap-016-audit-current-user-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/512).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T11:37:50Z",
@@ -31,5 +30,18 @@
     "pr_number": 565,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/565",
     "pushed_at": "2026-12-23T12:39:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T13:03:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/565",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "No blocking findings. Gates: gofmt, golangci-lint (9 modules), coverage gate 100% with GOFLAGS=-count=1, check-modules-standalone, e2e TestE2ESuite, board validator, CodeQL all green. Mutations caught: specification Create bypassing the tx fails Test13b (audited as postgres); a helper returning GetTx added to catalog fails the guard.",
+        "file": null,
+        "line": null
+      }
+    ],
+    "notes": "Non-blocking findings tracked in gap-016-audit-current-user-followups-followups-followups-followups. Branch was 5 commits behind main (note only); mergeStateStatus CLEAN."
   }
 }
