@@ -260,6 +260,18 @@ func (c *rabbitConsumer) declareWithDeadLetter(queueName string) (amqp.Queue, er
 	return c.channel.QueueDeclare(queueName, true, false, false, false, amqp.Table{"x-dead-letter-exchange": c.dlxName})
 }
 
+// startConsuming sets the prefetch and opens the delivery stream. Callers hold c.mu.
+func (c *rabbitConsumer) startConsuming() (<-chan amqp.Delivery, error) {
+	if err := c.qos(c.prefetch); err != nil {
+		return nil, fmt.Errorf("failed to set prefetch: %w", err)
+	}
+	msgs, err := c.consume()
+	if err != nil {
+		return nil, fmt.Errorf("failed to start consuming: %w", err)
+	}
+	return msgs, nil
+}
+
 func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error {
 	slog.Info("[DEBUG] Binding queue to topic", "queue", c.queueName, "topic", topic, "exchange", c.exName)
 	err := c.channel.QueueBind(
@@ -274,23 +286,22 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 	}
 	slog.Info("[DEBUG] Queue binding successful", "queue", c.queueName, "topic", topic)
 
+	// Serialize the first Subscribe's start-up under the mutex so `started` flips only once
+	// Qos and Consume both succeeded; a failed start drops the handler and stays retryable.
 	c.mu.Lock()
-	c.handlers = append(c.handlers, subscription{topic: topic, handler: handler})
 	if c.started {
+		c.handlers = append(c.handlers, subscription{topic: topic, handler: handler})
 		c.mu.Unlock()
 		return nil
 	}
+	msgs, err := c.startConsuming()
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	c.handlers = append(c.handlers, subscription{topic: topic, handler: handler})
 	c.started = true
 	c.mu.Unlock()
-
-	if err := c.qos(c.prefetch); err != nil {
-		return fmt.Errorf("failed to set prefetch: %w", err)
-	}
-
-	msgs, err := c.consume()
-	if err != nil {
-		return fmt.Errorf("failed to start consuming: %w", err)
-	}
 	slog.Info("[DEBUG] Consumer started on queue", "queue", c.queueName, "topic", topic)
 
 	// Use a ready channel to ensure goroutine has started before returning
