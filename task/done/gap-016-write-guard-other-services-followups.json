@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-write-guard-other-services review",
   "description": "Non-blocking findings from the review of gap-016-write-guard-other-services (PR #520, https://github.com/rohekood/tmf-ai-demo/pull/520).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:47:26Z",
@@ -47,5 +46,23 @@
     "pr_number": 525,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/525",
     "pushed_at": "2026-12-23T02:00:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T02:09:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/525",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: production-import guard skips every directory named writeguard at any depth, so a production import from e.g. services/pocv/internal/writeguard is not reported (reproduced). Tracked in the follow-ups task.",
+        "file": "pkg/writeguard/production_import_test.go",
+        "line": 21
+      },
+      {
+        "summary": "Non-blocking: the guard asserts go.work exists but not that it scanned a minimum number of files. Tracked in the follow-ups task.",
+        "file": "pkg/writeguard/production_import_test.go",
+        "line": 57
+      }
+    ],
+    "notes": "Full gates green (gofmt, vet, golangci-lint 9 modules, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite incl. Test14-16, CodeQL, 0 open code-scanning alerts). Mutations caught: unwrapped patchCustomer fails Test15/16; dropping SystemUser fallback fails Test14; catalog alias/var and method-value mutations caught by the shared scanner. Catalog fixtures were identical to pkg/writeguard's (12/allowed/2). No visible surface: smoke not applicable. Branch is 1 commit behind main, merge state CLEAN."
   }
 }

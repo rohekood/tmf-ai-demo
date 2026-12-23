@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-016-write-guard-other-services-followups review",
+  "description": "Non-blocking findings from the review of gap-016-write-guard-other-services-followups (PR #525, https://github.com/rohekood/tmf-ai-demo/pull/525). Both concern pkg/writeguard/production_import_test.go.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/",
+  "depends_on": [
+    "gap-016-write-guard-other-services-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/writeguard/production_import_test.go skips every directory NAMED writeguard at any depth (case \"node_modules\", \".git\", \".worktrees\", \"writeguard\"), not just pkg/writeguard: a production file in e.g. services/pocv/internal/writeguard/x.go importing tmf/pkg/writeguard is not reported (reproduced in review). Skip by path (the package's own directory, i.e. the test's working directory) instead of by name, and extend TestProductionImporters_FlagsOnlyNonTestImports with a nested writeguard directory that must be flagged",
+      "done": false
+    },
+    {
+      "step": "The repo-root walk only asserts go.work exists; it never asserts it scanned anything. Make productionImporters (or the test) require a minimum number of non-test Go files scanned (a few hundred exist today; pick a conservative floor) so a wrong root or a broken skip rule cannot turn the guard into a silent no-op",
+      "done": false
+    }
+  ]
+}
