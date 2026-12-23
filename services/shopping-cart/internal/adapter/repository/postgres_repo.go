@@ -63,7 +63,9 @@ func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 // the cart (Get then Save) cannot interleave with another command for the same cart, in this
 // process or in another replica. The lock is pg_advisory_xact_lock(hashtextextended(cartId, 0)):
 // unlike SELECT ... FOR UPDATE it also serialises the creation of a cart
-// that has no row yet, and it is released at commit or rollback. fn must pass the ctx it is
+// that has no row yet, and it is released at commit or rollback. hashtextextended is a 64-bit
+// hash, so two cart ids that collide just serialise against each other: harmless extra waiting,
+// never a wrong result. fn must pass the ctx it is
 // given to Get and Save, which then join the transaction (and its app.current_user for the
 // audit trigger).
 //
