@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from bff-events-fanout-multi-replica-followups review",
+  "description": "Non-blocking findings from the review of PR #551 (task bff-events-fanout-multi-replica-followups, https://github.com/rohekood/tmf-ai-demo/pull/551).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "bff-events-fanout-multi-replica-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In scripts/check-helm-charts.sh, assert the bff HPA scaleDown stabilizationWindowSeconds by parsing the rendered YAML with the PyYAML helper (spec.behavior.scaleDown.stabilizationWindowSeconds) instead of grep -A context, and compare against the default in releases/charts/bff/values.yaml rather than a hard-coded 300",
+      "done": true
+    },
+    {
+      "step": "Fix the pre-existing shellcheck SC2337 warnings at lines 90 and 99 of scripts/check-helm-charts.sh",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T19:31:51Z",
+      "recorded_by": "task-worker",
+      "decision": "The bff HPA window check compares the rendered value with the bff values.yaml default (read with the PyYAML helper) and also renders with an override of 123 to prove the template wires the value through.",
+      "rationale": "Comparing the render to the chart default avoids a hard-coded 300, so a deliberate default change needs no script edit; the override render catches a template that hard-codes the value. Rejected: keeping a fixed floor of 300, which the task asked to remove."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-events-fanout-multi-replica-followups-followups",
+    "pr_number": 591,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/591",
+    "pushed_at": "2026-12-23T19:32:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:35:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/591",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran scripts/check-helm-charts.sh (OK), helm lint bff, scripts/*.test.sh, shellcheck 0.12.0 on the changed script (clean). Mutations: hard-coded template, removed --set pass-through, removed values default all fail loudly; changing the default alone passes by design. Pre-existing SC2337 in check-dockerfile-go-version.sh and a PyYAML preflight tracked in bff-events-fanout-multi-replica-followups-followups-followups. No smoke run: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T19:38:04Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (check-helm-charts.sh, board files). Folded in the two follow-ups at 6e194cfb: SC2337 fixed in scripts/check-dockerfile-go-version.sh (unpinned FROM lines read into a variable) and a PyYAML preflight in scripts/check-helm-charts.sh (verified with a stub python3 that exits 1: single clear FAIL message); the follow-up task -followups-followups-followups was removed since both items are done. Re-ran on that head: check-helm-charts.sh OK, helm lint bff, scripts/*.test.sh pass, shellcheck 0.12.0 -x scripts/*.sh scripts/seed/*.sh clean. Mutation: hard-coding stabilizationWindowSeconds 999 in the bff hpa.yaml template makes check-helm-charts.sh fail ('renders 999, chart default is 300'); restored with git checkout. CI incl. CodeQL passed on 6e194cfb."
+  }
+}

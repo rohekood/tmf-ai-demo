@@ -42,7 +42,8 @@ while IFS= read -r f; do
   grep -Eiq "$from_re" "$f" || continue
   count=$((count + 1))
   have="$(sed -n 's/^ARG GO_VERSION=\(.*\)$/\1/p' "$f" | head -n1)"
-  if ! grep -Eiq "$pinned_re" "$f" || grep -Ei "$from_re" "$f" | grep -Eiqv "$pinned_re"; then
+  unpinned=$(grep -Ei "$from_re" "$f" | grep -Eiv "$pinned_re" || true)
+  if ! grep -Eiq "$pinned_re" "$f" || [ -n "$unpinned" ]; then
     echo "FAIL: $f: golang images must be 'FROM golang:\${GO_VERSION}'" >&2
     fail=1
   fi

@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from ui-component-deletion-polling-followups review",
+  "description": "Non-blocking findings from the review of PR #585 (task ui-component-deletion-polling-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-component-deletion-polling-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PartyListPage: isPolling is a fresh function every render, so the columns useMemo (deps include isPolling) recomputes every render. Make isPolling stable (useCallback) or read activePolls through a stable accessor.",
+      "done": true
+    },
+    {
+      "step": "useDeletionPolling still returns deletingId, but no page uses it any more (only useDeletionPolling.test.tsx asserts it). Drop it or note why it stays.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T19:45:03Z",
+      "recorded_by": "task-worker",
+      "decision": "isPolling is a useCallback keyed on an immutable ReadonlySet<string> snapshot of the active polls (the useSyncExternalStore snapshot), with honest deps [polls] and no eslint-disable.",
+      "rationale": "It is stable across rerenders while no poll starts or ends, which stops the PartyListPage columns useMemo recomputing every render. Its identity still changes when a poll starts or ends, which is what makes the memoised columns re-render rows (deleting spinner on, then off). A permanently stable accessor was rejected: the memoised cells would never refresh. Tests cover both (identity unchanged on rerender; changes on start and end); reverting to a fresh function per render fails the first. Rework: the earlier version keyed on a version counter and needed an eslint-disable. setPolling now builds a new Set and reassigns it, notifying only when membership actually changed, so the snapshot reference is stable between changes. Rejected: an empty dependency list (rows would never refresh) and a version counter with a lint suppression."
+    },
+    {
+      "timestamp": "2026-12-23T19:45:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Dropped deletingId from useDeletionPolling's return value and its internal state.",
+      "rationale": "grep shows no page uses it (PartyListPage and PartyDetailPage use isPolling only). Tests now assert isPolling(id) instead. Keeping it would be dead state duplicating isPolling, and per-hook state also misreports polls started elsewhere."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-deletion-polling-followups-followups",
+    "pr_number": 593,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/593",
+    "pushed_at": "2026-12-23T19:50:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T20:14:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/593",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at eb43126b. Both round-1 findings fixed: no eslint-disable (immutable Set snapshot, early return on no change, isPolling keyed on [polls]); new page test 'refreshes a rendered row when a poll started elsewhere starts and ends'. Mutations: deps [] fails the new page test (and 9 others); in-place Set mutation fails 4 tests including the new page test. Gates on final head: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest 1657, coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open alerts, mergeStateStatus CLEAN. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T20:27:17Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Folded in the follow-up: __resetDeletionPollsForTests now notifies listeners (no-op when already empty); new test 'lets a mounted hook see a running poll as stopped after the registry is reset' fails when the notify is removed; follow-up task file git rm'd. Mutation: dropping the early return in setPolling fails the 'keeps the same identity when a poll ends after the registry was already reset' test; restored. Gates on final head: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest 1658, coverage-gate ui 100%, smoke exit 0, board validator exit 0, CodeQL and mergeStateStatus rechecked after push."
+  }
+}

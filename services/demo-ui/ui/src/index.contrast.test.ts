@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+// postcss is a declared devDependency (the same parser vite uses for these stylesheets).
+import postcss, { CssSyntaxError, type ChildNode, type Container } from 'postcss';
 
 // Read from disk: Vitest replaces imported CSS (including `?raw`) with an empty string.
 const srcDir = __dirname;
@@ -612,6 +614,14 @@ const stripCommentsAndStrings = (css: string): string => maskCss(css).structure;
 // A CSS zero length: 0, 0px, 0.0em, 00rem ...
 const ZERO_LENGTH = /^[+-]?0+(?:\.0+)?[a-z%]*$/;
 
+// `calc(0px)`, `calc(0)` and a bare `(0px)` (also nested: `calc((0px))`) are the zero they wrap. Not folded:
+// arithmetic (`calc(1px - 1px)`, `calc(0px + 0px)`) and `var()`.
+function unwrapZeroCalc(value: string): string {
+    const wrapped = /(?<![\w-])(?:calc)?\(\s*([+-]?0+(?:\.0+)?[a-z%]*)\s*\)/g;
+    for (let prev = ''; prev !== value;) { prev = value; value = value.replace(wrapped, '$1'); }
+    return value;
+}
+
 // True for a declaration that removes the outline: outline-style none, outline-width zero, or an `outline`
 // shorthand with a `none` style or a zero width among its tokens (`none`, `0`, `0 none`, `none 0`, `0 solid red`,
 // `red none 2px`), with or without !important, in any letter case. Parenthesised groups (`rgb(0 0 0)`) are
@@ -622,7 +632,7 @@ function dropsOutline(declaration: string): boolean {
     if (colon < 0) return false;
     const prop = declaration.slice(0, colon).trim().toLowerCase();
     const value = declaration.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim().toLowerCase();
-    const tokens = value.replace(/\([^)]*\)/g, '()').split(/\s+/);
+    const tokens = unwrapZeroCalc(value).replace(/\([^)]*\)/g, '()').split(/\s+/);
     if (prop === 'outline') return tokens.some((t) => t === 'none' || ZERO_LENGTH.test(t));
     if (prop === 'outline-style') return tokens.length === 1 && tokens[0] === 'none';
     if (prop === 'outline-width') return tokens.length === 1 && ZERO_LENGTH.test(tokens[0]);
@@ -632,30 +642,43 @@ function dropsOutline(declaration: string): boolean {
 // `:not(...)` (one level of nesting allowed) selects the elements that are NOT focused: not a focus rule.
 const NOT_GROUP = /:not\((?:[^()]|\([^()]*\))*\)/gi;
 
+const selectsFocus = (selector: string): boolean =>
+    selector.replace(NOT_GROUP, '').split(',').some((s) => /:focus(?:-within)?(?![\w-])/i.test(s));
+
+// The declarations that apply to a rule itself: its own, and those inside an at-rule nested in it (`@media`),
+// but not those of a nested rule (`.a:focus { .b { outline: none } }` is `.a:focus .b`, its own selector).
+function* ownDeclarations(container: Container): Generator<string> {
+    for (const node of container.nodes as ChildNode[]) {
+        if (node.type === 'decl') yield `${node.prop}: ${node.value}`;
+        else if (node.type === 'atrule' && node.nodes) yield* ownDeclarations(node);
+    }
+}
+
 // Selectors of the rules whose selector list has a :focus (or :focus-within, but not :focus-visible, and not
-// inside a :not()) and whose body drops the outline. Linear: comments and strings are masked in one pass, rules
-// are found by splitting on braces (a chunk ends at a `}`; the text after its last `{` is the body, the text
-// before it back to the previous `{` or `;` the selector) and each declaration is split on `;` and the first `:`,
-// so there is no backtracking regex over a rule body. Limit: a focus pseudo-class hidden in a functional
-// pseudo-class other than :not (`:is(:focus)`, `:where(:focus)`) is not looked into.
+// inside a :not()) and whose own declarations drop the outline. The stylesheet is read by postcss, so CSS nesting
+// (`.a:focus { outline: none; .b { color: red } }`, `.a { &:focus { outline: none } }`) is seen as the rules it is.
+// Comments and strings are masked first (positions kept) so a `/*` or `}` inside a string cannot confuse it, and
+// the reported selector is cut from the unmasked text. CSS postcss cannot parse (an unclosed block, a bare word,
+// a stray `}`) THROWS rather than being scanned leniently: there is deliberately no second, nesting-blind detector.
+// `outline: none` is flagged even when a box-shadow ring replaces it: the project requires a visible outline
+// (WCAG 2.4.7 / 1.4.11 ring, and box-shadow is dropped in forced-colours mode), so a shadow-only ring is not accepted.
+// Limit: a focus pseudo-class hidden in a functional pseudo-class other than :not (`:is(:focus)`,
+// `:where(:focus)`) is not looked into.
 function focusRulesDroppingOutline(css: string): string[] {
     const { structure, text } = maskCss(css);
-    const found: string[] = [];
-    for (let pos = 0; pos <= structure.length;) {
-        const close = structure.indexOf('}', pos);
-        const end = close < 0 ? structure.length : close;
-        const chunk = structure.slice(pos, end);
-        const brace = chunk.lastIndexOf('{');
-        if (brace >= 0) {
-            const head = chunk.slice(0, brace);
-            const from = Math.max(head.lastIndexOf('{'), head.lastIndexOf(';')) + 1;
-            const selector = chunk.slice(from, brace).replace(NOT_GROUP, '');
-            const selectsFocus = selector.split(',').some((s) => /:focus(?:-within)?(?![\w-])/i.test(s));
-            if (selectsFocus && chunk.slice(brace + 1).split(';').some(dropsOutline)) found.push(text.slice(pos + from, pos + brace).trim());
-        }
-        if (close < 0) break;
-        pos = close + 1;
+    let root: postcss.Root;
+    try {
+        root = postcss.parse(structure);
+    } catch (e) {
+        if (e instanceof CssSyntaxError) throw new Error(`focus scan: stylesheet is not parseable CSS: ${e.reason}`, { cause: e });
+        throw e;
     }
+    const found: string[] = [];
+    root.walkRules((rule) => {
+        if (!selectsFocus(rule.selector)) return;
+        const start = rule.source?.start?.offset ?? 0;
+        if ([...ownDeclarations(rule)].some(dropsOutline)) found.push(text.slice(start, start + rule.selector.length).trim());
+    });
     return found;
 }
 
@@ -707,7 +730,6 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
             '.a:hover { outline-width: 0 }',
             '.a:focus { outline-color: none; border: 0 }',
             '.a:focus { content: "outline: none"; }',
-            '.a:focus { malformed }',
         ];
         for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
     });
@@ -765,14 +787,76 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
         // A real comment ending after a string still hides the rule inside it; an unterminated one hides the rest.
         expect(focusRulesDroppingOutline('.x { content: "*/"; } /* .a:focus { outline: none } */')).toEqual([]);
         expect(focusRulesDroppingOutline('.a:focus { outline: none } /* unterminated .b:focus { outline: none }')).toEqual(['.a:focus']);
-        // An unterminated string stops at the line end and cannot swallow the next rule.
-        expect(focusRulesDroppingOutline('.x { content: "oops\n}\n.a:focus { outline: none }')).toEqual(['.a:focus']);
+        // An unterminated string stops at the line end (the masker) and cannot swallow the next rule; postcss then
+        // rejects the unclosed string, so the scan throws instead of guessing.
+        expect(() => focusRulesDroppingOutline('.x { content: "oops\n}\n.a:focus { outline: none }')).toThrow(/not parseable CSS/);
+    });
+
+    it('the scan reads CSS nesting: a nested rule does not hide the outline its parent drops', () => {
+        const dropping = [
+            '.a:focus { outline: none; .b { color: red } }',
+            '.a:focus { .b { color: red } outline: none; }',
+            '.a:focus { color: red; .b { color: blue } outline: 0 }',
+            '.a:focus { outline: none; &:hover { color: red } }',
+            '.a { &:focus { outline: none } }',
+            '.a:focus { @media (min-width: 1px) { outline: none } }',
+            '.x { .a:focus { outline-style: none; .b { color: red } } }',
+            '@media (min-width: 1px) { .a:focus { outline: none; .b { color: red } } }',
+        ];
+        for (const css of dropping) expect(focusRulesDroppingOutline(css), css).toHaveLength(1);
+        expect(focusRulesDroppingOutline('.a:focus { outline: none; .b { color: red } }')).toEqual(['.a:focus']);
+        expect(focusRulesDroppingOutline('/* c */ .a:focus /* d */ { outline: none; .b { x: y } }')).toEqual(['.a:focus']);
+        const keeping = [
+            '.a:focus { outline: 2px solid red; .b { color: red } }',
+            '.a:focus { .b { color: red } outline: 2px solid red; }',
+            '.a:focus { .b { outline: none } }',
+            '.a:focus { outline: 2px solid red; &:hover { outline: none } }',
+            '.a:focus { @media (min-width: 1px) { outline: 2px solid red } .b { outline: none } }',
+            '.a { .b { outline: none } &:focus-visible { outline: none } }',
+        ];
+        for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
+        // A nested rule that is itself a focus rule is reported on its own selector.
+        expect(focusRulesDroppingOutline('.a { outline: none; .b:focus { outline: none } }')).toEqual(['.b:focus']);
+    });
+
+    it('the scan sees a zero calc() as a zero width', () => {
+        // The zero-calc folding lives in dropsOutline, which every parse goes through (postcss is the only detector).
+        const dropping = [
+            '.a:focus { outline: calc(0px) }',
+            '.a:focus { outline: calc(0) solid red }',
+            '.a:focus { outline: calc( 0px ) dotted }',
+            '.a:focus { outline: calc((0px)) solid }',
+            '.a:focus { outline: solid CALC(0.0em) red !important }',
+            '.a:focus { outline-width: calc(0px) }',
+            '.a:focus { outline: 0px }',
+            '.a:focus { outline: 0 }',
+            '.a:focus { outline: none }',
+            '.a:focus { outline-width: 0 }',
+        ];
+        for (const css of dropping) expect(focusRulesDroppingOutline(css), css).toHaveLength(1);
+        const keeping = [
+            '.a:focus { outline: calc(2px) solid red }',
+            '.a:focus { outline: calc(10px) solid }',
+            '.a:focus { outline: calc(0px + 2px) solid }',
+            '.a:focus { outline: solid rgb(0) calc(2px) }',
+            '.a:focus { outline-width: calc(1px) }',
+            '.a:focus { outline: solid color-mix(in srgb, red, blue 0%) 2px }',
+        ];
+        for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
+    });
+
+    it('the scan throws on CSS postcss cannot parse, and every real sheet parses', () => {
+        expect(() => focusRulesDroppingOutline('.a:focus { outline: none }}')).toThrow(/not parseable CSS/);
+        expect(() => focusRulesDroppingOutline('.a:focus { outline: none; ')).toThrow(/not parseable CSS/);
+        expect(() => focusRulesDroppingOutline('.a:focus { bare }')).toThrow(/not parseable CSS/);
+        for (const [file, css] of Object.entries(sheets)) expect(() => postcss.parse(maskCss(css).structure), file).not.toThrow();
     });
 
     it('the scan stays linear on long pathological input', () => {
         const started = performance.now();
         const hostile = `.a:focus { ${'outline:'.repeat(50_000)} }` + ' '.repeat(100_000) + `/*${'/*'.repeat(50_000)}` + `"${'\\'.repeat(50_000)}`;
-        focusRulesDroppingOutline(hostile);
+        // The input is malformed on purpose, so the scan throws; what matters is that it does so quickly.
+        expect(() => focusRulesDroppingOutline(hostile)).toThrow(/not parseable CSS/);
         expect(performance.now() - started).toBeLessThan(1000);
     });
 
