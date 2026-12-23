@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups (PR #599, https://github.com/rohekood/tmf-ai-demo/pull/599).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/eslint.config.js",
   "depends_on": [
@@ -21,11 +21,17 @@
       "rationale": "A closed extension allow-list fails loudly for any new file type (.js/.jsx/.mdx), and CSS scanning keeps .css useful rather than banning @import outright. Rejected: banning @import entirely (would block legitimate intra-design-system CSS imports) and widening the scan to more extensions (would need a parser per type)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups-followups",
     "pr_number": 600,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/600",
     "pushed_at": "2026-12-23T22:24:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T22:31:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/600",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gates green: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (165 files/1688 tests), coverage-gate ui 100%, smoke passed, CodeQL green, 0 open code-scanning alerts. Mutations (no comment stripping, no url() scan) each fail 2 tests. Probes: data:, http, /abs, #fragment are not flagged; @import url()/layer/media and quoted/unquoted url() are flagged. Non-blocking gaps tracked in ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups-followups-followups."
   }
 }
