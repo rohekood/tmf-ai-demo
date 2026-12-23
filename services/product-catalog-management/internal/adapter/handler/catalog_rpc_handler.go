@@ -3,12 +3,17 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/core/ports"
 )
+
+// errMissingReply: a request that names no reply destination can never be answered, however
+// often it is redelivered, so it is dead-lettered at once.
+var errMissingReply = rabbitmq.Permanent(errors.New("missing replyTo or correlationId in context"))
 
 type CatalogRPCHandler struct {
 	offeringRepo ports.ProductOfferingRepository
@@ -60,7 +65,7 @@ func (h *CatalogRPCHandler) HandleGetOffering(ctx context.Context, payload []byt
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
 
 	if replyTo == nil || correlationID == nil {
-		return fmt.Errorf("missing replyTo or correlationId in context")
+		return errMissingReply
 	}
 
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), response)
@@ -105,7 +110,7 @@ func (h *CatalogRPCHandler) HandleGetOffersByCategory(ctx context.Context, paylo
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
 
 	if replyTo == nil || correlationID == nil {
-		return fmt.Errorf("missing replyTo or correlationId in context")
+		return errMissingReply
 	}
 
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), response)
@@ -121,7 +126,7 @@ func (h *CatalogRPCHandler) HandleListOfferings(ctx context.Context, _ []byte) e
 	replyTo := ctx.Value(rabbitmq.ContextKeyReplyTo)
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
 	if replyTo == nil || correlationID == nil {
-		return fmt.Errorf("missing replyTo or correlationId in context")
+		return errMissingReply
 	}
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), offerings)
 }
@@ -131,7 +136,7 @@ func (h *CatalogRPCHandler) replyError(ctx context.Context, err error) error {
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
 
 	if replyTo == nil || correlationID == nil {
-		return fmt.Errorf("missing replyTo or correlationId in context")
+		return errMissingReply
 	}
 
 	if code, _ := classifyError(err); code == CodeInternal {
@@ -153,7 +158,7 @@ func (h *CatalogRPCHandler) BindRPCHandlers(consumer rabbitmq.Consumer) error {
 func (h *CatalogRPCHandler) HandleDispatch(ctx context.Context, payload []byte) error {
 	routingKey, ok := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string)
 	if !ok {
-		return fmt.Errorf("routing key not found in context")
+		return rabbitmq.Permanent(errors.New("routing key not found in context"))
 	}
 
 	switch routingKey {

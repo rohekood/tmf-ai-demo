@@ -329,6 +329,17 @@ func TestCartHandler_HandleCatalogEvent(t *testing.T) {
 		assert.False(t, rabbitmq.IsPermanent(err))
 	})
 
+	t.Run("database rejecting the offering id is permanent, other database errors transient", func(t *testing.T) {
+		for state, permanent := range map[string]bool{"22P02": true, "40P01": false, "08006": false} {
+			h, syncUC := newHandler()
+			syncUC.On("SyncOffering", ctx, "o1", 5.0, "USD").Return(fmt.Errorf("upsert price: %w", sqlStateError(state)))
+
+			err := h.HandleCatalogEvent(ctx, withPrices(`[{"priceType":"recurring","price":{"unit":"USD","value":5}}]`))
+			assert.Error(t, err, state)
+			assert.Equal(t, permanent, rabbitmq.IsPermanent(err), state)
+		}
+	})
+
 	t.Run("permanent error when there is no usable price", func(t *testing.T) {
 		for name, p := range map[string][]byte{
 			"no prices":  []byte(`{"productOffering":{"id":"o1"}}`),
@@ -508,3 +519,8 @@ func TestCartHandler_HandleRemoveItem(t *testing.T) {
 		mockManageUC.AssertExpectations(t)
 	})
 }
+
+type sqlStateError string
+
+func (e sqlStateError) Error() string    { return "ERROR: " + string(e) }
+func (e sqlStateError) SQLState() string { return string(e) }

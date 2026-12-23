@@ -327,4 +327,5 @@ func TestCatalogRPCHandler_HandleDispatch_NoRoutingKey(t *testing.T) {
 
 	err := handler.HandleDispatch(ctx, []byte(`{}`))
 	assert.Error(t, err)
+	assert.True(t, rabbitmq.IsPermanent(err), "a message without a routing key is dead-lettered, not retried")
 }

@@ -1,0 +1,88 @@
+{
+  "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib review",
+  "description": "Non-blocking findings from the review of PR #249 (https://github.com/rohekood/tmf-ai-demo/pull/249, task gap-006-rabbitmq-dlq-retry-lib).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib"
+  ],
+  "checklist": [
+    {
+      "step": "Services wrap non-retryable domain/validation errors with rabbitmq.Permanent so they are dead-lettered at once (pocv saga and RPC handlers, customer and catalog RPC handlers, shopping-cart catalog sync via the SQLSTATE class 22 rule in rabbitmq.IsPermanent, bff needs none), a transient DB error stays retryable, with a test per service. The shopping-cart command path (HandleAddItem/RemoveItem/GetCart) is split out to gap-006-cart-commands-permanent-errors.",
+      "done": true
+    },
+    {
+      "step": "Head-of-line blocking: bounded QoS prefetch (DefaultPrefetch 10, WithPrefetch, RABBITMQ_PREFETCH), Qos asserted against the broker, trade-off and the RPC-timeout interaction documented in pkg/rabbitmq/README.md",
+      "done": true
+    },
+    {
+      "step": "Consumer.Close() no longer runs handlers for already-buffered deliveries: the dispatch loop stops once c.done is closed and leaves them unacked, with a test that fails without the fix",
+      "done": true
+    },
+    {
+      "step": "Split out: the POCV saga retry/DLQ integration test (gap-006-saga-retry-dlq-integration-test), DLQ replay docs and alert plus production queue topology (gap-006-dlq-operability-and-topology), and shopping-cart command Permanent wrapping (gap-006-cart-commands-permanent-errors) are tracked as new tasks on this board",
+      "done": true
+    },
+    {
+      "step": "Subscribe sets c.started only after Qos and Consume succeed (or resets it, and removes the appended handler, on failure), so a retried Subscribe after a Qos or Consume error starts consuming; failing-first test: FailQos once, Subscribe errors, restore Qos, Subscribe again and a published message is delivered",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T02:37:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Default QoS prefetch is 10, set per consumer with WithPrefetch and process-wide with RABBITMQ_PREFETCH (0 = unbounded), applied in Subscribe before Consume.",
+      "rationale": "Handling is sequential, so prefetch only hides the broker round trip; 10 bounds how many messages wait unacked behind a retrying handler (head-of-line) and the redelivery burst after a crash. Rejected prefetch 1 (a round trip per message) and unbounded (the old behaviour: a stalled replica hoards the whole queue). Rejected per-queue worker concurrency: it reorders messages of one saga. An env var was added because services configure the consumer through the shared constructor and none has a per-service rabbitmq config struct."
+    },
+    {
+      "timestamp": "2026-12-23T02:37:42Z",
+      "recorded_by": "task-worker",
+      "decision": "rabbitmq.IsPermanent also treats any wrapped error exposing SQLState() string with a class 22 code (PostgreSQL data exception, e.g. 22P02) as permanent, instead of wrapping at every repository call site.",
+      "rationale": "This is the exact smoke-run case (invalid uuid retried as transient) and it covers cart, pocv and every other pkg consumer in one place without a pgx dependency in pkg or edits to the cart repository another task is changing. Only class 22 is included: connection loss, deadlock, serialization failure and timeouts stay transient, and class 23 (unique/foreign key) is left alone because pocv deliberately handles the active-saga unique race and a lookup failure there is transient. Verified against real PostgreSQL in pocv and shopping-cart repository tests."
+    },
+    {
+      "timestamp": "2026-12-23T02:37:42Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv saga handlers now return rabbitmq.Permanent for undecodable payloads and malformed sagaId/orderId instead of returning nil, so they are dead-lettered rather than acked and silently dropped.",
+      "rationale": "The task asks for permanent errors to reach the DLQ at once; silently dropping hid them. Until the DLX is deployed (gap-006-dlq-operability-and-topology) the broker still discards them, so behaviour is unchanged in production. Rejected adding uuid validation of every id in the saga handlers: the database rule above already classifies a non-uuid id, and existing flows use non-uuid cart ids in tests."
+    },
+    {
+      "timestamp": "2026-12-23T02:37:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF event hub is unchanged and the shopping-cart command path is not touched.",
+      "rationale": "Hub.HandleEvent never returns an error (a stalled client is dropped, not failed). The coordinator reserved the cart command path (manage_items.go, cart repository and handlers) for a parallel lost-update fix, so its Permanent wrapping is a follow-up task. Customer and catalog RPC handlers reply with the error envelope for domain errors and return only transport failures, so only a missing reply destination and a missing routing key needed marking."
+    },
+    {
+      "timestamp": "2026-12-23T02:37:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The POCV saga retry/DLQ integration test and the gitops-dependent DLQ operability items were moved to new tasks instead of done here.",
+      "rationale": "The integration test needs the full pocv wiring with PostgreSQL and RabbitMQ and would double this change. Operability needs tmf-gitops manifests; the gitops task referenced by the original items does not exist on either board, so gap-006-dlq-operability-and-topology tracks creating it."
+    },
+    {
+      "timestamp": "2026-12-23T03:31:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumer.Subscribe now starts consuming under c.mu through startConsuming (Qos then Consume) and sets started and appends the handler only after both succeed; a consume seam field was added for tests.",
+      "rationale": "Fixes the Qos and the pre-existing Consume early-started defect with one mechanism. Rejected: setting started early and resetting it on error, because a concurrent Subscribe could observe started and return nil while the start was about to fail. Holding the mutex during start is safe: the dispatch goroutine, the only other lock user, is not running yet."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-006-rabbitmq-dlq-retry-lib-followups",
+    "pr_number": 528,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/528",
+    "pushed_at": "2026-12-23T02:54:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T03:56:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/528",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 at 58d95f88, mergeStateStatus CLEAN. Prior blocker fixed: the failed Subscribe now uses its own counting handler and export_test.go HandlerCount(c) (test-only, reads under c.mu) asserts 0 after the failed Subscribe and 1 after the retry, in both qos and consume subtests. My mutations both fail: handlers append before startConsuming (fails 'failed start must not register its handler', both subtests) and started=true before startConsuming (fails both subtests); consumer.go restored each time. The test passes -race -count=5. HandlerCount exists only in export_test.go. Diff 351afce3..HEAD is only consumer_retry_integration_test.go, export_test.go and the task JSON. Full PR diff re-skimmed, nothing new. Gates: gofmt, vet, golangci-lint clean on all modules; coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok. gh pr checks 528 green including CodeQL; 0 open code-scanning alerts for refs/pull/528/merge. No new non-blocking findings; existing follow-ups stay in gap-006-rabbitmq-dlq-retry-lib-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T04:07:30Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (UI-only change, no Go impact) into the branch. Re-ran: gofmt, go vet, golangci-lint on all 9 modules clean; scripts/coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok; go test -race -count=2 ./pkg/rabbitmq/... ok; board validator exit 0. Mutations (restored): dropping the Qos call fails 5 prefetch/start-failure tests; inverting the isDataException SQLSTATE class check fails TestIsPermanent_DatabaseErrors. Read full diff of consumer.go, README, export_test.go, retry_test.go; all 4 checklist items match code and docs; follow-ups are tracked in -followups task. go.work.sum untouched."
+  }
+}
