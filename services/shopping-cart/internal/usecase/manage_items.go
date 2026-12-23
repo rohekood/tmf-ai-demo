@@ -65,7 +65,14 @@ func (u *manageItemsUseCase) removeItem(ctx context.Context, cartID, itemID stri
 		newItems = append(newItems, item)
 	}
 	if !found {
-		return rabbitmq.Permanent(fmt.Errorf("item %s not found in cart %s", itemID, cartID))
+		// Idempotent success: the item is already gone, which is the state RemoveItem asks
+		// for. This is what a redelivery after a lost ack finds, so dead-lettering it would
+		// be a spurious DLQ entry. The cart sends no reply for RemoveItem (the BFF
+		// currently waits for one, a pre-existing bug tracked separately; this path does
+		// not change that). Nothing changed, so no save and no outbox event: a second
+		// cart-updated event would be a duplicate.
+		slog.InfoContext(ctx, "Item already absent from cart, nothing to remove", "cartId", cartID, "itemId", itemID)
+		return nil
 	}
 	cart.Items = newItems
 

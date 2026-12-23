@@ -14,6 +14,11 @@ import (
 // qualification service answered NOT_FOUND, or the session is past its expiry.
 var ErrSessionUnavailable = errors.New("qualification session unavailable")
 
+// ErrSessionMalformed means the qualification service answered with something that is not a
+// usable session (no expiry). It is not ErrSessionUnavailable: the session is not known to
+// be expired, the reply is broken.
+var ErrSessionMalformed = errors.New("qualification session reply malformed")
+
 // errorCodeNotFound is the `code` the qualification service sends for an unknown or
 // expired session.
 const errorCodeNotFound = "NOT_FOUND"
@@ -97,6 +102,12 @@ func (c *QualificationClient) GetSession(ctx context.Context, sessionID string) 
 	var session QualificationSession
 	if err := json.Unmarshal(respBytes, &session); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal session response: %w", err)
+	}
+
+	// A reply with no expiry is not a session the service meant to send (for instance an
+	// unrelated payload that decoded without error); do not report it as expired.
+	if session.ExpiresAt.IsZero() {
+		return nil, fmt.Errorf("%w: missing expiresAt", ErrSessionMalformed)
 	}
 
 	// Validate session is not expired

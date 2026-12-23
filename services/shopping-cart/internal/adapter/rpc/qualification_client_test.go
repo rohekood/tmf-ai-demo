@@ -104,6 +104,22 @@ func TestQualificationClient_GetSession(t *testing.T) {
 		mockRPC.AssertExpectations(t)
 	})
 
+	t.Run("Should report a reply without expiresAt as malformed, not expired", func(t *testing.T) {
+		for _, reply := range []string{`{"id":"s","status":"active"}`, `{}`, `{"unrelated":1}`} {
+			mockRPC := new(MockRPCClient)
+			client := rpc.NewQualificationClientForTest(mockRPC)
+			mockRPC.On("RequestWithHeaders", ctx, "ex.domain.market", "query.qual.session.get",
+				mock.Anything, mock.Anything).Return([]byte(reply), nil)
+
+			session, err := client.GetSession(ctx, "session-123")
+
+			assert.Nil(t, session, reply)
+			assert.ErrorIs(t, err, rpc.ErrSessionMalformed, reply)
+			assert.NotErrorIs(t, err, rpc.ErrSessionUnavailable, reply)
+			assert.NotContains(t, err.Error(), "expired", reply)
+		}
+	})
+
 	t.Run("Should surface the service error envelope", func(t *testing.T) {
 		cases := []struct {
 			name, reply string
