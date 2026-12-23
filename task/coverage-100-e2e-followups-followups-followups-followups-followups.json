@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from coverage-100-e2e-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-e2e-followups-followups-followups-followups (PR #558, https://github.com/rohekood/tmf-ai-demo/pull/558).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "depends_on": [
+    "coverage-100-e2e-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/coverage-gate.test.sh: the new skip counter and the REQUIRE_CGO=1 FAIL path are not themselves tested (removing 'skipped=$((skipped + 1))' still passes and just prints 'all cases passed'). Add a tiny meta-check (e.g. a self-test that runs the script with CGO_ENABLED=0 and asserts 'all cases passed (1 skipped)' with rc 0, and with REQUIRE_CGO=1 asserts rc 1), or wire it into the CI task ci-quality-gates",
+      "done": false
+    }
+  ]
+}
