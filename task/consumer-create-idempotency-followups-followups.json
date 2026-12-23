@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T09:36:25Z",
@@ -35,5 +35,11 @@
       "decision": "The read-back stays after the commit; the stored row is not returned from inside the transaction. The cost (one extra indexed read per create, after commit, on the primary) is documented, and a failed read-back now logs a slog.Warn (create committed but read-back failed, with the entity id and error) in all 7 create paths (customer, individual, organization, offering, specification, catalog, category), covered by tests that assert the warning.",
       "rationale": "A read inside the transaction would make the reply and the commit one snapshot, but a failing read there would roll back a create whose row and outbox event were otherwise fine, and a duplicate-key redelivery cannot read in the aborted transaction anyway, so the two paths would still differ. After commit, a concurrent change between commit and read only makes the reply newer, which is harmless. Rejected: the in-transaction read (risk and shape change with no consumer need). Mutation checked: removing one Warn fails its test."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/consumer-create-idempotency-followups-followups",
+    "pr_number": 554,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/554",
+    "pushed_at": "2026-12-23T10:00:04Z"
+  }
 }
