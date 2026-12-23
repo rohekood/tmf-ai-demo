@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups review",
   "description": "Non-blocking findings from the review of PR #527 (task gap-030-chart-resources-hpa-pdb-netpol-followups, https://github.com/rohekood/tmf-ai-demo/pull/527).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,19 +10,36 @@
   "checklist": [
     {
       "step": "WithCartLock is not re-entrant: it opens its transaction through WithUser (r.db.Transaction), ignoring a cartTxKey already in ctx, so a nested call (for example a future merge-carts command) would take the same advisory lock on a second connection and self-deadlock. Reuse the ctx transaction when present (or document and guard it); lock several carts in sorted id order if a multi-cart command is added",
-      "done": false
+      "done": true
     },
     {
       "step": "Test strength: add a concurrency test for UpdatePrice racing AddItem, and a mixed AddItem/RemoveItem case",
-      "done": false
+      "done": true
     },
     {
       "step": "Lock namespace: the key is hashtextextended(cartId, 0) in the single-key form and no other advisory lock exists in the repo today; if another advisory lock is ever added to the shopping-cart database, use the two-key form or a distinct seed. Hash collisions between carts only cause harmless extra serialisation; note this in the WithCartLock comment",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T04:37:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the docs/KUBERNETES.md PyYAML reflow checklist item to the new task kubernetes-md-reflow-pyyaml and removed it from this task.",
+      "rationale": "PR #530 is editing docs/KUBERNETES.md; touching it here would conflict. Rejected: doing the reflow here."
     },
     {
-      "step": "docs/KUBERNETES.md Prometheus/OTLP subsection: the PyYAML sentence is a very long line (reflow to the file's wrap width)",
-      "done": false
+      "timestamp": "2026-12-23T04:37:51Z",
+      "recorded_by": "task-worker",
+      "decision": "WithCartLock is re-entrant: with a cartTxKey transaction in ctx it joins it, takes its own cart's lock on that transaction and calls fn(ctx).",
+      "rationale": "Joining avoids the second connection that self-deadlocks; still locking the nested cart id supports a future multi-cart command (advisory xact locks are re-entrant within a session). Rejected: skipping the lock when nested (would leave another cart unlocked), and returning an error (would forbid legitimate nesting)."
+    },
+    {
+      "timestamp": "2026-12-23T04:37:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved to the two-key advisory lock pg_advisory_xact_lock(cartLockNamespace=0x434152, hashtext(cartId)) and documented the namespace and harmless collisions in the WithCartLock comment.",
+      "rationale": "Two-key locks live in a separate key space from single-key ones, so any future advisory lock cannot collide with carts. Rejected: documenting only (leaves the collision possible). Trade-off: during a rolling deploy old and new pods use different locks, so lost-update protection lapses briefly between versions; acceptable for this demo."
     }
   ]
 }

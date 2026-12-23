@@ -50,15 +50,38 @@ func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx)
 }
 
+// cartLockNamespace is the first key of the two-key advisory lock WithCartLock takes
+// (ASCII "CAR"). Advisory locks share one database-wide key space, so any future advisory lock
+// in the shopping-cart database must use a different first key (or the single-key form, which
+// is a separate space from the two-key form). The second key is hashtext(cartId), a 32-bit
+// hash: two carts that collide only serialise needlessly, which is harmless.
+const cartLockNamespace = 0x434152
+
 // WithCartLock runs fn in one transaction holding a per-cart lock, so a read-modify-write of
 // the cart (Get then Save) cannot interleave with another command for the same cart, in this
-// process or in another replica. The lock is pg_advisory_xact_lock on a hash of the cart id:
-// unlike SELECT ... FOR UPDATE it also serialises the creation of a cart that has no row yet,
-// and it is released at commit or rollback. fn must pass the ctx it is given to Get and Save,
-// which then join the transaction (and its app.current_user for the audit trigger).
+// process or in another replica. The lock is pg_advisory_xact_lock(cartLockNamespace,
+// hashtext(cartId)): unlike SELECT ... FOR UPDATE it also serialises the creation of a cart
+// that has no row yet, and it is released at commit or rollback. fn must pass the ctx it is
+// given to Get and Save, which then join the transaction (and its app.current_user for the
+// audit trigger).
+//
+// It is re-entrant: when ctx already carries a WithCartLock transaction, the nested call joins
+// it instead of opening a second one (whose lock on the same cart would self-deadlock), and
+// takes its own cart's lock inside it; a lock the session already holds is granted again at
+// once. A command that locks several carts must do so in sorted cart id order to avoid
+// deadlocks between replicas.
 func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
+	lock := func(tx *gorm.DB) error {
+		return tx.Exec("SELECT pg_advisory_xact_lock(?, hashtext(?))", cartLockNamespace, cartID).Error
+	}
+	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
+		if err := lock(tx); err != nil {
+			return err
+		}
+		return fn(ctx)
+	}
 	return r.WithUser(ctx, func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", cartID).Error; err != nil {
+		if err := lock(tx); err != nil {
 			return err
 		}
 		return fn(context.WithValue(ctx, cartTxKey{}, tx))
