@@ -27,6 +27,12 @@
       "recorded_by": "task-worker",
       "decision": "A's entry into the real wait is signalled by a WrapConfirmWaiter hook; A is released in cleanup by closing the publisher",
       "rationale": "The hook fires immediately before the real WaitContext, after A's frame is written. Rejected: counting stall-proxy writes (needs proxy changes and still leaves a gap) and unfreezing the proxy (frozen frames are dropped, so the confirm would never arrive). Mutation check: a global mutex around waitConfirm made the test fail."
+    },
+    {
+      "timestamp": "2026-12-23T21:51:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The serialisation test now asserts B's wall time (under 15s, versus B's 2s deadline and A's 30s bound) as the discriminating check; the ErrorIs and 'A has not returned' checks are secondary",
+      "rationale": "A wait-for-previous-confirm mutation in send() left B ending with DeadlineExceeded, so ErrorIs could not tell. 15s is generous over the 2s deadline (no flake) yet far below 30s. Rejected: keeping A blocked by construction, which needs a seam inside the real wait. All three mutations (global mutex around waitConfirm, p.mu held across the wait, send() waiting on the previous confirm with context.Background()) fail the test; -count=20 -race passes."
     }
   ],
   "git": {
@@ -48,5 +54,5 @@
     ],
     "notes": "Pr-decision override of the accept: the reviewer's two mutations (global mutex, p.mu across wait) are caught, but a third serialising mutation (send() waits for the previous publish's confirm before writing) passes the test, so the test does not prove B is independent of A. Everything else re-verified as sound: the two comment follow-ups were folded in (comments only) and the follow-up task removed after merging origin/main into the branch. Original review notes: Hook fires just before the real WaitContext without adding locks; global-mutex and p.mu-across-wait mutations both fail the test; -count=20 -race stable; cleanup and e2e Wait safe; gofmt, lint (9 modules), standalone, coverage 100%, validator, CI/CodeQL green. Non-blocking findings in catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
