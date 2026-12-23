@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Update stale mentions of the bff consuming q.bff.events: docs/analysis/CURRENT_STATE.md:181 and pkg/rabbitmq/README.md:47 (exclusive per-replica queue is now the fan-out path)",
-      "done": false
-    },
-    {
-      "step": "Document in BFF_RUNBOOK.md what a bff does when the user lacks configure rights in exclusive mode (startup error ACCESS_REFUSED, pod crash-loop) and that RABBITMQ_PASSIVE_DECLARE=true covers only the exchanges, not the queue",
-      "done": false
-    },
-    {
       "step": "Add a test (or helm check) that the HPA scale-down stabilizationWindowSeconds default is rendered for the bff, not only the HPA presence",
       "done": false
     }

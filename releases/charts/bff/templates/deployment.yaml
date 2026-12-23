@@ -1,12 +1,12 @@
-{{- /* Fan-out: in the default eventsQueueMode "exclusive" every replica consumes its own exclusive queue and
-receives every event, so the bff scales. In "shared" mode all replicas would compete for the one durable
-queue q.bff.events, each event reaching one replica only (/ws/events clients on the others would miss
+{{- /* Fan-out: in the opt-in eventsQueueMode "exclusive" every replica consumes its own exclusive queue and
+receives every event, so the bff scales. In the default "shared" mode all replicas would compete for the one
+durable queue q.bff.events, each event reaching one replica only (/ws/events clients on the others would miss
 it), so that mode is refused with more than one replica or with the HPA. */ -}}
 {{- if not (has .Values.env.eventsQueueMode (list "exclusive" "shared")) }}
 {{- fail (printf "env.eventsQueueMode must be \"exclusive\" or \"shared\", got %q" (toString .Values.env.eventsQueueMode)) }}
 {{- end }}
 {{- if and (eq .Values.env.eventsQueueMode "shared") (or (and .Values.autoscaling .Values.autoscaling.enabled) (gt (int .Values.replicaCount) 1)) }}
-{{- fail "bff with env.eventsQueueMode=shared cannot run more than one replica or be autoscaled: every replica would consume the one shared durable queue q.bff.events, so each event reaches only one replica and /ws/events clients on the other replicas miss it (use eventsQueueMode=exclusive)" }}
+{{- fail "bff with env.eventsQueueMode=shared cannot run more than one replica or be autoscaled: every replica would consume the one shared durable queue q.bff.events, so each event reaches only one replica and /ws/events clients on the other replicas miss it (set eventsQueueMode=exclusive first, see values.yaml for its preconditions)" }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment

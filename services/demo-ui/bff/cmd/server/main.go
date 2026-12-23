@@ -176,12 +176,12 @@ func run() error {
 	eventHub := events.NewHub()
 
 	// 4c. Start RabbitMQ Consumer for Events
-	// Exclusive mode (default): an empty queue name makes newEventConsumer declare this
-	// replica's own exclusive queue, so every replica receives every event. Shared mode
-	// consumes the provisioned durable queue (one replica only).
-	eventsQueue := ""
-	if cfg.EventsShared() {
-		eventsQueue = sharedEventsQueue
+	// Shared mode (default) consumes the provisioned durable queue (one replica only).
+	// Exclusive mode (opt-in): an empty queue name makes newEventConsumer declare this
+	// replica's own exclusive queue, so every replica receives every event.
+	eventsQueue := sharedEventsQueue
+	if !cfg.EventsShared() {
+		eventsQueue = ""
 	}
 	eventConsumer, eventLost, err := newConsumerFunc(cfg.RabbitMQURL, "catalog_events", eventsQueue)
 	if err != nil {

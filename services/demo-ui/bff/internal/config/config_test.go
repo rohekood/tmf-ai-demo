@@ -185,12 +185,12 @@ func TestLoad_WSAllowedOrigins(t *testing.T) {
 
 func TestLoad_EventsQueueMode(t *testing.T) {
 	t.Setenv("EVENTS_QUEUE_MODE", "")
-	if cfg := Load(); cfg.EventsQueueMode != EventsQueueExclusive || cfg.EventsShared() {
-		t.Errorf("default = %q, shared %v; want exclusive", cfg.EventsQueueMode, cfg.EventsShared())
-	}
-	t.Setenv("EVENTS_QUEUE_MODE", "shared")
 	if cfg := Load(); cfg.EventsQueueMode != EventsQueueShared || !cfg.EventsShared() {
-		t.Errorf("shared = %q, shared %v", cfg.EventsQueueMode, cfg.EventsShared())
+		t.Errorf("default = %q, shared %v; want shared", cfg.EventsQueueMode, cfg.EventsShared())
+	}
+	t.Setenv("EVENTS_QUEUE_MODE", "exclusive")
+	if cfg := Load(); cfg.EventsQueueMode != EventsQueueExclusive || cfg.EventsShared() {
+		t.Errorf("exclusive = %q, shared %v", cfg.EventsQueueMode, cfg.EventsShared())
 	}
 }
 

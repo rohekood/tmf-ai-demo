@@ -16,7 +16,7 @@ import (
 // scripts/rabbitmq/definitions.json.
 func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	stubDeps(t)
-	t.Setenv("EVENTS_QUEUE_MODE", "shared") // the provisioned queue is only consumed in shared mode
+	t.Setenv("EVENTS_QUEUE_MODE", "") // the default (shared) consumes the provisioned queue
 	var rec topologytest.Recorder
 	newConsumerFunc = func(_, _, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
 		return rec.Record(queue), make(chan *amqp.Error), nil
@@ -42,11 +42,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	topologytest.AssertConsumes(t, &rec, "q.bff.events")
 }
 
-// In the default (exclusive) mode run() asks for a per-replica queue (empty name), so
+// In the opt-in exclusive mode run() asks for a per-replica queue (empty name), so
 // every replica receives every event, and consumes no provisioned queue.
-func TestRun_DefaultModeConsumesPerReplicaQueue(t *testing.T) {
+func TestRun_ExclusiveModeConsumesPerReplicaQueue(t *testing.T) {
 	stubDeps(t)
-	t.Setenv("EVENTS_QUEUE_MODE", "")
+	t.Setenv("EVENTS_QUEUE_MODE", "exclusive")
 	queues := make(chan string, 1)
 	newConsumerFunc = func(_, _, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, <-chan *amqp.Error, error) {
 		queues <- queue

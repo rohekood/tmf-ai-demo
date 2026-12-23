@@ -1,6 +1,6 @@
 {
   "title": "Move the bff to per-replica exclusive event queues in tmf-gitops",
-  "description": "The bff now supports EVENTS_QUEUE_MODE=exclusive (default, chart value env.eventsQueueMode): each replica declares its own exclusive, auto-delete, server-named queue bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market (evt.qual.#), so every replica receives every event and the chart can scale (task bff-events-fanout-multi-replica). tmf-gitops (clusters/dev/release/rabbitmq/bff, apps/tmf-platform.yaml) still provisions the shared queue q.bff.events and runs the apps with RABBITMQ_PASSIVE_DECLARE=true. gitops declares no broker user permissions (external broker), so it cannot be proven that the bff user may declare queues. Work in the tmf-gitops repository; this task only records what it must change.",
+  "description": "The bff supports EVENTS_QUEUE_MODE=exclusive as an OPT-IN (chart value env.eventsQueueMode; the default is shared): each replica declares its own exclusive, auto-delete, server-named queue bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market (evt.qual.#), so every replica receives every event and the chart can scale (task bff-events-fanout-multi-replica). tmf-gitops (clusters/dev/release/rabbitmq/bff, apps/tmf-platform.yaml) provisions the shared queue q.bff.events and runs the apps with RABBITMQ_PASSIVE_DECLARE=true, which covers only the exchanges, never the server-named queue. gitops declares no broker user permissions (external broker), so it cannot be proven that the bff user may declare queues; if it may not, an exclusive bff exits at startup and crash-loops. PRECONDITION for exclusive: the operator-declared durable q.bff.events (no max-length or TTL, bound to catalog_events) would get no consumer and grow without bound, so removing that Queue and Binding (or setting x-max-length / x-message-ttl) must happen in the SAME gitops change that sets exclusive. Work in the tmf-gitops repository; this task only records what it must change.",
   "status": "open",
   "milestone": "M3",
   "area": "tmf-gitops",
@@ -9,15 +9,15 @@
   ],
   "checklist": [
     {
-      "step": "Verify on the broker that the bff user has configure/write/read on the vhost so it can declare exclusive server-named queues and bind them to catalog_events, ex.domain.order and ex.domain.market (and that those exchanges exist, since RABBITMQ_PASSIVE_DECLARE=true declares them passively)",
+      "step": "PRECONDITION, do first: plan the orphan queue. Exclusive mode leaves the gitops-declared durable q.bff.events (clusters/dev/release/rabbitmq/bff, no x-max-length/x-message-ttl, bound to catalog_events evt.#) without a consumer, so it grows without bound. The change that sets exclusive must, in the same commit, remove that Queue and its Binding (and the stale ANALYSIS.md notes), or give the queue x-max-length / x-message-ttl",
       "done": false
     },
     {
-      "step": "In clusters/dev/release/apps/tmf-platform.yaml set bff env.eventsQueueMode explicitly: exclusive once the rights are confirmed (then HPA/replicas may be raised), otherwise shared (single replica) until they are",
+      "step": "Verify on the broker that the bff user has configure/write/read on the vhost so it can declare exclusive server-named queues and bind them to catalog_events, ex.domain.order and ex.domain.market (and that those exchanges exist, since RABBITMQ_PASSIVE_DECLARE=true declares them passively and never covers the queue)",
       "done": false
     },
     {
-      "step": "When exclusive is confirmed, remove the unused Queue q.bff.events and its Binding (clusters/dev/release/rabbitmq/bff) and the stale ANALYSIS.md notes about them",
+      "step": "In clusters/dev/release/apps/tmf-platform.yaml keep bff env.eventsQueueMode shared (the chart default, single replica) until the two items above are done; then set it to exclusive in the same change that removes q.bff.events (then HPA/replicas may be raised)",
       "done": false
     },
     {

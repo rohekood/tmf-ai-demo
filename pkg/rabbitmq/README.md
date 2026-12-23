@@ -44,7 +44,7 @@ as `failed to declare queue`). Consequences:
   argument (plus their `.dlx`/`.dlq`), matching what the consumer declares. A stale `rabbitmq_data` volume
   from before this change needs `docker compose down -v`.
 * production (tmf-gitops, task `gap-006-dlq-queue-topology-gitops`): the `Queue` objects of every
-  pkg-consumed queue (bff `q.bff.events`; pocv `q.pocv.saga`, `q.pocv.rpc`; customer `customer_rpc_queue`;
+  pkg-consumed queue (bff `q.bff.events`, unused in exclusive mode; pocv `q.pocv.saga`, `q.pocv.rpc`; customer `customer_rpc_queue`;
   catalog `catalog_commands`, `catalog_queries`, `catalog_rpc_queue`; cart `q.cart.commands`,
   `q.cart.catalog.sync`, `q.cart.rpc.v2`) must gain `x-dead-letter-exchange: <queue>.dlx` and be accompanied by
   `Exchange <queue>.dlx` (fanout, durable), `Queue <queue>.dlq` and a `Binding`. Until that lands the live

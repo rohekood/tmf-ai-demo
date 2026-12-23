@@ -153,25 +153,35 @@ conservative starting points chosen from the services' footprint (one process, a
     different carts do not block each other. The lock is released at commit or rollback. Covered by
     a real-database concurrency test in the repository package.
   - bff, fan-out: every replica must receive every event, because it pushes each event to its own
-    `/ws/events` websocket clients. With `env.eventsQueueMode: exclusive` (the default,
-    `EVENTS_QUEUE_MODE`) each replica declares its own exclusive, auto-delete, server-named queue
-    bound to `catalog_events` (`evt.#`), `ex.domain.order` (`evt.order.saga.#`) and
-    `ex.domain.market` (`evt.qual.#`), so every replica gets every event and `replicaCount`/the HPA
-    can be anything. Covered by a real-broker test with two bff consumers and one websocket client
-    each. Consequences:
+    `/ws/events` websocket clients. The default `env.eventsQueueMode: shared` (`EVENTS_QUEUE_MODE`)
+    consumes the one provisioned durable queue `q.bff.events` (the user needs no declare right):
+    each event reaches one replica only, so the chart fails to render this mode with
+    `autoscaling.enabled=true` or `replicaCount` above 1, which keeps the HPA exclusive-only.
+    `env.eventsQueueMode: exclusive` is the opt-in that lets the bff scale: each replica declares
+    its own exclusive, auto-delete, server-named queue bound to `catalog_events` (`evt.#`),
+    `ex.domain.order` (`evt.order.saga.#`) and `ex.domain.market` (`evt.qual.#`), so every replica
+    gets every event and `replicaCount`/the HPA can be anything. Covered by a real-broker test with
+    two bff consumers and one websocket client each. Switching to exclusive has two preconditions:
+    - The RabbitMQ user needs configure/write/read rights to declare a queue and bind it. In the
+      GitOps deployment topology is provisioned by the topology operator and the app user's
+      permissions are not declared there, so verify them first. `RABBITMQ_PASSIVE_DECLARE=true`
+      covers only the exchanges (declared passively; they must exist): the server-named queue is
+      always declared actively. Without the rights the bff exits at startup (ACCESS_REFUSED) and the
+      pod crash-loops (see `services/demo-ui/docs/BFF_RUNBOOK.md`).
+    - The provisioned durable queue `q.bff.events` then has no consumer but keeps its bindings, so it
+      would grow without bound (no max-length or TTL). In the SAME change that switches the mode,
+      remove that Queue and its Bindings from the broker topology (tmf-gitops
+      `clusters/dev/release/rabbitmq/bff`; locally `scripts/rabbitmq/definitions.json`), or give it
+      `x-max-length` / `x-message-ttl`. The local compose stack keeps the default (shared) and
+      is unaffected; whoever sets `EVENTS_QUEUE_MODE=exclusive` there gets the same orphan queue
+      from `definitions.json`.
+
+    Consequences of exclusive mode:
     - The queue disappears with the replica's connection. Events published while a replica is
       disconnected are not queued for it and are lost to its clients; the bff has no in-process
       reconnect (it exits and the pod restarts with a fresh queue), and its websocket clients
       reconnect and refetch. This is acceptable for a push stream of UI refresh hints.
     - A handler error drops that event for that replica (auto-ack, no retries, no dead-letter queue).
-    - The RabbitMQ user needs the rights to declare a queue and bind it. In the GitOps deployment
-      topology is provisioned by the topology operator and the app user's permissions are not
-      declared there, so check them before relying on the default; the exchanges must exist (they
-      are declared passively when `RABBITMQ_PASSIVE_DECLARE=true`).
-    - Fallback `env.eventsQueueMode: shared`: consume the one provisioned durable queue
-      `q.bff.events` (the user needs no declare right), as before. Each event then reaches one
-      replica only, so the chart fails to render this mode with `autoscaling.enabled=true` or
-      `replicaCount` above 1.
   - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
     connections, so keep `maxReplicas x maxOpenConns`, summed over all services, below Postgres
     `max_connections`.

@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	rabbitmqpkg "tmf/pkg/rabbitmq"
 	"tmf/services/demo-ui/bff/internal/events"
 	httpTransport "tmf/services/demo-ui/bff/internal/transport/http"
 )
@@ -25,14 +26,36 @@ type replica struct {
 	lost <-chan *amqp.Error
 }
 
+// readyConsumer closes ready once the wrapped consumer's Subscribe has returned, that
+// is once the queue is bound and consuming: hub.StartConsumer runs in a goroutine, so a
+// test that publishes before this would race the binding and lose the event.
+type readyConsumer struct {
+	rabbitmqpkg.Consumer
+	ready chan struct{}
+}
+
+func (c *readyConsumer) Subscribe(topic string, h rabbitmqpkg.ConsumerHandler) error {
+	err := c.Consumer.Subscribe(topic, h)
+	if err == nil {
+		close(c.ready)
+	}
+	return err
+}
+
 func startReplica(t *testing.T, url, queue string) *replica {
 	t.Helper()
-	cons, lost, err := newEventConsumer(url, "catalog_events", queue)
+	inner, lost, err := newEventConsumer(url, "catalog_events", queue)
 	if err != nil {
 		t.Fatal(err)
 	}
+	cons := &readyConsumer{Consumer: inner, ready: make(chan struct{})}
 	hub := events.NewHub()
 	go hub.StartConsumer(cons)
+	select {
+	case <-cons.ready: // bound and consuming: publishing now cannot miss this replica
+	case <-time.After(20 * time.Second):
+		t.Fatal("the replica's queue was never bound")
+	}
 	ts := httptest.NewServer(httpTransport.NewEventsHandler(&mockTokenValidator{}, httpTransport.NewWSUpgrader([]string{"http://localhost:5173"}), hub))
 	t.Cleanup(func() { ts.Close(); _ = cons.Close() })
 	return &replica{ts: ts, cons: cons, lost: lost}

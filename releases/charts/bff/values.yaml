@@ -22,17 +22,20 @@ env:
     audienceKey: AUTH0_AUDIENCE
   extra: []
   # How the bff receives the events it pushes to /ws/events (EVENTS_QUEUE_MODE).
-  #   exclusive (default): every replica declares its own exclusive, auto-delete, server-named queue
+  #   shared (default): consume the one durable queue q.bff.events that the broker topology
+  #     provisions (the user needs no declare right). Each event reaches ONE replica only, so this
+  #     mode is refused with replicaCount > 1 or autoscaling.enabled.
+  #   exclusive (opt-in): every replica declares its own exclusive, auto-delete, server-named queue
   #     bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market
   #     (evt.qual.#), so every replica receives every event and the bff scales (replicaCount, HPA).
-  #     The RabbitMQ user needs configure/write/read rights to declare and bind queues, and the
-  #     exchanges must exist (declared passively when RABBITMQ_PASSIVE_DECLARE=true). The queue
-  #     disappears with the replica's connection: events published while a replica is
-  #     disconnected are lost for its clients (they reconnect and refetch).
-  #   shared: consume the one durable queue q.bff.events that the broker topology provisions (the user
-  #     needs no declare right). Each event reaches ONE replica only, so this mode is refused with
-  #     replicaCount > 1 or autoscaling.enabled.
-  eventsQueueMode: exclusive
+  #     PRECONDITIONS: (1) the RabbitMQ user has configure/write/read rights to declare and bind a
+  #     queue (RABBITMQ_PASSIVE_DECLARE=true covers only the exchanges, never this queue; without
+  #     the rights the bff exits at startup and crash-loops); (2) in the SAME change, remove the
+  #     provisioned queue q.bff.events and its bindings from the broker topology (tmf-gitops), or
+  #     give it x-max-length / x-message-ttl: no replica consumes it any more, so it would grow
+  #     without bound. The queue disappears with the replica's connection: events published while
+  #     a replica is disconnected are lost for its clients (they reconnect and refetch).
+  eventsQueueMode: shared
   # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
   # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The demo-ui
   # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry
@@ -93,8 +96,8 @@ resources:
 # Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
 # `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
 # reset it. Needs metrics-server and the CPU/memory requests under `resources`.
-# Every replica receives every event (env.eventsQueueMode=exclusive, the default), so any replica
-# count works; the HPA is refused with eventsQueueMode=shared. A scale-down or a pod restart closes
+# Enable it only with env.eventsQueueMode=exclusive (every replica then receives every event, so any
+# replica count works); the chart refuses the HPA with eventsQueueMode=shared (the default). A scale-down or a pod restart closes
 # that pod's /ws clients, which reconnect (through the ingress, to any replica): hence the long
 # default scale-down stabilization window.
 autoscaling:
