@@ -33,5 +33,10 @@
       }
     ],
     "notes": "Board-only PR. Verified: no pull_request trigger in any of the 8 workflows; 7 service workflows push-only on main/feature/**/feat/**/fix/** with services/<svc>/** and pkg/** paths; _service-ci-template.yml is workflow_call only with no go test/lint; gh pr checks on #597, #592, #603 show only CodeQL; decision entry accurate; validator exit 0; no open code-scanning alerts for refs/pull/603/merge. No code, so no coverage or smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T23:33:39Z",
+    "verdict": "merge",
+    "notes": "Board-only diff skimmed in full. No pull_request trigger in .github/workflows (grep empty). Fixed the PR-introduced inaccuracy: ci-quality-gates Go item now merged with the generic item, with real paths (go.work, go.work.sum, **/go.mod, **/go.sum, the 9 go.work modules); deleted resolved follow-up task. Board validator exit 0 (420 files). gh pr checks 603 --watch all pass on head 7de92173; code-scanning alerts for refs/pull/603/merge empty; mergeStateStatus CLEAN. gh pr checks on #602 (services/ change) lists only CodeQL checks, confirming no Go CI on PRs. No code, so no coverage or smoke run."
   }
 }
