@@ -1,0 +1,107 @@
+package repository_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"tmf/services/shopping-cart/internal/adapter/repository"
+	"tmf/services/shopping-cart/internal/core/domain"
+	"tmf/services/shopping-cart/internal/usecase"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// runConcurrently starts n goroutines at once and returns the errors they produced.
+func runConcurrently(n int, fn func(i int) error) []error {
+	errs := make([]error, n)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			errs[i] = fn(i)
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	return errs
+}
+
+// Concurrent commands for one cart must not lose updates (GAP-030 follow-up): AddItem and
+// RemoveItem are read-modify-write and Save replaces every item row.
+func TestManageItems_ConcurrentAddItem_NoLostUpdate(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	uc := usecase.NewManageItemsUseCase(repo, nil)
+	ctx := context.Background()
+
+	t.Run("existing cart keeps every added item", func(t *testing.T) {
+		const n = 20
+		cartID := uuid.New().String()
+		require.NoError(t, repo.Save(ctx, &domain.Cart{
+			ID: cartID, Status: domain.CartStatusActive, Version: 1,
+			ValidForEnd: time.Now().UTC().Add(time.Hour), Items: []domain.CartItem{},
+		}, nil))
+
+		for _, err := range runConcurrently(n, func(int) error {
+			return uc.AddItem(ctx, cartID, uuid.New().String(), "", 1)
+		}) {
+			require.NoError(t, err)
+		}
+
+		cart, err := repo.Get(ctx, cartID)
+		require.NoError(t, err)
+		assert.Len(t, cart.Items, n, "every concurrent AddItem must persist")
+		assert.Equal(t, 1+n, cart.Version, "every command must bump the version once")
+
+		var events int64
+		require.NoError(t, db.Table("outbox_events").
+			Where("payload->>'id' = ?", cartID).Count(&events).Error)
+		assert.EqualValues(t, n, events, "one outbox event per command")
+	})
+
+	t.Run("new cart created by concurrent first commands keeps every item", func(t *testing.T) {
+		const n = 10
+		cartID := uuid.New().String()
+
+		for _, err := range runConcurrently(n, func(int) error {
+			return uc.AddItem(ctx, cartID, uuid.New().String(), "", 1)
+		}) {
+			require.NoError(t, err)
+		}
+
+		cart, err := repo.Get(ctx, cartID)
+		require.NoError(t, err)
+		assert.Len(t, cart.Items, n)
+	})
+
+	t.Run("concurrent RemoveItem removes every item", func(t *testing.T) {
+		const n = 10
+		cartID := uuid.New().String()
+		items := make([]domain.CartItem, n)
+		for i := range items {
+			items[i] = domain.CartItem{ID: uuid.New().String(), CartID: cartID,
+				OfferingID: uuid.New().String(), Quantity: 1, UnitAmount: 1, Currency: "EUR"}
+		}
+		require.NoError(t, repo.Save(ctx, &domain.Cart{
+			ID: cartID, Status: domain.CartStatusActive, Version: 1,
+			ValidForEnd: time.Now().UTC().Add(time.Hour), Items: items,
+		}, nil))
+
+		for _, err := range runConcurrently(n, func(i int) error {
+			return uc.RemoveItem(ctx, cartID, items[i].ID)
+		}) {
+			require.NoError(t, err)
+		}
+
+		cart, err := repo.Get(ctx, cartID)
+		require.NoError(t, err)
+		assert.Empty(t, cart.Items)
+	})
+}
