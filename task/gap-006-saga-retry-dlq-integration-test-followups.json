@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from gap-006-saga-retry-dlq-integration-test review",
+  "description": "Non-blocking findings from the review of PR #537 (https://github.com/rohekood/tmf-ai-demo/pull/537, task gap-006-saga-retry-dlq-integration-test).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-saga-retry-dlq-integration-test"
+  ],
+  "checklist": [
+    {
+      "step": "saga_retry_dlq_integration_test.go transient test: the failure is injected at GetForUpdate, before any write, so 'applied once' never exercises a partial write or a re-apply on redelivery. Add a variant that fails after the saga/outbox write inside the transaction (e.g. a failing outbox Create or commit) and assert the rollback leaves no duplicate outbox rows after the retry succeeds",
+      "done": false
+    },
+    {
+      "step": "Transient test 'no further delivery after the ack': the queue-depth poll returns at once (ready count excludes unacked messages, and retries are in-process so a redelivery would not show as a requeue), so the negative check is nearly vacuous. Replace with a stable window (e.g. require.Never over a short interval after the positive signal) or assert the unacked count via QueueDeclarePassive plus the attempts counter",
+      "done": false
+    },
+    {
+      "step": "snapshot() compares outbox_events by row count only; compare the full outbox rows (id, topic, payload, status) so an in-place mutation or replaced row is caught as well as an extra row",
+      "done": false
+    },
+    {
+      "step": "The test relies on Consumer declaring q.pocv.saga, q.pocv.saga.dlx/.dlq itself (same code path and names as production, app.go and scripts/rabbitmq/definitions.json). Add a check that the declared queue arguments and bindings (x-dead-letter-exchange, fanout DLX, '#' binding) match definitions.json so a drift between the two is caught",
+      "done": false
+    },
+    {
+      "step": "Each test starts its own Postgres and RabbitMQ (about 20s per test, 6 containers; terminated in t.Cleanup). Consider one shared container pair per package via TestMain with a per-test queue prefix or truncation, to cut CI time and load",
+      "done": false
+    }
+  ]
+}
