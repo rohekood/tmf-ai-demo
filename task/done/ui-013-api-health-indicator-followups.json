@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-013-api-health-indicator review",
   "description": "Non-blocking findings from the review of PR #513 (task ui-013-api-health-indicator).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx, services/demo-ui/ui/src/hooks/useApiHealth.ts",
   "depends_on": [
@@ -41,7 +41,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T00:15:15Z",
@@ -73,5 +72,12 @@
     "pr_number": 517,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/517",
     "pushed_at": "2026-12-23T00:18:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T00:25:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/517",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full UI gates green on 04e789e4 (lint, lint:classes, tsc -b, build, build-storybook, test:stories 109, vitest 1457, coverage 100%, smoke, helm lint). Mutations on nginx.conf (comment, reorder, upstream path/host, second server appended) and on response.ok, tooltip titles, sidebar-status--center, sr-only all caught. Dev proxy verified live against a stub upstream. Minor, untracked: nginxConf.test.ts would pass if a duplicate readyz block sat in an earlier server block; vite '/readyz' proxy key is a prefix match (/readyzz also proxied). Item 7 decline is sound."
   }
 }
