@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-confirm-dialog-followups-followups review",
   "description": "Non-blocking findings from the review of PR #567 (https://github.com/rohekood/tmf-ai-demo/pull/567), parent task ui-component-confirm-dialog-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T15:24:05Z",
@@ -27,5 +26,12 @@
     "pr_number": 576,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/576",
     "pushed_at": "2026-12-23T15:29:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T15:40:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/576",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1645), coverage-gate ui 100%, smoke passed (first run failed unrelated confirm-dialog focus-return-after-Escape; rerun passed), CodeQL and all PR checks green, 0 open code-scanning alerts, board validator clean. Mutation (toast close hover back to --surface-3) fails the contrast test. Smoke contrast: toast message 9.30, close rest 4.88, close hover 8.25, alert 12.06. Follow-ups tracked in ui-component-confirm-dialog-followups-followups-followups-followups."
   }
 }
