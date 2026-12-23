@@ -1,0 +1,39 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/547).",
+  "status": "inprogress",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CartPage 504/5xx toast: the BFF reason ends in 'Reference: <correlation id>' (a UUID); consider showing the friendly text without the raw id, or confirm with the ui-011 owner that exposing the id is intended (services/demo-ui/ui/src/features/ordering/CartPage.tsx).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T11:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF's trailing 'Reference: <UUID>' is stripped in one shared place, saveErrorMessage (withoutReference in src/lib/saveError.ts), so every page that shows a BFF reason gets the friendly text without the raw id; CartPage's local copy is removed. Go BFF unchanged.",
+      "rationale": "Corrected after review: the earlier claim that no other page shows a raw correlation id was false. About 14 call sites show saveErrorMessage(err, ...) (CheckoutPage, CartPage, PartyFormPage, PartyDetailPage, PartyListPage, the catalog Catalog/Category/Offering/Specification edit forms, CustomerEditForm, CustomerOnboardPage, CustomerDetailPage/ListPage, LogInteractionModal, CompleteProfilePage) and would have rendered the id, leaving CartPage the lone page that stripped it. ui-011 set the friendly-error-copy rule, and the id stays in the response body's correlationId and the Debug console. Only a trailing UUID Reference is stripped; other id formats and mid-text mentions are left alone. Rejected: keeping the id everywhere (no support flow uses it) and changing the BFF reason format (useful in logs/other clients). Covered by saveError.test.ts, a LogInteractionModal test, the CartPage test and the cart-remove-error smoke assertion."
+    }
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery-followups-followups-followups",
+    "pr_number": 561,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
+    "pushed_at": "2026-12-23T11:18:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T11:25:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100 percent, all UI gates, smoke, CodeQL green. Non-blocking findings tracked in cart-remove-item-idempotent-redelivery-followups-followups-followups-followups.",
+    "override_note": "Reviewer accepted, but the orchestrator overrode: the decision rested on a false premise (about 14 other call sites show the Reference id). Reworked so stripping lives in saveErrorMessage; the follow-up task was resolved and removed. (2026-12-23T11:27:01Z)"
+  },
+  "stage": "needs_work"
+}
