@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e-followups-followups review",
   "description": "Non-blocking findings from the review of coverage-100-e2e-followups-followups (PR #518, https://github.com/rohekood/tmf-ai-demo/pull/518).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "scripts/coverage-gate.sh runs `go list` for every module even when the profile has statements and the result is unused; compute prod_files only inside the mode-only-profile branch",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a coverage-gate.test.sh fixture case with a module whose only non-test file is a cgo file (import \"C\") and a mode-only profile, asserting it is not treated as \"no statements\" (kills the CgoFiles-drop mutation)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -24,5 +24,6 @@
       "decision": "The cgo fixture case runs with CGO_ENABLED=1 and is skipped with a printed message when cgo is unusable (CGO_ENABLED=0 or no C compiler).",
       "rationale": "With cgo off, go list moves the file to IgnoredGoFiles so the case cannot be meaningful; failing there would make the test env-dependent. Rejected: asserting go list counts directly (would not exercise the gate) and an unconditional case (breaks on compiler-less machines)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
