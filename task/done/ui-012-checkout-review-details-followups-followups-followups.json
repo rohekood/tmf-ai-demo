@@ -73,5 +73,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at a901fe23 after rework round 1. Owner comparison still decides WHETHER to clear (stored owner present and different, or unverifiable on real auth); the id comparison only decides WHAT is cleared (everything when unchanged, only the stale cart snapshot when changed). Covered by tests: same owner reload kept, A->logout->A kept, different owner unchanged id cleared, different owner changed id keeps new cart and records B as owner, real-auth unverifiable cleared (hook and Auth0 bridge test), dev-auth unverifiable kept, logout clears snapshots. Mutations: dropping the owner comparison fails 8 tests incl. same-owner ones; unconditional clear fails 3; keepCart on the Auth0 bridge fails client.test.tsx. Gates green: install --immutable, no root yarn.lock, lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1604), coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open alerts, CLEAN. One non-blocking residue tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:18:01Z",
+    "verdict": "merge",
+    "notes": "Traced logout->login-as-B (verifiedId reset on logout, B unverified until hash done, useCartId returns undefined; A same-owner reload keeps cart). Mutation: useCartId ignoring ownerVerified fails 2 tests in src/auth. Diff and LOCAL_TOKEN_ISSUER.md skimmed, accurate. Re-ran install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1604, coverage-gate ui 100%, smoke passed, board validator exit 0. CodeQL pass, 0 open alerts, branch not behind main."
   }
 }
