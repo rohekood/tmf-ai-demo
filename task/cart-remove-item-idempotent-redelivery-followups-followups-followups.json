@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR #547).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CartPage: after a remove fails with 404 (cart gone) invalidate/refetch the ['cart', id] query (and consider clearCartId) so the page shows the real state (GET of an unknown cart returns null = empty cart) instead of leaving the stale lines and a toast. Today only onSuccess invalidates; pre-existing, not a stuck state (the empty cart still accepts a new add with the same id).",
+      "done": false
+    },
+    {
+      "step": "A real BFF error body ({error:'cart not found'}) wins over the fallback in saveErrorMessage, so users see the terse 'cart not found'; the unit tests and smoke use an empty body and only pin the fallback. Add a smoke/unit case with the real body and decide whether the server text is good enough or CartPage should map 404 itself.",
+      "done": false
+    },
+    {
+      "step": "Smoke screenshot cart-remove-error-404-504 captures the first toast clipped at the right edge and the second mid-animation; wait for the toast to settle before the shot.",
+      "done": false
+    }
+  ]
+}
