@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-form-field review",
   "description": "Non-blocking findings from the review of ui-component-form-field (PR #470, https://github.com/rohekood/tmf-ai-demo/pull/470).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/form, form pages in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T16:30:00Z",
@@ -51,5 +50,12 @@
     "pr_number": 579,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/579",
     "pushed_at": "2026-12-23T16:39:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T16:49:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/579",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All UI gates, 100% coverage, smoke, CodeQL green; mutation (remove PartySelector aria-label) fails unit test and smoke. Non-blocking findings in ui-component-form-field-followups-followups."
   }
 }
