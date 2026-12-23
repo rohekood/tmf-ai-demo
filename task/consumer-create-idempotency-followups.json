@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T08:25:22Z",
@@ -47,5 +47,11 @@
       "decision": "party-management TestListener_Routing now waits for the command queue to drain (waitQueuesDrained) before it ends.",
       "rationale": "The test ended as soon as the routed row was committed, while the delivery was still unacknowledged. Stopping the listener requeued it, and the next test's consumer (TestListener_Start_WithRealRabbitMQ, Handlers{} with no transaction manager) took it and panicked, or the shared connection closed. With the baseline's fast handler the ack nearly always won the race; the extra read-back of the new reply widened the window (about 4 of 5 package runs failed under -race at load, 0 of 4 after the wait; baseline passed 3 of 3). Not a weakened test: no assertion removed, one added condition."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/consumer-create-idempotency-followups",
+    "pr_number": 550,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/550",
+    "pushed_at": "2026-12-23T09:07:58Z"
+  }
 }
