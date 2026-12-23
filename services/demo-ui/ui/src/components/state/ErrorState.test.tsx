@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ErrorState } from './ErrorState';
-import { errorMessage } from './variants';
+import { actionErrorMessage, errorMessage } from './variants';
 
 describe('ErrorState', () => {
     it('renders an alert with the load error message', () => {
@@ -74,8 +74,8 @@ describe('ErrorState', () => {
         ['an axios Network Error message', { message: 'Network Error' }, 'Could not load things. Check your internet connection and try again.'],
         ['a timeout', { message: 'timeout of 5000ms exceeded', code: 'ECONNABORTED' }, 'Loading things took too long. Please try again.'],
         ['an ETIMEDOUT', { message: 'connect ETIMEDOUT', code: 'ETIMEDOUT' }, 'Loading things took too long. Please try again.'],
-        ['a 401', { message: 'Request failed with status code 401', response: { status: 401 } }, 'You are not signed in or not allowed to view things. Try signing in again.'],
-        ['a 403', { message: 'Request failed with status code 403', response: { status: 403 } }, 'You are not signed in or not allowed to view things. Try signing in again.'],
+        ['a 401', { message: 'Request failed with status code 401', response: { status: 401 } }, 'You are not signed in, or your session has expired. Please sign in again to view things.'],
+        ['a 403', { message: 'Request failed with status code 403', response: { status: 403 } }, 'You are not allowed to view things.'],
         ['a 404 on a list', { message: 'Request failed with status code 404', response: { status: 404 } }, 'Could not load things. The requested data was not found.'],
         ['a 500', { message: 'Request failed with status code 500', response: { status: 500 } }, 'Could not load things because of a server problem. Please try again in a moment.'],
         ['a 503', { message: 'Request failed with status code 503', response: { status: 503 } }, 'Could not load things because of a server problem. Please try again in a moment.'],
@@ -89,5 +89,46 @@ describe('ErrorState', () => {
 
     it('errorMessage treats a null error as not found', () => {
         expect(errorMessage('offering', null)).toBe('Offering not found');
+    });
+
+    it.each([
+        ['a timeout', { message: 'RAW-TECH', code: 'ECONNABORTED' }, 'Could not delete the party: the request took too long. Please try again.'],
+        ['a network error', { message: 'Network Error', code: 'ERR_NETWORK' }, 'Could not delete the party. Check your internet connection and try again.'],
+        ['a 401', { message: 'RAW-TECH', response: { status: 401 } }, 'Could not delete the party: you are not signed in, or your session has expired. Sign in and try again.'],
+        ['a 403', { message: 'RAW-TECH', response: { status: 403 } }, 'You are not allowed to delete the party.'],
+        ['a 404', { message: 'RAW-TECH', response: { status: 404 } }, 'Could not delete the party. The item was not found.'],
+        ['a 500', { message: 'RAW-TECH', response: { status: 500 } }, 'Could not delete the party because of a server problem. Please try again in a moment.'],
+        ['another status', { message: 'RAW-TECH', response: { status: 400 } }, 'Could not delete the party. Please try again.'],
+        ['no error', null, 'Could not delete the party. Please try again.'],
+    ])('actionErrorMessage maps %s to friendly text', (_name, error, expected) => {
+        const text = actionErrorMessage('delete the party', error);
+        expect(text).toBe(expected);
+        if (error) expect(text).not.toContain(error.message);
+    });
+
+    describe('sign-in action on a 401', () => {
+        const unauthorized = { message: 'Request failed with status code 401', response: { status: 401 } };
+
+        it('offers a Sign in button outside the live region that calls onSignIn', async () => {
+            const onSignIn = vi.fn();
+            render(<ErrorState subject="customers" variant="card" error={unauthorized} onSignIn={onSignIn} />);
+            const button = screen.getByRole('button', { name: 'Sign in' });
+            expect(screen.getByRole('alert')).not.toContainElement(button);
+            await userEvent.click(button);
+            expect(onSignIn).toHaveBeenCalledTimes(1);
+        });
+
+        it('offers no sign-in for a 403, other errors, explicit messages, or without onSignIn', () => {
+            const onSignIn = vi.fn();
+            const forbidden = { message: 'x', response: { status: 403 } };
+            const a = render(<ErrorState subject="things" error={forbidden} onSignIn={onSignIn} />);
+            expect(a.container).not.toHaveTextContent('Sign in');
+            a.unmount();
+            const b = render(<ErrorState message="Could not save" onSignIn={onSignIn} />);
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            b.unmount();
+            render(<ErrorState subject="things" error={unauthorized} />);
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+        });
     });
 });

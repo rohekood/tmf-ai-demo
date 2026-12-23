@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
 import { DataTable } from './DataTable';
+import { AuthContext, fallbackAuthClient } from '../../auth/context';
+import type { LoadError } from '../state/variants';
 
 interface Row { id: string; name: string }
 const helper = createColumnHelper<Row>();
@@ -132,7 +134,7 @@ describe('DataTable', () => {
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('keeps keyboard focus inside the list after Retry, through loading and back to the error', async () => {
+    it('keeps focus on the wrapper while loading, then moves it to the new Retry button when the list errors again', async () => {
         const rejects: Array<(e: Error) => void> = [];
         const fetcher = vi.fn()
             .mockRejectedValueOnce(new Error('down'))
@@ -146,10 +148,71 @@ describe('DataTable', () => {
         render(<QueryClientProvider client={client}><QueryHarness /></QueryClientProvider>);
         await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
         expect(await screen.findByRole('status')).toHaveTextContent('Loading things...');
-        expect(document.activeElement).toBe(screen.getByRole('group', { name: 'things list' }));
+        expect(document.activeElement).toHaveAttribute('data-list-anchor');
         rejects[0]?.(new Error('still down'));
-        expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
-        expect(document.activeElement).not.toBe(document.body);
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        await waitFor(() => expect(retry).toHaveFocus());
+    });
+
+    it('exposes the table as the only named landmark: no near-duplicate "list" group', () => {
+        render(<Harness data={rows} />);
+        expect(screen.queryByRole('group')).toBeNull();
+        expect(screen.getByRole('region', { name: 'things table' })).toBeInTheDocument();
+        expect(screen.getAllByRole('region')).toHaveLength(1);
+    });
+
+    it('does not steal focus for a later error after a Retry that succeeded', async () => {
+        let fail = false;
+        const fetcher = vi.fn().mockImplementation(async () => { if (fail) throw new Error('later'); return rows; });
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        function QueryHarness() {
+            const { data = [], isLoading, error, refetch } = useQuery({ queryKey: ['things'], queryFn: fetcher });
+            const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel() });
+            return <DataTable table={table} isLoading={isLoading} error={error} subject="things" onRetry={() => void refetch()} empty={<p>Nothing here</p>} />;
+        }
+        fetcher.mockRejectedValueOnce(new Error('down'));
+        render(<QueryClientProvider client={client}><QueryHarness /></QueryClientProvider>);
+        await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText('Bravo')).toBeInTheDocument();
+        fail = true;
+        await client.refetchQueries({ queryKey: ['things'] });
+        expect(await screen.findByRole('button', { name: 'Retry' })).not.toHaveFocus();
+    });
+
+    describe('a 401 load error', () => {
+        const unauthorized = { message: 'Request failed with status code 401', response: { status: 401 } };
+        const renderWith = (auth: Partial<typeof fallbackAuthClient>, error: LoadError = unauthorized) => {
+            function H() {
+                const table = useReactTable({ data: [] as Row[], columns, getCoreRowModel: getCoreRowModel() });
+                return <DataTable table={table} isLoading={false} error={error} subject="things" onRetry={() => {}} empty={null} />;
+            }
+            return render(<AuthContext.Provider value={{ ...fallbackAuthClient, ...auth }}><H /></AuthContext.Provider>);
+        };
+
+        it('offers Sign in, which restarts login and returns to the current page', async () => {
+            const loginWithRedirect = vi.fn().mockResolvedValue(undefined);
+            window.history.pushState({}, '', '/things?x=1#h');
+            renderWith({ enabled: true, loginWithRedirect });
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/things?x=1#h' } });
+        });
+
+        it('logs, rather than throws, when sign-in cannot start', async () => {
+            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            renderWith({ enabled: true, loginWithRedirect: vi.fn().mockRejectedValue(new Error('nope')) });
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(spy).toHaveBeenCalledWith('Error starting sign in', expect.any(Error));
+            spy.mockRestore();
+        });
+
+        it('offers no Sign in when auth is unavailable, nor for a 403', () => {
+            const a = renderWith({ enabled: false });
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            a.unmount();
+            renderWith({ enabled: true, loginWithRedirect: vi.fn() }, { message: 'x', response: { status: 403 } });
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to view things.');
+        });
     });
 
     it('shows the empty slot when there are no rows', () => {

@@ -1,9 +1,10 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { flexRender, type Table } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
 import { ErrorState } from '../state/ErrorState';
 import type { LoadError } from '../state/variants';
+import { useAuth } from '../../auth/context';
 import './DataTable.css';
 
 const ARIA_SORT = { none: 'none', asc: 'ascending', desc: 'descending' } as const;
@@ -27,21 +28,43 @@ export interface DataTableProps<T> {
  */
 export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
     // The Retry button unmounts while the list reloads, which would drop keyboard focus to <body>.
-    // This wrapper stays mounted across error, loading and data: Retry moves focus onto it.
+    // This plain wrapper stays mounted across error, loading and data: Retry moves focus onto it
+    // for the loading phase, and once the list errors again focus moves on to the new Retry button.
     const anchor = useRef<HTMLDivElement>(null);
+    const retried = useRef(false);
+    useEffect(() => {
+        if (error && retried.current) {
+            retried.current = false;
+            anchor.current?.querySelector<HTMLButtonElement>('.state-error button')?.focus();
+        } else if (!error && !isLoading) {
+            retried.current = false;
+        }
+    }, [error, isLoading]);
+    // A 401 reaching the UI may mean the client's refresh and one-time login redirect did not help, or
+    // that the request was anonymous (no Authorization header), which the client rethrows as a plain 401.
+    const { enabled, loginWithRedirect } = useAuth();
+    const signIn = enabled
+        ? () => {
+            const { pathname, search, hash } = window.location;
+            loginWithRedirect({ appState: { returnTo: pathname + search + hash } }).catch((err: unknown) => {
+                console.error('Error starting sign in', err);
+            });
+        }
+        : undefined;
     const retry = () => {
+        retried.current = true;
         anchor.current?.focus();
         onRetry();
     };
     return (
-        <div ref={anchor} tabIndex={-1} role="group" aria-label={`${subject} list`}>
-            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} empty={empty} />
+        <div ref={anchor} tabIndex={-1} data-list-anchor="">
+            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} onSignIn={signIn} empty={empty} />
         </div>
     );
 }
 
-function DataTableBody<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
-    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} />;
+function DataTableBody<T>({ table, isLoading, error, subject, onRetry, onSignIn, empty }: DataTableProps<T> & { onSignIn?: () => void }) {
+    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} onSignIn={onSignIn} />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;
     if (rows.length === 0) return <>{empty}</>;

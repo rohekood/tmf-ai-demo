@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { errorMessage, isNotFound, stateClassName, type LoadError, type StateVariant } from './variants';
+import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type StateVariant } from './variants';
 import './State.css';
 import { Button } from '../button/Button';
 
@@ -9,6 +9,11 @@ interface ErrorStateBaseProps {
     variant?: StateVariant;
     /** Optional "Retry" button, shown above `children`; outside the live region. */
     onRetry?: () => void;
+    /**
+     * Optional "Sign in" button, shown (above `children`) only for an HTTP 401 load error. Kept a
+     * callback, not `useAuth`, so the shell-less root error page does not depend on the auth provider.
+     */
+    onSignIn?: () => void;
     /** Optional recovery action, e.g. a "Back to ..." link. Rendered outside the live region. */
     children?: ReactNode;
 }
@@ -33,8 +38,10 @@ interface MessageErrorProps extends ErrorStateBaseProps {
 
 export type ErrorStateProps = LoadErrorProps | MessageErrorProps;
 
-export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children }: ErrorStateProps) {
+export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, onSignIn, children }: ErrorStateProps) {
     // A real failure is announced assertively; "not found" is informational.
+    // Only a 401 load error can be fixed by signing in.
+    const canSignIn = onSignIn !== undefined && message === undefined && isUnauthorized(error);
     const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
         <div className={stateClassName('error', variant)}>
@@ -43,6 +50,11 @@ export function ErrorState({ subject, error, message, mapNotFound = true, varian
             {onRetry && (
                 <Button variant="primary" onClick={onRetry}>
                     Retry
+                </Button>
+            )}
+            {canSignIn && (
+                <Button variant="primary" onClick={onSignIn}>
+                    Sign in
                 </Button>
             )}
             {children}
