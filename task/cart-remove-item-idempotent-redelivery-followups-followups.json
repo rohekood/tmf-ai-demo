@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups (PR #540).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether an unknown-cart cmd.cart.item.remove should still be dead-lettered after the NOT_FOUND reply (HandleRemoveItem returns the Permanent error), or just ack after replying: the caller already got the client error, so every stale UI click adds a DLQ entry (noise). If acking, align HandleRemoveItem, its tests, the ARCHITECTURE.md/ANALYSIS_ORDERING.md lines and the #540 decision.",
+      "done": false
+    },
+    {
+      "step": "HandleGetCart replies with the (nil) cart for an unknown cart rather than a NOT_FOUND envelope, unlike HandleRemoveItem; decide whether to make the two consistent.",
+      "done": false
+    },
+    {
+      "step": "services/demo-ui/ui CartPage handleRemove (useRemoveCartItem) has no onError: a 404 or 504 from DELETE /api/cart/{cartId}/items/{itemId} is silently swallowed (pre-existing; the old behaviour was a silent failure after 15s). Show an error to the user and add a test.",
+      "done": false
+    },
+    {
+      "step": "Add one test (usecase+handler, or e2e) for the whole retry-after-failed-reply path: remove commits, reply publish fails, redelivery finds the item absent, success reply is sent, and exactly one cart-updated outbox event exists. Today the pieces are covered separately (handler failed-reply tests, usecase RemoveItem_Redelivery).",
+      "done": false
+    }
+  ]
+}

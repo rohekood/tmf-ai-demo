@@ -460,12 +460,17 @@ func TestCartHandler_HandleRemoveItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("RemoveItem", ctx, "cart-123", "item-abc").Return(nil)
+		rctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply-queue")
+		rctx = context.WithValue(rctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-1")
+		mockManageUC.On("RemoveItem", rctx, "cart-123", "item-abc").Return(nil)
+		mockPub.On("PublishToQueue", rctx, "reply-queue", "corr-1",
+			map[string]string{"cartId": "cart-123", "itemId": "item-abc", "status": "removed"}).Return(nil)
 
-		err := h.HandleRemoveItem(ctx, payloadBytes)
+		err := h.HandleRemoveItem(rctx, payloadBytes)
 
 		assert.NoError(t, err)
 		mockManageUC.AssertExpectations(t)
+		mockPub.AssertExpectations(t)
 	})
 
 	t.Run("Should fail when payload is invalid JSON", func(t *testing.T) {
@@ -497,10 +502,11 @@ func TestCartHandler_HandleRemoveItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("RemoveItem", ctx, "cart-123", "item-not-found").
+		rctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply-queue")
+		mockManageUC.On("RemoveItem", rctx, "cart-123", "item-not-found").
 			Return(errors.New("item item-not-found not found in cart cart-123"))
 
-		err := h.HandleRemoveItem(ctx, payloadBytes)
+		err := h.HandleRemoveItem(rctx, payloadBytes)
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")

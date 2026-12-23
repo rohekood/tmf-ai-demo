@@ -286,7 +286,13 @@ func (h *OrderHandler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), cartRPCTimeout)
 	defer cancel()
 
-	_, err := h.rpcClient.CallRPC(ctx, cartExchange, cmdCartItemRemove, payload, getHeaders(r))
+	// cmd.cart.item.remove is an RPC command: the cart replies once the removal is committed
+	// (so the UI's refetch sees it) or with an {"error","code"} envelope, e.g. NOT_FOUND for an
+	// unknown cart. A redelivered remove of an already-removed item is answered as a success.
+	responseBytes, err := h.rpcClient.CallRPC(ctx, cartExchange, cmdCartItemRemove, payload, getHeaders(r))
+	if err == nil {
+		err = replyError(responseBytes)
+	}
 	if err != nil {
 		writeRPCFailure(w, "remove cart item", err)
 		return
