@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "Test strength: add a concurrency test for UpdatePrice racing AddItem, and a mixed AddItem/RemoveItem case; add a test that a command on cart B completes while cart A's lock is held (a constant-key lock mutation currently passes all tests, so per-cart independence is unproven)",
+      "step": "Test strength: add a concurrency test for UpdatePrice racing AddItem, and a mixed AddItem/RemoveItem case",
       "done": false
     },
     {
