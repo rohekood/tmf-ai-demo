@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-018-cart-id-hook-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/519).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/router.test.tsx",
   "depends_on": [
@@ -24,18 +24,14 @@
     "pushed_at": "2026-12-23T06:57:50Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T06:51:24Z",
+    "reviewed_at": "2026-12-23T07:06:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/541",
     "verdict": "accepted",
     "comments": [
       {
-        "summary": "Guard regex /lazy\\(\\(\\) => import\\('([^']+)'\\)\\)/ is blind to multi-line, double-quoted or lazy(async () => ...) imports: a reformatted lazy import silently drops out of the check (verified by mutation). Tracked in follow-up."
-      },
-      {
-        "summary": "Orchestrator overrode the accepted verdict for this item: the guard regex mutation (multi-line, double-quoted, async-arrow lazy imports) must be fixed in this PR, not deferred. The follow-up task is folded into this one."
+        "summary": "Re-review after rework round 1 (orchestrator override): guard regex now tolerates newlines, both quote styles, async arrows, trailing commas; vi.mock parse tolerant likewise; parsed count must equal count of lazy( in router.tsx; >20 floor kept. No blocking findings."
       }
     ],
-    "notes": "Checklist item asked for a comment at the page mocks or a test asserting mocks cover every lazy page: both delivered, and the item itself says harmless while every page is mocked, so the guard (a proxy that prevents un-mocking) matches the ask. Mutation: removing the PartyListPage vi.mock fails the guard plus 3 routing tests; converting one lazy import to multi-line keeps the guard green (blind spot, non-blocking; floor assertion >20 vs 26 lazy pages). router.test.tsx 10 runs + test:shuffle green (64 tests). lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), full vitest (161 files/1582 tests), coverage-gate ui 100%, yarn smoke passed, no root yarn.lock, board validator, gh checks incl CodeQL green, 0 open code-scanning alerts on refs/pull/541/merge, mergeStateStatus CLEAN."
-  },
-  "stage": "in_review"
+    "notes": "Mutations (each restored via git checkout): multi-line double-quoted async lazy import still matched (guard green, 64 pass); same import with its vi.mock renamed -> guard fails with 'expected [ ./features/ordering/CartPage ] to deeply equal []' (clear, names the path); lazy(function loadPage(){...}) -> count assertion fails 'length 26 but got 25'. A comment containing lazy( inflates the count and fails the guard (fails loud, false positive only, acceptable). An un-mocked import of a nonexistent path fails earlier with a vite resolve error (unrelated load error, expected). Deleted x6 follow-up file referenced nowhere. router.test.tsx 5 runs + test:shuffle green (64). lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (161 files/1582 tests) pass, coverage-gate ui 100%, no root yarn.lock, gh checks incl CodeQL green, 0 open code-scanning alerts on refs/pull/541/merge, mergeStateStatus CLEAN. Smoke skipped: test-only PR, no visible surface."
+  }
 }
