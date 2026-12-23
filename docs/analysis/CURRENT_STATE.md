@@ -238,7 +238,7 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 - **Endpoints:** none over HTTP except `/health`, `/metrics` (`cmd/server/main.go:172-190`). Handled routing keys in 4.2.
   `GetHandler` maps six keys (`transport/rabbitmq/listener.go:21-36`). **Dead binding (repo side removed):** `cmd.customer.patch`
   had no `GetHandler` case, so a patch message hit "unknown routing key" and was nacked. The `listener.go` and
-  `definitions.json` bindings are gone; the gitops binding remains until `gap-031-gitops-customer-patch-binding`. The BFF has no patch route to customers.
+  `definitions.json` bindings are gone; the gitops binding remains until a tmf-gitops board task removes it. The BFF has no patch route to customers.
 - **Domain/persistence:** GORM + golang-migrate; 10 migrations (`internal/infrastructure/postgres/migrations/000001-000010`, 10 up/down pairs),
   tables `customers`, `customer_accounts`, `credit_profiles`, `contact_mediums`, `customer_characteristics`,
   `tax_exemptions` (later removed, migration 8), `privacy_consents`, `related_parties`, `payment_methods`, `market_segments`,
@@ -350,8 +350,8 @@ via the RabbitMQ Messaging Topology Operator; every app runs with `RABBITMQ_PASS
 - **Outbox worker:** 200 ms poll (`adapter/worker/outbox_worker.go:30`), publishes to `ex.domain.order`.
 - **Consumers:** queue `q.pocv.saga` bound to `#` on `ex.domain.order` (`app.go:77-84`), queue `q.pocv.rpc` for `query.pocv.saga.get`.
   Stale after #249: `pkg/rabbitmq` now retries transient handler errors with backoff before dead-lettering (F7), so POCV's "Retry" comment (`rabbitmq_handler.go:63`) is no longer misleading. Baseline text: handler errors are nacked without requeue by `pkg/rabbitmq`, although POCV comments say "Retry" (`rabbitmq_handler.go:55,114-117`).
-- **Unused ports:** `ports.OrderRepository`, `EventPublisher`, `OrderUseCase` (`internal/core/ports/ports.go:8-25`) and `domain.Order*` events
-  are defined and used nowhere outside tests (grep). Leftover from the earlier design.
+- **Unused ports:** none remaining. The unused `ports.OrderRepository`, `ports.OrderUseCase` and `domain.Order*` types were removed
+  (`EventPublisher` was already gone); `internal/core/ports/ports.go` holds only the ports still in use.
 - **Config:** `DATABASE_URL`, `RABBITMQ_URL` (`cmd/server/main.go`); exchange/queue names hard-coded in `DefaultConfig` (`app.go:30-36`).
 - **Tests:** use case 635 lines, handlers, outbox, repo integration tests; coverage 83.4% at `e10b43c` (lowest of the services; 81.0% in the first baseline run).
 

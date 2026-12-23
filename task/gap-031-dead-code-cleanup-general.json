@@ -46,7 +46,7 @@
     {
       "timestamp": "2026-12-23T16:04:17Z",
       "recorded_by": "task-worker",
-      "decision": "Removed the cmd.customer.patch binding rather than adding a handler; removed it from listener.go and scripts/rabbitmq/definitions.json, and from the service ARCHITECTURE.md table. Left tmf-gitops untouched and added follow-up task gap-031-gitops-customer-patch-binding. services/demo-ui/docs/ANALYSIS.md (which lists patch as a capability) is left as is, it is out of scope.",
+      "decision": "Removed the cmd.customer.patch binding rather than adding a handler; removed it from listener.go and scripts/rabbitmq/definitions.json, and from the service ARCHITECTURE.md table. Left tmf-gitops untouched and a tmf-gitops board task is needed (filed there by the orchestrator) to remove Binding customer-commands-patch (routingKey cmd.customer.patch) from clusters/dev/release/rabbitmq/customer-management/bindings.yaml. services/demo-ui/docs/ANALYSIS.md (which lists patch as a capability) is left as is, it is out of scope.",
       "rationale": "Nothing (BFF, e2e tests, other services) sends cmd.customer.patch; the BFF has no patch route and the handler would be new unrequested behaviour. The gitops Binding still exists, so until it is removed the broker routes such a message to the queue where it is nacked as before; no regression. Rejected: adding a handler (new feature without a consumer)."
     },
     {
@@ -54,9 +54,15 @@
       "recorded_by": "task-worker",
       "decision": "Deleted antigravity_context.md, added it to .gitignore and dropped it from the source list in .github/skills/architecture-overview/SKILL.md.",
       "rationale": "It is an AI-tool context dump; the skill listed it as a source, which would point at a missing file."
+    },
+    {
+      "timestamp": "2026-12-23T17:10:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the follow-up gitops task file from this PR. A tmf-gitops board task is needed to remove Binding customer-commands-patch (routingKey cmd.customer.patch) from clusters/dev/release/rabbitmq/customer-management/bindings.yaml; it is filed on the tmf-gitops board by the orchestrator. Docs reworded to say 'a tmf-gitops board task'. Also fixed the stale Unused ports bullet, the listener.go:69 status and the demo-ui ANALYSIS Patch Customer row.",
+      "rationale": "The owner decided gitops tasks live on the tmf-gitops board. Rejected: keeping the task on this board (wrong repository)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-031-dead-code-cleanup-general",
     "pr_number": 580,
