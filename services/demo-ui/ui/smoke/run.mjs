@@ -526,11 +526,15 @@ const scenarios = [
             await retry.click();
             try { await refetched; } catch { problems.push('Retry did not refetch the list'); }
             // Keyboard focus must stay inside the list (the Retry button unmounts while it reloads).
-            if (!(await page.evaluate(() => globalThis.document.activeElement?.closest('[aria-label="customers list"]') != null))) problems.push('focus left the list after Retry');
-            // The list reloads (and retries once) before it errors again: wait for the error with Retry so the screenshot shows it.
-            for (let i = 0; i < 300 && requests.filter((r) => r.endsWith('/api/customers')).length < before + 2; i++) await page.waitForTimeout(100);
-            await page.getByRole('alert').waitFor({ timeout: 30_000 });
-            await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 30_000 });
+            if (!(await page.evaluate(() => globalThis.document.activeElement?.closest('[data-list-anchor]') != null))) problems.push('focus left the list after Retry');
+            // The list reloads (and may retry) before it errors again: wait for the error with its Retry button
+            // (however many attempts that takes) so the screenshot shows it, and fail if it never comes back.
+            try {
+                await page.getByRole('alert').waitFor({ timeout: 30_000 });
+                await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 30_000 });
+            } catch { problems.push('list error did not come back after Retry'); return; }
+            // ... and keyboard focus moves onto that new Retry button instead of resting on the wrapper.
+            try { await page.waitForFunction(() => globalThis.document.activeElement?.textContent === 'Retry', null, { timeout: 5_000 }); } catch { problems.push('focus did not move to the new Retry button'); }
         },
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',

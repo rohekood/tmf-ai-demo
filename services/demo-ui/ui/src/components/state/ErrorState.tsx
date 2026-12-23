@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { errorMessage, isNotFound, stateClassName, type LoadError, type StateVariant } from './variants';
+import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type StateVariant } from './variants';
 import './State.css';
 import { Button } from '../button/Button';
+import { useAuth } from '../../auth/context';
 
 interface ErrorStateBaseProps {
     /** See `StateVariant`. */
@@ -35,6 +36,16 @@ export type ErrorStateProps = LoadErrorProps | MessageErrorProps;
 
 export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children }: ErrorStateProps) {
     // A real failure is announced assertively; "not found" is informational.
+    const { enabled, loginWithRedirect } = useAuth();
+    // The client already tried a token refresh and one login redirect before a 401 reaches the UI,
+    // so offer the sign-in explicitly (only for load errors, and only when a provider can sign in).
+    const canSignIn = enabled && message === undefined && isUnauthorized(error);
+    const signIn = () => {
+        const { pathname, search, hash } = window.location;
+        loginWithRedirect({ appState: { returnTo: pathname + search + hash } }).catch((err: unknown) => {
+            console.error('Error starting sign in', err);
+        });
+    };
     const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
         <div className={stateClassName('error', variant)}>
@@ -43,6 +54,11 @@ export function ErrorState({ subject, error, message, mapNotFound = true, varian
             {onRetry && (
                 <Button variant="primary" onClick={onRetry}>
                     Retry
+                </Button>
+            )}
+            {canSignIn && (
+                <Button variant="primary" onClick={signIn}>
+                    Sign in
                 </Button>
             )}
             {children}

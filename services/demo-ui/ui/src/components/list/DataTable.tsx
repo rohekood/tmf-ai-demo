@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { flexRender, type Table } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
@@ -27,14 +27,25 @@ export interface DataTableProps<T> {
  */
 export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
     // The Retry button unmounts while the list reloads, which would drop keyboard focus to <body>.
-    // This wrapper stays mounted across error, loading and data: Retry moves focus onto it.
+    // This plain wrapper stays mounted across error, loading and data: Retry moves focus onto it
+    // for the loading phase, and once the list errors again focus moves on to the new Retry button.
     const anchor = useRef<HTMLDivElement>(null);
+    const retried = useRef(false);
+    useEffect(() => {
+        if (error && retried.current) {
+            retried.current = false;
+            anchor.current?.querySelector<HTMLButtonElement>('.state-error button')?.focus();
+        } else if (!error && !isLoading) {
+            retried.current = false;
+        }
+    }, [error, isLoading]);
     const retry = () => {
+        retried.current = true;
         anchor.current?.focus();
         onRetry();
     };
     return (
-        <div ref={anchor} tabIndex={-1} role="group" aria-label={`${subject} list`}>
+        <div ref={anchor} tabIndex={-1} data-list-anchor="">
             <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} empty={empty} />
         </div>
     );

@@ -9,6 +9,8 @@ import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
 import { formatMoney } from '../../lib/format';
+import { saveErrorMessage } from '../../lib/saveError';
+import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { DetailSection } from '../../components/DetailSection/DetailSection';
@@ -67,7 +69,7 @@ export default function CheckoutPage() {
                     navigate(`/order/status/${data.sagaId}`);
                 },
                 onError: (err) => {
-                    showToast('Checkout failed: ' + err.message, 'error');
+                    showToast(saveErrorMessage(err, actionErrorMessage('complete checkout', err)), 'error');
                 }
             }
         );
