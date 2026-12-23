@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full UI gates, 100% coverage, smoke (incl. toast-error-info, confirm-offering-delete, confirm-specification-delete), CodeQL green, mutation checks (light --danger-surface fails contrast tests; changed offering dialog text fails smoke). Non-blocking findings tracked in ui-component-confirm-dialog-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T13:18:11Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch (1 commit behind, go.mod only). Skimmed full diff. Fixed reviewer follow-up 1 (Toast.css double blank line, trailing newline) and removed it from the followups task. Mutation: error toast background set to white in Toast.css, index.contrast.test.ts 'paints from tokens' failed (1 failed/80 passed), restored. On final head: lint, lint:classes, tsc -b, build, build-storybook, test:stories pass; full vitest 163 files/1634 tests pass; coverage-gate ui 100%; yarn smoke passed; toast-error-hover.png shows a dark rose-tinted toast with red left edge/outline, red icon, light text; board validator exit 0."
   }
 }
