@@ -79,7 +79,10 @@ function setPolling(partyId: string, polling: boolean) {
  * Call it from `afterEach` in every test file that starts a deletion poll.
  */
 export function __resetDeletionPollsForTests() {
+    if (activePolls.size === 0) return;
     activePolls = new Set();
+    // Notify so a still-mounted hook drops its stale snapshot instead of keeping it until the next change.
+    pollListeners.forEach((listener) => listener());
 }
 
 function subscribePolls(listener: () => void) {

@@ -248,11 +248,20 @@ describe('useDeletionPolling isPolling identity', () => {
         getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
         const hook = setup()
         await startPolling(hook)
-        __resetDeletionPollsForTests()
+        act(() => { __resetDeletionPollsForTests() })
         const before = hook.result.current.isPolling
         getMock.mockResolvedValue({ data: { status: 'Deleted' } })
         await advancePolling(DELETION_POLL_INTERVAL_MS)
         expect(onSettled).toHaveBeenCalledTimes(1)
         expect(hook.result.current.isPolling).toBe(before)
+    })
+
+    it('lets a mounted hook see a running poll as stopped after the registry is reset', async () => {
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        const hook = setup({ maxAttempts: 10 })
+        await startPolling(hook)
+        expect(hook.result.current.isPolling('p1')).toBe(true)
+        act(() => { __resetDeletionPollsForTests() })
+        expect(hook.result.current.isPolling('p1')).toBe(false)
     })
 })
