@@ -59,6 +59,12 @@
       "recorded_by": "task-worker",
       "decision": "The POCV saga retry/DLQ integration test and the gitops-dependent DLQ operability items were moved to new tasks instead of done here.",
       "rationale": "The integration test needs the full pocv wiring with PostgreSQL and RabbitMQ and would double this change. Operability needs tmf-gitops manifests; the gitops task referenced by the original items does not exist on either board, so gap-006-dlq-operability-and-topology tracks creating it."
+    },
+    {
+      "timestamp": "2026-12-23T03:31:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Consumer.Subscribe now starts consuming under c.mu through startConsuming (Qos then Consume) and sets started and appends the handler only after both succeed; a consume seam field was added for tests.",
+      "rationale": "Fixes the Qos and the pre-existing Consume early-started defect with one mechanism. Rejected: setting started early and resetting it on error, because a concurrent Subscribe could observe started and return nil while the start was about to fail. Holding the mutex during start is safe: the dispatch goroutine, the only other lock user, is not running yet."
     }
   ],
   "git": {
@@ -80,5 +86,5 @@
     ],
     "notes": "Reviewed at 8849556f, mergeStateStatus CLEAN, all PR checks and CodeQL green, 0 open code-scanning alerts for the PR merge ref. Gates: gofmt, go vet, golangci-lint on all modules clean; scripts/coverage-gate.sh go passes at 100% for every module; check-modules-standalone and TestE2ESuite pass; go.work.sum unchanged. Mutations each failed the tests and were restored: removing the dispatch done check, Qos(n+1), class 22 made transient, pocv decode errors back to return nil (TestHandleSubmitOrder/UnmarshalError and TestHandleInventoryReserved/UnmarshalError). shopping-cart cmd/server ran 5 of 5 green; the one-off 'URL is empty' is pre-existing container startup (PR does not touch it). Every new Permanent( wraps only decode/validation/missing-reply/missing-routing-key errors; DB and publish errors stay transient. Close closes done then the channel (and the owned connection), so buffered deliveries are requeued by the broker. 5 non-blocking follow-ups in gap-006-rabbitmq-dlq-retry-lib-followups-followups. Split tasks are distinct from raise-gitops-netpol-enablement-items. PR-decision override: follow-up item 2 (started set before Qos) is a defect in new code (the Qos call is introduced by this PR; origin/main has no Qos), reproduced, so it is blocking and moved out of the follow-up task into this task's checklist."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
