@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups (PR #599, https://github.com/rohekood/tmf-ai-demo/pull/599).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/eslint.config.js",
+  "depends_on": [
+    "ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The Modal entry in ALLOWED is dead weight: the only importer of components/dialogs/Modal from design-system is Toast.test.tsx, and test files are excluded from the walk, so the guard never exercises that entry and non-test code could not be told apart from it. Either walk test files too (and keep Modal), or drop Modal from ALLOWED and the README list (and make Toast.test import it in a way the guard permits).",
+      "done": false
+    },
+    {
+      "step": "Only .ts/.tsx files are scanned. A CSS @import, .js/.mdx/.jsx file under design-system would bypass the guard silently (none exist today: 5 css files, no @import). Either widen the file filter / scan css @import, or add a test asserting the tree contains only scanned extensions.",
+      "done": false
+    },
+    {
+      "step": "Non-vacuity is only files.length > 0; there is no end-to-end case where a real violating file is detected through sourceFiles+specifiers+violation (only violation() and specifiers() unit cases). Consider a fixture-based test over a temp dir.",
+      "done": false
+    }
+  ]
+}

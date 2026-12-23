@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the round-2 review of ui-017-copy-and-number-formatting-followups-followups-followups-followups (PR #598, https://github.com/rohekood/tmf-ai-demo/pull/598).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/eslint.config.js",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T21:52:03Z",
@@ -43,5 +42,28 @@
     "pr_number": 599,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/599",
     "pushed_at": "2026-12-23T22:00:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T22:08:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/599",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "The Modal entry in ALLOWED is dead weight: the only importer of components/dialogs/Modal from design-system is Toast.test.tsx, and test files are excluded from the walk, so the guard never exercises that entry and non-test code could not be told apart from it. Either walk test files too (and keep Modal), or drop Modal from ALLOWED and the README list (and make Toast.test import it in a way the guard permits).",
+        "file": "services/demo-ui/ui/src/design-system/importDirection.test.ts",
+        "line": 15
+      },
+      {
+        "summary": "Only .ts/.tsx files are scanned. A CSS @import, .js/.mdx/.jsx file under design-system would bypass the guard silently (none exist today: 5 css files, no @import). Either widen the file filter / scan css @import, or add a test asserting the tree contains only scanned extensions.",
+        "file": "services/demo-ui/ui/src/design-system/importDirection.test.ts",
+        "line": 26
+      },
+      {
+        "summary": "Non-vacuity is only files.length > 0; there is no end-to-end case where a real violating file is detected through sourceFiles+specifiers+violation (only violation() and specifiers() unit cases). Consider a fixture-based test over a temp dir.",
+        "file": "services/demo-ui/ui/src/design-system/importDirection.test.ts",
+        "line": 46
+      }
+    ],
+    "notes": "Head ece45056, mergeStateStatus CLEAN. Probed with temp files (deleted): 7-deep file importing ../auth/x flagged; components/form/FormFieldX and components/state/LoadingStateHelpers flagged; FormField/index, FormField.tsx, Modal.css allowed. ts.preProcessFile verified to catch import type, side-effect css, export * from, require(), import=require, dynamic import, export type from, and ignores comments. typescript ~6.0.3 is a declared devDependency. README and test agree. Mutations: resolving against SRC fails 15 tests; unanchored Modal regex fails the ModalExtra case; empty file walk fails the non-empty case. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 165 files/1681 tests, coverage-gate ui 100%, yarn smoke passed (no visible surface: test/README/eslint comment only), CI incl CodeQL green, 0 open code-scanning alerts."
   }
 }
