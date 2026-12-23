@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-create-idempotency review",
   "description": "Non-blocking findings from the review of task consumer-create-idempotency (PR https://github.com/rohekood/tmf-ai-demo/pull/542).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T08:25:22Z",
@@ -53,5 +52,12 @@
     "pr_number": 550,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/550",
     "pushed_at": "2026-12-23T09:07:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T09:19:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/550",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review at head 965c634b: gofmt, golangci-lint on 9 modules, coverage-gate go (100% everywhere), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL green, 0 open code-scanning alerts on refs/pull/550/merge. Mutations: disabling the customer read-back fails TestHandleOnboardCustomer_RedeliveryWithoutIDIsIdempotent; dropping the kind from DeriveCreateID fails the catalog and party kind-safety tests. No consumer diffs event payloads against replies (BFF has no created-event consumers; shopping-cart handles offering events, which are unchanged); UI and e2e do not depend on offset or ns precision. waitQueuesDrained is bounded (30s Eventually). Non-blocking findings recorded in consumer-create-idempotency-followups-followups. No UI surface changes beyond reply timestamp shape, so no smoke run beyond e2e."
   }
 }
