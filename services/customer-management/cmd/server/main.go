@@ -107,11 +107,7 @@ func newRPCConsumer(conn *amqp.Connection) (rabbitmq.Consumer, error) {
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenHTTP seam; the configuration never admits 0.
 func httpPort(getEnvFn func(string, string) string) (string, error) {
-	p, err := httpport.Resolve(getEnvFn("HTTP_PORT", "8081"), "8081")
-	if err != nil {
-		return "", err
-	}
-	return p, nil
+	return httpport.Resolve(getEnvFn("HTTP_PORT", "8081"), "8081")
 }
 
 func run(ctx context.Context,

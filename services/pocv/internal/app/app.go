@@ -50,8 +50,9 @@ var (
 	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
-	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
-	// HealthPort "0", instead of probing for a free port and racing other processes for it.
+	// listenProbes binds the probe server; tests wrap it to rewrite the porttest Sentinel to port 0
+	// and learn the port the kernel assigned (an empty HealthPort is also kernel-assigned), instead
+	// of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
 )
 

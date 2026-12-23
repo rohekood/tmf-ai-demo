@@ -68,11 +68,7 @@ func getenvDefault(key, def string) string {
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenProbes seam; the configuration never admits 0.
 func healthPort() (string, error) {
-	p, err := httpport.Resolve(os.Getenv("HTTP_PORT"), defaultHealthPort)
-	if err != nil {
-		return "", err
-	}
-	return p, nil
+	return httpport.Resolve(os.Getenv("HTTP_PORT"), defaultHealthPort)
 }
 
 func main() {

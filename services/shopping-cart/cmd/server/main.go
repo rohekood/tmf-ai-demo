@@ -61,11 +61,7 @@ var defaultHealthPort = "8080"
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenProbes seam; the configuration never admits 0.
 func portOf(getEnv func(string) string) (string, error) {
-	p, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
-	if err != nil {
-		return "", err
-	}
-	return p, nil
+	return httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
 }
 
 func main() {
