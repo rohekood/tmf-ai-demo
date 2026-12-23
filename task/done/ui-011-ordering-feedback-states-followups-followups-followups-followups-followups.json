@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All UI gates, coverage 100%, full smoke, CodeQL green; mutations (remove alert, break returnTo, flip aria-busy) each fail the right test. Non-blocking findings tracked in ui-011-ordering-feedback-states-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T12:10:38Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (go.mod bump only). Skimmed full diff. Fixed two follow-ups (smoke 401 console tolerance now requires the stubbed path in the message location; sign-in failure alert uses 'alert alert-danger') and removed them from the x6 follow-up task. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), full vitest (1628), coverage-gate ui 100%, yarn smoke (smoke passed), board validator exit 0. Mutation reasoning: dropping the s.unauthorized gate is harmless since the tolerance is only needed in that scenario; the narrower scoping was confirmed by code read."
   }
 }
