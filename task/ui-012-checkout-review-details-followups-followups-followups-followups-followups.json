@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T20:30:59Z",
@@ -21,5 +21,11 @@
       "decision": "hashUser now distinguishes 'unavailable' (no crypto.subtle) from 'failed' (digest threw). On 'failed' with no stored owner marker the cart and snapshots are kept and no marker is stored; on 'failed' with a stored marker, and always on 'unavailable' (unless keepCartWhenUnverifiable), the cart is cleared.",
       "rationale": "A transient digest failure should not cost an anonymous or first-login user their cart. The parent decision (fail closed) has a concrete reason that still holds when an owner marker exists: the cart belongs to a known user and a switch A -> B cannot be ruled out, so keeping it would leak A's cart to B. With no marker the cart is unowned and the next verifiable user would claim it anyway (existing 'anonymous cart' rule). Rejected: keeping the cart unconditionally on digest failure (cross-user leak); accepting the old behaviour (clears carts on a transient failure); retrying the digest (adds timing, no certainty)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups-followups-followups-followups",
+    "pr_number": 594,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/594",
+    "pushed_at": "2026-12-23T20:36:23Z"
+  }
 }
