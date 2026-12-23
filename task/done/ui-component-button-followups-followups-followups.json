@@ -1,0 +1,29 @@
+{
+  "title": "Follow-ups from ui-component-button-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #583 (task ui-component-button-followups-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/index.css, page stylesheets",
+  "depends_on": [
+    "ui-component-button-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a ConfirmDialog Storybook story with a play test covering default and danger tone focus",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-button-followups-followups-followups",
+    "pr_number": 590,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/590",
+    "pushed_at": "2026-12-23T19:28:01Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:35:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/590",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gates run on head 085f3b9b: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116, run twice, identical), vitest (1653), coverage-gate ui 100%, full yarn smoke passed, board validator no violations, PR checks incl. CodeQL green, 0 open code-scanning alerts. Mutations: danger tone focusing Confirm fails ConfirmDangerFocus; Cancel button wired to onConfirm (Enter on danger confirms) fails ConfirmDangerFocus; both restored. Stories sit in Modal.stories.tsx beside ConfirmDefault/ConfirmDestructive (title Components/Dialogs), matching the existing convention. Focus is awaited with waitFor; Escape asserts onCancel exactly 2 calls and onConfirm never. No non-blocking findings."
+  }
+}
