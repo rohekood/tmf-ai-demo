@@ -1,0 +1,32 @@
+{
+  "title": "Raise the network policy enablement items on the tmf-gitops board",
+  "description": "The charts now ship opt-in NetworkPolicy, PDB and HPA (gap-030-chart-resources-hpa-pdb-netpol). Turning them on is deployment config that lives in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: networkPolicy.enabled plus egress.rabbitmq/postgres/redis ipBlocks (192.168.10.254/32 for RabbitMQ and Redis, Postgres host from the per-service secrets) in clusters/dev/release/apps/tmf-platform.yaml",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: allow Prometheus ingress to customer-management and party-management /metrics via networkPolicy.ingress.from if scraped",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set OTEL_EXPORTER_OTLP_ENDPOINT and the matching networkPolicy.egress.extra (4317) only together",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: confirm the ingress-nginx namespace label, note the RabbitMQ topology operator reaching 15672 is outside these policies, and optionally enable PDB/autoscaling once replicas are raised",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ]
+}

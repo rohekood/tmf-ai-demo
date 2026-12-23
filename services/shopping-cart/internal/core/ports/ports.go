@@ -38,6 +38,11 @@ type CartRepository interface {
 	Get(ctx context.Context, id string) (*domain.Cart, error)
 	Save(ctx context.Context, cart *domain.Cart, events []domain.OutboxEvent) error
 
+	// WithCartLock runs fn in a transaction holding a per-cart lock. Get and Save called with
+	// the ctx passed to fn join that transaction, making read-modify-write commands atomic
+	// across replicas.
+	WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error
+
 	// Pricing Support
 	GetPrice(ctx context.Context, offeringID string) (*domain.ProductPrice, error)
 	UpsertPrice(ctx context.Context, price *domain.ProductPrice) error
