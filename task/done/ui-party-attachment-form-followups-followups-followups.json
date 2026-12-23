@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-party-attachment-form-followups-followups review",
   "description": "Non-blocking findings from the review of PR #454 (https://github.com/rohekood/tmf-ai-demo/pull/454), parent task ui-party-attachment-form-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -21,11 +21,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-party-attachment-form-followups-followups-followups",
     "pr_number": 577,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/577",
     "pushed_at": "2026-12-23T15:39:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T16:03:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/577",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Cleanup deletes the party via Repo.DeleteParty (child tables cascade via ON DELETE CASCADE), runs LIFO before channel close/cancel, DB closed only in TestMain. Mutation (removing the delete) fails the test; -count=3 passes; gofmt, golangci-lint, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite, validator all pass. Non-blocking findings tracked in ui-party-attachment-form-followups-followups-followups-followups."
   }
 }

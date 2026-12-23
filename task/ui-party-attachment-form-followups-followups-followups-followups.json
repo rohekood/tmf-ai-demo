@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-party-attachment-form-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #577 (https://github.com/rohekood/tmf-ai-demo/pull/577), parent task ui-party-attachment-form-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management/internal/transport/rabbitmq/",
+  "depends_on": [
+    "ui-party-attachment-form-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "integration_attachment_url_stored_test.go cleanup: DeleteParty cascades child rows but audit.logged_actions and outbox_events rows written by the create/updates are left behind; decide whether the cleanup (or setupTestSuite) should purge them for this party id so the shared DB does not accumulate them across -count runs.",
+      "done": false
+    },
+    {
+      "step": "integration_test.go setupTestSuite already TRUNCATEs parties CASCADE on every setup, so the new per-test cleanup is largely redundant for collisions; consider moving party cleanup into one shared helper (e.g. suite.cleanupParty(t, id)) so other integration tests (fixed ids int-*, int-roundtrip-*) get the same leftover check instead of each test hand-rolling it.",
+      "done": false
+    }
+  ]
+}
