@@ -1,3 +1,5 @@
+import { safeSessionItem, type SafeSessionItem } from '../../lib/safeStorage';
+
 /**
  * Centralized localStorage key for the active cart ID.
  * Import this constant in every component that reads or writes the cart ID
@@ -83,3 +85,50 @@ export function subscribeCartId(onChange: () => void): () => void {
  * pricing.
  */
 export const QUALIFY_RESUME_KEY = 'qualifyResumeAddress';
+
+/** The address a cart was qualified for and the services added from that qualification. */
+export interface QualifiedService {
+    address: { street: string; number: string; city: string; zip: string };
+    services: string[];
+}
+
+const QUALIFIED_KEY_PREFIX = 'qualifiedService:';
+const qualifiedItems = new Map<string, SafeSessionItem>();
+
+function qualifiedItem(cartId: string): SafeSessionItem {
+    let item = qualifiedItems.get(cartId);
+    if (!item) {
+        item = safeSessionItem(QUALIFIED_KEY_PREFIX + cartId);
+        qualifiedItems.set(cartId, item);
+    }
+    return item;
+}
+
+/**
+ * Remember, per cart and in this tab only (sessionStorage), the address the user qualified and the
+ * service they added, so checkout can show them. The BFF links no cart to a qualification session, so
+ * this is a frontend snapshot. Adding another service for the same address appends to the list; a
+ * different address starts over (a cart is normally for one address).
+ */
+export function saveQualifiedService(cartId: string, address: QualifiedService['address'], service: string): void {
+    const previous = getQualifiedService(cartId);
+    const same = previous && JSON.stringify(previous.address) === JSON.stringify(address);
+    const services = same && previous ? previous.services : [];
+    if (!services.includes(service)) services.push(service);
+    qualifiedItem(cartId).set(JSON.stringify({ address, services }));
+}
+
+/** The remembered address/services for a cart, or undefined when none (other tab, expired, malformed). */
+export function getQualifiedService(cartId: string): QualifiedService | undefined {
+    const raw = qualifiedItem(cartId).get();
+    if (!raw) return undefined;
+    try {
+        const v = JSON.parse(raw) as Partial<QualifiedService> | null;
+        const a = v?.address;
+        if (!a || typeof a.street !== 'string' || typeof a.number !== 'string' || typeof a.city !== 'string' || typeof a.zip !== 'string') return undefined;
+        if (!Array.isArray(v?.services) || !v.services.every((s) => typeof s === 'string')) return undefined;
+        return { address: a, services: v.services };
+    } catch {
+        return undefined;
+    }
+}

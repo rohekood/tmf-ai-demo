@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
 import * as api from './api';
-import { CART_ID_KEY } from './storage';
+import { CART_ID_KEY, saveQualifiedService } from './storage';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api', () => ({
@@ -173,5 +173,50 @@ describe('CheckoutPage', () => {
         expect(screen.queryByRole('button', { name: /Place Order/i })).not.toBeInTheDocument();
         expect(api.useCart).toHaveBeenCalledWith(undefined);
         expect(api.useCart).not.toHaveBeenCalledWith('default-cart');
+    });
+});
+
+describe('CheckoutPage payment note and qualified details', () => {
+    const renderPage = () => {
+        vi.mocked(api.useCheckout).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { items: [], totalPrice: 0, currency: 'EUR' },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+        render(
+            <MemoryRouter>
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
+            </MemoryRouter>
+        );
+    };
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+    });
+
+    it('describes the payment group with the demo-payment note', () => {
+        renderPage();
+        const group = screen.getByRole('group', { name: 'Payment method' });
+        expect(group).toHaveAccessibleDescription(/nothing is charged/);
+    });
+
+    it('shows the qualified address and service in the order summary', () => {
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'Fibre 500');
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'Static IP');
+        renderPage();
+        const summary = document.querySelector('.checkout-summary') as HTMLElement;
+        expect(within(summary).getByText('Main St 10, 10001 Tallinn')).toBeInTheDocument();
+        expect(within(summary).getByText('Fibre 500, Static IP')).toBeInTheDocument();
+    });
+
+    it('omits the qualified block when nothing was remembered for this cart', () => {
+        saveQualifiedService('other-cart', { street: 'X', number: '1', city: 'Y', zip: 'Z' }, 'Nope');
+        renderPage();
+        expect(screen.queryByText('Service address')).not.toBeInTheDocument();
     });
 });

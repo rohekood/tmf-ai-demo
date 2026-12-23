@@ -385,6 +385,8 @@ async function checkCheckout(page, problems, shot, name) {
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
+    if (!plainSpaces(summary).includes('Main St 10, 10001 Tallinn')) problems.push('order summary lacks the qualified address');
+    if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the demo notice');
     for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
     const seen = await checkInputFocus(page, problems, shot, name);
@@ -581,10 +583,12 @@ const scenarios = [
         // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
         // order summary lists the cart.
         name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, services: ['Fibre 500'] }) },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout'),
     },
     {
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, services: ['Fibre 500'] }) },
         viewport: { width: 390, height: 800 },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-narrow'),
     },
@@ -1046,6 +1050,12 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         await context.addInitScript((entries) => {
             for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
         }, scenario.storage);
+    }
+
+    if (scenario.sessionStorage) {
+        await context.addInitScript((entries) => {
+            for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v);
+        }, scenario.sessionStorage);
     }
 
     await context.route('**/config.js', (route) => route.fulfill({

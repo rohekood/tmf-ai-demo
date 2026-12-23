@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details review",
   "description": "Follow-ups from the review of ui-012-checkout-review-details (PR #483: https://github.com/rohekood/tmf-ai-demo/pull/483).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "depends_on": [
@@ -9,17 +9,37 @@
   ],
   "checklist": [
     {
-      "step": "Checkout review block: show the qualified address and service. Needs the cart (or the frontend) to keep the qualification session id (QualifyPage does not persist it; GET /api/qualification/session/{id} exists in the BFF but nothing links a cart to a session); then fetch and render address/service in the Order Summary. Terms do not exist in any API.",
-      "done": false
+      "step": "Checkout review block: show the qualified address and service. Needs the cart (or the frontend) to keep the qualification session id (QualifyPage does not persist it; GET /api/qualification/session/{id} exists in the BFF but nothing links a cart to a session); then fetch and render address/service in the Order Summary. Terms do not exist in any API. [Done frontend-only: address and service snapshot persisted per cart; see decisions.]",
+      "done": true
     },
     {
       "step": "Associate the demo-payment note with the payment fieldset (aria-describedby on the fieldset pointing at the note id) so screen reader users hear it when focusing the radios; add a test with toHaveAccessibleDescription.",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide whether DetailSection's title weight (700, inherited from global h2) vs the previous .section-title 600 should be aligned across pages; record the decision.",
-      "done": false
+      "done": true
     }
   ],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T04:07:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualified address/service are persisted frontend-only: on add-to-cart success QualifyPage saves {address, services[]} in sessionStorage under qualifiedService:<cartId> (storage.ts), and CheckoutPage reads it for the Order Summary. No BFF change and no split task.",
+      "rationale": "The task assumed persisting the session id and fetching GET /api/qualification/session/{id}, but that payload has no street number and sessions can expire, so a fetch adds failure modes and a BFF dependency; the snapshot of what the user actually qualified is exact and needs no network. Rejected: cart-side persistence (needs BFF/cart service changes, areas in flight) and localStorage (address is personal data and would outlive the session). Missing, malformed or other-tab data simply hides the block. Terms are still omitted since no API has them."
+    },
+    {
+      "timestamp": "2026-12-23T04:07:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment fieldset gets aria-describedby pointing at the id of the demo-payment note.",
+      "rationale": "Screen readers announce the note on focusing the radios; asserted with toHaveAccessibleDescription and in the smoke checkout scenario."
+    },
+    {
+      "timestamp": "2026-12-23T04:07:23Z",
+      "recorded_by": "task-worker",
+      "decision": "DetailSection title weight stays at 700 (global h2); no change and no alignment across pages.",
+      "rationale": "Every DetailSection page already renders 700 consistently; the 600 .section-title is only used by the qualify results h2s at a larger 1.25rem size, a different role (page-level result headings), so aligning would restyle unrelated pages for no consistency gain."
+    }
+  ],
+  "stage": "implementing"
 }
