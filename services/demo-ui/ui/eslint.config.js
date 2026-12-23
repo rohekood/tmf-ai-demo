@@ -48,13 +48,15 @@ export default defineConfig([
     },
   },
   // Layering: the design system must not import app code. See README "Source
-  // layout and import direction". no-restricted-imports matches the import
-  // string, not the resolved path, so a relative import is anchored by file
-  // depth: a file D folders below src/design-system reaches src/ with exactly
-  // D + 1 leading "../". One block per depth keeps a design-system-local
-  // folder named hooks/ or config/ (reached with fewer "../") from being flagged.
-  // Files nested more than 4 folders deep are not covered (none exist); raise
-  // the length below if one is added.
+  // layout and import direction". The authoritative guard is the vitest test
+  // src/design-system/importDirection.test.ts, which resolves every import and
+  // checks where it lands at any depth. This rule is fast editor feedback only:
+  // no-restricted-imports matches the import string, not the resolved path, so a
+  // relative import is anchored by file depth: a file D folders below
+  // src/design-system reaches src/ with exactly D + 1 leading "../". One block per
+  // depth keeps a design-system-local folder named hooks/ or config/ (reached with
+  // fewer "../") from being flagged. Files nested more than 4 folders deep and path
+  // re-entry (../../../../ui/src/auth/x) are not caught here, only by the test.
   ...Array.from({ length: 5 }, (_, depth) => ({
     files: [`src/design-system/${'*/'.repeat(depth)}*.{ts,tsx}`],
     rules: {

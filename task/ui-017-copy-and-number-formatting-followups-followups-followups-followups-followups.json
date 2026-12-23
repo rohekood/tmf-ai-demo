@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the round-2 review of ui-017-copy-and-number-formatting-followups-followups-followups-followups (PR #598, https://github.com/rohekood/tmf-ai-demo/pull/598).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/eslint.config.js",
   "depends_on": [
@@ -10,11 +10,32 @@
   "checklist": [
     {
       "step": "Make the design-system import guard fail loudly past depth 4: add a vitest/node test (like src/nginxConf.test.ts style guards) that fails if any src/design-system file is nested deeper than the depths eslint.config.js generates, or derive the depths from the tree",
-      "done": false
+      "done": true
     },
     {
       "step": "Close the path re-entry bypass (../../../../ui/src/auth/x, .././../../auth/x pass lint): a test that walks design-system imports, resolves them against the file path and asserts the target is design-system, lib or the three allowed leaf components would cover this and the depth gap",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T21:52:03Z",
+      "recorded_by": "task-worker",
+      "decision": "The guard test enforces an allow-list: resolved relative targets must be in design-system/, lib/, or components/dialogs/Modal, components/form/FormField, components/state/LoadingState. README updated to say other components/ files are off limits and enforced.",
+      "rationale": "Rejected enforcing only the README's forbidden list: it would need a deny-list that misses new app folders and path re-entry, and the convention against other components/ files would stay unenforced. An allow-list is simpler and stricter; the three leaf components are the only ones design-system uses today."
+    },
+    {
+      "timestamp": "2026-12-23T21:52:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the eslint no-restricted-imports regex as editor feedback; the vitest test is documented as the authoritative guard in eslint.config.js and the README.",
+      "rationale": "Rejected removing it: it gives instant in-editor and yarn lint feedback within depth 4. Rejected simplifying it: its depth anchoring avoids false positives on local hooks/ or config/ folders, and the test now covers its gaps."
+    },
+    {
+      "timestamp": "2026-12-23T21:52:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Non-relative specifiers (packages) are allowed. Confirmed there are no path aliases (no paths/alias in tsconfig*.json, vite.config.ts or vitest.config.ts). Specifiers are extracted with ts.preProcessFile from the typescript dependency (static, export-from and dynamic import).",
+      "rationale": "Without aliases every app-code import must be relative; a regex was rejected since the TypeScript API is already a devDependency and handles comments and strings correctly."
     }
   ]
 }
