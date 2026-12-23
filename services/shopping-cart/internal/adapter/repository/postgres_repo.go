@@ -50,17 +50,19 @@ func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx)
 }
 
-// cartLockNamespace is the first key of the two-key advisory lock WithCartLock takes
-// (ASCII "CAR"). Advisory locks share one database-wide key space, so any future advisory lock
-// in the shopping-cart database must use a different first key (or the single-key form, which
-// is a separate space from the two-key form). The second key is hashtext(cartId), a 32-bit
-// hash: two carts that collide only serialise needlessly, which is harmless.
-const cartLockNamespace = 0x434152
+// Advisory-lock key space: WithCartLock uses the single-key form
+// pg_advisory_xact_lock(hashtextextended(cartId, 0)), unchanged since before it became
+// re-entrant, so replicas of different versions lock the same key during a rolling deploy and
+// no update is lost. Advisory locks share one database-wide key space, and the single-key
+// (bigint) form is separate from the two-key (int, int) form. Any future advisory lock in the
+// shopping-cart database must therefore use the two-key form (with its own first key), never
+// the single-key form, so it cannot collide with a cart lock. Do not change this key scheme
+// without taking both the old and the new lock for a release.
 
 // WithCartLock runs fn in one transaction holding a per-cart lock, so a read-modify-write of
 // the cart (Get then Save) cannot interleave with another command for the same cart, in this
-// process or in another replica. The lock is pg_advisory_xact_lock(cartLockNamespace,
-// hashtext(cartId)): unlike SELECT ... FOR UPDATE it also serialises the creation of a cart
+// process or in another replica. The lock is pg_advisory_xact_lock(hashtextextended(cartId, 0)):
+// unlike SELECT ... FOR UPDATE it also serialises the creation of a cart
 // that has no row yet, and it is released at commit or rollback. fn must pass the ctx it is
 // given to Get and Save, which then join the transaction (and its app.current_user for the
 // audit trigger).
@@ -72,7 +74,7 @@ const cartLockNamespace = 0x434152
 // deadlocks between replicas.
 func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
 	lock := func(tx *gorm.DB) error {
-		return tx.Exec("SELECT pg_advisory_xact_lock(?, hashtext(?))", cartLockNamespace, cartID).Error
+		return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", cartID).Error
 	}
 	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
 		if err := lock(tx); err != nil {

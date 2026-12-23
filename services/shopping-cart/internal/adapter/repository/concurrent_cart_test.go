@@ -374,3 +374,65 @@ func TestWithCartLock_Reentrant(t *testing.T) {
 		require.ErrorIs(t, err, errInjected)
 	})
 }
+
+// A nested WithCartLock must really take its own cart's lock: while another connection holds
+// cart B's lock, the nested call for B blocks until it is released.
+func TestWithCartLock_NestedBlocksOnHeldLock(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	cartA, cartB := uuid.New().String(), uuid.New().String()
+
+	held := make(chan struct{})
+	release := make(chan struct{})
+	holderDone := make(chan error, 1)
+	go func() {
+		holderDone <- repo.WithCartLock(context.Background(), cartB, func(context.Context) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	released := false
+	releaseB := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	defer func() {
+		releaseB()
+		require.NoError(t, <-holderDone)
+	}()
+	select {
+	case <-held:
+	case err := <-holderDone:
+		t.Fatalf("holder ended before holding the lock: %v", err)
+	}
+
+	nest := func(ctx context.Context, ran *bool) error {
+		return repo.WithCartLock(ctx, cartA, func(outer context.Context) error {
+			return repo.WithCartLock(outer, cartB, func(context.Context) error {
+				*ran = true
+				return nil
+			})
+		})
+	}
+
+	// While B is held the nested call cannot get past the lock: the context deadline ends it.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var ranBlocked bool
+	err := nest(ctx, &ranBlocked)
+	require.Error(t, err, "the nested call must wait for cart B's lock")
+	assert.False(t, ranBlocked, "the nested callback must not run while B is locked elsewhere")
+
+	// Once B is released the same nesting succeeds.
+	releaseB()
+	require.NoError(t, <-holderDone)
+	holderDone <- nil
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	var ran bool
+	require.NoError(t, nest(ctx2, &ran))
+	assert.True(t, ran)
+}
