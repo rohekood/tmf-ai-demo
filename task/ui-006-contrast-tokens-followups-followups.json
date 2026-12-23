@@ -23,6 +23,14 @@
     {
       "step": "Guard design: rules with rgba() backgrounds (tinted badges/status pills) are measured against the base surfaces only, ignoring the tint, and text on --surface-2/--surface-3 (table headers, row hover) is not measured at all (documented exclusion). Consider blending rgba over the surface set, and listing the surface-2/3 rules explicitly in a table, so the exclusion is not a blanket pass.",
       "done": false
+    },
+    {
+      "step": "Contrast guard var() fallback: the regex `var(--x, fallback)` rejects nested/function fallbacks (`var(--a, var(--b, #777))`, `var(--a, rgba(...))`) so they are skipped silently, and `tokens` holds only hex-valued index.css tokens, so a defined non-hex token (e.g. --primary-soft) with a hex fallback is treated as undefined and the fallback is measured. No such usage today; handle recursively or fail loudly.",
+      "done": false
+    },
+    {
+      "step": "Smoke does not show the toast error/info/close hover states or a sidebar badge on a non-active item; only success/info toasts and the active Shopping Cart badge are captured. Consider asserting computed colours for .toast-close and .toast-icon.",
+      "done": false
     }
   ]
 }

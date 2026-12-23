@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-006-contrast-tokens review",
   "description": "Non-blocking findings from the review of PR #457 (https://github.com/rohekood/tmf-ai-demo/pull/457) for task ui-006-contrast-tokens.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:10:26Z",
@@ -61,26 +60,10 @@
     "pushed_at": "2026-12-23T01:12:28Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T01:19:27Z",
+    "reviewed_at": "2026-12-23T01:31:55Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/522",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "--danger-text is not covered by any token test and the literal scan skips var() values, so the colours moved off literals into this token are now unguarded. Mutation: setting --danger-text to #7f1d1d (1.5:1 on every surface) passes the whole index.contrast.test.ts. Add --danger-text to the 'text tokens reach AA' cases (surfaces it sits on: at least --bg-app, --bg-app-2, --surface, --surface-input, and --surface-3 where the row-hover rules use it, 4.90:1) .",
-        "file": "services/demo-ui/ui/src/index.contrast.test.ts",
-        "line": 73
-      },
-      {
-        "summary": "Comment inaccuracy introduced in a precision PR: '--danger itself is 4.47:1 on --surface' but #f43f5e on #161f33 is 4.4755:1, i.e. 4.48:1 (every other figure there is rounded correctly).",
-        "file": "services/demo-ui/ui/src/index.css",
-        "line": 46
-      },
-      {
-        "summary": "False negative in the 'worst base surface' fallback: .toast-close (color #9ca3af, background transparent) sits on the white toast, but is measured against the dark surfaces (7.4:1) and passes; against white it is 2.54:1 (below even the 3:1 glyph minimum). Same for .toast-close:hover #4b5563 only coincidentally passing via its own bg. BACKGROUND_OF has a toast-message entry but not toast-close. Add the entry (it will then fail) and darken the colour to reach 3:1 (4.5:1 if treated as text).",
-        "file": "services/demo-ui/ui/src/design-system/components/common/Toast.css",
-        "line": 74
-      }
-    ],
-    "notes": "Gates all green on 7be7b064 (lint, lint:classes, build, build-storybook, test:stories, vitest 1458, coverage-gate ui 100%, smoke, CodeQL, no open alerts, mergeStateStatus CLEAN). Mutations: css literal, tsx inline literal and reverted State.css fix all fail the guard; the --danger-text token mutation passes (blocking finding 1). Cart-error screenshot: #fb7185 reads as pink-red with the ! icon, still recognisably an error. Non-blocking findings are on ui-006-contrast-tokens-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of a8aced26 after rework 1. All three prior blockers verified fixed by mutation (--danger-text #9f1239 fails 6 token cases; .toast-close #9ca3af fails 2.54:1; removing its BACKGROUND_OF entry fails 3.40:1). Every ratio comment touched recomputed and correct (danger 4.4755 -> 4.48). Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories 109, vitest 1464, coverage-gate ui 100%, smoke passed, CodeQL green, 0 open code-scanning alerts, merge state CLEAN. Smoke: toast shot shows white toasts with dark close glyph and green success icon; sidebar badge visible in cart.png. Non-blocking findings tracked in ui-006-contrast-tokens-followups-followups."
   }
 }
