@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/qualification/internal/adapter/health"
@@ -46,6 +48,12 @@ func TestMain(m *testing.M) {
 	if err := os.Chdir("../.."); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	// Tests ask for a kernel-assigned probe port with porttest.Sentinel, a valid HTTP_PORT, which
+	// the bind turns into port 0.
+	realListen := listenProbes
+	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
+		return realListen(porttest.Rewrite(addr), h)
 	}
 	code := m.Run()
 	if pgC != nil {
@@ -130,40 +138,28 @@ func env(m map[string]string) func(string) string {
 			return v
 		}
 		if k == "HTTP_PORT" {
-			return "0"
+			return porttest.Sentinel
 		}
 		return ""
 	}
 }
 
 // boundProbePort makes the next run report the port its probe server bound. Tests start run with
-// HTTP_PORT=0, so the kernel assigns the port at the one bind the service performs: there is no
-// window between choosing a port and binding it for another process to take it (the former
-// freePort helper listened on :0, closed, and handed the number over, which could fail with
-// "address already in use"). The returned func waits for that port.
+// HTTP_PORT=porttest.Sentinel, which TestMain maps to port 0 at the bind, so the kernel assigns
+// the port at the one bind the service performs. The returned func waits for that port.
 func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ports := make(chan string, 4)
+	bound := porttest.NewBound()
 	old := listenProbes
 	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
 		srv, err := old(addr, h)
 		if err == nil {
-			_, port, _ := net.SplitHostPort(srv.Addr())
-			ports <- port
+			bound.Record(srv.Addr())
 		}
 		return srv, err
 	}
 	t.Cleanup(func() { listenProbes = old })
-	return func() string {
-		t.Helper()
-		select {
-		case p := <-ports:
-			return p
-		case <-time.After(60 * time.Second):
-			t.Fatal("the probe server never bound a port")
-			return ""
-		}
-	}
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -189,11 +185,36 @@ func waitProbe(t *testing.T, port, path string, want int) {
 }
 
 func TestPortOf(t *testing.T) {
-	if got := portOf(func(string) string { return "" }); got != defaultHealthPort {
-		t.Fatalf("default: got %q", got)
+	// Unset and set-but-empty both mean the default, as in every service.
+	if got, err := portOf(func(string) string { return "" }); err != nil || got != defaultHealthPort {
+		t.Fatalf("default: got %q, %v", got, err)
 	}
-	if got := portOf(func(string) string { return "9090" }); got != "9090" {
-		t.Fatalf("explicit: got %q", got)
+	for _, ok := range []string{"1", "9090", "65535"} {
+		if got, err := portOf(func(string) string { return ok }); err != nil || got != ok {
+			t.Fatalf("HTTP_PORT=%q: got %q, %v", ok, got, err)
+		}
+	}
+}
+
+func TestPortOf_RejectsInvalidPorts(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "65536", "99999", "http", "80.5", " 80"} {
+		if _, err := portOf(func(string) string { return bad }); err == nil || !strings.Contains(err.Error(), "invalid HTTP_PORT") {
+			t.Errorf("HTTP_PORT=%q: expected an invalid port error, got %v", bad, err)
+		}
+	}
+}
+
+// An invalid port fails startup before anything is dialed.
+func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		if k == "HTTP_PORT" {
+			return "0"
+		}
+		t.Errorf("read %s before the port was validated", k)
+		return ""
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid HTTP_PORT") {
+		t.Fatalf("got %v, want an invalid HTTP_PORT error", err)
 	}
 }
 
@@ -580,7 +601,7 @@ func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	codes := swapExit(t)
 	f := &fakes{pubErr: errBoom}
 	f.install(t)
-	t.Setenv("HTTP_PORT", "0")
+	t.Setenv("HTTP_PORT", porttest.Sentinel)
 
 	main()
 
@@ -641,7 +662,7 @@ func TestMain_StopsOnSigterm(t *testing.T) {
 	f.install(t)
 	t.Setenv("POSTGRES_URL", newDB(t))
 	t.Setenv("REDIS_ADDR", "127.0.0.1:1")
-	t.Setenv("HTTP_PORT", "0") // a free port, never the default 8080
+	t.Setenv("HTTP_PORT", porttest.Sentinel) // a kernel-assigned port, never the default 8080
 
 	// Keep the test process alive whatever the timing of the signal: the
 	// guard is registered for the whole test and the signaller below always
@@ -712,7 +733,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	probePort := boundProbePort(t)
-	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1", "HTTP_PORT": "0"})
+	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1", "HTTP_PORT": porttest.Sentinel})
 	done := make(chan error, 1)
 	go func() { done <- run(runCtx, getEnv) }()
 	port := probePort()

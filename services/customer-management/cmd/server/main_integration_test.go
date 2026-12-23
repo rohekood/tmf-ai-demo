@@ -30,6 +30,7 @@ import (
 	"gorm.io/gorm"
 	gormLogger "gorm.io/gorm/logger"
 
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
@@ -139,48 +140,32 @@ func newDatabase(t *testing.T) string {
 	return strings.Replace(pgURL, "/testdb?", "/"+name+"?", 1)
 }
 
-// testHTTPPort is the HTTP_PORT value tests use to ask for a kernel-assigned port. It is a valid
-// port, because configuration never admits 0; kernelAssignedPort rewrites it to ":0" at the bind.
-const testHTTPPort = "65535"
+// testHTTPPort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testHTTPPort = porttest.Sentinel
 
 // kernelAssignedPort wraps the HTTP bind so the address ":"+testHTTPPort binds port 0.
 func kernelAssignedPort(listen func(network, addr string) (net.Listener, error)) func(network, addr string) (net.Listener, error) {
 	return func(network, addr string) (net.Listener, error) {
-		if addr == ":"+testHTTPPort {
-			addr = ":0"
-		}
-		return listen(network, addr)
+		return listen(network, porttest.Rewrite(addr))
 	}
 }
 
-// boundHTTPPort makes the next run report the port its HTTP server bound. The kernel assigns the
-// port at the one bind the service performs, so there is no window between choosing a port and
-// binding it for another process to take it (the former listen-close-bind helper listened on :0, closed,
-// and handed the number over, which could fail with "address already in use"). The returned func
-// waits for that port.
+// boundHTTPPort makes the next run report the port its HTTP server bound; the kernel assigns it
+// at the one bind the service performs. The returned func waits for that port.
 func boundHTTPPort(t *testing.T) func() string {
 	t.Helper()
-	ports := make(chan string, 4)
+	bound := porttest.NewBound()
 	old := listenHTTP
 	listenHTTP = func(network, addr string) (net.Listener, error) {
 		ln, err := old(network, addr)
 		if err == nil {
-			_, port, _ := net.SplitHostPort(ln.Addr().String())
-			ports <- port
+			bound.Record(ln.Addr().String())
 		}
 		return ln, err
 	}
 	t.Cleanup(func() { listenHTTP = old })
-	return func() string {
-		t.Helper()
-		select {
-		case p := <-ports:
-			return p
-		case <-time.After(60 * time.Second):
-			t.Fatal("the HTTP server never bound a port")
-			return ""
-		}
-	}
+	return func() string { t.Helper(); return bound.Wait(t, "HTTP server") }
 }
 
 func waitHealthy(t *testing.T, port string) {

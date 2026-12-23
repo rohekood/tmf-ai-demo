@@ -45,8 +45,15 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		cfg.RabbitMQURL = v
 	}
 
+	// HTTP_PORT unset or empty keeps the default; the port must be an integer in 1-65535: 0 would
+	// let the kernel pick a port nothing can probe, and a non-numeric value only fails at bind time.
 	if v := getenv("HTTP_PORT"); v != "" {
 		cfg.HealthPort = v
+	}
+	if n, perr := strconv.Atoi(cfg.HealthPort); perr != nil || n < 1 || n > 65535 {
+		err := fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", cfg.HealthPort)
+		logger.Error("POCV Service failed", "error", err)
+		return err
 	}
 
 	// SAGA_TIMEOUT / SAGA_TIMEOUT_INTERVAL are Go durations ("5m", "30s"); an
