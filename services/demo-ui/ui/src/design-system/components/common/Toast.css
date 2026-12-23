@@ -24,7 +24,6 @@
     border-left: 4px solid transparent;
 }
 
-
 @keyframes slideIn {
     from {
         transform: translateX(100%);

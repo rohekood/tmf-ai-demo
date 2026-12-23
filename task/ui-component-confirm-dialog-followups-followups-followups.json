@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Toast.css: a stray double blank line was added before @keyframes slideIn (and the file still has no trailing newline); tidy.",
-      "done": false
-    },
-    {
       "step": "Error toast vs .alert-danger consistency: .alert-danger uses text #fecdd3 on --danger-soft, the error toast keeps --text on --danger-surface. Decide whether they should share one treatment (and whether the toast hover close button, --surface-3 slate on a red tint, should be tinted too).",
       "done": false
     }
