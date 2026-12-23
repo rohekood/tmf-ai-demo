@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:54:59Z",
@@ -73,5 +73,11 @@
       "decision": "Map growth: removeQualifiedService and clearAllQualifiedServices delete the cart entries; reads (getQualifiedRaw) never create an entry, only a save does.",
       "rationale": "Pinned by tests that make removeItem fail so a leftover cached item would ignore later storage. Failed/timed-out/cancelled orders keep the snapshot by design, pinned by an OrderStatusPage test and comment."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups",
+    "pr_number": 535,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
+    "pushed_at": "2026-12-23T04:55:19Z"
+  }
 }
