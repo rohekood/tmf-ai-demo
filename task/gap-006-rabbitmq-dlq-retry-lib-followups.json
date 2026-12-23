@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:37:42Z",
@@ -57,5 +57,11 @@
       "decision": "The POCV saga retry/DLQ integration test and the gitops-dependent DLQ operability items were moved to new tasks instead of done here.",
       "rationale": "The integration test needs the full pocv wiring with PostgreSQL and RabbitMQ and would double this change. Operability needs tmf-gitops manifests; the gitops task referenced by the original items does not exist on either board, so gap-006-dlq-operability-and-topology tracks creating it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-006-rabbitmq-dlq-retry-lib-followups",
+    "pr_number": 528,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/528",
+    "pushed_at": "2026-12-23T02:54:35Z"
+  }
 }
