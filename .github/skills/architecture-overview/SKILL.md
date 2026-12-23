@@ -26,10 +26,9 @@ Review these sources first and prefer them in this order unless the user narrows
 1. `docs/ARCHITECTURE.md`
 2. `docs/design/01_architecture_eda.md`
 3. `README.md`
-4. `antigravity_context.md`
-5. `docs/architecture/*.md`
-6. `docs/plans/*.md`
-7. `services/*/docs/`
+4. `docs/architecture/*.md`
+5. `docs/plans/*.md`
+6. `services/*/docs/`
 
 If code and docs disagree, state that explicitly and label which facts are documented intent versus verified implementation.
 
