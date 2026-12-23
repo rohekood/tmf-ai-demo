@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -105,4 +106,24 @@ func retryWithin(t *testing.T, ctx context.Context, done <-chan struct{}, fn fun
 func TestDefaultRetryPolicy(t *testing.T) {
 	assert.Equal(t, DefaultMaxRetries, DefaultRetryPolicy.MaxRetries)
 	assert.Equal(t, DefaultRetryBackoff, DefaultRetryPolicy.Backoff)
+}
+
+type sqlStateErr string
+
+func (e sqlStateErr) Error() string    { return "ERROR: " + string(e) }
+func (e sqlStateErr) SQLState() string { return string(e) }
+
+func TestIsPermanent_DatabaseErrors(t *testing.T) {
+	for state, want := range map[string]bool{
+		"22P02": true,  // invalid input syntax for type uuid
+		"22003": true,  // numeric value out of range
+		"40001": false, // serialization failure
+		"40P01": false, // deadlock detected
+		"08006": false, // connection failure
+		"57014": false, // query canceled (timeout)
+		"23505": false, // unique violation: callers decide (a lost race is handled upstream)
+	} {
+		wrapped := fmt.Errorf("get saga: %w", sqlStateErr(state))
+		assert.Equal(t, want, IsPermanent(wrapped), state)
+	}
 }

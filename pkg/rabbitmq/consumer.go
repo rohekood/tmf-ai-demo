@@ -114,12 +114,26 @@ func Permanent(err error) error {
 	return permanentError{err: err}
 }
 
-// IsPermanent reports whether err must not be retried: it was marked with Permanent,
-// or is a JSON decoding error (a malformed payload never becomes valid on redelivery).
+// IsPermanent reports whether err must not be retried: it was marked with Permanent, is a
+// JSON decoding error (a malformed payload never becomes valid on redelivery), or is a
+// PostgreSQL data exception (SQLSTATE class 22, for example 22P02 "invalid input syntax for
+// type uuid"): the database rejected the value itself, so the same message fails again.
+// Every other database error (connection loss, deadlock, serialization failure, timeout, ...)
+// stays transient.
 func IsPermanent(err error) bool {
 	var syntaxErr *json.SyntaxError
 	var typeErr *json.UnmarshalTypeError
-	return errors.Is(err, ErrPermanent) || errors.As(err, &syntaxErr) || errors.As(err, &typeErr)
+	return errors.Is(err, ErrPermanent) || errors.As(err, &syntaxErr) || errors.As(err, &typeErr) || isDataException(err)
+}
+
+// dataExceptionClass is the SQLSTATE class of PostgreSQL data exceptions.
+const dataExceptionClass = "22"
+
+// isDataException reports whether err wraps a database error (pgconn.PgError and anything else
+// exposing SQLState() string, so pkg needs no driver dependency) of the data exception class.
+func isDataException(err error) bool {
+	var sqlErr interface{ SQLState() string }
+	return errors.As(err, &sqlErr) && strings.HasPrefix(sqlErr.SQLState(), dataExceptionClass)
 }
 
 type Consumer interface {
