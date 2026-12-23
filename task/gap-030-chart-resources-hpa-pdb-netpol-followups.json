@@ -33,10 +33,6 @@
       "done": false
     },
     {
-      "step": "Make catalog create (offering/specification/catalog/category) and id-less customer/party creates idempotent on redelivery (a caller-supplied or derived id, or a unique key); today a redelivered cmd creates a duplicate row",
-      "done": false
-    },
-    {
       "step": "scripts/check-helm-charts.sh: document PyYAML as a prerequisite in releases/README.md or docs/KUBERNETES.md (it fails clearly when missing, verified) and add a CI install step when the script is wired in",
       "done": false
     }

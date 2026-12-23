@@ -1,7 +1,7 @@
 {
   "title": "Add resources, HPA, PDB and NetworkPolicy to the charts",
   "description": "Minor (analyst recommendation, docs/KUBERNETES.md states nothing). resources: {} in releases/charts/{bff,customer-management,demo-ui,party-management,pocv}/values.yaml; no HPA/NetworkPolicy/PDB templates (CS s.7.3, carried). No requests/limits and no isolation of RabbitMQ/Postgres traffic. releases/charts/tmf-platform is a shared area. Source: docs/analysis/GAP_ANALYSIS.md GAP-030. Severity/size/dependencies as in the gap index there.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "releases/charts",
   "skill": "service-architecture-review",
@@ -94,6 +94,12 @@
       "recorded_by": "task-worker",
       "decision": "Review round 2: docs/KUBERNETES.md now states per service what holds for redelivered creates (caller-supplied id conflicts on the primary key; id-less customer/party creates and all catalog creates insert a duplicate; party's only extra unique key is the contact email) and that this risk exists at any replica count. The per-chart autoscaling comments no longer say 'Several replicas are safe' (customer, party, catalog, qualification, pocv reworded to 'do not make the outbox relay publish twice' plus queue semantics; shopping-cart leads with the lost-update risk). The matching follow-up item was removed from the followups task.",
       "rationale": "Verified against code: catalog usecases (create_offering/specification/catalog/category) call uuid.New() per delivery; customer handlers.go:180,459 and party handlers.go:298,351 generate an id only when payload.ID is empty; pkg/rabbitmq/consumer.go declares durable, non-exclusive, fixed-name queues; every service has an outbox_worker using SKIP LOCKED. Rejected making the handlers idempotent here (Go changes are out of scope for this PR; tracked as a follow-up) and rejected softening to 'usually safe' (still an overclaim)."
+    },
+    {
+      "timestamp": "2026-12-23T02:05:00Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Round 3 review: duplicate-create-on-redelivery is a service-level bug, not a chart concern, so it moved out of the gap-030 follow-ups into its own task task/consumer-create-idempotency.json (area services/); docs/KUBERNETES.md points at that task.",
+      "rationale": "The chart follow-ups file would bury a pre-existing correctness issue in services/ behind a charts task; a separate task is scheduled and owned by the right area."
     }
   ],
   "git": {
@@ -102,18 +108,11 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
     "pushed_at": "2026-12-23T01:44:57Z"
   },
-  "stage": "in_review",
   "review": {
-    "reviewed_at": "2026-12-23T01:48:38Z",
+    "reviewed_at": "2026-12-23T01:59:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/KUBERNETES.md (HPA and PDB, consumer bullet): 'The CRUD handlers (customer, party, catalog) rely on unique keys: a repeated create comes back as a conflict error reply' is false for catalog and for customer/party when the caller sends no id. product-catalog-management create use cases (offering/specification/catalog/category) generate a fresh uuid.New() per delivery and no table has a unique constraint besides the PK, so a redelivered create inserts a duplicate; party generates an id when payload.ID is empty (handlers.go:299,352) and only the contact email has a unique index; only customer create with a caller-supplied id conflicts. Reword to what holds (create with a caller-supplied id conflicts; catalog creates and id-less creates are not idempotent, so a redelivery can duplicate the row, with any replica count) or make the handlers idempotent.",
-        "file": "docs/KUBERNETES.md",
-        "line": 137
-      }
-    ],
-    "notes": "Round 2. All four round-1 blockers verified fixed: mutations (pocv limits {}, bff guard removed, HPA added to bff, PyYAML hidden) each make check-helm-charts.sh fail clearly; bff render with replicaCount=2 and autoscaling.enabled names q.bff.events; shellcheck clean; pocv FOR UPDATE, qualification UUIDv5 + CreateIfAbsent and shopping-cart UpsertPrice claims verified in code. shopping-cart Save is a real unlocked read-modify-write (Get, then Save upserts the cart and deletes/re-inserts all items): documenting the caveat with HPA off by default is acceptable (replicaCount > 1 is already possible by hand). One blocking doc inaccuracy remains (CRUD unique keys). Green: gofmt, golangci-lint all modules, helm lint, check-modules-standalone, CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN. Go coverage gate and e2e not rerun: the PR changes no Go or UI file since the round-1 green run."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. Prior blocker fixed: every claim in docs/KUBERNETES.md section 4, the chart values.yaml comments and the decisions verified against code (catalog usecase create_*.go call uuid.New() and ignore payload ids; party handlers.go 298/351 and customer handlers.go 180/459 generate an id only when payload.ID is empty; CreateCustomer is a plain insert so a supplied id conflicts on the PK; only party email has a unique index; the party OnConflict upsert covers attachment content only). Duplicate-create bug moved to its own task task/consumer-create-idempotency.json (area services/) and the docs pointer updated. Green: check-helm-charts.sh, helm lint, gofmt, vet, golangci-lint all modules, check-modules-standalone, coverage-gate go 100%, e2e TestE2ESuite, gh pr checks incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN. Diff vs origin/main limited to charts, docs, scripts/check-helm-charts.sh, releases/README.md (doc addition) and task files."
   }
 }

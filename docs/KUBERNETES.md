@@ -145,7 +145,7 @@ conservative starting points chosen from the services' footprint (one process, a
     - A redelivery can happen at any replica count (a consumer crash or a nack before the ack), so
       this duplicate risk is not specific to scaling. More replicas do not create it. Making these
       creates idempotent is a follow-up (see
-      `task/gap-030-chart-resources-hpa-pdb-netpol-followups.json`).
+      `task/consumer-create-idempotency.json`).
   - Caveat, shopping-cart: cart commands (add/remove item) load the cart and save it back without
     a row lock or version check, so two replicas handling concurrent commands for the same cart
     can lose an update. Scale it only if that is acceptable.
