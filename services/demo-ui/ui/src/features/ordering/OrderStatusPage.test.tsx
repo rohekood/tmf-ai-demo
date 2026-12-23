@@ -223,10 +223,14 @@ describe('OrderStatusPage', () => {
         expect(getQualifiedLines('cart-2')).not.toEqual({});
     });
 
-    it('keeps the remembered qualified address while the saga has not completed', () => {
+    // By design: a failed, timed-out or cancelled order keeps the snapshot (and the cart id) so "Modify Cart"
+    // still shows the items with their address. Only COMPLETED drops it. Do not "tidy" this into a clear.
+    it.each(['FAILED', 'TIMED_OUT', 'CANCELLED', 'IN_PROGRESS'])('keeps the remembered qualified address and cart id while the saga is %s', (status) => {
         saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'o1', 'Fibre 500');
-        renderPage({ data: { status: 'FAILED', cartId: 'cart-1', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        renderPage({ data: { status, cartId: 'cart-1', currentStep: 'PAYMENT' }, isLoading: false, error: null });
         expect(getQualifiedLines('cart-1')).not.toEqual({});
+        expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-1');
     });
 
     it('keeps a newer stored cart id when an older saga completes', () => {

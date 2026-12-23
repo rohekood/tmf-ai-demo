@@ -1,0 +1,106 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups review",
+  "description": "Non-blocking findings from the review of PR #532 (https://github.com/rohekood/tmf-ai-demo/pull/532), parent task ui-012-checkout-review-details-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CheckoutPage test with malformed/wrong-shape stored data to prove the block is hidden at page level (only storage unit tests cover it now).",
+      "done": true
+    },
+    {
+      "step": "Order Summary reads sessionStorage on every render and is not reactive; consider useSyncExternalStore or reading once so a second tab or a save during the page does not drift.",
+      "done": true
+    },
+    {
+      "step": "qualifiedItems Map in storage.ts grows per cartId for the life of the page; drop entries on remove.",
+      "done": true
+    },
+    {
+      "step": "Smoke: add a checkout scenario with malformed snapshot data and one with no snapshot, to look at the hidden-block layout.",
+      "done": true
+    },
+    {
+      "step": "Auth0 session expiry/redirect does not call logout, so qualifiedService:* survives it in that tab (only LogoutButton clears). Same-tab scope and the cart id (localStorage) is not cleared on logout either; decide whether to clear on isAuthenticated false.",
+      "done": true
+    },
+    {
+      "step": "Ambiguous lines (same offering added for two addresses) are silently hidden at checkout, and mixed-cart blocks do not say which cart row belongs to which block beyond the service name; consider a visible hint or per-row address when an offering is ambiguous.",
+      "done": true
+    },
+    {
+      "step": "Failed/timed-out/cancelled orders keep the snapshot by design (Modify Cart); add a test or comment pinning that so a later change does not drop it.",
+      "done": true
+    },
+    {
+      "step": "removeQualifiedService leaves its entry in the qualifiedItems Map (same as the earlier map-growth item); delete it on remove.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Summary is reactive: CheckoutPage uses useQualifiedSummary (useSyncExternalStore over storage.ts subscribeQualified, notified by save/remove/clear and by storage events for qualifiedService:* keys or null).",
+      "rationale": "A save during the page or a clear now updates the summary instead of drifting. Rejected: read once (a late save or logout-in-same-tab would leave stale or private data visible). sessionStorage is per tab so the storage event rarely fires; kept because it is free and was asked for."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Session end without logout: useSessionCleanup (called from AuthBridge and LocalAuthProvider) clears all qualifiedService:* when an authenticated session becomes unauthenticated. On becoming authenticated with a user id (first login, re-login, reload) it compares a SHA-256 hash of the sub with a cartOwner marker in localStorage: different owner clears the cart id and snapshots and records the new owner; no owner (anonymous cart) is claimed without clearing; same owner does nothing. The marker survives logout. A missing sub is never compared or claimed. It ignores isLoading and anonymous visitors. Without crypto.subtle it fails safe by clearing the cart id and snapshots and storing no marker.",
+      "rationale": "Covers token expiry, failed silent refresh and user switch, which never call logout. Rejected: clearing on any isAuthenticated false (would fire for an anonymous visitor / login redirect; guarded by requiring a previous authenticated state)."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The cart id in localStorage is NOT cleared on logout or plain session end, only when the next authenticated user's hash differs from the stored cart owner (including after a reload), or when owner verification is impossible.",
+      "rationale": "The cart is the user's own basket, the BFF only serves it with their token, and the same user signing in again should find it; clearing would silently lose carts on transient auth failures. A different user must not be pointed at it, hence the user-change clear. Rejected: clear on every logout (loses basket), leave on user change (cross-user pointer)."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Ambiguous lines get a quiet field-hint in the Order Summary naming the services ('Added for more than one address: X. No address is shown for these.'), shown only for ambiguous lines still in the cart. No per-row address labels.",
+      "rationale": "Seen in smoke screenshot checkout-ambiguous: muted small text above the rows, no layout change. Rejected: per-row labels (cannot know which address a line is for, that is the ambiguity) and showing both addresses (guessing)."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Map growth: removeQualifiedService and clearAllQualifiedServices delete the cart entries; reads (getQualifiedRaw) never create an entry, only a save does.",
+      "rationale": "Pinned by tests that make removeItem fail so a leftover cached item would ignore later storage. Failed/timed-out/cancelled orders keep the snapshot by design, pinned by an OrderStatusPage test and comment."
+    },
+    {
+      "timestamp": "2026-12-23T05:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Persist the cart owner as a SHA-256 hash of sub under localStorage key cartOwner and compare on authentication. When crypto.subtle is unavailable (non-secure context) clear the cart id and snapshots and store no marker.",
+      "rationale": "The in-memory previous-user ref was reset by logout and reload, so A -> logout -> B never cleared (review blocker). Failing safe (clear) favours not exposing A's cart over keeping B's basket; Auth0 already needs a secure context so only the http dev login hits it. Rejected: storing the raw sub (personal data in localStorage), a non-crypto hash (weak/guessable), and keeping the cart when unverifiable (leaks the cart)."
+    },
+    {
+      "timestamp": "2026-12-23T05:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the flaky useSessionCleanup tests by waiting on observable outcomes (owner marker equals sha256(user), cart id cleared) instead of one setTimeout(0), and use a spy on crypto.subtle.digest to wait until the hash has fully settled before negative \"cart kept\" assertions.",
+      "rationale": "The digest resolves later under CPU load, so a single-tick flush raced the owner record and B claimed the cart. Rejected: a longer fixed sleep (still racy and slower) and changing the hook (it is correct). Tests where no digest is expected assert the spy was never called, so they cannot pass vacuously."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups",
+    "pr_number": 535,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
+    "pushed_at": "2026-12-23T04:55:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:45:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Prior flaky-test blocker fixed. scripts/coverage-gate.sh ui passed 4 of 4 (100%). Mutations killed: skip clear on different owner (3 tests fail), drop cancel flag (discards-a-late-hash test fails). Test file: negative assertions are guarded by a digest spy (never-called asserts, or waitFor the expected digest count then await the resolved digests); spy restored by vi.restoreAllMocks in afterEach; waitFor timeouts 5000ms. Hook unchanged. Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 161 files/1581 tests, yarn smoke, CodeQL + analyze green, 0 open code-scanning alerts on refs/pull/535/merge, mergeable (merge of origin/main in branch explains the larger diff vs 144f5547; vs main 16 files). See follow-up task for non-blocking items."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:51:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently at 2a81a651: mutations (skip owner-mismatch clear -> 3 useSessionCleanup tests fail; getSnapshot returns fresh object -> CheckoutPage/ordering tests fail 28+); scripts/coverage-gate.sh ui 3 of 3 passed at 100%; lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest 161 files/1581 tests, yarn smoke all pass; checkout-ambiguous.png shows the muted ambiguous-address hint above the rows with Fibre 500 and Static IP, total 79.90. Regression flows covered by useSessionCleanup tests: anonymous cart claimed on first login and kept, A -> reload -> A keeps cart id and snapshot, A -> logout -> A keeps cart id. Diff skimmed in full; decisions match code. CodeQL green, 0 open code-scanning alerts, merge state CLEAN, branch not behind main."
+  }
+}

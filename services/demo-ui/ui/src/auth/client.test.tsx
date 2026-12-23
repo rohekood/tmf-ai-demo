@@ -135,4 +135,15 @@ describe('AuthProvider', () => {
         expect(getQualifiedLines('cart-1')).toEqual({})
         expect(auth0.state.logout).toHaveBeenCalledWith(opts)
     })
+
+    it('forgets remembered qualified addresses when the Auth0 session ends without logout', () => {
+        setWindowConfig(full)
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'o1', 'Fibre 500')
+        const { rerender } = render(<AuthProvider><Probe /></AuthProvider>)
+        expect(Object.keys(getQualifiedLines('cart-1'))).toHaveLength(1)
+        auth0.state = { ...auth0.state, isAuthenticated: false, user: undefined as never }
+        rerender(<AuthProvider><Probe /></AuthProvider>)
+        expect(getQualifiedLines('cart-1')).toEqual({})
+        auth0.state = { ...auth0.state, isAuthenticated: true, user: { name: 'U' } }
+    })
 })

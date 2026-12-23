@@ -4,6 +4,7 @@ import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReas
 import { getRuntimeConfig } from '../config/runtime';
 import { LocalAuthProvider } from './LocalAuthProvider';
 import { clearAllQualifiedServices } from '../features/ordering/storage';
+import { useSessionCleanup } from './useSessionCleanup';
 import { safeReturnTo } from './returnTo';
 
 const isSecureOrigin = () => {
@@ -24,6 +25,7 @@ const getDisabledReason = (): AuthDisabledReason => {
 
 function AuthBridge({ children }: { children: ReactNode }) {
   const auth0 = useAuth0();
+  useSessionCleanup(auth0.isAuthenticated, auth0.isLoading, auth0.user?.sub);
 
   const authClient = useMemo<AuthClient>(() => ({
     enabled: true,

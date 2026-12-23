@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
 import * as api from './api';
-import { CART_ID_KEY, clearAllQualifiedServices, saveQualifiedService } from './storage';
+import { CART_ID_KEY, clearAllQualifiedServices, removeQualifiedService, saveQualifiedService } from './storage';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api', () => ({
@@ -257,5 +257,57 @@ describe('CheckoutPage payment note and qualified details', () => {
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
         render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
         expect(screen.queryByText('Service address')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['not json', '{oops'],
+        ['null', 'null'],
+        ['wrong shape (old per-cart record)', JSON.stringify({ address: addr, services: ['Fibre 500'] })],
+        ['lines is not an object map', JSON.stringify({ lines: 'x' })],
+        ['address fields of the wrong type', JSON.stringify({ lines: { o1: { address: { street: 1, number: 2, city: 3, zip: 4 }, service: 'Fibre 500' } } })],
+        ['service missing', JSON.stringify({ lines: { o1: { address: addr } } })],
+    ])('hides the qualified block, hint and nothing else when the stored data is malformed (%s)', (_n, raw) => {
+        sessionStorage.setItem('qualifiedService:cart-1', raw);
+        const { summary } = renderPage([line('o1', 'Fibre 500')]);
+        expect(within(summary).queryByText('Service address')).not.toBeInTheDocument();
+        expect(summary.querySelector('.summary-qualified-hint')).toBeNull();
+        expect(within(summary).getByText(/Fibre 500 \(x1\)/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Place Order/i })).toBeEnabled();
+    });
+
+    it('says so, quietly, when an offering was added for more than one address', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-1', other, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-1', addr, 'o2', 'Static IP');
+        const { summary } = renderPage([line('o1', 'Fibre 500'), line('o2', 'Static IP')]);
+        const hint = summary.querySelector('.summary-qualified-hint') as HTMLElement;
+        expect(hint).toHaveClass('field-hint');
+        expect(hint).toHaveTextContent('Added for more than one address: Fibre 500. No address is shown for these.');
+        // the unambiguous line keeps its block
+        expect(summary.querySelectorAll('dl.summary-qualified')).toHaveLength(1);
+        expect(within(summary).getByText('Static IP')).toBeInTheDocument();
+    });
+
+    it('shows no hint when an ambiguous line is no longer in the cart', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-1', other, 'o1', 'Fibre 500');
+        const { summary } = renderPage([line('o2', 'Static IP')]);
+        expect(summary.querySelector('.summary-qualified-hint')).toBeNull();
+    });
+
+    it('follows the stored snapshot while the page is open (save, storage event, remove)', () => {
+        const { summary } = renderPage([line('o1', 'Fibre 500')]);
+        expect(within(summary).queryByText('Service address')).not.toBeInTheDocument();
+        act(() => { saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500'); });
+        expect(within(summary).getByText('Main St 10, 10001 Tallinn')).toBeInTheDocument();
+        act(() => { removeQualifiedService('cart-1'); });
+        expect(within(summary).queryByText('Service address')).not.toBeInTheDocument();
+        act(() => {
+            sessionStorage.setItem('qualifiedService:cart-1', JSON.stringify({ lines: { o1: { address: other, service: 'Fibre 1000' } } }));
+            window.dispatchEvent(new StorageEvent('storage', { key: 'qualifiedService:cart-1' }));
+        });
+        expect(within(summary).getByText('Side Rd 2, 50050 Tartu')).toBeInTheDocument();
+        act(() => { clearAllQualifiedServices(); });
+        expect(within(summary).queryByText('Service address')).not.toBeInTheDocument();
     });
 });

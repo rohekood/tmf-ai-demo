@@ -5,6 +5,7 @@ import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAut
 import { Button } from '../components/button/Button';
 import { clearAllQualifiedServices } from '../features/ordering/storage';
 import { safeSessionItem } from '../lib/safeStorage';
+import { useSessionCleanup } from './useSessionCleanup';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
 // The issuer's /token endpoint is unauthenticated by design: it is only ever called from here.
@@ -46,6 +47,7 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const returnTo = useRef('/');
+  useSessionCleanup(role !== null, false, role ? `dev|${role}` : undefined);
 
   const getAccessTokenSilently = useCallback(async (options?: { cacheMode?: 'on' | 'off' | 'cache-only' }) => {
     const session = readSession();

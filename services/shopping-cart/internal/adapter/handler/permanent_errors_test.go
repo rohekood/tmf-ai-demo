@@ -50,6 +50,16 @@ func TestHandleAddItem_PermanentErrors(t *testing.T) {
 		assert.ErrorIs(t, err, rpc.ErrSessionUnavailable)
 	})
 
+	t.Run("malformed qualification reply stays retryable", func(t *testing.T) {
+		h, uc, _ := newPermHandler()
+		uc.On("AddItem", ctx, "c", "o", "s", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionMalformed))
+
+		err := h.HandleAddItem(ctx, []byte(`{"cartId":"c","offeringId":"o","quantity":1,"qualificationSessionId":"s"}`))
+
+		assert.ErrorIs(t, err, rpc.ErrSessionMalformed)
+		assert.False(t, rabbitmq.IsPermanent(err))
+	})
+
 	t.Run("transient use case error stays retryable", func(t *testing.T) {
 		h, uc, _ := newPermHandler()
 		uc.On("AddItem", ctx, "c", "o", "", 1).Return(errors.New("connection refused"))
