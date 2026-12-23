@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at d5c33be1. Prior finding fixed: postcss ^8.5.33 declared; package.json +1 line, yarn.lock +1 workspace line, no version changes. Unparseable CSS throws (CssSyntaxError rewrapped, other errors rethrown, no catch-and-skip) so a real stylesheet cannot be silently skipped; a test asserts every real sheet parses. Gates: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage-gate ui 100%, smoke passed, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Mutation (scan descends into nested rules) fails the nesting test; restored. No non-blocking findings, so no follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T19:16:15Z",
+    "verdict": "merge",
+    "notes": "At 485239fe (0 behind main): skimmed full diff; package.json and yarn.lock +1 line each (postcss ^8.5.33 workspace entry only). Own mutation (dropsOutline without unwrapZeroCalc) failed the calc() test, restored. Contrast test file 3 runs, 92/92 each. yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage-gate ui 100%, smoke passed, board validator exit 0 (415 files). gh pr checks all pass incl CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
