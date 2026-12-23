@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups (PR #555, https://github.com/rohekood/tmf-ai-demo/pull/555).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/design-system/components/common/DateInput.tsx",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "DateInput.tsx hardcodes lang=\"en-IE\" and its test repeats the literal; consider importing APP_LOCALE from lib/format in both so the design-system component and its test cannot drift from the app locale (mutation to et-EE is caught today, but an APP_LOCALE change would not be)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T14:40:12Z",
+      "recorded_by": "task-worker",
+      "decision": "DateInput imports APP_LOCALE from lib/format directly; no other hardcoded en-IE literals in non-test src.",
+      "rationale": "DateInput already imports from components/form, and no layering rule forbids design-system importing lib; a prop or context was rejected as heavier than needed. Remaining 'en-IE' strings in src are only test titles/comments (InteractionsList, PartyDetailPage.delete, CatalogListPage, TaxExemptionsSection) and the format.test assertion pinning APP_LOCALE itself; left as descriptive text. Added DateInput.locale.test.tsx, which mocks APP_LOCALE to et-EE to prove the component follows it."
     }
   ]
 }

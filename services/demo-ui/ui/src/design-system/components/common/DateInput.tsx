@@ -1,5 +1,6 @@
 import React, { forwardRef, useId } from 'react';
 import { FormField } from '../../../components/form/FormField';
+import { APP_LOCALE } from '../../../lib/format';
 import './DateInput.css';
 
 export interface DateInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
@@ -29,7 +30,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
             <input
                 id={inputId}
                 type="date"
-                lang="en-IE"
+                lang={APP_LOCALE}
                 ref={ref}
                 className={`date-input ${className}`.trim()}
                 {...props}

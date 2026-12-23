@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRef } from 'react';
 import { fireEvent } from '@testing-library/react';
 import { DateInput } from './DateInput';
+import { APP_LOCALE } from '../../../lib/format';
 
 describe('DateInput', () => {
     it('renders a native date input with the date-input class', () => {
@@ -12,9 +13,9 @@ describe('DateInput', () => {
         expect(input).toHaveClass('date-input');
     });
 
-    it('pins the native lang attribute to en-IE (matches APP_LOCALE)', () => {
+    it('pins the native lang attribute to APP_LOCALE', () => {
         render(<DateInput aria-label="date" />);
-        expect(screen.getByLabelText('date')).toHaveAttribute('lang', 'en-IE');
+        expect(screen.getByLabelText('date')).toHaveAttribute('lang', APP_LOCALE);
     });
 
     it('renders a label associated with the input when label is provided', () => {
