@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #568 (https://github.com/rohekood/tmf-ai-demo/pull/568) for task ui-010-form-control-styles-tel-focus-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "focusRulesDroppingOutline (src/index.contrast.test.ts): a rule whose own body continues after a nested rule (`.a:focus { outline: none; .b { color: red } }`) is read as selector `.b` and missed (CSS nesting); `outline: calc(0px)` is collapsed to `()` and not seen as zero. Handle or document in the scanner comment; none occurs in the repo",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:40:48Z",
+      "recorded_by": "task-worker",
+      "decision": "focusRulesDroppingOutline now parses with postcss (imported in the test only, no package.json change) and keeps the old brace-splitting scan as a fallback for CSS postcss rejects.",
+      "rationale": "postcss is already in yarn.lock as vite's dependency and hoisted by the node-modules linker, so a real parser is available without adding a dependency. postcss throws on malformed input that existing tests deliberately feed the scanner (bare word in a body, unterminated block, hostile 50k-repeat input), so dropping the lenient scan would have meant weakening those tests; a test now asserts every real stylesheet parses so the fallback is never silently used on them. Rejected: regex-extending the brace scan for nesting (fragile)."
     }
   ]
 }
