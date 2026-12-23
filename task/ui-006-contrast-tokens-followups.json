@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-006-contrast-tokens review",
   "description": "Non-blocking findings from the review of PR #457 (https://github.com/rohekood/tmf-ai-demo/pull/457) for task ui-006-contrast-tokens.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "index.contrast.test.ts: extend the hard-coded-colour guard so other sub-4.5:1 greys cannot creep back in (e.g. list the known failing hexes, or scan text `color:` literals), and also cover `.tsx` inline styles/index.html if any use colours",
-      "done": false
+      "done": true
     },
     {
       "step": "Add the shopping cart page to the demo-ui smoke run (or a one-off axe check) so link/danger-button colour changes there are screenshotted",
-      "done": false
+      "done": true
     },
     {
       "step": "Comment-precision nits (pre-existing, not from this PR): index.css --text-faint comment says ~4.9:1 on --bg-app but it is 4.84:1; PartyFormPage.css comment says white on --primary is 4.46:1 but it is 4.47:1 (index.css says 4.47)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T01:10:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard computes contrast of every literal text colour (`color:` hex/white/black) in all stylesheets and .tsx inline styles instead of a hand-kept hex list. Scope: only the `color` property; var() tokens are left to the token tests; rules whose every selector names an icon need 3:1 (glyphs, WCAG 1.4.11), others 4.5:1; background is the rule's own hex/token background, else a small table for parent-set backgrounds (.toast-message, the dev-login error), else the worst of the base surfaces (bg-app, bg-app-2, surface, surface-input).",
+      "rationale": "Rejected a list of known-bad hexes (only catches colours already seen) and checking against --surface-3/--surface-2 too (#818cf8 is deliberately 4.42:1 there; its comment documents that). Borders/backgrounds/outlines/fills are excluded to avoid false positives at 4.5:1. Failing-first verified: a temporary `.zz { color: #64748b }` and a #777 inline style both failed the guard, then were restored."
+    },
+    {
+      "timestamp": "2026-12-23T01:10:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the real offenders the guard found: #ef4444 text (4.37:1) replaced by new token --danger-text #fb7185 (6.11:1 on --surface) in State, CustomerDetail, DebugConsole, PartyList; .cart-badge white-on-primary (4.47:1) now uses --primary-solid (4.96:1).",
+      "rationale": "A literal allowlist of these would have kept known accessibility failures; the edits are one-line colour swaps. Rejected darker red literal in each file: a token keeps one source of truth."
+    },
+    {
+      "timestamp": "2026-12-23T01:10:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 needed no smoke change: the cart page is already in the smoke run (scenarios cart, cart-narrow, cart-error) with screenshots. Ran them and viewed cart.png and cart-error.png: Remove links, Proceed button, badge and error text are legible.",
+      "rationale": "Adding a duplicate scenario would only slow the smoke run."
+    },
+    {
+      "timestamp": "2026-12-23T01:10:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Comment precision: index.css --text-faint now 4.84:1 on --bg-app and 4.59:1 on --bg-app-2; other ratio comments in index.css/ordering.css recomputed to two decimals. The PartyFormPage.css `4.46` comment no longer exists in the tree (removed by an earlier task), so nothing to change there; index.css already says 4.47.",
+      "rationale": "Computed with the WCAG formula, same as the test helper."
     }
   ]
 }
