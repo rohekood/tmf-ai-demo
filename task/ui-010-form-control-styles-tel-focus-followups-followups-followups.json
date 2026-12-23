@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T13:23:48Z",
@@ -41,5 +41,11 @@
       "decision": "focusRulesDroppingOutline masks comments/strings into two same-length strings (structure for matching, text for quoting); :not(...) groups are removed before looking for :focus; :is()/:where() are documented as not looked into.",
       "rationale": "Same-length masking lets messages show real string contents without a second parse. Looking into :is/:where was rejected as unneeded (none in the repo) and documented in the scanner comment."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups-followups-followups",
+    "pr_number": 568,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/568",
+    "pushed_at": "2026-12-23T13:28:27Z"
+  }
 }
