@@ -60,12 +60,12 @@ export const ConfirmDestructive: Story = {
 
 // Initial focus (WAI-ARIA APG alertdialog): the primary action for a default confirmation, the least
 // destructive action (Cancel) for a danger one. Enter activates whichever button holds focus.
-export const ConfirmDefaultFocus: Story = {
-    args: { onConfirm: fn(), onCancel: fn() },
-    render: (args) => (
-        <ConfirmDialog open title="Publish catalog" message="Publish this catalog to all channels?"
-            confirmLabel="Publish" onConfirm={args.onConfirm as () => void} onCancel={args.onCancel as () => void} />
-    ),
+export const ConfirmDefaultFocus: StoryObj<typeof ConfirmDialog> = {
+    args: {
+        open: true, title: 'Publish catalog', message: 'Publish this catalog to all channels?',
+        confirmLabel: 'Publish', onConfirm: fn(), onCancel: fn(),
+    },
+    render: (args) => <ConfirmDialog {...args} />,
     play: async ({ canvasElement, args }) => {
         const body = within(canvasElement.ownerDocument.body);
         await waitFor(() => expect(body.getByRole('button', { name: 'Publish' })).toHaveFocus());
@@ -75,12 +75,12 @@ export const ConfirmDefaultFocus: Story = {
     },
 };
 
-export const ConfirmDangerFocus: Story = {
-    args: { onConfirm: fn(), onCancel: fn() },
-    render: (args) => (
-        <ConfirmDialog open tone="danger" title="Delete customer" message="This cannot be undone."
-            confirmLabel="Delete" onConfirm={args.onConfirm as () => void} onCancel={args.onCancel as () => void} />
-    ),
+export const ConfirmDangerFocus: StoryObj<typeof ConfirmDialog> = {
+    args: {
+        open: true, tone: 'danger', title: 'Delete customer', message: 'This cannot be undone.',
+        confirmLabel: 'Delete', onConfirm: fn(), onCancel: fn(),
+    },
+    render: (args) => <ConfirmDialog {...args} />,
     play: async ({ canvasElement, args }) => {
         const body = within(canvasElement.ownerDocument.body);
         await waitFor(() => expect(body.getByRole('button', { name: 'Cancel' })).toHaveFocus());
