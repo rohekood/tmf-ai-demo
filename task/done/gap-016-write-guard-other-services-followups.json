@@ -77,5 +77,10 @@
       }
     ],
     "notes": "Re-review after rework round 1 (head bc365da9, merge state CLEAN). Prior blockers fixed: own-dir skip now by repo-root-relative path (ToSlash(rel)==pkg/writeguard); original hole reproduced (services/pocv/internal/writeguard/x.go) and now FAILS the guard; pkg/writeguardx and pkg/other/writeguard also fail (caught); pkg/writeguard/sub passes (note). Path match uses filepath.Rel + ToSlash, exact equality, so no prefix/separator edge case. Scanned-file floor 100 (about 192); fixture asserts exactly 3 and flags nested.go. All temp files removed, tree clean. Only changes since d7f10e9f besides the main merge: production_import_test.go and the task JSON. Gates: gofmt ok, golangci-lint 9 modules 0 issues, coverage-gate go 100% all modules, check-modules-standalone exit 0, e2e TestE2ESuite ok, gh pr checks green incl. CodeQL, 0 open code-scanning alerts on refs/pull/525/merge. No visible surface: smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T02:23:05Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 07eb14af: original hole (services/pocv/internal/writeguard/x.go importing tmf/pkg/writeguard) fails the guard; base-name skip mutation fails the fixture test (scanned 2 not 3); unwrapping customer patchCustomer fails e2e Test15 and Test16; gofmt clean; golangci-lint 9 modules 0 issues; coverage-gate go 100% all modules; check-modules-standalone exit 0; e2e TestE2ESuite ok; board validator exit 0; skimmed full diff (e2e Test14-16, catalog write_guard_test on shared pkg/writeguard, production_import_test). Non-blocking pkg/writeguard/<subdir> note has follow-up task. CI incl. CodeQL green, 0 open code-scanning alerts, merge state CLEAN. No visible surface: smoke not applicable."
   }
 }
