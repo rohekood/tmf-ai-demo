@@ -370,7 +370,7 @@ button {
 
 .btn-icon--danger:hover:not(:disabled) {
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .btn-icon--outline {
@@ -388,13 +388,13 @@ button {
 
 .btn-icon--outline-danger {
   border-color: var(--danger-border);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .btn-icon--outline-danger:hover:not(:disabled) {
   background: var(--danger-soft);
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* =======================  Forms  ======================= */
@@ -505,7 +505,7 @@ textarea { resize: vertical; min-height: 88px; }
 select option { background: var(--surface-2); color: var(--text); }
 
 .field-hint { font-size: 0.8125rem; color: var(--text-muted); }
-.field-error { font-size: 0.8125rem; color: var(--danger); }
+.field-error { font-size: 0.8125rem; color: var(--danger-text); }
 
 .checkbox-row {
   display: flex;

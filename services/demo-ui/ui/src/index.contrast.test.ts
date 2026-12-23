@@ -13,15 +13,106 @@ for (const entry of readdirSync(srcDir, { recursive: true, encoding: 'utf8' })) 
 }
 const indexCss = sheets['index.css'];
 
+// Every `--name: value;` of index.css, whatever the form of the value (hex, rgba(), var(), gradient, ...).
 const tokens = new Map<string, string>();
-for (const m of indexCss.matchAll(/^\s*(--[\w-]+):\s*(#[0-9a-fA-F]{3,6})\s*;/gm)) tokens.set(m[1], m[2]);
+for (const m of indexCss.matchAll(/^\s*(--[\w-]+):\s*([^;]+?)\s*;/gm)) tokens.set(m[1], m[2]);
+
+export interface Rgba { r: number; g: number; b: number; a: number }
+
+// Splits on a separator that is not inside parentheses: `a, rgba(1, 2, 3), var(--b, #fff)`.
+function splitTop(s: string, sep = ','): string[] {
+    const out: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+        if (s[i] === '(') depth++;
+        else if (s[i] === ')') depth--;
+        else if (s[i] === sep && depth === 0) { out.push(s.slice(start, i).trim()); start = i + 1; }
+    }
+    out.push(s.slice(start).trim());
+    return out;
+}
+
+const KEYWORDS = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'currentcolor']);
+const NAMED_COLOURS: Record<string, Rgba> = {
+    white: { r: 255, g: 255, b: 255, a: 1 },
+    black: { r: 0, g: 0, b: 0, a: 1 },
+    transparent: { r: 0, g: 0, b: 0, a: 0 },
+};
+
+function channel(v: string, name: string): number {
+    const n = v.endsWith('%') ? (Number(v.slice(0, -1)) * 255) / 100 : Number(v);
+    if (!Number.isFinite(n)) throw new Error(`bad ${name} channel "${v}"`);
+    return Math.min(255, Math.max(0, n));
+}
+function alphaOf(v: string | undefined): number {
+    if (v === undefined) return 1;
+    const n = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
+    if (!Number.isFinite(n)) throw new Error(`bad alpha "${v}"`);
+    return Math.min(1, Math.max(0, n));
+}
+function hslToRgba(h: number, s: number, l: number, a: number): Rgba {
+    const k = (n: number) => (n + h / 30) % 12;
+    const f = (n: number) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    return { r: f(0) * 255, g: f(8) * 255, b: f(4) * 255, a };
+}
+
+// Parses every colour form a stylesheet can use as a plain colour: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba()
+// (comma or space syntax, numbers or percentages), hsl()/hsla(), white/black/transparent, and var(--token[, fallback])
+// of any of those, nested as deep as it goes. Returns null for the CSS-wide keywords and currentColor (no colour of
+// their own). THROWS on anything else, so a colour form this guard cannot read fails the test instead of being
+// skipped: that is the point.
+export function parseColour(value: string, seen: string[] = []): Rgba | null {
+    const v = value.trim().toLowerCase();
+    if (KEYWORDS.has(v)) return null;
+    if (NAMED_COLOURS[v]) return NAMED_COLOURS[v];
+    const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(v);
+    if (hex) {
+        const h = hex[1].length <= 4 ? [...hex[1]].map((c) => c + c).join('') : hex[1];
+        const [r, g, b, a] = [0, 2, 4, 6].map((i) => (i < h.length ? parseInt(h.slice(i, i + 2), 16) : 255));
+        return { r, g, b, a: a / 255 };
+    }
+    const fn = /^([a-z]+)\((.*)\)$/s.exec(v);
+    if (fn) {
+        const [, name, inner] = fn;
+        if (name === 'var') {
+            const [ref, ...fallback] = splitTop(inner);
+            if (!/^--[\w-]+$/.test(ref)) throw new Error(`unreadable var() reference in "${value}"`);
+            if (seen.includes(ref)) throw new Error(`circular var() ${[...seen, ref].join(' -> ')}`);
+            // A defined token always wins; the fallback only renders for an undefined one.
+            if (tokens.has(ref)) return parseColour(tokens.get(ref)!, [...seen, ref]);
+            if (!fallback.length) throw new Error(`"${value}" references ${ref}, which is not a token of index.css, and has no fallback`);
+            return parseColour(fallback.join(','), seen);
+        }
+        const parts = inner.split(/[\s,/]+/).filter(Boolean);
+        if (name === 'rgb' || name === 'rgba') {
+            if (parts.length !== 3 && parts.length !== 4) throw new Error(`unreadable colour "${value}"`);
+            return { r: channel(parts[0], 'red'), g: channel(parts[1], 'green'), b: channel(parts[2], 'blue'), a: alphaOf(parts[3]) };
+        }
+        if (name === 'hsl' || name === 'hsla') {
+            if (parts.length !== 3 && parts.length !== 4) throw new Error(`unreadable colour "${value}"`);
+            const hue = Number(parts[0].replace(/deg$/, ''));
+            const [s, l] = [parts[1], parts[2]].map((p) => Number(p.replace(/%$/, '')) / 100);
+            if (![hue, s, l].every(Number.isFinite) || !/%$/.test(parts[1]) || !/%$/.test(parts[2])) throw new Error(`unreadable colour "${value}"`);
+            return hslToRgba(((hue % 360) + 360) % 360, s, l, alphaOf(parts[3]));
+        }
+    }
+    throw new Error(`cannot read the colour "${value}": use #hex, rgb(), hsl(), white, black or a var() of those`);
+}
+
+const toHex = ({ r, g, b }: Rgba): string => `#${[r, g, b].map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
+
+// `top` painted over the opaque `under`.
+function blend(top: Rgba, under: Rgba): Rgba {
+    const mix = (t: number, u: number) => t * top.a + u * (1 - top.a);
+    return { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1 };
+}
 
 function resolve(value: string): string {
-    const v = value.trim();
-    const ref = /^var\((--[\w-]+)\)$/.exec(v);
-    if (ref) return resolve(tokens.get(ref[1]) ?? `missing ${ref[1]}`);
-    expect(v, `"${v}" is not a hex colour or a token that is one`).toMatch(/^#[0-9a-fA-F]{3,6}$/);
-    return v.length === 4 ? `#${[...v.slice(1)].map((c) => c + c).join('')}` : v;
+    const c = parseColour(value);
+    expect(c, `"${value}" is not a colour`).not.toBeNull();
+    expect(c!.a, `"${value}" is translucent`).toBe(1);
+    return toHex(c!);
 }
 
 function declaration(selector: string, property: string): string {
@@ -54,23 +145,35 @@ describe('contrast helper', () => {
     });
 });
 
+// --text-faint is deliberately weaker: only the page and input backgrounds (placeholders, hints).
+// The surfaces each text token is guaranteed on. A `color: var(--token)` of one of these is covered by the token
+// tests below; any OTHER token used as text (--danger, --success, --warning, --info, --primary, ...) is measured
+// by the scan further down, because a brand colour that is fine as a fill is often below 4.5:1 as text.
+const TEXT_TOKENS: Record<string, string[]> = {
+    '--text': SURFACES,
+    '--text-muted': SURFACES,
+    '--primary-text': ['--bg-app', '--bg-app-2', '--surface', '--surface-input'],
+    '--primary-text-hover': SURFACES,
+    '--text-faint': ['--bg-app', '--bg-app-2', '--surface-input'],
+    '--danger-text': SURFACES,
+};
+
 describe('text tokens reach WCAG AA (4.5:1) on the surfaces they sit on', () => {
-    // --text-faint is deliberately weaker: only the page and input backgrounds (placeholders, hints).
-    const cases: Array<[string, string[]]> = [
-        ['--text', SURFACES],
-        ['--text-muted', SURFACES],
-        ['--primary-text', ['--bg-app', '--bg-app-2', '--surface', '--surface-input']],
-        ['--primary-text-hover', SURFACES],
-        ['--text-faint', ['--bg-app', '--bg-app-2', '--surface-input']],
-        ['--danger-text', SURFACES],
-    ];
-    for (const [fg, surfaces] of cases) {
+    for (const [fg, surfaces] of Object.entries(TEXT_TOKENS)) {
         for (const bg of surfaces) {
             it(`${fg} on ${bg}`, () => {
                 expect(contrast(resolve(`var(${fg})`), resolve(`var(${bg})`))).toBeGreaterThanOrEqual(4.5);
             });
         }
     }
+
+    it('the accent tokens that are NOT text colours stay out of TEXT_TOKENS (they fail somewhere, so the scan must see them)', () => {
+        // --danger is 4.48:1 on --surface and 3.98:1 on --surface-2: as text it is a defect, which the scan
+        // below reports for any `color: var(--danger)`.
+        expect(contrast(resolve('var(--danger)'), resolve('var(--surface)'))).toBeLessThan(4.5);
+        expect(contrast(resolve('var(--danger)'), resolve('var(--surface-2)'))).toBeLessThan(4.5);
+        expect(Object.keys(TEXT_TOKENS)).not.toContain('--danger');
+    });
 });
 
 describe('non-text tokens reach 3:1 against the card surface', () => {
@@ -100,18 +203,24 @@ describe('filled buttons reach 4.5:1 for their label', () => {
     }
 });
 
-describe('no hard-coded text colour that fails contrast', () => {
-    // Every literal text colour (`color: #hex`, white, black) in a stylesheet or a .tsx inline style is measured
-    // against the background it sits on, so a new low-contrast grey fails here whatever its hex. Scope, on purpose:
+describe('no text colour that fails contrast', () => {
+    // Every `color` declaration in a stylesheet or a .tsx inline style is measured against the background it sits
+    // on, so a new low-contrast grey fails here whatever its form. Scope, on purpose:
     //  - only the `color` property: borders, outlines, fills, backgrounds and shadows are non-text colours with a
     //    3:1 rule of their own (see the token tests above) and would be false positives at 4.5:1;
-    //  - `var(--token)` values are covered by the token tests above, so only literals are scanned here;
+    //  - `var(--token)` of a TEXT_TOKENS token is covered by the token tests above; every other token (--danger,
+    //    --success, ...) and every literal is measured here;
+    //  - every colour form is read (hex incl. 8 digits, rgb()/rgba(), hsl()/hsla(), white/black, var() with nested
+    //    or function fallbacks, tokens that are rgba()); anything else THROWS, so an unreadable colour fails the run
+    //    instead of passing silently;
     //  - a rule whose selector names an icon (every selector of the rule: `...-icon`, `.icon-btn...`) styles a glyph, a graphical object
     //    (WCAG 1.4.11), so it needs 3:1 instead of 4.5:1;
-    //  - the background is the rule's own `background` when it is a hex or token, else a table entry for a
-    //    background set by a parent rule (BACKGROUND_OF), else every base surface (page, card, input) at its worst.
+    //  - the background is the rule's own `background` (a translucent one, rgba or alpha hex, is blended over every
+    //    surface the text can sit on), else a table entry for a background set by a parent rule (BACKGROUND_OF), else
+    //    every base surface (page, card, input) at its worst, plus the raised surfaces the rule is listed for in
+    //    RAISED_SURFACE_TEXT. A gradient or image background is not a flat colour and counts as "no own background".
     const BASE_SURFACES = ['--bg-app', '--bg-app-2', '--surface', '--surface-input'];
-    // Text whose background comes from another rule or element: key `<file>|<selector or colour>` -> hex.
+    // Text whose background comes from another rule or element: key `<file>|<selector or colour>` -> colour.
     const BACKGROUND_OF: Record<string, string> = {
         // .toast paints `background: white`; the message is a child.
         'design-system/components/common/Toast.css|.toast-message': '#ffffff',
@@ -123,35 +232,47 @@ describe('no hard-coded text colour that fails contrast', () => {
         // The dev-login dialog card is `background: '#fff'`; the error line is a child.
         'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
     };
-    const NAMED: Record<string, string> = { white: '#ffffff', black: '#000000' };
-
-    const literal = (v: string): string | null => {
-        const t = v.trim().toLowerCase();
-        if (NAMED[t]) return NAMED[t];
-        // `var(--not-a-token, #fallback)`: the fallback is what renders, so it is the colour to measure.
-        const fb = /^var\(\s*(--[\w-]+)\s*,\s*([^()]+?)\s*\)$/.exec(t);
-        if (fb && !tokens.has(fb[1])) return literal(fb[2]);
-        return /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(t) ? resolve(t) : null;
-    };
-    const backgroundOf = (v: string | undefined): string | null => {
-        if (!v) return null;
-        const ref = /^var\((--[\w-]+)\)$/.exec(v.trim());
-        return literal(ref ? (tokens.get(ref[1]) ?? '') : v);
+    // Rules without a background of their own whose text ALSO sits on --surface-2 / --surface-3 (a hovered or
+    // selected row, a raised panel, a table header over a card), on top of the base surfaces. Listed one by one so
+    // the raised surfaces are not a blanket exclusion: a text rule that sits there and is not listed is a gap in this
+    // table, one that is listed is measured on the surfaces named.
+    const RAISED_SURFACE_TEXT: Record<string, string[]> = {
+        // The party icon circles sit in .party-picker-card, `background: var(--surface-2)`; their tint is blended over it.
+        'features/parties/components/PartyPicker.css|.party-icon-circle': ['--surface-2'],
+        'features/parties/components/PartyPicker.css|.party-icon-circle.individual': ['--surface-2'],
+        'features/parties/components/PartyPicker.css|.party-icon-circle.organization': ['--surface-2'],
+        // The category picker items sit in .picker-dropdown, `background: #1e293b` (= --surface-2); the hover tint
+        // is measured on --surface-3 as the worst case.
+        'features/catalog/components/CategoryPicker.css|.picker-item': ['--surface-2', '--surface-3'],
     };
 
-    interface TextColour { file: string; where: string; colour: string; background: string | null; icon: boolean }
-    // `body` is a declaration list (`a: b; c: d`); `bodyBg` its own background value, if any.
-    function textColours(file: string, where: string, body: string, icon: boolean): TextColour[] {
+    const where = (file: string, selector: string) => `${file}|${selector}`;
+    const read = (what: string, f: () => Rgba | null): Rgba | null => {
+        try { return f(); } catch (e) { throw new Error(`${what}: ${(e as Error).message}`); }
+    };
+    const isGradientOrImage = (v: string) => /gradient\(|url\(|image-set\(|^none$/i.test(v.trim());
+
+    interface TextColour { file: string; where: string; raw: string; colour: Rgba; background: Rgba | null; under: Rgba | null; icon: boolean }
+    // `body` is a declaration list (`a: b; c: d`).
+    function textColours(file: string, selector: string, body: string, icon: boolean): TextColour[] {
         const decls = new Map<string, string>();
         for (const d of body.split(/[;,]\s*(?=[a-zA-Z-]+\s*:)/)) {
             const i = d.indexOf(':');
             if (i > 0) decls.set(d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).replace(/!\s*important/i, '').replace(/;\s*$/, '').trim());
         }
-        const colour = literal(decls.get('color') ?? '');
-        if (!colour) return [];
-        const own = backgroundOf(decls.get('background') ?? decls.get('background-color'));
-        const table = BACKGROUND_OF[`${file}|${where}`] ?? BACKGROUND_OF[`${file}|${colour}`] ?? null;
-        return [{ file, where, colour, background: own ?? table, icon }];
+        const value = decls.get('color');
+        if (!value) return [];
+        const ref = /^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/i.exec(value);
+        if (ref && tokens.has(ref[1]) && ref[1] in TEXT_TOKENS) return []; // covered by the token tests
+        const what = `${file}: ${selector}`;
+        const colour = read(`${what}: color`, () => parseColour(value));
+        if (!colour) return []; // inherit / currentColor: no colour of its own
+        const rawBg = decls.get('background') ?? decls.get('background-color');
+        const own = rawBg && !isGradientOrImage(rawBg) ? read(`${what}: background`, () => parseColour(rawBg)) : null;
+        const table = BACKGROUND_OF[where(file, selector)] ?? BACKGROUND_OF[where(file, value.trim().toLowerCase())];
+        const under = table ? parseColour(table) : null;
+        // A BACKGROUND_OF entry is the opaque colour behind a rule that has none (or a translucent one) of its own.
+        return [{ file, where: selector, raw: value, colour, background: own ?? under, under, icon }];
     }
 
     function scan(): TextColour[] {
@@ -177,14 +298,22 @@ describe('no hard-coded text colour that fails contrast', () => {
         return found;
     }
 
+    // The flat colours the text of `t` can end up on: its own opaque background, a translucent own background
+    // blended over each surface, or the surfaces themselves.
+    function backgroundsOf(t: TextColour): Rgba[] {
+        if (t.background && t.background.a === 1) return [t.background];
+        const names = [...BASE_SURFACES, ...(RAISED_SURFACE_TEXT[where(t.file, t.where)] ?? [])];
+        const surfaces = t.under ? [t.under] : names.map((n) => parseColour(`var(${n})`)!);
+        return surfaces.map((surface) => (t.background ? blend(t.background, surface) : surface));
+    }
+
     const failing = (all: TextColour[]) => all.flatMap((t) => {
-        const backgrounds = t.background ? [t.background] : BASE_SURFACES.map((s) => resolve(`var(${s})`));
-        const worst = Math.min(...backgrounds.map((bg) => contrast(t.colour, bg)));
+        const worst = Math.min(...backgroundsOf(t).map((bg) => contrast(toHex(blend(t.colour, bg)), toHex(bg))));
         const need = t.icon ? 3 : 4.5;
-        return worst < need ? [`${t.file}: ${t.where} ${t.colour} is ${worst.toFixed(2)}:1, needs ${need}:1`] : [];
+        return worst < need ? [`${t.file}: ${t.where} ${t.raw} is ${worst.toFixed(2)}:1, needs ${need}:1`] : [];
     });
 
-    it('every literal text colour in the stylesheets and .tsx inline styles reaches 4.5:1 (icons 3:1)', () => {
+    it('every text colour in the stylesheets and .tsx inline styles reaches 4.5:1 (icons 3:1)', () => {
         const all = scan();
         expect(Object.keys(sheets).length).toBeGreaterThan(10);
         expect(all.length).toBeGreaterThan(50);
@@ -192,11 +321,18 @@ describe('no hard-coded text colour that fails contrast', () => {
         expect(failing(all)).toEqual([]);
     });
 
+    it('every BACKGROUND_OF and RAISED_SURFACE_TEXT entry still names a rule the scan reads', () => {
+        const all = scan();
+        const keys = new Set(all.flatMap((t) => [where(t.file, t.where), where(t.file, t.raw.trim().toLowerCase())]));
+        const stale = [...Object.keys(BACKGROUND_OF), ...Object.keys(RAISED_SURFACE_TEXT)].filter((k) => !keys.has(k));
+        expect(stale).toEqual([]);
+        for (const surfaces of Object.values(RAISED_SURFACE_TEXT)) for (const s of surfaces) expect(tokens.has(s), s).toBe(true);
+    });
+
     it('the scan flags low-contrast text, honours an own background, and ignores non-text colours', () => {
         const css = (body: string) => textColours('x.css', '.a', body, false);
         expect(failing(css('color: #64748b;'))).toHaveLength(1);
         expect(failing(css('color: #777; font-size: 1px'))).toHaveLength(1);
-        expect(failing(css('color: gray;'))).toEqual([]); // unknown keyword: not a literal this scan reads
         expect(failing(css('color: #64748b;background: #ffffff'))).toEqual([]);
         expect(failing(css('color: #fff; background: var(--text)'))).toHaveLength(1);
         expect(failing(css('color: white;'))).toEqual([]);
@@ -205,8 +341,71 @@ describe('no hard-coded text colour that fails contrast', () => {
         expect(failing(css('color: var(--nope, #64748b);'))).toHaveLength(1);
         expect(failing(css('color: var(--nope, #64748b); background: #fff'))).toEqual([]);
         expect(failing(css('color: var(--text-faint, #000);'))).toEqual([]); // a defined token wins over the fallback
+        expect(failing(css('color: inherit;'))).toEqual([]);
         expect(failing(textColours('x.css', '.a-icon', 'color: #ef4444;', true))).toEqual([]);
         expect(failing(textColours('x.css', '.a-icon', 'color: #475569;', true))).toHaveLength(1);
+    });
+
+    it('a token that is not a text token is measured as text: color: var(--danger) fails (UI-006)', () => {
+        const css = (body: string) => textColours('x.css', '.a', body, false);
+        expect(failing(css('color: var(--danger);'))).toHaveLength(1); // 4.48:1 on --surface, 3.98:1 on --surface-2
+        expect(failing(css('color: var(--danger-text);'))).toEqual([]);
+        expect(failing(css('color: var(--danger, #fff);'))).toHaveLength(1); // the token wins, not the fallback
+    });
+
+    it('reads every colour form, and THROWS on one it cannot read instead of skipping it', () => {
+        const css = (body: string) => textColours('x.css', '.a', body, false);
+        // Each of these is a real, readable, low-contrast text colour on the dark surfaces.
+        for (const low of ['rgb(100, 116, 139)', 'rgb(100 116 139)', 'rgba(100,116,139,1)', 'rgb(39% 45.5% 54.5%)', 'hsl(215, 16%, 47%)',
+            'hsl(215deg 16% 47%)', 'hsla(215, 16%, 47%, 1)', '#64748bff', '#64748b', '#678', 'rgba(255, 255, 255, 0.3)', 'black', '#0008']) {
+            expect(failing(css(`color: ${low};`)), low).toHaveLength(1);
+        }
+        // Readable and fine.
+        for (const ok of ['rgb(255, 255, 255)', 'hsl(0, 0%, 100%)', '#ffffffff', '#fffe', 'rgba(255 255 255 / 90%)', 'var(--a, var(--b, white))', 'currentColor']) {
+            expect(failing(css(`color: ${ok};`)), ok).toEqual([]);
+        }
+        // Forms the guard cannot read: loud, with the file and rule in the message.
+        for (const unknown of ['gray', 'rebeccapurple', 'hwb(0 0% 0%)', 'color-mix(in srgb, red, blue)', 'oklch(0.5 0.1 200)', 'rgb(1, 2)', 'rgb(a, b, c)',
+            '#12', '#12345', 'var(--nope)', 'var(--nope, gray)', 'var(--a, var(--nope))', 'light-dark(#fff, #000)', 'hsl(1, 2, 3)']) {
+            expect(() => css(`color: ${unknown};`), unknown).toThrow(/x\.css: \.a: color/);
+        }
+        expect(() => css('color: #fff; background: gray;')).toThrow(/x\.css: \.a: background/);
+    });
+
+    it('reads var() fallbacks: nested, function-valued, and a defined token that is not a hex colour', () => {
+        const css = (body: string) => textColours('x.css', '.a', body, false);
+        expect(failing(css('color: var(--nope, var(--also-nope, #777));'))).toHaveLength(1);
+        expect(failing(css('color: var(--nope, rgba(100, 116, 139, 1));'))).toHaveLength(1);
+        expect(failing(css('color: var(--nope, rgb(100, 116, 139));'))).toHaveLength(1);
+        expect(failing(css('color: var(--nope, var(--text));'))).toEqual([]); // fallback resolves through a token
+        // --primary-soft is defined as rgba(), not hex: the token wins, so the #fff fallback must NOT be what is measured.
+        expect(failing(css('color: var(--primary-soft, #fff);'))).toHaveLength(1);
+        expect(failing(css('color: var(--danger-text, var(--nope));'))).toEqual([]);
+        expect(parseColour('var(--primary-soft, #fff)')).toEqual({ r: 99, g: 102, b: 241, a: 0.14 });
+        expect(parseColour('var(--bg-app)')).toEqual({ r: 11, g: 17, b: 32, a: 1 });
+        expect(() => parseColour('var(--loop-a)', ['--loop-a'])).toThrow(/circular/);
+    });
+
+    it('blends a translucent background over the surfaces instead of ignoring the tint', () => {
+        const css = (body: string) => textColours('x.css', '.a', body, false);
+        // The same text on a tint of its own colour is measured on the BLENDED colour: opaque would say 5+:1.
+        expect(failing(css('color: #fb7185; background: rgba(251, 113, 133, 0.9);'))).toHaveLength(1);
+        expect(failing(css('color: #fb7185; background: var(--danger-soft);'))).toEqual([]);
+        expect(failing(css('color: #fb7185; background-color: #fb718580;'))).toHaveLength(1); // 8-digit hex tint
+        expect(failing(css('color: #fb7185; background: transparent;'))).toEqual([]); // transparent = the surface itself
+        expect(failing(css('color: #fb7185; background: linear-gradient(#fff, #eee);'))).toEqual([]); // not flat: the surfaces
+        expect(failing(css('color: rgba(255, 255, 255, 0.4);'))).toHaveLength(1); // translucent TEXT is blended too
+        const blended = blend(parseColour('rgba(239, 68, 68, 0.1)')!, parseColour('var(--surface)')!);
+        expect(toHex(blended)).toBe('#2c2335');
+    });
+
+    it('measures a rule listed in RAISED_SURFACE_TEXT on --surface-2 / --surface-3 as well', () => {
+        // #8393ab reaches 4.5:1 on the base surfaces but not on --surface-3.
+        const t = textColours('x.css', '.row-label', 'color: #8393ab;', false);
+        expect(failing(t)).toEqual([]);
+        const raised = textColours('x.css', '.row-label', 'color: #8393ab;', false);
+        RAISED_SURFACE_TEXT['x.css|.row-label'] = ['--surface-3'];
+        try { expect(failing(raised)).toHaveLength(1); } finally { delete RAISED_SURFACE_TEXT['x.css|.row-label']; }
     });
 });
 

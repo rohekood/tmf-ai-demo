@@ -79,7 +79,7 @@ export default function CartPage() {
                                         variant="link"
                                         onClick={() => handleRemove(cartId, item.id)}
                                         disabled={isRemoving}
-                                        style={{ color: 'var(--danger)' }}
+                                        style={{ color: 'var(--danger-text)' }}
                                     >
                                         Remove
                                     </Button>

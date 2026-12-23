@@ -90,7 +90,7 @@
 }
 
 .chip.active {
-    background: var(--color-primary);
-    border-color: var(--color-primary);
+    background: var(--primary-solid); /* white text is 4.96:1; --color-primary (--primary) is 4.47:1 */
+    border-color: var(--primary-solid);
     color: white;
 }
