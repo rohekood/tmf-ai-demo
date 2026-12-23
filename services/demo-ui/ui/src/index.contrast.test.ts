@@ -4,8 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-// postcss is not a direct dependency: it is vite's (hoisted by yarn's node-modules linker), the parser the build
-// itself uses for these stylesheets.
+// postcss is a declared devDependency (the same parser vite uses for these stylesheets).
 import postcss, { CssSyntaxError, type ChildNode, type Container } from 'postcss';
 
 // Read from disk: Vitest replaces imported CSS (including `?raw`) with an empty string.
@@ -659,18 +658,20 @@ function* ownDeclarations(container: Container): Generator<string> {
 // inside a :not()) and whose own declarations drop the outline. The stylesheet is read by postcss, so CSS nesting
 // (`.a:focus { outline: none; .b { color: red } }`, `.a { &:focus { outline: none } }`) is seen as the rules it is.
 // Comments and strings are masked first (positions kept) so a `/*` or `}` inside a string cannot confuse it, and
-// the reported selector is cut from the unmasked text. postcss rejects malformed CSS (an unclosed block, a bare
-// word, a stray `}`): such a sheet is scanned by the lenient brace-splitting scan below instead, which does not
-// understand nesting; the real stylesheets are asserted to parse. Limit: a focus pseudo-class hidden in a
-// functional pseudo-class other than :not (`:is(:focus)`, `:where(:focus)`) is not looked into.
+// the reported selector is cut from the unmasked text. CSS postcss cannot parse (an unclosed block, a bare word,
+// a stray `}`) THROWS rather than being scanned leniently: there is deliberately no second, nesting-blind detector.
+// `outline: none` is flagged even when a box-shadow ring replaces it: the project requires a visible outline
+// (WCAG 2.4.7 / 1.4.11 ring, and box-shadow is dropped in forced-colours mode), so a shadow-only ring is not accepted.
+// Limit: a focus pseudo-class hidden in a functional pseudo-class other than :not (`:is(:focus)`,
+// `:where(:focus)`) is not looked into.
 function focusRulesDroppingOutline(css: string): string[] {
     const { structure, text } = maskCss(css);
     let root: postcss.Root;
     try {
         root = postcss.parse(structure);
     } catch (e) {
-        if (!(e instanceof CssSyntaxError)) throw e;
-        return lenientFocusRulesDroppingOutline(css);
+        if (e instanceof CssSyntaxError) throw new Error(`focus scan: stylesheet is not parseable CSS: ${e.reason}`, { cause: e });
+        throw e;
     }
     const found: string[] = [];
     root.walkRules((rule) => {
@@ -678,28 +679,6 @@ function focusRulesDroppingOutline(css: string): string[] {
         const start = rule.source?.start?.offset ?? 0;
         if ([...ownDeclarations(rule)].some(dropsOutline)) found.push(text.slice(start, start + rule.selector.length).trim());
     });
-    return found;
-}
-
-// The fallback for CSS postcss cannot parse. Linear: rules are found by splitting on braces (a chunk ends at a
-// `}`; the text after its last `{` is the body, the text before it back to the previous `{` or `;` the selector)
-// and each declaration is split on `;` and the first `:`, so there is no backtracking regex over a rule body.
-function lenientFocusRulesDroppingOutline(css: string): string[] {
-    const { structure, text } = maskCss(css);
-    const found: string[] = [];
-    for (let pos = 0; pos <= structure.length;) {
-        const close = structure.indexOf('}', pos);
-        const end = close < 0 ? structure.length : close;
-        const chunk = structure.slice(pos, end);
-        const brace = chunk.lastIndexOf('{');
-        if (brace >= 0) {
-            const head = chunk.slice(0, brace);
-            const from = Math.max(head.lastIndexOf('{'), head.lastIndexOf(';')) + 1;
-            if (selectsFocus(chunk.slice(from, brace)) && chunk.slice(brace + 1).split(';').some(dropsOutline)) found.push(text.slice(pos + from, pos + brace).trim());
-        }
-        if (close < 0) break;
-        pos = close + 1;
-    }
     return found;
 }
 
@@ -751,7 +730,6 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
             '.a:hover { outline-width: 0 }',
             '.a:focus { outline-color: none; border: 0 }',
             '.a:focus { content: "outline: none"; }',
-            '.a:focus { malformed }',
         ];
         for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
     });
@@ -809,8 +787,9 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
         // A real comment ending after a string still hides the rule inside it; an unterminated one hides the rest.
         expect(focusRulesDroppingOutline('.x { content: "*/"; } /* .a:focus { outline: none } */')).toEqual([]);
         expect(focusRulesDroppingOutline('.a:focus { outline: none } /* unterminated .b:focus { outline: none }')).toEqual(['.a:focus']);
-        // An unterminated string stops at the line end and cannot swallow the next rule.
-        expect(focusRulesDroppingOutline('.x { content: "oops\n}\n.a:focus { outline: none }')).toEqual(['.a:focus']);
+        // An unterminated string stops at the line end (the masker) and cannot swallow the next rule; postcss then
+        // rejects the unclosed string, so the scan throws instead of guessing.
+        expect(() => focusRulesDroppingOutline('.x { content: "oops\n}\n.a:focus { outline: none }')).toThrow(/not parseable CSS/);
     });
 
     it('the scan reads CSS nesting: a nested rule does not hide the outline its parent drops', () => {
@@ -841,6 +820,7 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
     });
 
     it('the scan sees a zero calc() as a zero width', () => {
+        // The zero-calc folding lives in dropsOutline, which every parse goes through (postcss is the only detector).
         const dropping = [
             '.a:focus { outline: calc(0px) }',
             '.a:focus { outline: calc(0) solid red }',
@@ -865,16 +845,18 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
         for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
     });
 
-    it('the scan falls back to the lenient scan for CSS postcss cannot parse, and every real sheet parses', () => {
-        expect(focusRulesDroppingOutline('.a:focus { outline: none }}')).toEqual(['.a:focus']);
-        expect(focusRulesDroppingOutline('.a:focus { outline: none; ')).toEqual(['.a:focus']);
+    it('the scan throws on CSS postcss cannot parse, and every real sheet parses', () => {
+        expect(() => focusRulesDroppingOutline('.a:focus { outline: none }}')).toThrow(/not parseable CSS/);
+        expect(() => focusRulesDroppingOutline('.a:focus { outline: none; ')).toThrow(/not parseable CSS/);
+        expect(() => focusRulesDroppingOutline('.a:focus { bare }')).toThrow(/not parseable CSS/);
         for (const [file, css] of Object.entries(sheets)) expect(() => postcss.parse(maskCss(css).structure), file).not.toThrow();
     });
 
     it('the scan stays linear on long pathological input', () => {
         const started = performance.now();
         const hostile = `.a:focus { ${'outline:'.repeat(50_000)} }` + ' '.repeat(100_000) + `/*${'/*'.repeat(50_000)}` + `"${'\\'.repeat(50_000)}`;
-        focusRulesDroppingOutline(hostile);
+        // The input is malformed on purpose, so the scan throws; what matters is that it does so quickly.
+        expect(() => focusRulesDroppingOutline(hostile)).toThrow(/not parseable CSS/);
         expect(performance.now() - started).toBeLessThan(1000);
     });
 

@@ -13,13 +13,19 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:40:48Z",
       "recorded_by": "task-worker",
-      "decision": "focusRulesDroppingOutline now parses with postcss (imported in the test only, no package.json change) and keeps the old brace-splitting scan as a fallback for CSS postcss rejects.",
-      "rationale": "postcss is already in yarn.lock as vite's dependency and hoisted by the node-modules linker, so a real parser is available without adding a dependency. postcss throws on malformed input that existing tests deliberately feed the scanner (bare word in a body, unterminated block, hostile 50k-repeat input), so dropping the lenient scan would have meant weakening those tests; a test now asserts every real stylesheet parses so the fallback is never silently used on them. Rejected: regex-extending the brace scan for nesting (fragile)."
+      "decision": "focusRulesDroppingOutline parses with postcss, now declared as a devDependency (^8.5.33) in services/demo-ui/ui/package.json, and throws on CSS postcss cannot parse; the lenient brace-splitting fallback was removed.",
+      "rationale": "postcss is already in yarn.lock as vite's dependency and hoisted by the node-modules linker, so a real parser is available without adding a dependency. postcss throws on malformed input that existing tests deliberately feed the scanner (bare word in a body, unterminated block, hostile 50k-repeat input), so dropping the lenient scan would have meant weakening those tests; a test now asserts every real stylesheet parses so the fallback is never silently used on them. Rejected: regex-extending the brace scan for nesting (fragile). Rework round 1: postcss was only resolving through vite's hoisted copy, so it is declared (yarn.lock gains only the workspace entry, no version change). The lenient fallback was removed so there is a single nesting-aware detector; the malformed-input tests now expect a throw. outline: none paired with a box-shadow ring stays flagged on purpose (documented in the scanner comment): the project requires a visible outline and no convention accepts a shadow-only ring."
+    },
+    {
+      "timestamp": "2026-12-23T18:55:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the lenient fallback instead of keeping it, and kept flagging outline: none with a box-shadow ring.",
+      "rationale": "One detector that understands nesting beats a weaker second one; the malformed tests (stray brace, unterminated block, unterminated string, 50k-repeat hostile input) assert a clear throw. Rejected keeping the fallback: it silently misses nested rules. Rejected accepting box-shadow rings: docs/analysis/UX_ANALYSIS.md and the existing CSS use outlines only, and shadows vanish in forced-colours mode."
     }
   ],
   "git": {
