@@ -40,6 +40,35 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
                 print("%s/%s/%s: no %s" % (d["kind"], d["metadata"]["name"], c["name"], what))
 ' "$1"
 }
+# env_value FILE NAME: prints the value of env var NAME on the first container of the first
+# Deployment in the rendered FILE (nothing when absent). Parsed, so no grep context window.
+env_value() {
+  python3 -I -c '
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if d and d.get("kind") == "Deployment":
+        for e in d["spec"]["template"]["spec"]["containers"][0].get("env") or []:
+            if e.get("name") == sys.argv[2]:
+                print(e.get("value", ""))
+        break
+' "$1" "$2"
+}
+# yaml_path FILE KIND PATH: prints the value at the dotted PATH (e.g. spec.behavior.scaleDown.x) of the
+# first KIND document in FILE, or nothing when any segment is missing. FILE may be a rendered manifest
+# or a values.yaml (KIND "-" selects the first document whatever its kind).
+yaml_path() {
+  python3 -I -c '
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if d and (sys.argv[2] == "-" or d.get("kind") == sys.argv[2]):
+        for k in sys.argv[3].split("."):
+            if not isinstance(d, dict) or k not in d:
+                sys.exit(0)
+            d = d[k]
+        print(d)
+        break
+' "$1" "$2" "$3"
+}
 kc() { if command -v kubeconform >/dev/null; then kubeconform -strict -summary "$1" >/dev/null || fail "kubeconform rejected $1"; fi; }
 
 mocks=" mock-billing mock-gis mock-inventory "
@@ -87,7 +116,7 @@ for c in */; do
     esac
     if [ "$c" = bff ]; then
       # Default is the shared durable queue (safe without declare rights): one replica only.
-      grep -A1 'name: EVENTS_QUEUE_MODE' "$tmp/bff.default.yaml" | grep -q 'value: "shared"' || fail "bff default is not EVENTS_QUEUE_MODE=shared"
+      [ "$(env_value "$tmp/bff.default.yaml" EVENTS_QUEUE_MODE)" = shared ] || fail "bff default is not EVENTS_QUEUE_MODE=shared"
       helm template r bff --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff default (shared) renders with autoscaling.enabled"
       helm template r bff --set replicaCount=2 >/dev/null 2>&1 && fail "bff default (shared) renders with replicaCount 2"
       helm template r bff --set env.eventsQueueMode=shared >/dev/null 2>&1 || fail "bff shared mode does not render with one replica"
@@ -96,12 +125,19 @@ for c in */; do
       # Opt-in exclusive mode: every replica gets every event, so it scales (replicas and HPA).
       helm template r bff --set env.eventsQueueMode=exclusive --set replicaCount=2 >"$tmp/bff.two.yaml" || fail "bff exclusive does not render with replicaCount 2"
       grep -q '^  replicas: 2$' "$tmp/bff.two.yaml" || fail "bff exclusive replicaCount 2 not rendered"
-      grep -A1 'name: EVENTS_QUEUE_MODE' "$tmp/bff.two.yaml" | grep -q 'value: "exclusive"' || fail "bff exclusive mode not rendered as EVENTS_QUEUE_MODE=exclusive"
+      [ "$(env_value "$tmp/bff.two.yaml" EVENTS_QUEUE_MODE)" = exclusive ] || fail "bff exclusive mode not rendered as EVENTS_QUEUE_MODE=exclusive"
       helm template r bff --set env.eventsQueueMode=exclusive --set autoscaling.enabled=true >"$tmp/bff.hpa.yaml" || fail "bff exclusive does not render with autoscaling.enabled"
       grep -q '^kind: HorizontalPodAutoscaler' "$tmp/bff.hpa.yaml" || fail "bff exclusive autoscaling.enabled renders no HPA"
-      # The long scale-down stabilization window (300s) must actually be rendered in the HPA, not only the HPA itself.
-      win=$(grep -A3 '^  behavior:' "$tmp/bff.hpa.yaml" | grep -A2 'scaleDown:' | grep -c 'stabilizationWindowSeconds: 300$' || true)
-      [ "$win" = 1 ] || fail "bff HPA does not render scaleDown stabilizationWindowSeconds: 300"
+      # The scale-down stabilization window must be rendered into the HPA's spec.behavior.scaleDown (not
+      # scaleUp, not dropped), equal to the chart default, and an override must reach it too.
+      key=spec.behavior.scaleDown.stabilizationWindowSeconds
+      want=$(yaml_path bff/values.yaml - "autoscaling.${key#spec.}")
+      [ -n "$want" ] || fail "bff values.yaml has no autoscaling.${key#spec.} default"
+      got=$(yaml_path "$tmp/bff.hpa.yaml" HorizontalPodAutoscaler "$key")
+      [ "$got" = "$want" ] || fail "bff HPA renders $key '$got', chart default is '$want'"
+      helm template r bff --set env.eventsQueueMode=exclusive --set autoscaling.enabled=true \
+        --set "autoscaling.${key#spec.}=123" >"$tmp/bff.win.yaml" || fail "bff HPA does not render with a window override"
+      [ "$(yaml_path "$tmp/bff.win.yaml" HorizontalPodAutoscaler "$key")" = 123 ] || fail "bff HPA ignores the $key override"
       # Shared mode (the default) renders no HPA; shared + autoscaling.enabled is rejected above.
       [ "$(count HorizontalPodAutoscaler "$tmp/bff.default.yaml")" = 0 ] || fail "bff default (shared) renders an HPA"
       helm template r bff --set env.eventsQueueMode=bogus >/dev/null 2>&1 && fail "bff renders with an unknown eventsQueueMode"
