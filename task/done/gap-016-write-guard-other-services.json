@@ -1,7 +1,7 @@
 {
   "title": "Guard audited-table writes to happen only under the transaction manager in customer, pocv and qualification (and party)",
   "description": "Follow-up of gap-016-audit-current-user-followups, which added repository.WriteTx (ErrNoTransaction without a context transaction) to product-catalog-management so a write outside TransactionManager.Run cannot be audited with no user. The other services still fall back to the bare connection for writes: pocv GetTx, qualification GetTx (DBTX), customer GetTx (which also sets the user only when UserContextKey is present), party GetTx (its repository's withUser sets the user itself). Apply the same guard where each service's write path allows it, with tests that fail on revert.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
   "depends_on": [
@@ -53,7 +53,6 @@
       "rationale": "Rejected: wrapping every test write in a real transaction (breaks the cancelled-context and failing-db tests that exist to reach the repository's error branches)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-016-write-guard-other-services",
     "pr_number": 520,
@@ -61,16 +60,10 @@
     "pushed_at": "2026-12-23T00:51:57Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T01:09:08Z",
+    "reviewed_at": "2026-12-23T01:24:29Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/520",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/architecture/POSTGRES_STANDARDS.md s.5 'Application Logic' bullet still says customer sets app.current_user 'only when domain.UserContextKey is on the context'. This PR changed customer's RunInTransaction to always set it (system.customer-management fallback), and rewrote the s.2 sentence accordingly, so s.5 now contradicts s.2 and the code. Update it to list customer with catalog, POCV and qualification (system user when the context has none), and optionally add system.customer-management to the examples in the 'Which user' bullet.",
-        "file": "docs/architecture/POSTGRES_STANDARDS.md",
-        "line": 51
-      }
-    ],
-    "notes": "Production write-path enumeration for pocv, qualification, customer-management and party-management found no path that would now return ErrNoTransaction. Gates all green: gofmt, vet, golangci-lint (all modules), scripts/coverage-gate.sh go (100%), check-modules-standalone, tests/e2e TestE2ESuite, CodeQL, 0 open code-scanning alerts. Only blocker is the stale s.5 doc sentence; follow-ups in gap-016-write-guard-other-services-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 4d1e8f45 after rework round 1. Prior blocker (stale POSTGRES_STANDARDS s.5 customer sentence) fixed and verified against code (s.2, s.5 Application Logic and Which user all agree with customer tx_manager.go and handlers.go). New real-DB test TestUseCase_LogInteraction_IsStoredAndAudited asserts the persisted customer_interactions row and the audit.logged_actions user_name of the insert (agent-007 / system.customer-management); mutation-checked: unwrapping RunInTransaction in HandleLogInteraction fails it (ErrNoTransaction), dropping the system-user fallback fails the no-user case (audit user 'postgres'). Merge of main brought no damage: three-dot diff vs origin/main is limited to the PR's intent; only non-test production change since the prior review is the audituser.SystemUser use in HandlePartyEvent. Production write-path conclusions unchanged. Gates: gofmt, vet, golangci-lint all modules, coverage-gate.sh go 100% everywhere, check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN (main has since moved on; not BEHIND-blocking). Three non-blocking follow-ups remain in gap-016-write-guard-other-services-followups."
   }
 }
