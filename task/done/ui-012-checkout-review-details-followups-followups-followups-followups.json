@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups review",
   "description": "Non-blocking finding from the re-review of PR #548 (https://github.com/rohekood/tmf-ai-demo/pull/548), parent task ui-012-checkout-review-details-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:18:40Z",
@@ -27,5 +26,12 @@
     "pr_number": 571,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/571",
     "pushed_at": "2026-12-23T14:24:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:31:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/571",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed at 1ec99a49. Fail-closed branch is reachable only from AuthBridge (real Auth0) and LocalAuthProvider (dev, keepCartWhenUnverifiable). Insecure origins never mount Auth0Provider/AuthBridge (getDisabledReason returns insecure-origin, fallback client, ownerVerified true), so no real-auth user on http loses a cart; anonymous visitors never authenticate so the branch is skipped; localhost/127.0.0.1 are secure contexts. Cart creation (QualifyPage setCartId) is not gated on the digest, so a cart created inside the window is cleared by design and the test pins it; useCartId hides the id until ownerVerified. Mutation: forcing the clear on the dev local login path fails 2 tests (the keepCartWhenUnverifiable test and one more). Gates green: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1640), coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open code-scanning alerts, CLEAN. Residue tracked in follow-ups."
   }
 }

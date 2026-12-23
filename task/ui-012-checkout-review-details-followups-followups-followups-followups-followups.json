@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #571 (https://github.com/rohekood/tmf-ai-demo/pull/571), parent task ui-012-checkout-review-details-followups-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "useSessionCleanup: hashUser also returns undefined when crypto.subtle.digest throws in a secure context (not only when it is missing), so on real auth a transient digest failure now clears the user's cart. Decide whether to accept it (and say so in the doc comment, which currently claims real auth never reaches this branch) or distinguish 'no crypto.subtle' from 'digest failed'.",
+      "done": false
+    }
+  ]
+}
