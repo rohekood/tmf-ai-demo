@@ -34,7 +34,7 @@ func TestCreateCatalog_RedeliveryReturnsExistingRow(t *testing.T) {
 	assert.Same(t, existing, got)
 }
 
-func TestCreateCatalog_RedeliveryGetFailureIsReturned(t *testing.T) {
+func TestCreateCatalog_RedeliveryGetFailureReturnsOriginalError(t *testing.T) {
 	uc, repo := newCreateCatalogRedelivery()
 	input := ports.CreateCatalogInput{Name: "C"}
 	input.ID = "derived-id"
@@ -44,7 +44,8 @@ func TestCreateCatalog_RedeliveryGetFailureIsReturned(t *testing.T) {
 
 	got, err := uc.Execute(context.Background(), input)
 
-	assert.ErrorIs(t, err, getErr)
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.NotErrorIs(t, err, getErr)
 	assert.Nil(t, got)
 }
 

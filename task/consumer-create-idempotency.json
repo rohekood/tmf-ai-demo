@@ -45,6 +45,18 @@
       "recorded_by": "task-worker",
       "decision": "product-catalog-management handler test DB now opens with gorm TranslateError: true, like cmd/server/main.go.",
       "rationale": "The handler test harness used a bare gorm.Config{}, so a duplicate key came back as a raw pg error instead of domain.ErrAlreadyExists, unlike production; the redelivery test needs the production behaviour. Not a weakened test: no assertion changed."
+    },
+    {
+      "timestamp": "2026-12-23T07:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "seed-catalog.sh builds each correlation id as seed- plus a fresh kernel uuid per message (/proc/sys/kernel/random/uuid, fallback clock plus RANDOM), replacing seed-$$-seq.",
+      "rationale": "The old counter never advanced: rpc runs in a command substitution, so seq_no stayed 1 in the parent and every message of a run used seed-<pid>-1, a collision even within one run. A per-run random prefix plus that counter would not have fixed it. A per-message uuid needs no counter and is unique across runs. Rejected: uuidgen (not in the alpine seed image). Test in seed-catalog.test.sh fails on the old script (verified) and passes now; shellcheck clean (koalaman/shellcheck via docker, stdin)."
+    },
+    {
+      "timestamp": "2026-12-23T07:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog create use cases return the original ErrAlreadyExists when the read-back Get after a duplicate fails (the four *_GetFailureReturnsOriginalError tests replace *_GetFailureIsReturned).",
+      "rationale": "Matches customer and party, and keeps the caller's reply a conflict instead of a misleading not-found. Tests failed before the change. Rejected: wrapping both errors (the reply classifier would then see not-found first)."
     }
   ],
   "git": {

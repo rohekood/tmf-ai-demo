@@ -48,16 +48,16 @@ const (
 	pgForeignKeyViolation = "23503"
 )
 
-// classifyError maps an error to its code and a caller-safe message. Known
-// domain errors keep their sentinel text (never wrapped detail), a unique
-// violation becomes ALREADY_EXISTS without the constraint name, malformed JSON
-// is an invalid payload, and everything else is INTERNAL with a generic message.
 // isDuplicateKey reports whether err is a unique or primary key violation.
 func isDuplicateKey(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.Is(err, gorm.ErrDuplicatedKey) || errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation
 }
 
+// classifyError maps an error to its code and a caller-safe message. Known
+// domain errors keep their sentinel text (never wrapped detail), a unique
+// violation becomes ALREADY_EXISTS without the constraint name, malformed JSON
+// is an invalid payload, and everything else is INTERNAL with a generic message.
 func classifyError(err error) (code, message string) {
 	var pgErr *pgconn.PgError
 	var syntaxErr *json.SyntaxError

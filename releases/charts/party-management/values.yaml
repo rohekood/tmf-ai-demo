@@ -48,7 +48,10 @@ resources:
 # LOCKED) and its queues are shared durable queues (competing consumers: each message reaches one
 # replica, at-least-once, so a message can be redelivered).
 # An id-less create derives its id from the message's AMQP correlation id, so a redelivery maps to
-# the same row. See docs/KUBERNETES.md (HPA and PDB).
+# the same row; a create with a caller-supplied id uses it and conflicts on a repeat.
+# Limits (true at any replica count, not caused by scaling): a message without a correlation id gets a
+# random id, and a caller reusing one correlation id for two creates of a kind gets the first row.
+# See docs/KUBERNETES.md (HPA and PDB).
 # Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
 # (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
 autoscaling:

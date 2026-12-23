@@ -92,6 +92,18 @@ grep -q '^DELETE .*seed.catalog' "$STUB_DIR/calls" || fail "reply queue not dele
 # --- reply queue expires on its own, so a SIGKILLed seed leaves nothing behind ---
 jq -e '.arguments["x-expires"] | type == "number" and . > 0' "$STUB_DIR/queue-args" >/dev/null || fail "reply queue lacks x-expires: $(cat "$STUB_DIR/queue-args")"
 
+# --- correlation ids: random per message, never repeated within a run or across runs (the
+# catalog derives the entity id from it, so a reused one returns another entity's row) ---
+corr_ids() { jq -r '.properties.correlation_id' "$work/$1/published"; }
+first_ids="$(corr_ids create)"
+[ "$(wc -l <<<"$first_ids")" -ge 4 ] || fail "corr: expected several publishes: $first_ids"
+[ "$(sort -u <<<"$first_ids" | wc -l)" = "$(wc -l <<<"$first_ids")" ] || fail "corr: repeated within a run: $first_ids"
+grep -qE '^seed-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' <<<"$(head -n1 <<<"$first_ids")" || fail "corr: not a uuid: $first_ids"
+run create_again
+[ "$rc" = 0 ] || fail "create_again: rc=$rc: $out"
+shared="$(comm -12 <(sort <<<"$first_ids") <(corr_ids create_again | sort))"
+[ -z "$shared" ] || fail "corr: two runs reuse a correlation id: $shared"
+
 # --- already exists: looked up by exact name, nothing created ---
 run exists \
   STUB_LISTS_category='[{"id":"c1","name":"Other"},{"id":"c2","name":"Internet"},{"id":"c3","name":"Fiber"}]' \

@@ -9,26 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "scripts/seed/seed-catalog.sh builds its correlation id as seed-$$-<seq>: $$ is often the same (low) PID in each container start, and seq also counts lookup retries, so two runs can reuse a correlation id for different creates; with DeriveCreateID a collision whose row still exists silently returns the other entity's row. Add a random component (uuidgen / /proc/sys/kernel/random/uuid) to the corr id and a test in seed-catalog.test.sh.",
-      "done": false
-    },
-    {
-      "step": "pkg/rabbitmq/README.md does not mention DeriveCreateID: add a section (scope string, AMQP correlation id not X-Correlation-ID header, random id without a correlation id, correlation-id reuse by a caller returns the first create's row, a stable-per-request id is required of every publisher).",
-      "done": false
-    },
-    {
-      "step": "docs/KUBERNETES.md section 4: the bullet says a caller-supplied id is used as given, but the catalog create events carry no id (the payload id is ignored); say so for product-catalog-management. Also restore the deleted true statement that this duplicate risk existed at any replica count and is not caused by scaling, and state the remaining limit that a caller reusing a correlation id for two different creates gets the first row back.",
-      "done": false
-    },
-    {
-      "step": "party-management error_reply.go: the new isDuplicateKey helper was inserted between the classifyError doc comment and the function, so classifyError lost its doc comment and isDuplicateKey carries the wrong one; move the helper above the comment.",
-      "done": false
-    },
-    {
-      "step": "product-catalog-management create use cases (catalog, category, offering, specification): when the duplicate-key branch's repo.Get fails, the Get error (not found) is returned and the original ErrAlreadyExists is lost; return the original error when Get fails, as customer and party do.",
-      "done": false
-    },
-    {
       "step": "Duplicate path replies with the stored row read back (GetIndividual, GetOrganization, GetCustomer, repo.Get) while the first delivery replies with the freshly built entity: add an assertion in the redelivery tests that the two replies are equal in shape (timestamps, nested lists), so the doc claim of the same success reply stays true.",
       "done": false
     },

@@ -34,7 +34,7 @@ func TestCreateCategory_RedeliveryReturnsExistingRow(t *testing.T) {
 	assert.Same(t, existing, got)
 }
 
-func TestCreateCategory_RedeliveryGetFailureIsReturned(t *testing.T) {
+func TestCreateCategory_RedeliveryGetFailureReturnsOriginalError(t *testing.T) {
 	uc, repo := newCreateCategoryRedelivery()
 	input := ports.CreateCategoryInput{Name: "C", IsRoot: true}
 	input.ID = "derived-id"
@@ -44,7 +44,8 @@ func TestCreateCategory_RedeliveryGetFailureIsReturned(t *testing.T) {
 
 	got, err := uc.Execute(context.Background(), input)
 
-	assert.ErrorIs(t, err, getErr)
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.NotErrorIs(t, err, getErr)
 	assert.Nil(t, got)
 }
 

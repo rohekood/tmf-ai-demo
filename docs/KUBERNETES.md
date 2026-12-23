@@ -141,11 +141,23 @@ conservative starting points chosen from the services' footprint (one process, a
       (`rabbitmq.DeriveCreateID`; `RPCClient` sets a fresh one per request, unlike the
       `X-Correlation-ID` header, which can span several commands). A redelivery or retry therefore
       hits the primary key of the row the first delivery committed and the handler replies with that
-      row, the same success as the first time. A caller-supplied id is used as given and a repeat
-      still conflicts on the primary key (`ALREADY_EXISTS`).
-    - Limit: a message published without a correlation id (a fire-and-forget publish sets none) has
-      nothing stable to derive from, so it gets a random id and a redelivery still duplicates it.
-      Every current publisher of these creates is an RPC request, so each carries one.
+      row, the same success as the first time. Per service:
+      - customer-management and party-management: a payload that carries an id uses it as given,
+        and a repeat still conflicts on the primary key (`ALREADY_EXISTS`); only an id-less create
+        gets the derived id.
+      - product-catalog-management: the create handlers ignore any id in the payload and always
+        use the derived one, so there is no caller-supplied id path.
+    - Limits, the only remaining ways a redelivery can still duplicate or mis-answer a create:
+      - A message published without a correlation id (a fire-and-forget publish sets none) has
+        nothing stable to derive from, so it gets a random id and a redelivery inserts a
+        duplicate. Every current publisher of these creates is an RPC request, so each carries one.
+      - A publisher that reuses one correlation id for two different creates of the same kind gets
+        the first row back for the second create (same derived id, so the second insert hits the
+        first row's primary key and the reply is that row). Every publisher must use a fresh
+        correlation id per create; the seed script (`scripts/seed/seed-catalog.sh`) does.
+    - A redelivery can happen at any replica count (a consumer crash or a nack before the ack), so
+      this duplicate risk is not specific to scaling: one replica has it too and more replicas do
+      not create it. It now applies only to the limits above.
   - shopping-cart: cart commands (add item, remove item, price update) are a read-modify-write of
     the cart. Each runs in one transaction holding a per-cart Postgres advisory lock
     (`pg_advisory_xact_lock` on the cart id, taken before the cart is read), so concurrent commands

@@ -85,8 +85,11 @@ func (uc *CreateProductOffering) Execute(ctx context.Context, input ports.Create
 		return nil
 	}); err != nil {
 		if errors.Is(err, domain.ErrAlreadyExists) && input.ID != "" {
-			// Redelivery of a create that already committed: reply with the stored row.
-			return uc.repo.Get(ctx, input.ID)
+			// Redelivery of a create that already committed: reply with the stored row. When the
+			// read-back fails keep the original conflict, not the secondary error.
+			if stored, getErr := uc.repo.Get(ctx, input.ID); getErr == nil {
+				return stored, nil
+			}
 		}
 		return nil, err
 	}

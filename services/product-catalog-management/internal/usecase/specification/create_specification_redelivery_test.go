@@ -34,7 +34,7 @@ func TestCreateProductSpecification_RedeliveryReturnsExistingRow(t *testing.T) {
 	assert.Same(t, existing, got)
 }
 
-func TestCreateProductSpecification_RedeliveryGetFailureIsReturned(t *testing.T) {
+func TestCreateProductSpecification_RedeliveryGetFailureReturnsOriginalError(t *testing.T) {
 	uc, repo := newCreateProductSpecificationRedelivery()
 	input := ports.CreateProductSpecificationInput{Name: "S", ProductNumber: "P"}
 	input.ID = "derived-id"
@@ -44,7 +44,8 @@ func TestCreateProductSpecification_RedeliveryGetFailureIsReturned(t *testing.T)
 
 	got, err := uc.Execute(context.Background(), input)
 
-	assert.ErrorIs(t, err, getErr)
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.NotErrorIs(t, err, getErr)
 	assert.Nil(t, got)
 }
 
