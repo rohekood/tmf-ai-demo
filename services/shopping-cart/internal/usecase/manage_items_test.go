@@ -8,6 +8,7 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
+	"tmf/services/shopping-cart/internal/core/ports"
 	"tmf/services/shopping-cart/internal/usecase"
 
 	"github.com/stretchr/testify/assert"
@@ -117,6 +118,7 @@ func TestManageItemsUseCase_RemoveItem(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
+		assert.ErrorIs(t, err, ports.ErrCartNotFound)
 	})
 
 	t.Run("Should succeed without saving when item not found in cart", func(t *testing.T) {

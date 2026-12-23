@@ -48,7 +48,8 @@ func writeRPCFailure(w http.ResponseWriter, op string, err error) {
 // (the BFF is a gateway and its upstream failed; the reply text is already
 // generic), INVALID_INPUT 422. A missing or unknown code yields fallback, the
 // status the endpoint used before services sent codes. product-catalog-management and
-// party-management send `code`; the other services fall through to their fallback.
+// party-management send `code`, and shopping-cart sends NOT_FOUND for cmd.cart.item.remove; the
+// other replies fall through to their fallback.
 func replyStatus(code string, fallback int) int {
 	switch code {
 	case "NOT_FOUND":

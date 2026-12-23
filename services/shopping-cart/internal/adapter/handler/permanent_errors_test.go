@@ -1,15 +1,18 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/handler"
 	"tmf/services/shopping-cart/internal/adapter/rpc"
 	"tmf/services/shopping-cart/internal/core/domain"
+	"tmf/services/shopping-cart/internal/core/ports"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -60,6 +63,25 @@ func TestHandleAddItem_PermanentErrors(t *testing.T) {
 		assert.False(t, rabbitmq.IsPermanent(err))
 	})
 
+	t.Run("malformed qualification reply logs a Warn naming cart, offering and session", func(t *testing.T) {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+		h, uc, _ := newPermHandler()
+		uc.On("AddItem", ctx, "cart-9", "off-9", "sess-9", 1).Return(fmt.Errorf("failed: %w", rpc.ErrSessionMalformed))
+
+		_ = h.HandleAddItem(ctx, []byte(`{"cartId":"cart-9","offeringId":"off-9","quantity":1,"qualificationSessionId":"sess-9"}`))
+
+		out := buf.String()
+		assert.Contains(t, out, "level=WARN")
+		assert.Contains(t, out, "qualification session reply malformed")
+		assert.NotContains(t, out, "expired or unknown")
+		for _, want := range []string{"cartId=cart-9", "offeringId=off-9", "qualificationSessionId=sess-9"} {
+			assert.Contains(t, out, want)
+		}
+	})
+
 	t.Run("transient use case error stays retryable", func(t *testing.T) {
 		h, uc, _ := newPermHandler()
 		uc.On("AddItem", ctx, "c", "o", "", 1).Return(errors.New("connection refused"))
@@ -87,14 +109,63 @@ func TestHandleRemoveItem_PermanentErrors(t *testing.T) {
 		})
 	}
 
-	t.Run("transient use case error stays retryable", func(t *testing.T) {
+	t.Run("missing replyTo is dead-lettered before the use case runs", func(t *testing.T) {
 		h, uc, _ := newPermHandler()
-		uc.On("RemoveItem", ctx, "c", "i").Return(errors.New("could not obtain cart lock"))
 
 		err := h.HandleRemoveItem(ctx, []byte(`{"cartId":"c","itemId":"i"}`))
 
+		assert.True(t, rabbitmq.IsPermanent(err), "got %v", err)
+		uc.AssertNotCalled(t, "RemoveItem", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	rctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply")
+
+	t.Run("transient use case error stays retryable and sends no reply", func(t *testing.T) {
+		uc, pub := new(MockManageItemsUseCase), new(MockPublisher)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), pub)
+		uc.On("RemoveItem", rctx, "c", "i").Return(errors.New("could not obtain cart lock"))
+
+		err := h.HandleRemoveItem(rctx, []byte(`{"cartId":"c","itemId":"i"}`))
+
 		assert.Error(t, err)
 		assert.False(t, rabbitmq.IsPermanent(err))
+		pub.AssertNotCalled(t, "PublishToQueue", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("unknown cart replies NOT_FOUND and stays permanent", func(t *testing.T) {
+		uc, pub := new(MockManageItemsUseCase), new(MockPublisher)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), pub)
+		uc.On("RemoveItem", rctx, "c", "i").Return(rabbitmq.Permanent(fmt.Errorf("%w: c", ports.ErrCartNotFound)))
+		pub.On("PublishToQueue", rctx, "reply", "", map[string]string{"error": "cart not found", "code": "NOT_FOUND"}).Return(nil)
+
+		err := h.HandleRemoveItem(rctx, []byte(`{"cartId":"c","itemId":"i"}`))
+
+		assert.True(t, rabbitmq.IsPermanent(err))
+		assert.ErrorIs(t, err, ports.ErrCartNotFound)
+		pub.AssertExpectations(t)
+	})
+
+	t.Run("a failed NOT_FOUND reply is returned so the delivery retries", func(t *testing.T) {
+		uc, pub := new(MockManageItemsUseCase), new(MockPublisher)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), pub)
+		uc.On("RemoveItem", rctx, "c", "i").Return(rabbitmq.Permanent(fmt.Errorf("%w: c", ports.ErrCartNotFound)))
+		pub.On("PublishToQueue", rctx, "reply", "", mock.Anything).Return(errors.New("broker down"))
+
+		err := h.HandleRemoveItem(rctx, []byte(`{"cartId":"c","itemId":"i"}`))
+
+		assert.EqualError(t, err, "broker down")
+		assert.False(t, rabbitmq.IsPermanent(err))
+	})
+
+	t.Run("a failed success reply is returned so the delivery retries", func(t *testing.T) {
+		uc, pub := new(MockManageItemsUseCase), new(MockPublisher)
+		h := handler.NewCartHandler(uc, new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), new(MockCartRepository), pub)
+		uc.On("RemoveItem", rctx, "c", "i").Return(nil)
+		pub.On("PublishToQueue", rctx, "reply", "", mock.Anything).Return(errors.New("broker down"))
+
+		err := h.HandleRemoveItem(rctx, []byte(`{"cartId":"c","itemId":"i"}`))
+
+		assert.EqualError(t, err, "broker down")
 	})
 }
 

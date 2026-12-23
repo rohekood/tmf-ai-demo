@@ -1,0 +1,62 @@
+{
+  "title": "Exercise retry/DLQ against the real POCV saga handlers",
+  "description": "Split out of gap-006-rabbitmq-dlq-retry-lib-followups. Only a cart handler was smoke-tested against retry/DLQ. Add an integration test (RabbitMQ and PostgreSQL containers, the real pocv RabbitMQHandler, use case and repository wired through the real pkg/rabbitmq Consumer on q.pocv.saga) where a failing saga step is retried with backoff, then lands in q.pocv.saga.dlq with the saga row and its outbox unchanged, and a transient failure that recovers on retry completes the step exactly once. Not folded into gap-043 (contract tests) because it needs the full pocv wiring rather than payload shapes.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Integration test: with the saga repository failing transiently for the first two deliveries, the saga step is retried and applied once, the DLQ stays empty",
+      "done": true
+    },
+    {
+      "step": "Integration test: a permanently failing saga step (e.g. a malformed sagaId) lands in q.pocv.saga.dlq after one attempt and the saga state and outbox are unchanged",
+      "done": true
+    },
+    {
+      "step": "Integration test: a transient failure that exhausts the retries lands in q.pocv.saga.dlq with the saga state unchanged",
+      "done": true
+    },
+    {
+      "step": "Checks and the coverage gate pass on the final head",
+      "done": true
+    },
+    {
+      "step": "Post-write failure variant: saga update and outbox insert happen, then the tx fails before commit; rollback leaves no partial state and the retried delivery applies exactly once (full outbox rows compared); mutation-checked",
+      "done": true
+    },
+    {
+      "step": "Replace the vacuous no-redelivery check with queue ready+unacked==0 via the RabbitMQ management API (was: passive declare; see decision) plus an unchanged attempts counter over a bounded window after a positive signal",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-006-saga-retry-dlq-integration-test",
+    "pr_number": 537,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/537",
+    "pushed_at": "2026-12-23T05:51:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T06:28:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/537",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (orchestrator override). Head 62543857, mergeStateStatus CLEAN. The failingCommitTM wraps repository.NewTransactionManager(db), the same GormTransactionManager that app.go:135 passes to NewSagaUseCase, so the production RunAs/commit path runs; the wrapper only fails after fn and before the commit. Mutation on the no-redelivery check (consumer nack-requeues the first success): fails with 'no redelivery' (Redeliver=1) and 'the handler ran again after the ack'. Mutation on exactly-once (use case inLockedTx bypasses the transaction): both transient and post-write tests fail. Both restored. Management API is in rabbitmq:3-management, port 15672 resolved via PortEndpoint (works with the host override); counters lag by the stats interval but the Eventually on the ack counter waits for it and ack/redeliver come from the same emission, so it is not flaky; 4 runs of the 5 tests pass (3 separate invocations plus the coverage gate). gofmt, vet, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, TestE2ESuite pass; gh pr checks incl. CodeQL green, 0 open code-scanning alerts on refs/pull/537/merge. Non-blocking: checklist step 6 text says passive declare but the implementation uses the management API (the decision entry records this); follow-ups file keeps the two accurate items (declared-topology vs definitions.json, shared containers)."
+  },
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T06:07:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The post-write failure is injected by a transaction-manager wrapper that runs the real step, then returns a transient error before the commit; it records the in-transaction state and the post-rollback state of every failed attempt. The no-redelivery check uses the management API (ready, unacknowledged, ack and redeliver counters) after waiting for the broker's ack counter, plus an unchanged attempts counter over a 500ms window.",
+      "rationale": "Failing inside Repository.Update after the write was rejected: the wrapper covers both the saga update and the outbox insert and mirrors a commit failure. QueueDeclarePassive was rejected for the unacked count because it reports ready messages only. Mutation check: making the use case commit its writes in an inner transaction (so the outer failure no longer rolls them back) fails the new test and not the pre-existing transient test. No production bug found."
+    }
+  ],
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T06:38:44Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main twice (no rebase). Amended checklist step 6 text (management API, was passive declare). Mutation: pkg/rabbitmq/retry.go:37 attempt >= MaxRetries changed to > (4 attempts) fails TestSagaRetryDLQ_ExhaustedRetriesAreDeadLettered (actual 4); restored. TestSagaRetryDLQ ran green, 4 tests, ~91s total (20-26s each, mostly container start), acceptable for the gate. PR diff is test file plus task JSON only, no production code. gofmt, vet, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, TestE2ESuite and board validator (exit 0) all pass on the merged head."
+  }
+}

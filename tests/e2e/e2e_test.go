@@ -1434,3 +1434,74 @@ func (s *E2ESuite) bindReplyQueue(ch *amqp.Channel) replyQueue {
 	s.Require().NoError(err)
 	return replyQueue{name: q.Name, msgs: msgs}
 }
+
+// Test17: the BFF's DELETE /api/cart/{cartId}/items/{itemId} sends cmd.cart.item.remove as an RPC
+// (the same pkg RPC client, direct reply-to) and waits for the cart's reply. The cart used to
+// never reply, so the UI waited the full 15s cartRPCTimeout and then failed. The cart must answer
+// a successful remove, a redelivered remove (the item is already gone: idempotent success) and a
+// remove on an unknown cart (a NOT_FOUND error envelope the BFF maps to 404), and the removal
+// must be visible to a query.cart.get issued after the reply (the UI refetches right after).
+func (s *E2ESuite) Test17_CartRemoveItem_RepliesToTheBFFRPC() {
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	s.Require().NoError(ch.ExchangeDeclare("ex.domain.commerce", "topic", true, false, false, false, nil))
+
+	offeringID := uuid.New().String()
+	s.seedProductOffering(offeringID, 100.0)
+
+	updated := s.bindQueue(ch, "ex.domain.commerce", "evt.cart.session.updated")
+	cartID := uuid.New().String()
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
+		fmt.Sprintf(`{"cartId": %q, "offeringId": %q, "quantity": 1}`, cartID, offeringID))
+	var added struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(updated, "the cart after the add").Body, &added))
+	s.Require().Len(added.Items, 1)
+	itemID := added.Items[0].ID
+
+	rpc, err := rabbitmq.NewRPCClient(s.rabbitURL, rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	s.Require().NoError(err)
+	defer func() { _ = rpc.Close() }()
+	call := func(routingKey string, payload map[string]string) ([]byte, error) {
+		// The BFF allows 15s (cartRPCTimeout); a healthy cart answers within moments.
+		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		defer cancel()
+		return rpc.RequestWithHeaders(ctx, "ex.domain.commerce", routingKey, payload, nil)
+	}
+	remove := map[string]string{"cartId": cartID, "itemId": itemID}
+
+	reply, err := call("cmd.cart.item.remove", remove)
+	s.Require().NoError(err, "the cart must reply to cmd.cart.item.remove instead of leaving the BFF to time out")
+	s.NotContains(string(reply), `"error"`)
+
+	cart, err := call("query.cart.get", map[string]string{"cartId": cartID})
+	s.Require().NoError(err)
+	s.JSONEq(`[]`, itemsOf(s, cart), "the item must be gone once the remove reply arrived")
+
+	reply, err = call("cmd.cart.item.remove", remove)
+	s.Require().NoError(err, "a redelivered remove (item already gone) must be answered too")
+	s.NotContains(string(reply), `"error"`)
+
+	reply, err = call("cmd.cart.item.remove", map[string]string{"cartId": uuid.New().String(), "itemId": itemID})
+	s.Require().NoError(err, "a remove on an unknown cart must be answered with an error envelope")
+	var env map[string]string
+	s.Require().NoError(json.Unmarshal(reply, &env), string(reply))
+	s.Equal("NOT_FOUND", env["code"])
+	s.NotEmpty(env["error"])
+}
+
+// itemsOf returns the JSON of a cart reply's items array.
+func itemsOf(s *E2ESuite, cartJSON []byte) string {
+	var c struct {
+		Items json.RawMessage `json:"items"`
+	}
+	s.Require().NoError(json.Unmarshal(cartJSON, &c), string(cartJSON))
+	return string(c.Items)
+}

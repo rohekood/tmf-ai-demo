@@ -60,6 +60,17 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 		"offeringId", cmd.OfferingID,
 		"qualificationSessionId", cmd.QualificationSessionID)
 	err := h.manageUC.AddItem(ctx, cmd.CartID, cmd.OfferingID, cmd.QualificationSessionID, cmd.Quantity)
+	if errors.Is(err, rpc.ErrSessionMalformed) {
+		// A reply that is not a session is a service fault or rollout skew, not an expired
+		// session: it stays retryable (bounded retry, then the DLQ) but is logged under its own
+		// message so it is not mistaken for an expiry.
+		slog.WarnContext(ctx, "Item not added: qualification session reply malformed",
+			"cartId", cmd.CartID,
+			"offeringId", cmd.OfferingID,
+			"qualificationSessionId", cmd.QualificationSessionID,
+			"error", err)
+		return err
+	}
 	if errors.Is(err, rpc.ErrSessionUnavailable) {
 		// cmd.cart.item.add is fire-and-forget (the BFF has already answered 202), so no
 		// reply can reach the UI; log the expired session as its own outcome.
@@ -129,7 +140,12 @@ func (h *CartHandler) HandleCatalogEvent(ctx context.Context, payload []byte) er
 	return rabbitmq.Permanent(fmt.Errorf("catalog offering %s has no recurring or one_time price", o.ID))
 }
 
-// HandleRemoveItem handles cmd.cart.item.remove
+// HandleRemoveItem handles cmd.cart.item.remove, an RPC from the BFF: it replies once the
+// removal is committed, so the UI's refetch sees the item gone, and replies with an error
+// envelope when the cart does not exist. A redelivered remove (item already gone) is an
+// idempotent success and is answered like the first one; a reply that fails to publish returns
+// the error so the redelivery retries it. A request without replyTo can never be answered and
+// is dead-lettered before the database is touched, as for HandleGetCart.
 func (h *CartHandler) HandleRemoveItem(ctx context.Context, payload []byte) error {
 	var cmd struct {
 		CartID string `json:"cartId"`
@@ -143,8 +159,26 @@ func (h *CartHandler) HandleRemoveItem(ctx context.Context, payload []byte) erro
 		return rabbitmq.Permanent(errors.New("remove item command needs cartId and itemId"))
 	}
 
+	replyTo, _ := ctx.Value(rabbitmq.ContextKeyReplyTo).(string)
+	if replyTo == "" {
+		slog.ErrorContext(ctx, "Missing ReplyTo in RPC request - cannot reply", "cartId", cmd.CartID, "itemId", cmd.ItemID)
+		return rabbitmq.Permanent(errors.New("remove item request has no replyTo"))
+	}
+	correlationID, _ := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID).(string)
+
 	slog.InfoContext(ctx, "Removing item from cart", "cartId", cmd.CartID, "itemId", cmd.ItemID)
-	return h.manageUC.RemoveItem(ctx, cmd.CartID, cmd.ItemID)
+	if err := h.manageUC.RemoveItem(ctx, cmd.CartID, cmd.ItemID); err != nil {
+		if errors.Is(err, ports.ErrCartNotFound) {
+			// Tell the caller; the command itself still dead-letters (it can never succeed).
+			reply := map[string]string{"error": "cart not found", "code": "NOT_FOUND"}
+			if perr := h.publisher.PublishToQueue(ctx, replyTo, correlationID, reply); perr != nil {
+				return perr
+			}
+		}
+		return err
+	}
+	return h.publisher.PublishToQueue(ctx, replyTo, correlationID,
+		map[string]string{"cartId": cmd.CartID, "itemId": cmd.ItemID, "status": "removed"})
 }
 
 // HandleGetCart (RPC Server)
