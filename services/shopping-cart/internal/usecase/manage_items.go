@@ -36,7 +36,15 @@ func NewManageItemsUseCase(repo ports.CartRepository, qualClient QualificationCl
 	}
 }
 
+// RemoveItem runs under the cart lock: the read-modify-write of the cart must not interleave
+// with another command for the same cart (see ports.CartRepository.WithCartLock).
 func (u *manageItemsUseCase) RemoveItem(ctx context.Context, cartID, itemID string) error {
+	return u.repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {
+		return u.removeItem(ctx, cartID, itemID)
+	})
+}
+
+func (u *manageItemsUseCase) removeItem(ctx context.Context, cartID, itemID string) error {
 	// 1. Load Cart
 	cart, err := u.repo.Get(ctx, cartID)
 	if err != nil {
@@ -92,23 +100,10 @@ func (u *manageItemsUseCase) RemoveItem(ctx context.Context, cartID, itemID stri
 	return nil
 }
 
+// AddItem resolves the price first (a qualification RPC must not run while the cart lock is
+// held), then adds the item under the cart lock so concurrent commands cannot lose an update.
 func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qualificationSessionID string, qty int) error {
-	// 1. Load Cart
-	cart, err := u.repo.Get(ctx, cartID)
-	if err != nil {
-		return err
-	}
-	if cart == nil {
-		cart = &domain.Cart{
-			ID:          cartID,
-			Status:      domain.CartStatusActive,
-			Version:     1,
-			ValidForEnd: time.Now().UTC().Add(24 * time.Hour),
-			Items:       []domain.CartItem{},
-		}
-	}
-
-	// 2. Determine Price Source
+	// 1. Determine Price Source
 	var unitAmount float64
 	var currency = "EUR"
 
@@ -139,6 +134,27 @@ func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qu
 			currency = price.Currency
 		} else {
 			slog.WarnContext(ctx, "Price not found for offering", "offeringId", offeringID)
+		}
+	}
+
+	return u.repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {
+		return u.addItem(ctx, cartID, offeringID, qty, unitAmount, currency)
+	})
+}
+
+func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, offeringID string, qty int, unitAmount float64, currency string) error {
+	// 2. Load Cart
+	cart, err := u.repo.Get(ctx, cartID)
+	if err != nil {
+		return err
+	}
+	if cart == nil {
+		cart = &domain.Cart{
+			ID:          cartID,
+			Status:      domain.CartStatusActive,
+			Version:     1,
+			ValidForEnd: time.Now().UTC().Add(24 * time.Hour),
+			Items:       []domain.CartItem{},
 		}
 	}
 

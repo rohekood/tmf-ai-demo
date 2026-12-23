@@ -146,9 +146,12 @@ conservative starting points chosen from the services' footprint (one process, a
       this duplicate risk is not specific to scaling. More replicas do not create it. Making these
       creates idempotent is a follow-up (see
       `task/consumer-create-idempotency.json`).
-  - Caveat, shopping-cart: cart commands (add/remove item) load the cart and save it back without
-    a row lock or version check, so two replicas handling concurrent commands for the same cart
-    can lose an update. Scale it only if that is acceptable.
+  - shopping-cart: cart commands (add item, remove item, price update) are a read-modify-write of
+    the cart. Each runs in one transaction holding a per-cart Postgres advisory lock
+    (`pg_advisory_xact_lock` on the cart id, taken before the cart is read), so concurrent commands
+    for the same cart, in one replica or several, are serialised and none is lost; commands for
+    different carts do not block each other. The lock is released at commit or rollback. Covered by
+    a real-database concurrency test in the repository package.
   - Exception, bff: it consumes the single shared durable queue `q.bff.events` and pushes each event
     to its own `/ws/events` websocket clients. With several replicas each event reaches only one
     replica, so clients connected to the others miss it. The bff chart therefore has no HPA and
@@ -185,6 +188,55 @@ other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accep
 Kubelet probes originate from the node; CNIs that do not exempt host traffic need an ingress peer
 for the node CIDR.
 
-`scripts/check-helm-charts.sh` lints and renders every chart and the umbrella with defaults and with
+#### Prometheus scraping and OTLP traces
+
+Only `customer-management` and `party-management` expose Prometheus metrics (`/metrics`, served on
+the same HTTP port as `/health`, which is `service.port`: 8081 for customer-management, 8080 for
+party-management) and only they export OpenTelemetry traces
+(`otlptracegrpc`, endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT`, default port 4317). The other
+services (bff, qualification, pocv, product-catalog-management, shopping-cart) expose neither
+today.
+
+- Ingress: with `networkPolicy.enabled`, a Prometheus pod cannot scrape `/metrics`. Ingress is
+  `none` for pocv, product-catalog-management, shopping-cart and qualification (and the mocks),
+  and `ingress-nginx` only for customer-management and party-management, so scraping is blocked
+  wherever a service exposes metrics. To allow it, list the Prometheus pods under
+  `networkPolicy.ingress.from` (there is no `ingress.extra`; `from` is the key). A Helm list
+  replaces the default, so keep the `ingress-nginx` peer when overriding it for
+  customer-management and party-management:
+
+  ```yaml
+  networkPolicy:
+    enabled: true
+    ingress:
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring   # your Prometheus namespace
+  ```
+
+  The rule opens the chart's service port (`service.port`, or `health.port` for the consumers).
+- Egress: the default egress allows only DNS, the broker, the database (and Redis, HTTPS for the
+  charts listed above), so the OTLP exporter (gRPC, 4317) to a collector is dropped. Allow it with
+  `networkPolicy.egress.extra` on customer-management and party-management, for example:
+
+  ```yaml
+  networkPolicy:
+    egress:
+      extra:
+        - to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: monitoring
+          ports:
+            - protocol: TCP
+              port: 4317
+  ```
+
+`scripts/check-helm-charts.sh` needs `python3` with PyYAML (`pip install pyyaml`; it stops with a
+clear message when the module is missing) besides `helm`. It lints and renders every chart and the umbrella with defaults and with
 all three flags on, asserts the defaults render no HPA/PDB/NetworkPolicy, and runs `kubeconform`
 when it is on `PATH`.

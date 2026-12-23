@@ -46,6 +46,8 @@ releases/
 1. A running Kubernetes cluster with [Flux CD v2](https://fluxcd.io/docs/installation/) bootstrapped.
 2. Helm 3 installed locally (for testing/dry-runs).
 3. Container images built and pushed to `ghcr.io/rohekood/<service-name>`.
+4. To run `scripts/check-helm-charts.sh`: `helm` and `python3` with PyYAML (`pip install pyyaml`);
+   the script stops with a clear message when PyYAML is missing. `kubeconform` is optional.
 
 ## Quick Start with Flux
 
