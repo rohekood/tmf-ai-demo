@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T07:32:26Z",
@@ -25,5 +25,11 @@
       "decision": "Shared Postgres+RabbitMQ per package via TestMain (lazy start, terminated at end of TestMain); isolation by one Postgres database and one RabbitMQ virtual host per test. Topology drift check compares the broker's management-API view of ex.domain.order, q.pocv.saga(.dlx/.dlq) and their bindings with scripts/rabbitmq/definitions.json read from disk.",
       "rationale": "A per-test vhost keeps the production queue names (needed for the definitions.json comparison) while the management API's per-queue ack/redeliver counters stay per test, so every existing assertion is unchanged. Rejected: per-test queue name prefixes (queue names would no longer match definitions.json) and truncation (does not isolate broker counters). Drift detection is proven by mutating a scratch copy of definitions.json (unit cases in TestSagaTopologyDiff_DetectsDrift and a live failing run with a mutated x-dead-letter-exchange); the original file is untouched. Runtime of TestSagaRetryDLQ on this loaded host: about 94s before, about 35s after (including the new drift test)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-006-saga-retry-dlq-integration-test-followups",
+    "pr_number": 545,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/545",
+    "pushed_at": "2026-12-23T07:45:56Z"
+  }
 }
