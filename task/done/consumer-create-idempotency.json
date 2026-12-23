@@ -1,7 +1,7 @@
 {
   "title": "Make create commands idempotent on message redelivery",
   "description": "Found while reviewing PR #523 (gap-030-chart-resources-hpa-pdb-netpol, https://github.com/rohekood/tmf-ai-demo/pull/523). Command consumers read from durable queues with at-least-once delivery, so a create command can be redelivered (consumer crash or nack before the ack) at any replica count. Today a redelivery inserts a duplicate row in these cases: product-catalog-management create offering/specification/catalog/category (usecase/*/create_*.go call uuid.New() on every delivery and ignore any payload id, and no table has a unique key besides the primary key), and customer-management (internal/transport/rabbitmq/handlers.go ~180 customer, ~459 interaction) and party-management (handlers.go ~298 Individual, ~351 Organization) creates that carry no id (handlers generate uuid.New() only when payload.ID is empty). A create with a caller-supplied id already conflicts on the primary key, which is acceptable. Fix by deriving a deterministic id (for example UUIDv5 from the correlation id, as qualification does) or by honouring a payload id plus a unique key, so a redelivery maps to the same row or a clean ALREADY_EXISTS reply. docs/KUBERNETES.md section 4 points here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [],
@@ -27,7 +27,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T06:42:00Z",
@@ -53,5 +52,12 @@
     "pr_number": 542,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/542",
     "pushed_at": "2026-12-23T07:01:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T07:08:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/542",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: gofmt, golangci-lint on 9 modules, coverage-gate go 100% (full), check-modules-standalone, check-helm-charts, e2e TestE2ESuite (-count=1) all pass; CodeQL checks pass, 0 open code-scanning alerts on refs/pull/542/merge. Publishers: BFF uses RPCClient.RequestWithHeaders (fresh uuid per call; the consumer retry reuses the delivery, no BFF in-process retry of the same command), seed-catalog.sh sets correlation_id seed-$$-N. Production catalog DB uses TranslateError:true (cmd/server/main.go:79). Mutations caught: scope ignored (TestDeriveCreateID), party dup branch removed (TestIntegration_CreateRedeliveryWithoutIDIsIdempotent), catalog category random (handler redelivery test/category). 8 non-blocking findings tracked in consumer-create-idempotency-followups. No visible surface (backend only)."
   }
 }
