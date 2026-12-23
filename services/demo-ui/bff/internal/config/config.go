@@ -17,6 +17,21 @@ const (
 	IssuerModeLocal = "local"
 )
 
+// Events queue modes (EVENTS_QUEUE_MODE): how the BFF receives the events it pushes to /ws/events.
+const (
+	// EventsQueueExclusive gives each replica its own exclusive, auto-delete,
+	// server-named queue bound to the events exchanges: every replica receives every
+	// event, so the BFF scales to any replica count. It is opt-in: it needs the
+	// broker user to declare queues and bind them to the exchanges (configure rights,
+	// which RABBITMQ_PASSIVE_DECLARE does not waive for the queue), and the
+	// provisioned q.bff.events then has no consumer and must be removed or bounded.
+	EventsQueueExclusive = "exclusive"
+	// EventsQueueShared consumes the one shared durable queue q.bff.events, which
+	// the broker topology provisions (the user needs no declare right). Each event
+	// reaches one replica only, so use it with a single replica. It is the default.
+	EventsQueueShared = "shared"
+)
+
 type Config struct {
 	RabbitMQURL   string
 	Auth0Domain   string
@@ -32,7 +47,9 @@ type Config struct {
 	// to open /ws/events and /ws/debug besides the BFF's own origin
 	// (WS_ALLOWED_ORIGINS, comma separated). Empty = same-origin only.
 	WSAllowedOrigins []string
-	Port             string
+	// EventsQueueMode is "shared" (default) or "exclusive" (EVENTS_QUEUE_MODE).
+	EventsQueueMode string
+	Port            string
 }
 
 func Load() *Config {
@@ -44,6 +61,11 @@ func Load() *Config {
 		AuthIssuerMode: getEnv("AUTH_ISSUER_MODE", ""),
 		AuthIssuerURL:  getEnv("AUTH_ISSUER_URL", ""),
 		Port:           getEnv("PORT", "8080"),
+		// An empty value (e.g. compose passing ${EVENTS_QUEUE_MODE:-}) means the default.
+		EventsQueueMode: getEnv("EVENTS_QUEUE_MODE", ""),
+	}
+	if cfg.EventsQueueMode == "" {
+		cfg.EventsQueueMode = EventsQueueShared
 	}
 	cfg.WSAllowedOrigins = splitList(getEnv("WS_ALLOWED_ORIGINS", ""))
 	// An empty value (e.g. compose passing ${AUTH_ISSUER_MODE:-}) means the default.
@@ -53,6 +75,10 @@ func Load() *Config {
 	return cfg
 }
 
+// EventsShared reports whether the BFF consumes the shared durable queue
+// (EVENTS_QUEUE_MODE=shared, the default) instead of its own exclusive one.
+func (c *Config) EventsShared() bool { return c.EventsQueueMode == EventsQueueShared }
+
 // Validate rejects unsafe or inconsistent auth configuration. Local issuer mode
 // is refused when a production marker is present: KUBERNETES_SERVICE_HOST (set
 // by Kubernetes in every pod) or APP_ENV=production|prod.
@@ -61,6 +87,11 @@ func (c *Config) Validate() error {
 }
 
 func (c *Config) validate(lookup func(string) (string, bool)) error {
+	switch c.EventsQueueMode {
+	case "", EventsQueueExclusive, EventsQueueShared: // empty = the default, shared
+	default:
+		return fmt.Errorf("EVENTS_QUEUE_MODE %q is not supported (use %q or %q)", c.EventsQueueMode, EventsQueueExclusive, EventsQueueShared)
+	}
 	switch c.AuthIssuerMode {
 	case IssuerModeAuth0:
 		return nil

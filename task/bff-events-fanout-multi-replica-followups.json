@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from bff-events-fanout-multi-replica review",
+  "description": "Non-blocking findings from the review of PR #530 (task bff-events-fanout-multi-replica, https://github.com/rohekood/tmf-ai-demo/pull/530).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "bff-events-fanout-multi-replica"
+  ],
+  "checklist": [
+    {
+      "step": "Add a test (or helm check) that the HPA scale-down stabilizationWindowSeconds default is rendered for the bff, not only the HPA presence",
+      "done": false
+    }
+  ]
+}
