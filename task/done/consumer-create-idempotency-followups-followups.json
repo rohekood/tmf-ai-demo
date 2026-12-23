@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Round-1 blocker fixed: 'rounded' -> 'truncated to microseconds' in 3 ARCHITECTURE.md and 'Postgres rounds' -> 'truncates' in 6 create-path comments; no remaining round claim about timestamps (grep over every changed file); KUBERNETES.md 'microsecond timestamps in UTC' stays true. Diff since round 1 is 9 wording-only lines. Verified: gofmt, golangci-lint x3 touched modules 0 issues, coverage-gate.sh go 100% all modules, check-modules-standalone, e2e TestE2ESuite, CodeQL green, 0 open code-scanning alerts for refs/pull/554/merge, mergeStateStatus CLEAN. One non-blocking CI-coverage note tracked in the -followups task. No user-visible surface (docs and comments only), so no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T10:22:56Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (b23122b3) into the branch. Read full diff: 7 Warn sites (customer 1, party 2, catalog 4), doc sentences checked against code (event built and published in-tx, reply read back after commit, fallback to built entity); Warn logs only the entity UUID and the repo error (a gorm lookup-by-id error, no payload fields), no PII. Own mutation: dropping the customer Warn fails TestHandleOnboardCustomer_ReadBackFailureIsLogged; restored. gofmt, golangci-lint on 9 modules, coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite and the board validator (exit 0) all pass. go.work.sum unchanged."
   }
 }
