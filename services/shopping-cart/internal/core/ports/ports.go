@@ -2,8 +2,14 @@ package ports
 
 import (
 	"context"
+	"errors"
+
 	"tmf/services/shopping-cart/internal/core/domain"
 )
+
+// ErrCartNotFound is returned (wrapped) by use cases for a command on a cart that does not exist.
+// Such a command can never succeed, so it is also marked rabbitmq.Permanent.
+var ErrCartNotFound = errors.New("cart not found")
 
 // Primary Port (Use Cases)
 type ManageItemsUseCase interface {

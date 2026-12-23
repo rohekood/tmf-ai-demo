@@ -456,7 +456,7 @@ Response 422:
 - Returns current cart state
 
 **New BFF Endpoint**: `DELETE /api/cart/{cartId}/items/{itemId}`
-- RPC to `cmd.cart.item.remove` (needs implementation in Cart service)
+- RPC to `cmd.cart.item.remove` (implemented in the Cart service). The cart replies once the removal is committed, and an item already gone (a redelivery) is answered as a success. An unknown cart is answered with `{"error":"cart not found","code":"NOT_FOUND"}`, which the BFF maps to 404. The request must carry a `replyTo` (a request without one is dead-lettered).
 
 ### 2.11 UI Implementation Requirements
 
@@ -911,7 +911,7 @@ sequenceDiagram
 | GET | `/api/qualification/session/{id}` | UC-01 | `query.qual.session.get` (RPC) |
 | POST | `/api/cart/items` | UC-02 | `cmd.cart.item.add` (RPC) |
 | GET | `/api/cart/{cartId}` | UC-02 | `query.cart.get` (RPC) |
-| DELETE | `/api/cart/{cartId}/items/{itemId}` | UC-02 | `cmd.cart.item.remove` (CMD) |
+| DELETE | `/api/cart/{cartId}/items/{itemId}` | UC-02 | `cmd.cart.item.remove` (RPC command, replies) |
 | POST | `/api/orders/checkout` | UC-03 | `cmd.order.checkout.submit` (CMD fire-and-forget) |
 | GET | `/api/orders/saga/{sagaId}` | UC-03 | `query.pocv.saga.get` (RPC, NEW) |
 
@@ -1043,7 +1043,7 @@ Expose cart operations to the UI via BFF. Uses `cmd.cart.item.add` and `query.ca
 **Acceptance Criteria**:
 - `POST /api/cart/items` publishes `cmd.cart.item.add` with `{ cartId, offeringId, quantity, qualificationSessionId }`.
 - `GET /api/cart/{cartId}` calls `query.cart.get` RPC and returns cart state.
-- `DELETE /api/cart/{cartId}/items/{itemId}` publishes `cmd.cart.item.remove` (fire-and-forget).
+- `DELETE /api/cart/{cartId}/items/{itemId}` sends `cmd.cart.item.remove` as an RPC and waits for the cart's reply (204 on success, 404 for an unknown cart, 504 if the cart does not answer within 15s).
 - Proper error propagation for `SESSION_EXPIRED`, `OFFERING_NOT_ELIGIBLE` etc.
 - Unit tests for all three handlers.
 
