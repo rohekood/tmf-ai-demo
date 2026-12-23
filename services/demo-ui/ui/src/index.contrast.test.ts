@@ -176,6 +176,56 @@ describe('text tokens reach WCAG AA (4.5:1) on the surfaces they sit on', () => 
     });
 });
 
+// Toasts follow the theme tokens (the app has one theme, the dark one: there is no light token set to follow). The error
+// toast is tinted with --danger-surface, the opaque --danger-soft over --surface-2.
+describe('toast colours', () => {
+    const toastCss = sheets['design-system/components/common/Toast.css'];
+    const ruleOf = (selector: string) => {
+        const esc = selector.replace(/[.*+?^${}()|[\]\\:-]/g, '\\$&');
+        const m = new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`).exec(toastCss);
+        expect(m, `${selector} not found in Toast.css`).not.toBeNull();
+        return m![1];
+    };
+    const decl = (selector: string, property: string) => {
+        const m = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(ruleOf(selector));
+        expect(m, `${selector} has no ${property}`).not.toBeNull();
+        return m![1].trim();
+    };
+    const hex = (v: string) => toHex(parseColour(v)!);
+
+    it('--danger-surface is --danger-soft blended over --surface-2 (so the tint cannot drift from its tokens)', () => {
+        const blended = blend(parseColour('var(--danger-soft)')!, parseColour('var(--surface-2)')!);
+        const actual = parseColour('var(--danger-surface)')!;
+        expect(actual.a).toBe(1);
+        for (const k of ['r', 'g', 'b'] as const) expect(Math.abs(actual[k] - blended[k]), k).toBeLessThanOrEqual(1);
+    });
+
+    it('paints from tokens, with no hard-coded white or grey', () => {
+        expect(decl('.toast', 'background')).toBe('var(--surface-2)');
+        expect(decl('.toast--error', 'background')).toBe('var(--danger-surface)');
+        expect(toastCss).not.toMatch(/#[0-9a-f]{3,8}\b|\bwhite\b/i);
+    });
+
+    const fills: Array<[string, string]> = [['success', '--surface-2'], ['info', '--surface-2'], ['error', '--danger-surface']];
+    for (const [kind, fill] of fills) {
+        it(`toast--${kind}: message, close button and icon reach WCAG AA on ${fill}`, () => {
+            const bg = hex(`var(${fill})`);
+            expect(contrast(hex(decl('.toast-message', 'color')), bg), 'message').toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hex(decl('.toast-close', 'color')), bg), 'close').toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hex(decl(`.toast--${kind} .toast-icon`, 'color')), bg), 'icon').toBeGreaterThanOrEqual(3);
+            expect(contrast(hex(decl('.toast-close:hover', 'color')), hex(decl('.toast-close:hover', 'background-color'))), 'close:hover').toBeGreaterThanOrEqual(4.5);
+        });
+    }
+
+    it('the error toast is told apart from the plain one: tinted fill, red edge and outline', () => {
+        expect(hex(decl('.toast--error', 'background'))).not.toBe(hex(decl('.toast', 'background')));
+        expect(decl('.toast--error', 'border-left-color')).toBe('var(--danger)');
+        expect(decl('.toast--error', 'border-color')).toBe('var(--danger-border)');
+        // The tint reads against the plain toast and the page it floats over (non-text, 1.4.11 does not need it, but it must show).
+        expect(contrast(hex('var(--danger-surface)'), hex('var(--surface-2)'))).toBeGreaterThan(1.05);
+    });
+});
+
 describe('non-text tokens reach 3:1 against the card surface', () => {
     it('--text-faint (disabled-button outline, status dot)', () => {
         expect(contrast(resolve('var(--text-faint)'), resolve('var(--surface)'))).toBeGreaterThanOrEqual(3);
@@ -222,13 +272,10 @@ describe('no text colour that fails contrast', () => {
     const BASE_SURFACES = ['--bg-app', '--bg-app-2', '--surface', '--surface-input'];
     // Text whose background comes from another rule or element: key `<file>|<selector or colour>` -> colour.
     const BACKGROUND_OF: Record<string, string> = {
-        // .toast paints `background: white`; the message is a child.
-        'design-system/components/common/Toast.css|.toast-message': '#ffffff',
-        'design-system/components/common/Toast.css|.toast-close': '#ffffff',
-        // The toast icons colour a glyph (`var(--x, #fallback)`, --x is not a token) on the same white toast.
-        'design-system/components/common/Toast.css|.toast--success .toast-icon': '#ffffff',
-        'design-system/components/common/Toast.css|.toast--error .toast-icon': '#ffffff',
-        'design-system/components/common/Toast.css|.toast--info .toast-icon': '#ffffff',
+        // The toast icons colour a glyph with a token that is not a text token, on the toast's own background:
+        // --surface-2 (success, info) or --danger-surface (error).
+        'design-system/components/common/Toast.css|.toast--success .toast-icon': 'var(--surface-2)',
+        'design-system/components/common/Toast.css|.toast--info .toast-icon': 'var(--surface-2)',
         // The dev-login dialog card is `background: '#fff'`; the error line is a child.
         'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
     };

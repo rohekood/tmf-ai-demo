@@ -47,6 +47,8 @@ export default function CustomerOnboardPage() {
         e.preventDefault();
         setFormError(null);
 
+        // Defensive, unreachable through the UI: the submit button is disabled until a party and a name are set, and
+        // implicit (Enter) submission is blocked. Kept so a future change to the button cannot post an empty payload.
         if (!selectedParty || !customerName) {
             showToast('Please select a party and enter a customer name', 'error');
             return;
