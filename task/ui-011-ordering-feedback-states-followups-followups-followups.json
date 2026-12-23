@@ -61,5 +61,11 @@
       "decision": "smoke customers-list-error no longer polls for before+2 requests; it waits for the alert and Retry button (30s) and pushes a problem on timeout, then checks focus landed on the new Retry button.",
       "rationale": "Avoids hard-coding react-query's retry count."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups-followups",
+    "pr_number": 529,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/529",
+    "pushed_at": "2026-12-23T03:07:16Z"
+  }
 }
