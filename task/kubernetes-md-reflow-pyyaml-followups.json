@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/kubernetes-md-reflow-pyyaml-followups",
+    "pr_number": 560,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/560",
+    "pushed_at": "2026-12-23T11:13:05Z"
+  }
 }
