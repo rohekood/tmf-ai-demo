@@ -46,7 +46,7 @@
   --danger-text: #fb7185;     /* danger as TEXT on dark surfaces: 6.11:1 on --surface, 4.89:1 on --surface-3 (--danger itself is 4.48:1 on --surface, 3.7:1 under white text) */
   --danger-soft: rgba(244, 63, 94, 0.12);
   --danger-border: rgba(244, 63, 94, 0.3);
-  --danger-surface: #382c3f;  /* opaque error tint for a floating surface (toast): --danger-soft over --surface-2; --text is 11.0:1 on it (index.contrast.test.ts keeps it in step) */
+  --danger-surface: #382c3f;  /* opaque error tint for a floating surface (toast): --danger-soft over --surface-2; --text is 11.98:1 on it (index.contrast.test.ts keeps it in step) */
   --warning: #f59e0b;
   --warning-soft: rgba(245, 158, 11, 0.12);
   --info: #38bdf8;
