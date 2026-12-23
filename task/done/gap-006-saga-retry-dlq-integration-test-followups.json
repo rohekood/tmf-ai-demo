@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-saga-retry-dlq-integration-test review",
   "description": "Non-blocking findings from the review of PR #537 (https://github.com/rohekood/tmf-ai-demo/pull/537, task gap-006-saga-retry-dlq-integration-test).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, pkg/rabbitmq",
   "depends_on": [
@@ -50,11 +50,10 @@
     "pushed_at": "2026-12-23T08:21:31Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T07:55:30Z",
+    "reviewed_at": "2026-12-23T08:28:57Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/545",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Topology is declared by the production rabbitmq.Consumer in a per-test vhost, read back via the management API and diffed both ways against definitions.json. Mutations of pkg/rabbitmq/consumer.go (DLX arg value, extra queue arg, DLQ binding key, DLX type) each failed TestSagaTopology_MatchesDefinitionsJSON; all restored. Gates: gofmt, golangci-lint x9, coverage-gate 100%, check-modules-standalone, E2E, CI/CodeQL green, 0 code-scanning alerts. Non-blocking findings tracked in gap-006-saga-retry-dlq-integration-test-followups-followups. [Orchestrator override 2026-12-23T07:55:04Z: acceptance overridden on 3 points this PR introduced: test used its own exchange/queue/binding constants instead of production values; TestMain container leak on panic/signal; per-test cleanup errors ignored. Rework round 1.]"
-  },
-  "stage": "in_review"
+    "notes": "Re-review after rework round 1 (head 15db64f8). All three override points verified: (1) app.SagaExchange/SagaQueue/SagaBindingKey carry the same literals as before (ex.domain.order, q.pocv.saga, #), used by DefaultConfig and Run, no other non-test code or doc used them as Go literals; mutating SagaBindingKey made TestSagaTopology_MatchesDefinitionsJSON fail with a both-ways diff; restored. (2) Real SIGINT to the built test binary mid-run: exit 130 within 2s, both labelled containers terminated; a forced test panic re-panicked (exit 1, panic reported, containers terminated); goroutine ends via stop() on the normal path; terminateShared is idempotent under a mutex. Containers labelled tmf.test.owner/pid; none remain. The stated limit is parity with the old per-test t.Cleanup, which also could not run on a non-test goroutine panic. (3) Cleanup errors use t.Errorf and the vhost delete checks status; two separate runs of TestSagaRetryDLQ + drift test passed with no cleanup errors. Gates: gofmt, go vet and golangci-lint x9, coverage-gate go 100% (full), check-modules-standalone, e2e TestE2ESuite, CI incl. CodeQL green, 0 open code-scanning alerts on refs/pull/545/merge, mergeStateStatus CLEAN. Non-blocking findings tracked in gap-006-saga-retry-dlq-integration-test-followups-followups."
+  }
 }
