@@ -20,7 +20,7 @@
       "timestamp": "2026-12-23T05:19:58Z",
       "recorded_by": "task-worker",
       "decision": "RemoveItem of an item absent from an existing cart is an idempotent success: returns nil, no Save, no outbox event, no DLQ entry. A missing cart stays Permanent.",
-      "rationale": "A redelivery after a lost ack finds the item already gone; the requested end state holds. cmd.cart.item.remove is fire-and-forget (no BFF reply), so the caller sees nothing either way. Nothing changed, so emitting a cart-updated event would duplicate the first one and bump the version for no change. Rejected: keeping Permanent (spurious DLQ entry) and emitting an event on no-op (duplicate). A missing cart is different: the command can never succeed and no state can be assumed, so it remains dead-lettered."
+      "rationale": "A redelivery after a lost ack finds the item already gone; the requested end state holds. The cart sends no reply for RemoveItem (the BFF currently waits for one, a pre-existing bug tracked in cart-remove-item-idempotent-redelivery-followups; this no-op path does not change that), so the caller sees the same outcome either way. Nothing changed, so emitting a cart-updated event would duplicate the first one and bump the version for no change. Rejected: keeping Permanent (spurious DLQ entry) and emitting an event on no-op (duplicate). A missing cart is different: the command can never succeed and no state can be assumed, so it remains dead-lettered."
     },
     {
       "timestamp": "2026-12-23T05:19:58Z",
@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review at head d5208f66: mergeStateStatus CLEAN. gofmt, vet, golangci-lint (9 modules), go build, check-modules-standalone, coverage gate (100% all modules), TestE2ESuite (-count=1) pass; PR checks and CodeQL green, 0 open code-scanning alerts for refs/pull/536/merge. Mutations: dropping the early return in removeItem (falls through to Save + event) fails TestManageItemsUseCase_RemoveItem; making ErrSessionMalformed Permanent in HandleAddItem fails 'malformed qualification reply stays retryable'. No-op remove leaves Version unchanged (asserted), logs at Info, no Save/event. Nothing in the UI or saga waits on a cart-updated event after remove (UI invalidates the cart query on HTTP success). Qualification service always sets ExpiresAt (check_eligibility.go, session_repository.go defaults zero to +24h) so a zero expiry is never a legitimate reply; bounded retry then DLQ matches pkg/rabbitmq/README (unmarked errors are retried). No doc claims an absent-item remove is permanent (only the closed gap-006 decision record, historical). No visible surface: smoke not run. Non-blocking finding tracked in cart-remove-item-idempotent-redelivery-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:51:41Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch (no rebase). Reworded the inaccurate 'fire-and-forget, no BFF reply' claim in the decision and the manage_items.go comment (the cart sends no reply for RemoveItem; the BFF currently waits for one, a pre-existing bug tracked in cart-remove-item-idempotent-redelivery-followups). Re-ran: gofmt, go vet and golangci-lint on all 9 modules, check-modules-standalone, scripts/coverage-gate.sh go (100% everywhere), TestE2ESuite: all pass. Own mutations, both killed: treating an absent item as Permanent fails TestManageItemsUseCase_RemoveItem, _Redelivery and _PermanentErrors; returning ErrSessionUnavailable for zero ExpiresAt fails TestQualificationClient_GetSession. Skimmed the full diff: no undersold findings; the non-blocking BFF finding has a follow-up task. No visible surface, no smoke."
   }
 }

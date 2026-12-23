@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "BFF RemoveCartItem (services/demo-ui/bff/internal/transport/http/order_handlers.go) uses rpcClient.CallRPC and waits for a reply, but the cart's HandleRemoveItem (cmd.cart.item.remove) never replies, so the BFF waits the full 15s cartRPCTimeout and fails; docs (ANALYSIS_ORDERING.md) and the #536 comment/decision call the command fire-and-forget. Decide: publish with PublishCommand (as AddCartItem does) or have the cart reply, then align the docs and tests",
+      "step": "BFF RemoveCartItem (services/demo-ui/bff/internal/transport/http/order_handlers.go) uses rpcClient.CallRPC and waits for a reply, but the cart's HandleRemoveItem (cmd.cart.item.remove) never replies, so the BFF waits the full 15s cartRPCTimeout and fails; docs (ANALYSIS_ORDERING.md) and the #536 comment/decision originally called the command fire-and-forget. Decide: publish with PublishCommand (as AddCartItem does) or have the cart reply, then align the docs and tests",
       "done": false
     },
     {
