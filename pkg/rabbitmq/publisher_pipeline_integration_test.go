@@ -449,12 +449,17 @@ func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	start := time.Now()
 	bErr := pub.Publish(ctx, "", "k", "b")
-	// This is the assertion that catches serialisation: if B were queued behind A (a global mutex,
-	// or p.mu held across the confirm wait), B would not reach its own wait and A's confirm
-	// bound would decide the outcome instead of B's 2s deadline.
+	elapsed := time.Since(start)
+	// The timing assertion carries the mutation power: B's own deadline is 2s and A's confirm
+	// bound is 30s, so B returning well inside 15s proves B was not queued behind A (a global
+	// mutex, p.mu held across the wait, or send() waiting for the previous confirm all push B
+	// out to A's 30s bound, even though B would still end with DeadlineExceeded).
+	assert.Less(t, elapsed, 15*time.Second, "B must give up on its own 2s deadline, not wait for A's confirm bound")
 	require.ErrorIs(t, bErr, context.DeadlineExceeded)
-	// Sanity check only: with A bounded at 30s and B at 2s this cannot fail on its own.
+	// A is still inside its 30s wait when B returns (B returned inside 15s, A cannot have timed
+	// out yet), so a returned A means the publishes were coupled.
 	select {
 	case err := <-aDone:
 		t.Fatalf("A returned (%v) before B gave up: B was queued behind A's confirm wait", err)
