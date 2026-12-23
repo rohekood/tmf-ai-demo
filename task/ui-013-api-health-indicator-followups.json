@@ -35,6 +35,10 @@
     {
       "step": "Timeout test stubs AbortSignal.timeout and aborts manually, so the real 5 s duration is only pinned through the spy argument and the constant; acceptable, optionally add a fake-timer test using the real AbortSignal.timeout.",
       "done": false
+    },
+    {
+      "step": "Pin ApiStatus collapsed rendering: swapping 'sr-only' and 'sidebar-status-text' for the collapsed prop survives (no test renders ApiStatus with collapsed=true). Assert the text is sr-only when collapsed and sidebar-status-text otherwise.",
+      "done": false
     }
   ]
 }

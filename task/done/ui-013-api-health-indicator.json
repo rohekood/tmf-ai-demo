@@ -1,7 +1,7 @@
 {
   "title": "Replace the hard-coded \"API online\" indicator with a real health check",
   "description": "Sidebar.tsx:173-180 always renders a green dot, role=status, title \"API connection online\" and `API online`, with no health query behind it (UI_ANALYSIS F8, UX L1); it misleads during outages. The BFF has no health handler yet (grep `health` in services/demo-ui/bff finds none), so this depends on gap-020-health-endpoints-probes. Requested by task ui-component-app-shell-followups.\n\nSource: docs/analysis/UI_ISSUES.md (UI-013). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/layout/Sidebar.tsx, services/demo-ui/ui/src/hooks/useApiHealth.ts",
   "skill": "ui-architecture-review",
@@ -76,32 +76,10 @@
     "pushed_at": "2026-12-22T23:27:18Z"
   },
   "review": {
-    "reviewed_at": "2026-12-22T23:49:38Z",
+    "reviewed_at": "2026-12-23T00:03:31Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/513",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "useApiHealth.ts:25 query `signal` dropped from AbortSignal.any([signal, timeout]) survives: an unmounted/cancelled probe is not aborted (real cancellation behaviour). Pin with a test that unmounts mid-probe and asserts the fetch signal is aborted.",
-        "severity": "blocking",
-        "blocking": true
-      },
-      {
-        "summary": "useApiHealth.ts:27 `.trim()` removed survives: a body 'ok\\n' must still read online. Pin with a stubbed response body 'ok\\n'.",
-        "severity": "blocking",
-        "blocking": true
-      },
-      {
-        "summary": "useApiHealth.ts:52 staleTime 0 -> 60000 survives: observable on window refocus/remount, where fresh-looking data would suppress the refetch and show a stale verdict. Pin with a test that refocuses/remounts after an outage and expects a new probe.",
-        "severity": "blocking",
-        "blocking": true
-      },
-      {
-        "summary": "ApiStatus.tsx:27 dot `aria-hidden` removed survives: the dot is decorative next to the text, so screen readers must not announce it. Pin with a test asserting the dot has aria-hidden=\"true\" (or the status role's accessible name is just the label).",
-        "severity": "blocking",
-        "blocking": true
-      }
-    ],
-    "notes": "Re-review after rework round 1, head 70831485. Own mutation sweep (32 mutants on useApiHealth.ts and ApiStatus.tsx): all previously listed survivors now killed (failure-counter reset, AbortSignal.timeout removed/changed, timeout constant, poll interval 30_000, cache no-store, retry, threshold 1/3, background polling, credentials, body check, stale-verdict, URL). Remaining survivors are minor/equivalent and tracked as follow-ups. AbortSignal.timeout stub is restored (spy mockRestore); file x3 and full suite x2 with --sequence.shuffle all pass (8 and 1444 tests). lint, lint:classes, tsc -b, build, build-storybook, test:stories, coverage-gate ui 100%, yarn smoke all pass; gh pr checks green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Test note: the timeout test aborts a stubbed signal and spies the 5000 argument rather than running a real 5 s clock (acceptable). PR-decision override: my re-run of 4 of the reviewer's 'minor' survivors (signal, trim, staleTime, aria-hidden) all pass the full useApiHealth + layout suites (69 tests) with the mutation applied. These are behaviour in new code, cheaply pinnable, not equivalent or cosmetic, so the accept is withdrawn. Offline title text, sidebar-status--center class and response.ok (equivalent today) stay as follow-ups; remove the four pinned items from the followups file."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the four named mutants (drop query signal from AbortSignal.any, remove .trim(), staleTime 0->60000, remove dot aria-hidden) are each killed by the new tests. A 25-mutant sweep of useApiHealth.ts and ApiStatus.tsx killed all but one: swapping the collapsed sr-only/sidebar-status-text classes (CSS-level, text stays in the DOM; filed as follow-up). Full UI gates, shuffled suite, coverage 100%, smoke and CI green."
+  }
 }
