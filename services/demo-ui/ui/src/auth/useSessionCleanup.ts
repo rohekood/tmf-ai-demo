@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     clearAllQualifiedServices,
     clearCartId,
@@ -29,12 +29,27 @@ async function hashUser(userId: string): Promise<string | undefined> {
  *   - the same owner: nothing happens.
  *   The hash is async, so a result for a superseded state is discarded.
  * - Without crypto.subtle (a non-secure context) the owner cannot be verified, so fail safe: clear the cart
- *   id and the qualified addresses and store no marker.
+ *   id and the qualified addresses and store no marker. `keepCartWhenUnverifiable` (the dev-only local login,
+ *   which has one shared owner and no real users) keeps the cart instead; real auth never sets it.
  * - An authenticated user without an id is not compared and does not claim the cart; it is never a user switch.
  * Nothing happens while Auth0 is still loading, nor for an anonymous visitor who never authenticated.
+ *
+ * Returns "owner verified": false from the first render in which a user id is authenticated until the
+ * comparison (and any clear) for exactly that id has finished. The hash is async, so without this the cart
+ * queries would fire with the previous user's cart id in that window. It is computed during render (not in an
+ * effect) so no child fetches before it flips. Anonymous visitors, a missing id and Auth0 loading are ready.
  */
-export function useSessionCleanup(isAuthenticated: boolean, isLoading: boolean, userId: string | undefined): void {
+export function useSessionCleanup(
+    isAuthenticated: boolean,
+    isLoading: boolean,
+    userId: string | undefined,
+    options: { keepCartWhenUnverifiable?: boolean } = {},
+): boolean {
     const wasAuthenticated = useRef(false);
+    const [verifiedId, setVerifiedId] = useState<string | undefined>(undefined);
+    // A verified id does not survive a logout: reset while rendering (React's derived-state pattern).
+    if (!isLoading && !isAuthenticated && verifiedId !== undefined) setVerifiedId(undefined);
+    const keepCart = options.keepCartWhenUnverifiable === true;
     useEffect(() => {
         if (isLoading) return;
         if (!isAuthenticated) {
@@ -48,19 +63,23 @@ export function useSessionCleanup(isAuthenticated: boolean, isLoading: boolean, 
         void hashUser(userId).then((owner) => {
             if (cancelled) return;
             if (owner === undefined) {
-                clearAllQualifiedServices();
-                clearCartId();
-                return;
+                if (!keepCart) {
+                    clearAllQualifiedServices();
+                    clearCartId();
+                }
+            } else {
+                const stored = getCartOwner();
+                if (stored !== undefined && stored !== owner) {
+                    clearAllQualifiedServices();
+                    clearCartId();
+                }
+                if (stored !== owner) setCartOwner(owner);
             }
-            const stored = getCartOwner();
-            if (stored !== undefined && stored !== owner) {
-                clearAllQualifiedServices();
-                clearCartId();
-            }
-            if (stored !== owner) setCartOwner(owner);
+            setVerifiedId(userId);
         });
         return () => {
             cancelled = true;
         };
-    }, [isAuthenticated, isLoading, userId]);
+    }, [isAuthenticated, isLoading, userId, keepCart]);
+    return isLoading || !isAuthenticated || userId === undefined || verifiedId === userId;
 }

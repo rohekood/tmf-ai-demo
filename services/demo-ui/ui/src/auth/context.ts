@@ -30,6 +30,8 @@ export type AuthClient = {
   disabledReason?: AuthDisabledReason;
   isAuthenticated: boolean;
   isLoading: boolean;
+  /** False while the signed-in user's ownership of the stored cart is still being checked: cart reads must wait. */
+  ownerVerified: boolean;
   user?: AuthUser;
   loginWithRedirect: (options?: LoginOptions) => Promise<void>;
   logout: (options?: LogoutOptions) => void;
@@ -43,6 +45,7 @@ export const fallbackAuthClient: AuthClient = {
   enabled: false,
   isAuthenticated: false,
   isLoading: false,
+  ownerVerified: true,
   user: undefined,
   loginWithRedirect: async () => {
     console.warn(insecureOriginMessage);

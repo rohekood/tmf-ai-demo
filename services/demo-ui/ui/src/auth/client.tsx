@@ -25,13 +25,14 @@ const getDisabledReason = (): AuthDisabledReason => {
 
 function AuthBridge({ children }: { children: ReactNode }) {
   const auth0 = useAuth0();
-  useSessionCleanup(auth0.isAuthenticated, auth0.isLoading, auth0.user?.sub);
+  const ownerVerified = useSessionCleanup(auth0.isAuthenticated, auth0.isLoading, auth0.user?.sub);
 
   const authClient = useMemo<AuthClient>(() => ({
     enabled: true,
     disabledReason: null,
     isAuthenticated: auth0.isAuthenticated,
     isLoading: auth0.isLoading,
+    ownerVerified,
     user: auth0.user,
     loginWithRedirect: auth0.loginWithRedirect,
     logout: (options) => {
@@ -39,7 +40,7 @@ function AuthBridge({ children }: { children: ReactNode }) {
       return auth0.logout(options);
     },
     getAccessTokenSilently: auth0.getAccessTokenSilently,
-  }), [auth0]);
+  }), [auth0, ownerVerified]);
 
   return <AuthContext.Provider value={authClient}>{children}</AuthContext.Provider>;
 }
