@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #529 (https://github.com/rohekood/tmf-ai-demo/pull/529) for task ui-011-ordering-feedback-states-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "When auth is disabled (enabled=false) a 401 reads 'Please sign in again' but no Sign in button is offered; reword or document that case.",
-      "done": false
+      "done": true
     },
     {
       "step": "Focusing the unnamed tabIndex=-1 DataTable wrapper during loading announces nothing by itself; confirm LoadingState's live region announces the reload, and verify with a screen reader.",
-      "done": false
+      "done": true
     },
     {
       "step": "Sign in on a 401 calls loginWithRedirect directly, bypassing the client's 30s redirect cooldown; acceptable as user-initiated, but note it in the ErrorState/DataTable docs.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T09:24:46Z",
+      "recorded_by": "task-worker",
+      "decision": "A 401 without a Sign in button (auth disabled, or no onSignIn) reads 'You are not signed in, or your session has expired, so X could not be loaded. Reload the page or contact an administrator.'; ErrorState passes canSignIn to errorMessage (default true keeps the old copy).",
+      "rationale": "Rejected: always changing the copy, which would drop the instruction where the button exists; rejected: only DataTable overriding the text, as every ErrorState without onSignIn has the same unactionable wording."
+    },
+    {
+      "timestamp": "2026-12-23T09:24:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The DataTable wrapper is role=group, aria-label '<subject> list', aria-busy only while loading (not error); a plain div otherwise. LoadingState keeps its status region.",
+      "rationale": "A freshly mounted role=status is not reliably announced on reload, so the focused wrapper needs its own name and busy state. Rejected: always-on group, since an earlier test forbids a near-duplicate of the '<subject> table' region. Verified through an accessibility-tree role/name assertion in vitest; no real screen reader was available."
+    },
+    {
+      "timestamp": "2026-12-23T09:24:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the Sign in cooldown bypass as intentional (user-initiated) in the ErrorState prop doc, a DataTable code comment and the State/DataTable story docs, with new 401 stories.",
+      "rationale": "Component docs and stories are the project's docs for these components; no README exists for them."
     }
   ]
 }
