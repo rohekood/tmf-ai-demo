@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1645), coverage-gate ui 100%, smoke passed (first run failed unrelated confirm-dialog focus-return-after-Escape; rerun passed), CodeQL and all PR checks green, 0 open code-scanning alerts, board validator clean. Mutation (toast close hover back to --surface-3) fails the contrast test. Smoke contrast: toast message 9.30, close rest 4.88, close hover 8.25, alert 12.06. Follow-ups tracked in ui-component-confirm-dialog-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T15:47:32Z",
+    "verdict": "merge",
+    "notes": "Independently re-ran on head 0940b2d1 (not behind main): lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1645/1645, coverage-gate ui 100%, full yarn smoke passed, board validator exit 0, CodeQL and all PR checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN. Skimmed full diff. Mutation --danger-text-strong -> #7f1d1d failed 4 contrast tests (restored). Looked at toast-error-hover and alert-danger-category-list screenshots. confirm-dialog flake: scenario checks activeElement immediately after Escape with no wait, so it is a pre-existing race independent of CSS colour/smoke-scenario additions; ran it 5x in isolation (SMOKE_ONLY) all pass; stays follow-up item 2. Toast close focus ring 2.94:1 pre-existing from #567, follow-up item 1."
   }
 }
