@@ -20,7 +20,8 @@ func NewOutboxRepository(db *sql.DB) ports.OutboxRepository {
 	return &outboxRepository{db: db}
 }
 
-// Add stores event as PENDING (unless it says otherwise) on the transaction in ctx.
+// Add stores event as PENDING (unless it says otherwise) on the transaction in ctx; without one
+// it fails with ErrNoTransaction.
 func (r *outboxRepository) Add(ctx context.Context, event domain.OutboxEvent) error {
 	headers := event.Headers
 	if len(headers) == 0 {
@@ -34,7 +35,11 @@ func (r *outboxRepository) Add(ctx context.Context, event domain.OutboxEvent) er
 	if createdAt.IsZero() {
 		createdAt = time.Now().UTC()
 	}
-	_, err := GetTx(ctx, r.db).ExecContext(ctx, `
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO outbox_events (id, routing_key, payload, headers, status, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`, event.ID, event.RoutingKey, []byte(event.Payload), []byte(headers), status, createdAt)

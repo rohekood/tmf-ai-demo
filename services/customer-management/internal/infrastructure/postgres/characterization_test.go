@@ -43,7 +43,7 @@ func TestCharacterization_FullRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	c := fullCustomer()
-	require.NoError(t, repo.CreateCustomer(ctx, c))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), c))
 
 	// Create fills generated ids and timestamps on the caller's value.
 	assert.False(t, c.CreatedAt.IsZero())
@@ -116,7 +116,7 @@ func TestCharacterization_ZeroValuesRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	c := &domain.Customer{ID: "char-zero", Status: domain.CustomerStatusActive, PartyID: "p", PaymentMethods: []domain.PaymentMethod{{ID: "pm-fixed", Type: "Card"}}}
-	require.NoError(t, repo.CreateCustomer(ctx, c))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), c))
 
 	got, err := repo.GetCustomer(ctx, "char-zero")
 	require.NoError(t, err)
@@ -140,10 +140,10 @@ func TestCharacterization_PatchReplacesAssociationsAndAudits(t *testing.T) {
 	tm := NewTransactionManager(db)
 	ctx := context.WithValue(context.Background(), domain.UserContextKey, "patch-user")
 
-	require.NoError(t, repo.CreateCustomer(ctx, fullCustomer()))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), fullCustomer()))
 
 	err := tm.RunInTransaction(ctx, func(ctx context.Context) error {
-		return repo.PatchCustomer(ctx, "char-1", map[string]any{
+		return repo.PatchCustomer(asTx(ctx, repo.db), "char-1", map[string]any{
 			"name":     "Renamed",
 			"party_id": "party-new",
 			"status":   domain.CustomerStatusSuspended,
@@ -184,10 +184,10 @@ func TestCharacterization_AddInteractionFillsValues(t *testing.T) {
 	db, _ := setupTestDB(t)
 	repo := NewCustomerRepository(db)
 	ctx := context.Background()
-	require.NoError(t, repo.CreateCustomer(ctx, &domain.Customer{ID: "char-i", Status: domain.CustomerStatusActive, PartyID: "p"}))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), &domain.Customer{ID: "char-i", Status: domain.CustomerStatusActive, PartyID: "p"}))
 
 	i := &domain.CustomerInteraction{CustomerID: "char-i", InteractionDate: time.Now(), Channel: "Web", Type: "Call"}
-	require.NoError(t, repo.AddInteraction(ctx, i))
+	require.NoError(t, repo.AddInteraction(asTx(ctx, repo.db), i))
 	assert.NotEmpty(t, i.ID)
 	assert.False(t, i.CreatedAt.IsZero())
 
@@ -201,7 +201,7 @@ func TestCharacterization_SearchPreloadsAccountsOnly(t *testing.T) {
 	db, _ := setupTestDB(t)
 	repo := NewCustomerRepository(db)
 	ctx := context.Background()
-	require.NoError(t, repo.CreateCustomer(ctx, fullCustomer()))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), fullCustomer()))
 
 	got, err := repo.SearchCustomers(ctx, map[string]any{"search": "Char"})
 	require.NoError(t, err)
@@ -221,7 +221,7 @@ func TestCharacterization_OutboxRow(t *testing.T) {
 	pub := NewOutboxPublisher(NewOutboxRepository(sharedDB))
 	ctx := context.WithValue(context.Background(), domain.UserContextKey, "outbox-user")
 
-	require.NoError(t, pub.Publish(ctx, "customer.created", map[string]string{"id": "1"}))
+	require.NoError(t, pub.Publish(asTx(ctx, sharedDB), "customer.created", map[string]string{"id": "1"}))
 
 	var row map[string]any
 	require.NoError(t, sharedDB.Raw("SELECT id::text AS id, routing_key, payload::text AS payload, headers::text AS headers, status, created_at IS NOT NULL AS has_created, processed_at IS NULL AS unprocessed FROM outbox_events").Scan(&row).Error)

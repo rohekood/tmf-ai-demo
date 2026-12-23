@@ -2,10 +2,14 @@ package postgres
 
 import (
 	"context"
+	"tmf/pkg/audituser"
 	"tmf/services/customer-management/internal/domain"
 
 	"gorm.io/gorm"
 )
+
+// SystemUser is the audit identity of a transaction that carries no user.
+var SystemUser = audituser.SystemUser("customer-management")
 
 type TransactionManager struct {
 	db *gorm.DB
@@ -24,11 +28,14 @@ func (tm *TransactionManager) RunInTransaction(ctx context.Context, fn func(ctx 
 		return fn(ctx)
 	}
 	return tm.db.Transaction(func(tx *gorm.DB) error {
-		// Set audit context if user is present
-		if userID, ok := ctx.Value(domain.UserContextKey).(string); ok {
-			if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", userID).Error; err != nil {
-				return err
-			}
+		// The audit trigger attributes every row change to the acting user, or to the service's
+		// system user for a message that carries none.
+		user := SystemUser
+		if userID, ok := ctx.Value(domain.UserContextKey).(string); ok && userID != "" {
+			user = userID
+		}
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
 		}
 
 		// Inject tx into context

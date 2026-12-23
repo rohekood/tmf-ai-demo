@@ -28,7 +28,7 @@ func seedOutbox(t *testing.T, n int) []domain.OutboxEvent {
 			ID: uuid.New().String(), RoutingKey: fmt.Sprintf("evt.relay.%d", i), Payload: []byte(`{}`),
 			Status: "PENDING", CreatedAt: base.Add(time.Duration(i) * time.Second),
 		}
-		require.NoError(t, repo.Save(context.Background(), &events[i]))
+		require.NoError(t, repo.Save(asTx(context.Background(), repo.db), &events[i]))
 	}
 	return events
 }

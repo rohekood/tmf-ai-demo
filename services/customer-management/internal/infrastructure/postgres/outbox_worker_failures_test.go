@@ -23,7 +23,7 @@ func seedPendingEvent(t *testing.T, key string) *domain.OutboxEvent {
 		ID: uuid.New().String(), RoutingKey: key, Payload: []byte(`{"foo":"bar"}`),
 		Status: "PENDING", CreatedAt: time.Now(),
 	}
-	require.NoError(t, NewOutboxRepository(db).Save(context.Background(), event))
+	require.NoError(t, NewOutboxRepository(db).Save(asTx(context.Background(), db), event))
 	return event
 }
 

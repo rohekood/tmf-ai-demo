@@ -59,7 +59,7 @@ func TestCreateCustomer(t *testing.T) {
 		PartyID: "party-1",
 	}
 
-	err := repo.CreateCustomer(ctx, cust)
+	err := repo.CreateCustomer(asTx(ctx, repo.db), cust)
 	assert.NoError(t, err)
 
 	saved, err := repo.GetCustomer(ctx, "cust-1")
@@ -79,7 +79,7 @@ func TestPatchCustomer(t *testing.T) {
 		Status:  domain.CustomerStatusActive,
 		PartyID: "party-patch-1",
 	}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust))
 
 	// Test 1: Basic fields and one sub-resource
 	updates := map[string]any{
@@ -94,7 +94,7 @@ func TestPatchCustomer(t *testing.T) {
 			},
 		},
 	}
-	err := repo.PatchCustomer(ctx, "cust-patch-1", updates)
+	err := repo.PatchCustomer(asTx(ctx, repo.db), "cust-patch-1", updates)
 	assert.NoError(t, err)
 
 	patched, err := repo.GetCustomer(ctx, "cust-patch-1")
@@ -129,7 +129,7 @@ func TestPatchCustomer(t *testing.T) {
 			{ID: "ms1", Name: "Retail"},
 		},
 	}
-	err = repo.PatchCustomer(ctx, "cust-patch-1", fullUpdates)
+	err = repo.PatchCustomer(asTx(ctx, repo.db), "cust-patch-1", fullUpdates)
 	assert.NoError(t, err)
 
 	patchedFull, err := repo.GetCustomer(ctx, "cust-patch-1")
@@ -168,7 +168,7 @@ func TestAddInteraction(t *testing.T) {
 		Status:  domain.CustomerStatusActive,
 		PartyID: "party-i-1",
 	}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust))
 
 	interaction := &domain.CustomerInteraction{
 		ID:          "int-1",
@@ -179,7 +179,7 @@ func TestAddInteraction(t *testing.T) {
 		AgentID:     "system",
 	}
 
-	err := repo.AddInteraction(ctx, interaction)
+	err := repo.AddInteraction(asTx(ctx, repo.db), interaction)
 	assert.NoError(t, err)
 
 	// Verify it's saved
@@ -211,9 +211,9 @@ func TestDeleteCustomer(t *testing.T) {
 		Status:  domain.CustomerStatusActive,
 		PartyID: "party-del-1",
 	}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust))
 
-	err := repo.DeleteCustomer(ctx, "cust-del-1")
+	err := repo.DeleteCustomer(asTx(ctx, repo.db), "cust-del-1")
 	assert.NoError(t, err)
 
 	_, err = repo.GetCustomer(ctx, "cust-del-1")
@@ -227,8 +227,8 @@ func TestSearchCustomers(t *testing.T) {
 
 	cust1 := &domain.Customer{ID: "s-1", Name: "Alice", Status: domain.CustomerStatusActive, PartyID: "p-1"}
 	cust2 := &domain.Customer{ID: "s-2", Name: "Bob", Status: domain.CustomerStatusActive, PartyID: "p-2"}
-	require.NoError(t, repo.CreateCustomer(ctx, cust1))
-	require.NoError(t, repo.CreateCustomer(ctx, cust2))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust1))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust2))
 
 	// Search by name
 	results, err := repo.SearchCustomers(ctx, map[string]any{"name": "Alice"})
@@ -263,7 +263,7 @@ func TestAuditTrail(t *testing.T) {
 
 	tm := NewTransactionManager(db)
 	err := tm.RunInTransaction(ctx, func(ctx context.Context) error {
-		return repo.CreateCustomer(ctx, cust)
+		return repo.CreateCustomer(asTx(ctx, repo.db), cust)
 	})
 	assert.NoError(t, err)
 
@@ -292,16 +292,16 @@ func TestCreateCustomer_Error(t *testing.T) {
 
 	// Should fail with duplicate ID
 	cust1 := &domain.Customer{ID: "duplicate-id", Name: "Duplicate 1", Status: domain.CustomerStatusActive}
-	err := repo.CreateCustomer(ctx, cust1)
+	err := repo.CreateCustomer(asTx(ctx, repo.db), cust1)
 	require.NoError(t, err)
 
 	cust2 := &domain.Customer{ID: "duplicate-id", Name: "Duplicate 2", Status: domain.CustomerStatusActive}
-	err = repo.CreateCustomer(ctx, cust2)
+	err = repo.CreateCustomer(asTx(ctx, repo.db), cust2)
 	assert.Error(t, err)
 
 	// Should fail due to foreign key violation on interaction customer_id
 	interaction := &domain.CustomerInteraction{ID: "int-err-1", CustomerID: "non-existent-cust"}
-	err = repo.AddInteraction(ctx, interaction)
+	err = repo.AddInteraction(asTx(ctx, repo.db), interaction)
 	assert.Error(t, err)
 }
 
@@ -319,7 +319,7 @@ func TestPatchCustomer_NonExistent(t *testing.T) {
 	repo := NewCustomerRepository(db)
 	ctx := context.Background()
 
-	err := repo.PatchCustomer(ctx, "non-existent", map[string]any{"name": "foo"})
+	err := repo.PatchCustomer(asTx(ctx, repo.db), "non-existent", map[string]any{"name": "foo"})
 	assert.Error(t, err)
 }
 
@@ -328,14 +328,14 @@ func TestDeleteCustomer_Error(t *testing.T) {
 	repo := NewCustomerRepository(db)
 	ctx := context.Background()
 
-	err := repo.DeleteCustomer(ctx, "non-existent")
+	err := repo.DeleteCustomer(asTx(ctx, repo.db), "non-existent")
 	// For gorm soft-delete, deleting a non-existent record without condition might not return error unless
 	// we explicitly fetch it. Or if it returns ErrNotFound. We just assert error.
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
 	ctxCancel, cancel := context.WithCancel(context.Background())
 	cancel()
-	err = repo.DeleteCustomer(ctxCancel, "non-existent")
+	err = repo.DeleteCustomer(asTx(ctxCancel, repo.db), "non-existent")
 	assert.Error(t, err)
 }
 
@@ -355,32 +355,32 @@ func TestPatchCustomer_Error(t *testing.T) {
 	ctx := context.Background()
 
 	cust := &domain.Customer{ID: "cust-patch-err", Name: "PatchErr", Status: domain.CustomerStatusActive}
-	require.NoError(t, repo.CreateCustomer(ctx, cust))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), cust))
 
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel() // instantly cancel to force gorm/sql execution errors
 
-	err := repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"accounts": []domain.CustomerAccount{{ID: "dup9"}}})
+	err := repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"accounts": []domain.CustomerAccount{{ID: "dup9"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"credit_profiles": []domain.CreditProfile{{ID: "dup10"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"credit_profiles": []domain.CreditProfile{{ID: "dup10"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"contact_mediums": []domain.ContactMedium{{ID: "dup11"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"contact_mediums": []domain.ContactMedium{{ID: "dup11"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"characteristics": []domain.CustomerCharacteristic{{ID: "dup12"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"characteristics": []domain.CustomerCharacteristic{{ID: "dup12"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"privacy_consents": []domain.PrivacyConsent{{ID: "dup13"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"privacy_consents": []domain.PrivacyConsent{{ID: "dup13"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"related_parties": []domain.RelatedParty{{ID: "dup14"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"related_parties": []domain.RelatedParty{{ID: "dup14"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"payment_methods": []domain.PaymentMethod{{ID: "dup15"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"payment_methods": []domain.PaymentMethod{{ID: "dup15"}}})
 	assert.Error(t, err)
 
-	err = repo.PatchCustomer(canceledCtx, cust.ID, map[string]any{"market_segments": []domain.MarketSegment{{ID: "dup16"}}})
+	err = repo.PatchCustomer(asTx(canceledCtx, repo.db), cust.ID, map[string]any{"market_segments": []domain.MarketSegment{{ID: "dup16"}}})
 	assert.Error(t, err)
 }
