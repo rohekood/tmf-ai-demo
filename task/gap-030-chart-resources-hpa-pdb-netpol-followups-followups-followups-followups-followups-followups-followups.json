@@ -57,5 +57,11 @@
       "rationale": "The new validation rejects 0 (1-65535), so HTTP_PORT=0 can no longer reach the bind at all. 65535 is a valid value, so the whole config path (env, validation, bind address) still runs in tests; only the last step, the net.Listen address, is rewritten, and only for exactly ':65535'. Tests that need a taken port pass the real port and are untouched. Rejected: letting config accept 0 under a test flag (production-reachable relaxation) and bypassing the env in tests (leaves the validated path untested)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 559,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/559",
+    "pushed_at": "2026-12-23T11:02:10Z"
+  }
 }
