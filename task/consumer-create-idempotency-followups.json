@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-create-idempotency review",
   "description": "Non-blocking findings from the review of task consumer-create-idempotency (PR https://github.com/rohekood/tmf-ai-demo/pull/542).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "Duplicate path replies with the stored row read back (GetIndividual, GetOrganization, GetCustomer, repo.Get) while the first delivery replies with the freshly built entity: add an assertion in the redelivery tests that the two replies are equal in shape (timestamps, nested lists), so the doc claim of the same success reply stays true.",
-      "done": false
+      "done": true
     },
     {
       "step": "party-management: add an integration test where two different correlation ids create parties with the same contact email, proving the email-index violation returns the original ALREADY_EXISTS (today only a mocked GetIndividual path covers it).",
-      "done": false
+      "done": true
     },
     {
       "step": "Duplicate-detection is not verified to be kind-safe beyond the scope string in the id: add a test that the same correlation id on two different create commands in one service (for example catalog offering and category) yields two rows, not a stored-row reply of the other kind.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T08:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The first delivery of an id-less create now replies with the row read back from storage (catalog use cases repo.Get, customer GetCustomer, party GetIndividual/GetOrganization), falling back to the freshly built entity only if the read-back fails. The duplicate path already replied with the stored row, so both replies now have one shape.",
+      "rationale": "The strengthened redelivery tests (real Postgres) showed the two replies really differ: Postgres keeps microseconds where the built entity has nanoseconds (lastUpdate, createdAt, updatedAt), returns timestamptz in UTC where a caller-sent validFor keeps its offset, and the party repository fills child timestamps (contact medium createdAt/updatedAt) that the built entity leaves zero. Rejected: truncating the timestamps we generate to microseconds (does not cover caller-supplied validFor or the child rows, and would be whack-a-mole per field); normalising the stored row to look like the built one (lossy). Cost: one extra indexed read per create, after commit. Interaction replies only {status,id}, so it needed no change; its test now compares the full wire reply anyway. The event published to the outbox still carries the built entity."
+    },
+    {
+      "timestamp": "2026-12-23T08:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Kind-safety tests assert the derived ids differ across kinds (not only that each kind yields its own row). For catalog this is the load-bearing assertion.",
+      "rationale": "Catalog kinds live in separate tables, so even with a kind-blind derived id four rows would still be inserted and a row-count-only test could not fail; the distinct-id assertion guards the property (and any future shared table). In party, Individual and Organization share the parties table, so a kind-blind derived id makes the second create fail, which the test catches directly. Verified by temporarily deriving the id from the correlation id alone (pkg/rabbitmq/idempotency.go, restored with git checkout): both tests fail."
+    },
+    {
+      "timestamp": "2026-12-23T08:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "docs/KUBERNETES.md is unchanged.",
+      "rationale": "Its claim that a redelivery replies with the row, the same success as the first time, is now true as written (it was only approximately true before this change); no claim was proven false."
+    },
+    {
+      "timestamp": "2026-12-23T09:02:34Z",
+      "recorded_by": "task-worker",
+      "decision": "party-management TestListener_Routing now waits for the command queue to drain (waitQueuesDrained) before it ends.",
+      "rationale": "The test ended as soon as the routed row was committed, while the delivery was still unacknowledged. Stopping the listener requeued it, and the next test's consumer (TestListener_Start_WithRealRabbitMQ, Handlers{} with no transaction manager) took it and panicked, or the shared connection closed. With the baseline's fast handler the ack nearly always won the race; the extra read-back of the new reply widened the window (about 4 of 5 package runs failed under -race at load, 0 of 4 after the wait; baseline passed 3 of 3). Not a weakened test: no assertion removed, one added condition."
     }
   ]
 }
