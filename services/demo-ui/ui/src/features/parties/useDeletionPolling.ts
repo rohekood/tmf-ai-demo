@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { apiClient } from '../../api/client';
 import { useNotification } from '../../design-system/components/common/Toast';
 
@@ -124,9 +124,8 @@ async function pollDeletion(partyId: string, maxAttempts: number, initialDelayMs
  */
 export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome, onSettled }: DeletionPollingOptions) {
     const { showToast } = useNotification();
-    const [deletingId, setDeletingId] = useState<string | null>(null);
     // Re-renders when any party's poll starts or ends, so `isPolling` is current even after a remount.
-    useSyncExternalStore(subscribePolls, pollsSnapshot);
+    const version = useSyncExternalStore(subscribePolls, pollsSnapshot);
     const mounted = useRef(true);
     useEffect(() => {
         mounted.current = true;
@@ -139,7 +138,6 @@ export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome,
     const start = useCallback((partyId: string) => {
         if (activePolls.has(partyId)) return;
         setPolling(partyId, true);
-        setDeletingId(partyId);
         // The toast function comes from the app-level provider, so it stays valid after unmount.
         const { showToast: toast, onOutcome: outcomeHandler } = latest.current;
         void pollDeletion(partyId, maxAttempts, initialDelayMs).then((s) => {
@@ -148,14 +146,16 @@ export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome,
             toast(...s.toast);
             outcomeHandler?.(s.outcome);
             if (mounted.current) {
-                setDeletingId((cur) => (cur === partyId ? null : cur));
                 latest.current.onSettled?.(s.outcome);
             }
         });
     }, [maxAttempts, initialDelayMs]);
 
     /** Whether a poll for this party is running anywhere in the app, including one started before this page mounted. */
-    const isPolling = (partyId: string) => activePolls.has(partyId);
+    // Keyed on the registry version: stable while no poll starts or ends, but a new identity when one
+    // does, so memoised consumers (e.g. table columns) that depend on it re-render their rows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const isPolling = useCallback((partyId: string) => activePolls.has(partyId), [version]);
 
-    return { start, deletingId, isPolling };
+    return { start, isPolling };
 }
