@@ -159,6 +159,20 @@ func f(ctx context.Context) {
 	assert.Empty(t, scan(t, cfg, results))
 }
 
+func TestBareWrites_ResultMethodsDoNotTaint(t *testing.T) {
+	const src = `package p
+func f(ctx context.Context) error {
+	err := GetTx(ctx, r.db).Transaction(fn)
+	helper(err)
+	return err
+}`
+	cfg := gormCfg
+	cfg.FlagBareArguments = true
+	assert.Len(t, scan(t, cfg, src), 1, "without ResultMethods the error is taken for a handle")
+	cfg.ResultMethods = []string{"Transaction"}
+	assert.Empty(t, scan(t, cfg, src))
+}
+
 func TestBareWrites_ReportsASyntaxError(t *testing.T) {
 	_, err := writeguard.BareWrites("bad.go", "package", gormCfg)
 	assert.Error(t, err)

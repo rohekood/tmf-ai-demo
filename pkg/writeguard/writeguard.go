@@ -28,6 +28,9 @@ type Config struct {
 	BareCalls []string
 	// BareFields are the struct field names that hold the connection (db).
 	BareFields []string
+	// ResultMethods are the methods that end a chain with something that is not a handle (gorm's
+	// Transaction returns an error): a variable assigned from one is not tainted.
+	ResultMethods []string
 	// FlagBareArguments also reports a bare handle passed as an argument to a call other than one
 	// of BareCalls (helper(ctx, tx) where tx came from GetTx or db): the callee's parameter is
 	// not tracked, so the write it makes would go unseen. Turn it on for code that hands handles
@@ -73,6 +76,7 @@ func BareWrites(filename, src string, cfg Config) ([]string, error) {
 		return nil, err
 	}
 	writeMethods, bareCalls, bareFields, exempt := set(cfg.WriteMethods), set(cfg.BareCalls), set(cfg.BareFields), set(cfg.ExemptFuncs)
+	resultMethods := set(cfg.ResultMethods)
 
 	isBareCall := func(e ast.Expr) bool {
 		c, ok := e.(*ast.CallExpr)
@@ -125,6 +129,11 @@ func BareWrites(filename, src string, cfg Config) ([]string, error) {
 			// handle; only the configured bare fields are.
 			if s, ok := e.(*ast.SelectorExpr); ok && !bareFields[s.Sel.Name] {
 				return false
+			}
+			if c, ok := e.(*ast.CallExpr); ok {
+				if s, ok := c.Fun.(*ast.SelectorExpr); ok && resultMethods[s.Sel.Name] {
+					return false
+				}
 			}
 			r := root(e)
 			if isBareCall(r) {
