@@ -2,6 +2,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import PartyListPage from './PartyListPage'
+import { __resetDeletionPollsForTests } from './useDeletionPolling'
 import * as api from './api'
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
@@ -43,7 +44,10 @@ beforeEach(() => {
     deleteMutation = { mutate: del, isPending: false }
     setup()
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+    vi.useRealTimers()
+    __resetDeletionPollsForTests()
+})
 
 describe('PartyListPage search and filters', () => {
     it('only lists Active parties by default, and drops the status filter when showing deleted', () => {

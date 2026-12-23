@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PartyDetailPage from './PartyDetailPage';
+import { __resetDeletionPollsForTests } from './useDeletionPolling';
 import * as api from './api';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
 import { createQueryWrapper } from '../../test/queryWrapper';
@@ -126,7 +127,10 @@ describe('PartyDetailPage rendering branches', () => {
 
 describe('PartyDetailPage deletion polling', () => {
     beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+        vi.useRealTimers();
+        __resetDeletionPollsForTests();
+    });
 
     it('navigates away once the party reports Deleted', async () => {
         getMock.mockResolvedValue({ data: { status: 'Deleted' } });

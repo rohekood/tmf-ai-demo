@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Test isolation: the module-level activePolls set in useDeletionPolling.ts survives across tests in a file. If a polling test fails before its poll settles (e.g. the new remount test in PartyListPage.actions.test.tsx), p1 stays registered, fake timers are discarded in afterEach, and three later tests (404, other polling errors, plain string rejection) fail too, hiding the real failure. Passing runs are order-independent (6 shuffle seeds passed). Export a test-only reset (or have the tests drain/settle polls in afterEach) so a failure does not cascade.",
-      "done": false
-    },
-    {
       "step": "PartyListPage: isPolling is a fresh function every render, so the columns useMemo (deps include isPolling) recomputes every render. Make isPolling stable (useCallback) or read activePolls through a stable accessor.",
       "done": false
     },
