@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-saga-retry-dlq-integration-test review",
   "description": "Non-blocking findings from the review of PR #537 (https://github.com/rohekood/tmf-ai-demo/pull/537, task gap-006-saga-retry-dlq-integration-test).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, pkg/rabbitmq",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "The test relies on Consumer declaring q.pocv.saga, q.pocv.saga.dlx/.dlq itself (same code path and names as production, app.go and scripts/rabbitmq/definitions.json). Add a check that the declared queue arguments and bindings (x-dead-letter-exchange, fanout DLX, '#' binding) match definitions.json so a drift between the two is caught",
-      "done": false
+      "done": true
     },
     {
       "step": "Each test starts its own Postgres and RabbitMQ (about 20s per test, 6 containers; terminated in t.Cleanup). Consider one shared container pair per package via TestMain with a per-test queue prefix or truncation, to cut CI time and load",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:32:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared Postgres+RabbitMQ per package via TestMain (lazy start, terminated at end of TestMain); isolation by one Postgres database and one RabbitMQ virtual host per test. Topology drift check compares the broker's management-API view of ex.domain.order, q.pocv.saga(.dlx/.dlq) and their bindings with scripts/rabbitmq/definitions.json read from disk.",
+      "rationale": "A per-test vhost keeps the production queue names (needed for the definitions.json comparison) while the management API's per-queue ack/redeliver counters stay per test, so every existing assertion is unchanged. Rejected: per-test queue name prefixes (queue names would no longer match definitions.json) and truncation (does not isolate broker counters). Drift detection is proven by mutating a scratch copy of definitions.json (unit cases in TestSagaTopologyDiff_DetectsDrift and a live failing run with a mutated x-dead-letter-exchange); the original file is untouched. Runtime of TestSagaRetryDLQ on this loaded host: about 94s before, about 35s after (including the new drift test)."
     }
   ]
 }
