@@ -79,5 +79,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full UI gates green on 04e789e4 (lint, lint:classes, tsc -b, build, build-storybook, test:stories 109, vitest 1457, coverage 100%, smoke, helm lint). Mutations on nginx.conf (comment, reorder, upstream path/host, second server appended) and on response.ok, tooltip titles, sidebar-status--center, sr-only all caught. Dev proxy verified live against a stub upstream. Minor, untracked: nginxConf.test.ts would pass if a duplicate readyz block sat in an earlier server block; vite '/readyz' proxy key is a prefix match (/readyzz also proxied). Item 7 decline is sound."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:30:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran on dacdfaff: lint, lint:classes, tsc -b, build, build-storybook, test:stories (109), vitest (1457), coverage-gate ui 100%, helm lint bff, smoke passed (viewed api-status-online/offline: Parties table loaded, sidebar shows API online / API offline), board validator exit 0. Skimmed full diff; docs accurate. Own mutations all caught: nginx `location = /readyz` -> prefix, proxy_pass /readyz -> /healthz, sidebar-status--center rename, response.ok removal. No SPA routes under /api, /ws or /readyz, so the vite prefix proxy key cannot shadow dev-server routes. Minor reviewer notes (duplicate readyz in earlier server block; /readyzz proxied in dev) are harmless."
   }
 }
