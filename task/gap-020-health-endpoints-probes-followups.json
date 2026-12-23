@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-020-health-endpoints-probes review",
   "description": "Non-blocking findings from the review of PR 473 (task gap-020-health-endpoints-probes, https://github.com/rohekood/tmf-ai-demo/pull/473).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
   "depends_on": [
@@ -9,24 +9,21 @@
   ],
   "checklist": [
     {
-      "step": "Hung consumer is not detected: /healthz only proves the HTTP server answers, so a deadlocked consumer goroutine still passes liveness (the task description names it). Add a consumer-progress signal (e.g. last-delivery/heartbeat age or a supervisor 'consumers running' flag) that liveness or readiness checks, with a test that a stalled consumer turns the probe red. Record the liveness-vs-restart decision",
-      "done": false
+      "step": "health unit tests do not kill two mutations: dropping the conn.IsClosed() check and removing the 2 s ping timeout both still pass (only the integration tests cover the closed connection; no test blocks the ping until ctx.Done). Add unit cases: a closed *amqp.Connection is DOWN, and a ping that blocks on ctx returns 503 within pingTimeout (done: closed-connection test dials an in-process fake broker handshake and closes it; ping timeout is the Checker.timeout field, default pingTimeout=2s, tests use 20ms; each mutation, dropping IsClosed and removing the timeout, verified failing in all four copies)",
+      "done": true
     },
     {
-      "step": "Four copies of internal/adapter/health (catalog, qualification, cart, pocv): once gap-045-testcontainers-cleanup closes, move to a shared pkg/health and delete the copies (customer-management/party-management could adopt it too)",
-      "done": false
-    },
+      "step": "qualification TestMain_ExitsNonZeroOnFailure sets HTTP_PORT=0 but the failure happens before the probe server starts (removing the line still passes with :8080 held): drop the line or make the test reach the probe listener (done: dropped the line, the failure precedes the probe listen)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
     {
-      "step": "health unit tests do not kill two mutations: dropping the conn.IsClosed() check and removing the 2 s ping timeout both still pass (only the integration tests cover the closed connection; no test blocks the ping until ctx.Done). Add unit cases: a closed *amqp.Connection is DOWN, and a ping that blocks on ctx returns 503 within pingTimeout",
-      "done": false
-    },
-    {
-      "step": "Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Once the tmf-gitops enable task (tmf-gitops board) has rolled the images and enabled them, decide whether to flip the default to true (or drop the flag) so all charts are consistent",
-      "done": false
-    },
-    {
-      "step": "qualification TestMain_ExitsNonZeroOnFailure sets HTTP_PORT=0 but the failure happens before the probe server starts (removing the line still passes with :8080 held): drop the line or make the test reach the probe listener",
-      "done": false
+      "timestamp": "2026-12-23T13:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Deferred three follow-up items to gap-020-health-endpoints-probes-followups-followups: hung-consumer detection, the shared pkg/health move, and the chart probes default decision.",
+      "rationale": "Hung-consumer detection needs a progress signal from the consumer, which lives in pkg/rabbitmq, and pkg/ is in use by another PR. The shared pkg/health also edits pkg/. The chart probes default depends on the tmf-gitops enable task having rolled out the images. Rejected: doing a service-local heartbeat wrapper, which would duplicate what pkg/rabbitmq should own."
     }
   ]
 }
