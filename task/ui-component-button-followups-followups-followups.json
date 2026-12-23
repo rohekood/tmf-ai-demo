@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Add a ConfirmDialog Storybook story with a play test covering default and danger tone focus",
-      "done": false
+      "done": true
     }
   ],
   "stage": "implementing"
