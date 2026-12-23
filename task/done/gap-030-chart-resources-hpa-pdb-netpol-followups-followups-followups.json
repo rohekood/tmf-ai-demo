@@ -44,5 +44,10 @@
       }
     ],
     "notes": "gofmt, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CI+CodeQL green, 0 open code-scanning alerts. NestedLocksMustAscend -count=5 x3 stable. Barrier subtest deterministic (errs indexed by i; rejection never touches DB)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T07:20:42Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (1 commit behind) into branch. Traced callers: only update_price.go, RemoveItem and AddItem call WithCartLock, each one cart id, none nested, so ErrLockOrder cannot fire in any production flow today. Mutation: literal <= is an equivalent mutant (held ids return early); removing the early return plus <= fails NestedLocksMustAscend and Reentrant subtests, restored. -race -count=5 repository pkg ok; gofmt, vet, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator exit 0 all pass. Follow-up task exists for non-blocking findings."
   }
 }
