@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T00:08:00Z",
@@ -41,5 +41,11 @@
       "decision": "Shellcheck (item 3) left unchecked. Ran shellcheck 0.10.0 (static binary, scratch dir) on coverage-gate.sh and coverage-gate.test.sh: two SC2164 warnings (cd without || exit) fixed, both now clean. Adding shellcheck to the devcontainer/setup and a harness check requires a human (.claude/harness.json setup/checks, and CI); the sibling scripts/check-dockerfile-go-version.test.sh has 9 SC2016 info findings (intentional single-quoted ${...}) left untouched as out of scope.",
       "rationale": "There is no .devcontainer in this repo and .claude/ is human-merge. Rejected adding a shellcheck disable directive for SC2016 in the sibling script: not this task's file."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-e2e-followups-followups",
+    "pr_number": 518,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/518",
+    "pushed_at": "2026-12-23T00:21:24Z"
+  }
 }
