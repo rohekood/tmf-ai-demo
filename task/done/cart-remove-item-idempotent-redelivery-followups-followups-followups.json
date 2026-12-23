@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
   "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/547).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T11:18:30Z",
@@ -27,5 +26,12 @@
     "pr_number": 561,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
     "pushed_at": "2026-12-23T11:18:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T11:25:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100 percent, all UI gates, smoke, CodeQL green. Non-blocking findings tracked in cart-remove-item-idempotent-redelivery-followups-followups-followups-followups."
   }
 }
