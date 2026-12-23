@@ -24,7 +24,7 @@ func NewSagaRepository(db *gorm.DB) *SagaRepository {
 }
 
 // getDB is the transaction the use case opened (TransactionManager.Run) when ctx carries one,
-// else the plain connection.
+// else the plain connection. Reads only: writes take WriteTx, which refuses a bare context.
 func (r *SagaRepository) getDB(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
 
 // GetActiveByCartID returns the cart's saga that has not reached a terminal
@@ -60,7 +60,10 @@ func (r *SagaRepository) Create(ctx context.Context, saga *domain.SagaInstance, 
 	dao := toDAOSaga(saga)
 	outbox := toDAOOutbox(events)
 
-	tx := r.getDB(ctx)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	if err := tx.Create(dao).Error; err != nil {
 		if isActiveCartViolation(err) {
 			return fmt.Errorf("%w: %w", domain.ErrActiveSagaExists, err)
@@ -103,7 +106,10 @@ func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, 
 	dao := toDAOSaga(saga)
 	outbox := toDAOOutbox(events)
 
-	tx := r.getDB(ctx)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	if err := tx.Save(dao).Error; err != nil {
 		return err
 	}
@@ -136,7 +142,11 @@ func stalePendingQuery(db *gorm.DB, statuses []domain.SagaStatus, cutoff time.Ti
 }
 
 func (r *SagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {
-	return r.getDB(ctx).Clauses(clause.OnConflict{DoNothing: true}).
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).
 		Create(&SagaAliasTable{AliasID: aliasID, SagaID: sagaID}).Error
 }
 

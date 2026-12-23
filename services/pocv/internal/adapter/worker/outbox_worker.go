@@ -131,7 +131,10 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 	defer cancel()
 	// The relay acts for the service, not for the users whose events it publishes.
 	err := w.tm.RunAs(txCtx, repository.SystemUser, func(tctx context.Context) error {
-		tx := repository.GetTx(tctx, w.db)
+		tx, err := repository.WriteTx(tctx)
+		if err != nil {
+			return err
+		}
 		var events []repository.OutboxEventModel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ? OR (status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?))",
