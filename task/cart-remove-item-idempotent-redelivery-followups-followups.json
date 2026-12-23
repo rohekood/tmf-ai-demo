@@ -50,6 +50,12 @@
       "recorded_by": "task-worker",
       "decision": "The retry-after-failed-reply path is covered by one handler+use-case test (TestHandleRemoveItem_RetryAfterFailedReply) using the real handler and use case over an in-memory repo, not e2e.",
       "rationale": "It exercises every step (commit, failed reply returns a retryable error, redelivery, success reply, exactly one outbox event) deterministically and fast; the broker cannot be made to fail a reply on demand in the e2e suite. The repository and worker packages are another PR's and are not touched."
+    },
+    {
+      "timestamp": "2026-12-23T08:16:45Z",
+      "recorded_by": "task-worker",
+      "decision": "CartPage maps a 404 on remove to its own message ('your cart no longer exists or has expired. Use Browse Services to start a new cart.') regardless of the response body, and invalidates the ['cart', id] query; 504 keeps saveErrorMessage (BFF reason wins, generic fallback otherwise).",
+      "rationale": "The BFF answers 404 on DELETE only for an unknown cart (absent items succeed since #540) and its real body is {error:'cart not found'}, which saveErrorMessage would show verbatim. Rejected: changing the shared actionErrorMessage (other pages' 404 means the item); keeping the server body (terse, no next step). For 504 the real body is 'Failed to remove cart item: the service did not respond in time. Reference: <id>', which is informative so it stays. The next step points at Browse Services, the empty-state button shown after the refetch."
     }
   ],
   "git": {
