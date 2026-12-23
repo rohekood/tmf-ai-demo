@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review of head 05f6f380. Round-1 blocker fixed: CartPage has its own 404 text (cart no longer exists or has expired; Browse Services is the real empty-state button) regardless of body, and invalidates ['cart', id]; GET of an unknown cart is nil -> JSON null (shopping-cart postgres_repo Get returns nil,nil), so the refetch yields the empty state. 504 shows the BFF reason via saveErrorMessage with actionErrorMessage fallback, consistent with PartyListPage and CheckoutPage. settleToasts is bounded (50 x 100ms per toast). Gates on the merged head: gofmt, golangci-lint 9/9, coverage-gate go and ui 100%, check-modules-standalone, e2e TestE2ESuite, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1587, yarn smoke (cart-remove-error ok), CodeQL pass, 0 open code-scanning alerts, no root yarn.lock, go.work.sum clean. Mutations killed: 404 using body text -> the 404 test fails; invalidate removed -> the refetch test fails. Non-blocking findings are on cart-remove-item-idempotent-redelivery-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T08:36:30Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Fixed the cart-remove-error smoke scenario myself: 504 now runs first (lines stay), then the 404 makes the GET mock return null so the empty state (Your cart is empty. / Browse Services) shows with the toast; screenshots checked; item removed from the followups-followups-followups task. Mutation: invalidating the cart query on the 504 path also fails a CartPage test (killed). Re-ran lint, lint:classes, tsc -b, build, test:stories, vitest 1587, coverage-gate ui 100%, full yarn smoke passed, board validator exit 0. No Go change since 308b2ddd so Go gates not re-run."
   }
 }

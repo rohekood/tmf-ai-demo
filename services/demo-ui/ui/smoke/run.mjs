@@ -1026,20 +1026,27 @@ const scenarios = [
             '/api/cart/cart-1/items/ci-1': { error: 'cart not found', correlationId: '6f1c1d0e-0000-4000-8000-000000000001' },
             '/api/cart/cart-1/items/ci-2': { error: 'Failed to remove cart item: the service did not respond in time. Reference: 6f1c1d0e-0000-4000-8000-000000000002', correlationId: '6f1c1d0e-0000-4000-8000-000000000002' },
         },
+        // After the 404 the cart is gone: GET of an unknown cart is null, so the refetch shows the empty state.
+        afterDelete: { '/api/cart/cart-1': [null] },
         async check(page, problems, requests, shot) {
+            // 504 first: the cart service did not reply, so the cart is still there and the lines stay.
+            await page.getByRole('button', { name: 'Remove' }).nth(1).click();
+            const gateway = page.getByRole('alert').filter({ hasText: 'Failed to remove cart item: the service did not respond in time.' });
+            await gateway.waitFor({ timeout: 10_000 });
+            await settleToasts(gateway);
+            if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed (504) remove must leave the cart lines in place');
+            await shot('cart-remove-error-504');
+            // 404 next: the cart no longer exists, so the stale lines give way to the empty state.
             await page.getByRole('button', { name: 'Remove' }).first().click();
             const notFound = page.getByRole('alert').filter({ hasText: 'Could not remove the item: your cart no longer exists or has expired.' });
             await notFound.waitFor({ timeout: 10_000 });
             if (await page.getByText('cart not found', { exact: true }).count()) problems.push('the terse BFF body must not replace the cart-gone message');
-            await settleToasts(notFound);
-            await shot('cart-remove-error-404');
-            await page.getByRole('button', { name: 'Remove' }).nth(1).click();
-            const gateway = page.getByRole('alert').filter({ hasText: 'Failed to remove cart item: the service did not respond in time.' });
-            await gateway.waitFor({ timeout: 10_000 });
+            await page.getByRole('button', { name: 'Browse Services', exact: true }).waitFor({ timeout: 10_000 });
+            await page.getByText('Your cart is empty.').waitFor({ timeout: 10_000 });
+            if (await page.getByText('Fibre 500').count()) problems.push('the cart lines must be gone after the 404');
             await settleToasts(notFound, gateway);
             if (!requests.includes('DELETE /api/cart/cart-1/items/ci-1') || !requests.includes('DELETE /api/cart/cart-1/items/ci-2')) problems.push('both removes were not sent');
-            if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed remove must leave the cart lines in place');
-            await shot('cart-remove-error-404-504');
+            await shot('cart-remove-error-404-empty');
         },
     },
     {
@@ -1181,6 +1188,7 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         if (route.request().method() === 'DELETE') requests.push(`DELETE ${pathname}`);
         // `deleteStatus`: DELETEs of these paths fail with the given HTTP status (the BFF's 404 / 504).
         if (route.request().method() === 'DELETE' && scenario.deleteStatus?.[pathname]) {
+            if (scenario.deleteStatus[pathname] === 404) deleted = true; // the cart is gone: `afterDelete` GETs apply
             return route.fulfill({ status: scenario.deleteStatus[pathname], json: scenario.deleteBody?.[pathname] ?? {} });
         }
         if (route.request().method() === 'DELETE' && scenario.deletes?.includes(pathname)) {
