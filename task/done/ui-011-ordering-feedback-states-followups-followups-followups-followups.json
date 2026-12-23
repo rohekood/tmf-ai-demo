@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #529 (https://github.com/rohekood/tmf-ai-demo/pull/529) for task ui-011-ordering-feedback-states-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T09:24:46Z",
@@ -47,5 +46,12 @@
     "pr_number": 552,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/552",
     "pushed_at": "2026-12-23T09:27:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T09:34:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/552",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. All UI gates, coverage 100%, smoke, CodeQL green; mutations (drop aria-label, ignore canSignIn) are caught by tests. Non-blocking: reason-specific auth-disabled copy and a real-browser/screen-reader check of the busy group tracked in ui-011-ordering-feedback-states-followups-followups-followups-followups-followups. PR is 2 commits behind main (note only)."
   }
 }
