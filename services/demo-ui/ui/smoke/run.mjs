@@ -1394,7 +1394,7 @@ async function main() {
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && /status of 401|Unauthorized after re-login/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });

@@ -81,7 +81,7 @@ function ErrorView({ subject, error, message, mapNotFound = true, variant = 'pag
                     Sign in
                 </Button>
             )}
-            {signInFailed && <p role="alert">Could not start sign in. Please try again.</p>}
+            {signInFailed && <div role="alert" className="alert alert-danger">Could not start sign in. Please try again.</div>}
             {children}
         </div>
     );

@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Scope the smoke console-error tolerance for `unauthorized` scenarios to the stubbed paths (e.g. match the 401 text with the URL), not any 'status of 401' message.",
-      "done": false
-    },
-    {
-      "step": "Give the 'Could not start sign in. Please try again.' paragraph in ErrorState an existing alert style/class (compare modal-error, alert alert-danger) instead of an unstyled <p role=alert>.",
-      "done": false
-    },
-    {
       "step": "Consider moving focus to, or aria-describing the Sign in button with, the inline sign-in failure message, and check it with a real screen reader (not possible in the headless container so far).",
       "done": false
     }
