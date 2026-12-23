@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #548 (https://github.com/rohekood/tmf-ai-demo/pull/548), parent task ui-012-checkout-review-details-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a test in client.test.tsx that the Auth0 AuthBridge never sets keepCartWhenUnverifiable (a mutation passing it to useSessionCleanup survived all tests): without crypto.subtle a real-auth user still has the cart cleared.",
+      "done": false
+    },
+    {
+      "step": "Harden the accepted residue: in useSessionCleanup clear the cart id only if it still equals the id read when the check started (so a cart B creates inside the digest window is not dropped), and/or disable Add to cart on QualifyPage until ownerVerified. Add a test with a delayed digest and a setCartId in the window.",
+      "done": false
+    }
+  ]
+}
