@@ -2,7 +2,7 @@
   "title": "Fix the open Dependabot security alerts in the demo-ui dependencies",
   "description": "GitHub reports 45 open Dependabot security alerts, all in services/demo-ui/ui/yarn.lock, and Dependabot has opened no PRs for them. Packages and alerts: vite (transitive 8.0.16 copy pulled in by vitest 4.1.11, critical; alerts 660, 576, 575, 564, 563, 562); react-router 7.17.0 (high/medium; alerts 668, 667, 627, 626, 617, 612, 360, 345, 344, 341, 337); tar 7.5.16 via node-gyp (critical/high/medium; alerts 658, 657, 644, 643, 642, 641, 640, 639, 638, 637, 636, 635, 634, 623, 622, 621, 620, 619, 618, 347, 334, 333, 332, 331); minimatch 10.2.5 (medium; alerts 633, 610); @vitest/mocker 4.1.11 (medium; alerts 674, 580). Update each to a patched release, preferring a direct bump within the current major, then a parent bump, and a resolutions entry only as a last resort. Only services/demo-ui/ui is in scope (yarn only, configured yarn version); no Go code and no pkg/ changes.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
   "skill": null,
   "checklist": [
@@ -42,5 +42,11 @@
       "decision": "react-router-dom 7.17.0 -> 7.18.8 judged safe from the changelog.",
       "rationale": "The v7 changelog for 7.18.0-7.18.8 has only patch changes (security fixes, route matching speedups). The one removal (undocumented custom error serialization in Data Mode SSR hydration) is SSR-only; the app is a client-side SPA. Verified by full vitest, stories tests and the full smoke run. Rejected going to react-router 8.x: a major, not needed for the fix."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/demo-ui-dependency-security-updates",
+    "pr_number": 586,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/586",
+    "pushed_at": "2026-12-23T18:21:07Z"
+  }
 }
