@@ -29,10 +29,10 @@
       "rationale": "The hook fires immediately before the real WaitContext, after A's frame is written. Rejected: counting stall-proxy writes (needs proxy changes and still leaves a gap) and unfreezing the proxy (frozen frames are dropped, so the confirm would never arrive). Mutation check: a global mutex around waitConfirm made the test fail."
     },
     {
-      "timestamp": "2026-12-23T21:51:17Z",
+      "timestamp": "2026-12-23T22:37:00Z",
       "recorded_by": "task-worker",
-      "decision": "The serialisation test now asserts B's wall time (under 15s, versus B's 2s deadline and A's 30s bound) as the discriminating check; the ErrorIs and 'A has not returned' checks are secondary",
-      "rationale": "A wait-for-previous-confirm mutation in send() left B ending with DeadlineExceeded, so ErrorIs could not tell. 15s is generous over the 2s deadline (no flake) yet far below 30s. Rejected: keeping A blocked by construction, which needs a seam inside the real wait. All three mutations (global mutex around waitConfirm, p.mu held across the wait, send() waiting on the previous confirm with context.Background()) fail the test; -count=20 -race passes."
+      "decision": "The serialisation test asserts B's wall time (under 6s, versus B's 2s deadline) as the discriminating check; the ErrorIs and 'A has not returned' checks are secondary",
+      "rationale": "A wait-for-previous-confirm mutation in send() left B ending with DeadlineExceeded, so ErrorIs could not tell. The stall proxy drops all server-to-client bytes including heartbeats, so the client connection dies about 15s after the stall begins, A is nacked, and a serialised B is released at about 15s (not at A's 30s bound). A correct B returns at ~2s, a serialised one at >=15s, so the 6s bound is ~4s clear on each side. An earlier 15s bound sat on the connection-death point and let a mutation pass or fail by under a millisecond (rework round 2). Rejected: keeping heartbeats flowing through the proxy (more proxy machinery than the wide margin needs) and keeping A blocked by construction (needs a seam inside the real wait)."
     }
   ],
   "git": {
@@ -54,5 +54,5 @@
     ],
     "notes": "Correct impl: -count=10 -race passes. p.mu-held mutation fails at 25s. gofmt clean, PR checks and CodeQL green, 0 code-scanning alerts, CLEAN. Coverage gate, lint, standalone, e2e not re-run because of the blocker."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
