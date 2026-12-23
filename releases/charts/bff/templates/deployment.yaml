@@ -1,3 +1,8 @@
+{{- /* The bff consumes the single shared durable queue q.bff.events: with more than one replica each
+event reaches only one replica, so /ws/events clients on the others miss it. Refuse to scale it. */ -}}
+{{- if or (and .Values.autoscaling .Values.autoscaling.enabled) (gt (int .Values.replicaCount) 1) }}
+{{- fail "bff cannot run more than one replica or be autoscaled: it consumes the single shared durable queue q.bff.events, so each event reaches only one replica and /ws/events clients on the other replicas miss it (fan-out is not implemented)" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

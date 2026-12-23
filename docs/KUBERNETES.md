@@ -94,3 +94,97 @@ spec:
 
 > [!NOTE]
 > Ensure that the variable names (`DB_URL`, `POSTGRES_URL`) match exactly what is defined in the application code.
+
+## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
+
+Every chart under `releases/charts/` (`bff`, `customer-management`, `demo-ui`, `party-management`,
+`pocv`, `product-catalog-management`, `qualification`, `shopping-cart`, and the `mock-*` stand-ins)
+sets these in `values.yaml`; the umbrella `tmf-platform` passes them through under each alias key.
+
+### Requests and limits
+
+| Chart | cpu request | memory request | memory limit |
+|-------|-------------|----------------|--------------|
+| bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pocv | 25m | 64Mi | 256Mi |
+| demo-ui (nginx) | 10m | 32Mi | 128Mi |
+| mock-* | 10m | 32Mi | 128Mi (unchanged) |
+
+There is no CPU limit on purpose (a limit only throttles a briefly busy Go service). The values are
+conservative starting points chosen from the services' footprint (one process, a pool of at most
+`dbPool.maxOpenConns` connections, small batches), not measured under load: raise them from
+`kubectl top` once a real workload runs. Override under `resources:`.
+
+### HPA and PDB (off by default)
+
+- `autoscaling.enabled` renders an `autoscaling/v2` HorizontalPodAutoscaler (CPU target 80 %,
+  `minReplicas: 1`, `maxReplicas: 3`, optional memory target and `behavior`). While it is on, the
+  Deployment omits `replicas` so the HPA owns the count. It needs metrics-server and the CPU
+  request above. Every chart is still `replicaCount: 1` and the HPA stays off by default: turn it
+  on per service deliberately. It is not available for the `mock-*` charts (a mock must stay a
+  single consumer) nor for the `bff` (see below).
+- What makes more than one replica safe, and what does not:
+  - The `FOR UPDATE SKIP LOCKED` claim covers only the six outbox relays (customer-management,
+    party-management, shopping-cart, product-catalog-management, pocv, qualification): replicas
+    never publish the same outbox row twice.
+  - The pocv timeout monitor is a separate loop: it lists stale sagas without a lock, then
+    re-reads each saga under `SELECT ... FOR UPDATE` and only transitions it while it is still
+    pending and stale, so the replica that loses the race does nothing.
+  - Command and RPC consumers read from named durable queues, so replicas are competing
+    consumers: each message is delivered to one replica (at-least-once, so a message can be
+    redelivered). Redelivery is safe where the handler is idempotent: pocv saga transitions
+    re-check state under the row lock and ignore a repeated reply, qualification derives the
+    session id from the correlation id so a redelivery maps to the same session, and the catalog
+    price sync into shopping-cart is an upsert. The CRUD creates are not idempotent in general:
+    - customer-management and party-management: a create that carries a caller-supplied id conflicts
+      on a redelivery (primary key, conflict error reply). A create without an id gets a fresh
+      `uuid.New()` per delivery, so a redelivery inserts a duplicate; party's only other unique key
+      is the contact email (`uq_party_contact_mediums_email`), which does not cover other creates.
+    - product-catalog-management: the offering, specification, catalog and category creates generate
+      a new id on every delivery whatever the payload says and have no unique key, so a redelivered
+      create inserts a duplicate.
+    - A redelivery can happen at any replica count (a consumer crash or a nack before the ack), so
+      this duplicate risk is not specific to scaling. More replicas do not create it. Making these
+      creates idempotent is a follow-up (see
+      `task/consumer-create-idempotency.json`).
+  - Caveat, shopping-cart: cart commands (add/remove item) load the cart and save it back without
+    a row lock or version check, so two replicas handling concurrent commands for the same cart
+    can lose an update. Scale it only if that is acceptable.
+  - Exception, bff: it consumes the single shared durable queue `q.bff.events` and pushes each event
+    to its own `/ws/events` websocket clients. With several replicas each event reaches only one
+    replica, so clients connected to the others miss it. The bff chart therefore has no HPA and
+    fails to render with `autoscaling.enabled=true` or `replicaCount` above 1.
+  - demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to
+    scale.
+  - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
+    connections, so keep `maxReplicas x maxOpenConns`, summed over all services, below Postgres
+    `max_connections`.
+- `podDisruptionBudget.enabled` renders a policy/v1 PDB with `maxUnavailable: 1` (never blocks a
+  drain, even with a single replica). Set `minAvailable` (takes precedence) only with two or more
+  replicas, otherwise a node drain waits for the pod forever (never on the single-replica bff).
+
+### NetworkPolicy (off by default)
+
+`networkPolicy.enabled` renders one NetworkPolicy per chart selecting that chart's pods, with
+ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
+
+| Chart | Ingress allowed | Egress allowed (besides DNS to kube-system) |
+|-------|-----------------|---------------------------------------------|
+| bff | demo-ui pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS) |
+| demo-ui | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
+| customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
+| pocv, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
+| qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
+| mock-* | none | RabbitMQ 5672/5671 |
+
+So only the services that use the broker or database get an egress rule to them; everything else
+(for example demo-ui) cannot reach RabbitMQ or Postgres at all. In the GitOps deployment
+(`tmf-gitops`, `clusters/dev`) RabbitMQ, Postgres and Redis run outside the cluster, so the default
+`to: []` means "any destination on that port": pin them with `networkPolicy.egress.<backend>.to`
+(for example an `ipBlock` for the broker host) and adjust `ports` if the URLs in the secrets use
+other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accept raw peers and rules.
+Kubelet probes originate from the node; CNIs that do not exempt host traffic need an ingress peer
+for the node CIDR.
+
+`scripts/check-helm-charts.sh` lints and renders every chart and the umbrella with defaults and with
+all three flags on, asserts the defaults render no HPA/PDB/NetworkPolicy, and runs `kubeconform`
+when it is on `PATH`.

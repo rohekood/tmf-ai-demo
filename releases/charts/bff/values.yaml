@@ -69,7 +69,62 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-resources: {}
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# NOT autoscalable, and a single replica only (the chart fails to render otherwise). The bff
+# consumes the one shared durable queue q.bff.events and pushes each event to its own /ws/events
+# websocket clients, so with several replicas each event reaches only one replica and the clients
+# connected to the others miss it. This chart therefore has no HPA, and rendering with
+# autoscaling.enabled=true or replicaCount > 1 fails. Lift this only after the fan-out is fixed
+# (for example one exclusive queue per replica).
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at the single replica this chart allows. Leave minAvailable null: the bff never has 2
+# replicas, so minAvailable would make a node drain wait for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL, ...). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # The demo-ui pods of the same release (nginx proxies /api and /ws here).
+    allowDemoUi: true
+    # Other peers: by default the ingress controller's namespace.
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Auth0 JWKS discovery (HTTPS) when AUTH0_DOMAIN is set; the tenant has no fixed IP.
+    auth0:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
 
 nodeSelector: {}
 tolerations: []

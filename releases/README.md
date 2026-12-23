@@ -136,6 +136,13 @@ maxOpenConns` connections from each service, so keep the total below `max_connec
 `maxOpenConns` at 2 or more: the outbox relay holds one connection for its publish transaction
 (a lower value is ignored in favour of the default). `maxIdleConns` above `maxOpenConns` is lowered to `maxOpenConns`.
 
+## Resources, HPA, PDB and NetworkPolicy
+
+Each chart ships default resource requests and a memory limit, and opt-in (`enabled: false`)
+`autoscaling`, `podDisruptionBudget` and `networkPolicy` values. See `docs/KUBERNETES.md` section 4
+for the defaults, the RabbitMQ/Postgres isolation rules and the GitOps notes; `scripts/check-helm-charts.sh`
+verifies them.
+
 ## Customising Values
 
 Override Helm values in each `releases/flux/apps/<service>.yaml` under `spec.values`, for example:

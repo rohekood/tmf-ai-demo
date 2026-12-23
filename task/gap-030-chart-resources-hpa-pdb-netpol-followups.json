@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol review",
+  "description": "Non-blocking findings from the review of PR #523 (task gap-030-chart-resources-hpa-pdb-netpol, https://github.com/rohekood/tmf-ai-demo/pull/523).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol"
+  ],
+  "checklist": [
+    {
+      "step": "Measure real memory of bff (and demo-ui nginx) under load and confirm 256Mi/128Mi keep at least 2x headroom; the review measured only the Go services in the e2e suite (peak RSS 8-29 MiB) because compose could not be used (fixed container names clash)",
+      "done": false
+    },
+    {
+      "step": "Document in docs/KUBERNETES.md that NetworkPolicy ingress 'none' for pocv/product-catalog-management/shopping-cart/qualification and ingress-nginx-only for customer-management/party-management blocks Prometheus scraping of /metrics (customer-management, party-management expose it), and that their OTLP trace exporter (otlptracegrpc, OTEL_EXPORTER_OTLP_ENDPOINT, 4317) needs networkPolicy.egress.extra when a collector is configured",
+      "done": false
+    },
+    {
+      "step": "Fix the BFF /ws/events fan-out for more than one replica (q.bff.events is one shared durable queue, so events reach only one replica); the bff chart now has no HPA and fails to render with autoscaling.enabled or replicaCount > 1, remove that guard (releases/charts/bff/templates/deployment.yaml, values.yaml, docs/KUBERNETES.md, scripts/check-helm-charts.sh) once fixed",
+      "done": false
+    },
+    {
+      "step": "Wire scripts/check-helm-charts.sh into CI (.github/workflows is a humanMergePaths area: a human must do it); also assert HPA/PDB counts for the umbrella and that autoscaling with both targets null is rejected or documented (renders empty metrics)",
+      "done": false
+    },
+    {
+      "step": "Raise on the tmf-gitops board the enablement items recorded in this task's decisions (network policy ipBlocks, Prometheus ingress, OTLP egress, ingress-nginx label)",
+      "done": false
+    },
+    {
+      "step": "shopping-cart cart commands (manage_items.go AddItem/RemoveItem via postgresCartRepo.Save) are an unlocked read-modify-write with no version check on save, so two replicas handling concurrent commands for one cart can lose an update: add SELECT FOR UPDATE or optimistic version check before recommending HPA for shopping-cart",
+      "done": false
+    },
+    {
+      "step": "scripts/check-helm-charts.sh: document PyYAML as a prerequisite in releases/README.md or docs/KUBERNETES.md (it fails clearly when missing, verified) and add a CI install step when the script is wired in",
+      "done": false
+    }
+  ]
+}

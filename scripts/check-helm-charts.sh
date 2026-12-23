@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Lints and renders every chart under releases/charts (and the tmf-platform umbrella) twice:
+# with defaults, then with the autoscaling / podDisruptionBudget / networkPolicy flags on.
+# Asserts the defaults render no HPA, PDB or NetworkPolicy (opt-in only), the flags render them,
+# every container carries cpu/memory requests and a resources.limits.memory (parsed from the
+# rendered YAML, so a memory request alone does not count), the bff refuses to scale (HPA flag or
+# replicaCount > 1 fails to render), and (when kubeconform is on PATH)
+# that every rendered manifest is schema-valid. Works on a temp copy so `helm dependency update`
+# never leaves charts/ behind in the repository.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp -R "$repo/releases/charts" "$tmp/charts"
+cd "$tmp/charts"
+rm -rf tmf-platform/charts
+helm dependency update tmf-platform >/dev/null
+
+count() { grep -c "^kind: $1\$" "$2" || true; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+# containers_missing_resources FILE: prints "<kind>/<name>/<container>: <what>" for every container
+# of every workload in the rendered FILE lacking requests.cpu, requests.memory or limits.memory.
+containers_missing_resources() {
+  python3 -I -c '
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if not d or d.get("kind") not in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"):
+        continue
+    spec = d["spec"]
+    if d["kind"] == "CronJob":
+        spec = spec["jobTemplate"]["spec"]
+    for c in spec["template"]["spec"].get("containers") or []:
+        r = c.get("resources") or {}
+        for what, v in (("requests.cpu", (r.get("requests") or {}).get("cpu")),
+                        ("requests.memory", (r.get("requests") or {}).get("memory")),
+                        ("limits.memory", (r.get("limits") or {}).get("memory"))):
+            if not v:
+                print("%s/%s/%s: no %s" % (d["kind"], d["metadata"]["name"], c["name"], what))
+' "$1"
+}
+kc() { if command -v kubeconform >/dev/null; then kubeconform -strict -summary "$1" >/dev/null || fail "kubeconform rejected $1"; fi; }
+
+mocks=" mock-billing mock-gis mock-inventory "
+# Charts with no HPA: the mocks must stay one consumer, the bff has one shared event queue.
+noscale="$mocks bff "
+for c in */; do
+  c=${c%/}
+  helm lint "$c" >/dev/null || fail "helm lint $c"
+  helm template r "$c" >"$tmp/$c.default.yaml" || fail "helm template $c (defaults)"
+  for k in NetworkPolicy HorizontalPodAutoscaler PodDisruptionBudget; do
+    [ "$(count $k "$tmp/$c.default.yaml")" = 0 ] || fail "$c renders $k by default"
+  done
+  kc "$tmp/$c.default.yaml"
+
+  if [ "$c" = tmf-platform ]; then
+    : >"$tmp/flags.yaml"
+    for s in */; do
+      s=${s%/}; [ "$s" = tmf-platform ] && continue
+      { echo "$s:"; echo "  enabled: true"; echo "  networkPolicy: {enabled: true}"
+        case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
+        case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
+      } >>"$tmp/flags.yaml"
+    done
+    args=(-f "$tmp/flags.yaml")
+  else
+    printf 'networkPolicy: {enabled: true}\n' >"$tmp/flags.yaml"
+    case "$noscale" in *" $c "*) ;; *) printf 'autoscaling: {enabled: true}\n' >>"$tmp/flags.yaml" ;; esac
+    case "$mocks" in *" $c "*) ;; *) printf 'podDisruptionBudget: {enabled: true}\n' >>"$tmp/flags.yaml" ;; esac
+    args=(-f "$tmp/flags.yaml")
+  fi
+  helm template r "$c" "${args[@]}" >"$tmp/$c.all.yaml" || fail "helm template $c (flags on)"
+  [ "$(count NetworkPolicy "$tmp/$c.all.yaml")" -ge 1 ] || fail "$c: networkPolicy.enabled renders no NetworkPolicy"
+  if [ "$c" != tmf-platform ]; then
+    case "$mocks" in
+      *" $c "*) ;;
+      *) [ "$(count PodDisruptionBudget "$tmp/$c.all.yaml")" = 1 ] || fail "$c: no PDB" ;;
+    esac
+    case "$noscale" in
+      *" $c "*) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 0 ] || fail "$c renders an HPA" ;;
+      *) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 1 ] || fail "$c: no HPA"
+         grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on" ;;
+    esac
+    if [ "$c" = bff ]; then
+      helm template r bff --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff renders with autoscaling.enabled"
+      helm template r bff --set replicaCount=2 >/dev/null 2>&1 && fail "bff renders with replicaCount 2"
+    fi
+    missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
+    [ -z "$missing" ] || fail "$c: $missing"
+  fi
+  kc "$tmp/$c.all.yaml"
+done
+echo "helm charts OK"
