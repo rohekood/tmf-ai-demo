@@ -46,6 +46,9 @@ var (
 	newRPCClient    = rabbitmq.NewRPCClient
 	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
+	// HTTP_PORT=0, instead of probing for a free port and racing other processes for it.
+	listenProbes = health.Listen
 )
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
@@ -209,7 +212,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := health.Listen(":"+portOf(getEnv), health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+portOf(getEnv), health.New(sqlDB.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

@@ -5,6 +5,7 @@ import { ErrorState } from './ErrorState';
 import { EmptyState } from './EmptyState';
 import { Package } from 'lucide-react';
 import { ButtonLink } from '../button/Button';
+import { AuthContext, fallbackAuthClient } from '../../auth/context';
 
 const serverError = Object.assign(new Error('Request failed with status code 500'), { response: { status: 500 } });
 
@@ -41,6 +42,27 @@ export const NotFoundPage: Story = {
         <ErrorState subject="catalog">
             <ButtonLink variant="primary" to="/catalog/catalogs">Back to Catalogs</ButtonLink>
         </ErrorState>
+    ),
+};
+const unauthorized = Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } });
+/** A 401 with auth enabled: the instruction to sign in plus a "Sign in" button (outside the live region). */
+export const ErrorUnauthorizedWithSignIn: Story = {
+    render: () => (
+        <AuthContext.Provider value={{ ...fallbackAuthClient, enabled: true }}>
+            <ErrorState subject="customers" variant="card" error={unauthorized} />
+        </AuthContext.Provider>
+    ),
+};
+/** A 401 with auth disabled (not configured): no "Please sign in again" instruction and no "session expired" claim, since there is no session and no way to sign in. */
+export const ErrorUnauthorizedNoSignIn: Story = {
+    render: () => <ErrorState subject="customers" variant="card" error={unauthorized} />,
+};
+/** A 401 with auth disabled on an insecure origin: sign-in needs a secure (HTTPS) address. */
+export const ErrorUnauthorizedInsecureOrigin: Story = {
+    render: () => (
+        <AuthContext.Provider value={{ ...fallbackAuthClient, disabledReason: 'insecure-origin' }}>
+            <ErrorState subject="customers" variant="card" error={unauthorized} />
+        </AuthContext.Provider>
     ),
 };
 export const ErrorCard: Story = {
