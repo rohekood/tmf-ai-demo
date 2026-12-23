@@ -1,8 +1,10 @@
 package offering
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -63,9 +65,20 @@ func TestCreateProductOffering_ConflictWithoutIDIsReturned(t *testing.T) {
 
 var _ ports.CreateProductOfferingUseCase = (*CreateProductOffering)(nil)
 
+// captureWarnings routes the default slog logger into a buffer for the test.
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
 // The create committed but the read-back failed: the caller still gets the entity that was built,
 // not an error for a create that succeeded.
 func TestCreateOffering_FirstDeliveryFallsBackToBuiltEntityWhenReadBackFails(t *testing.T) {
+	logs := captureWarnings(t)
 	uc, repo := newCreateProductOfferingRedelivery()
 	input := ports.CreateProductOfferingInput{Name: "O", IsSellable: true, Prices: []domain.ProductOfferingPrice{{PriceType: "recurring", Price: domain.Money{Value: 1, Unit: "USD"}}}}
 	repo.On("Create", mock.Anything, mock.Anything).Return(nil)
@@ -77,4 +90,8 @@ func TestCreateOffering_FirstDeliveryFallsBackToBuiltEntityWhenReadBackFails(t *
 	assert.NoError(t, err)
 	assert.NotNil(t, got)
 	assert.Equal(t, input.Name, got.Name)
+	assert.Contains(t, logs.String(), "level=WARN", "the silent fallback is logged")
+	assert.Contains(t, logs.String(), "read-back failed")
+	assert.Contains(t, logs.String(), "id="+got.ID, "the warning names the entity")
+	assert.Contains(t, logs.String(), "db down", "the warning carries the error")
 }

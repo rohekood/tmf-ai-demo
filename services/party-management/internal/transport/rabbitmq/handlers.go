@@ -349,10 +349,13 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		}
 
 		slog.Info("created individual", "party_id", ind.ID)
-		// Reply with the stored row, the same shape a redelivery's reply has (Postgres rounds
+		// Reply with the stored row, the same shape a redelivery's reply has (Postgres truncates
 		// timestamps to microseconds and the repository fills in child timestamps). The create
 		// committed, so a failed read-back falls back to the entity that was built.
-		if stored, getErr := h.repo.GetIndividual(ctx, ind.ID); getErr == nil && stored != nil {
+		stored, getErr := h.repo.GetIndividual(ctx, ind.ID)
+		if getErr != nil {
+			slog.Warn("create committed but read-back failed, replying with the built entity", "party_id", ind.ID, "error", getErr)
+		} else if stored != nil {
 			return h.replyTo(ctx, d, stored)
 		}
 		return h.replyTo(ctx, d, ind)
@@ -416,7 +419,10 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 
 		slog.Info("created organization", "party_id", org.ID)
 		// Reply with the stored row (see the Individual case).
-		if stored, getErr := h.repo.GetOrganization(ctx, org.ID); getErr == nil && stored != nil {
+		stored, getErr := h.repo.GetOrganization(ctx, org.ID)
+		if getErr != nil {
+			slog.Warn("create committed but read-back failed, replying with the built entity", "party_id", org.ID, "error", getErr)
+		} else if stored != nil {
 			return h.replyTo(ctx, d, stored)
 		}
 		return h.replyTo(ctx, d, org)

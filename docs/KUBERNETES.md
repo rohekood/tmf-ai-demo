@@ -147,6 +147,15 @@ conservative starting points chosen from the services' footprint (one process, a
         gets the derived id.
       - product-catalog-management: the create handlers ignore any id in the payload and always
         use the derived one, so there is no caller-supplied id path.
+    - The reply of a create (first delivery or redelivery) is the row read back from Postgres
+      after the commit (microsecond timestamps in UTC), whereas the `evt.*.created` event in the
+      outbox is published inside the transaction from the entity the handler built (nanosecond
+      timestamps, a caller-supplied offset kept, child timestamps possibly unset). Consumers must
+      not diff an event against a reply. The read-back is one extra indexed read per create, after
+      the commit on the primary, and it is outside the transaction on purpose: if it fails the
+      handler logs a warning (`create committed but read-back failed`, with the entity id and the
+      error) and replies with the built entity. See each service's `docs/ARCHITECTURE.md`
+      ("Create replies versus events").
     - Limits, the only remaining ways a redelivery can still duplicate or mis-answer a create:
       - A message published without a correlation id (the RPC client's fire-and-forget publish
         sets none) has nothing stable to derive from, so it gets a random id and a redelivery
