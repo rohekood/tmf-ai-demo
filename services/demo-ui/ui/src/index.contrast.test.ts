@@ -116,6 +116,10 @@ describe('no hard-coded text colour that fails contrast', () => {
         // .toast paints `background: white`; the message is a child.
         'design-system/components/common/Toast.css|.toast-message': '#ffffff',
         'design-system/components/common/Toast.css|.toast-close': '#ffffff',
+        // The toast icons colour a glyph (`var(--x, #fallback)`, --x is not a token) on the same white toast.
+        'design-system/components/common/Toast.css|.toast--success .toast-icon': '#ffffff',
+        'design-system/components/common/Toast.css|.toast--error .toast-icon': '#ffffff',
+        'design-system/components/common/Toast.css|.toast--info .toast-icon': '#ffffff',
         // The dev-login dialog card is `background: '#fff'`; the error line is a child.
         'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
     };
@@ -124,6 +128,9 @@ describe('no hard-coded text colour that fails contrast', () => {
     const literal = (v: string): string | null => {
         const t = v.trim().toLowerCase();
         if (NAMED[t]) return NAMED[t];
+        // `var(--not-a-token, #fallback)`: the fallback is what renders, so it is the colour to measure.
+        const fb = /^var\(\s*(--[\w-]+)\s*,\s*([^()]+?)\s*\)$/.exec(t);
+        if (fb && !tokens.has(fb[1])) return literal(fb[2]);
         return /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(t) ? resolve(t) : null;
     };
     const backgroundOf = (v: string | undefined): string | null => {
@@ -195,6 +202,9 @@ describe('no hard-coded text colour that fails contrast', () => {
         expect(failing(css('color: white;'))).toEqual([]);
         expect(failing(css('border-color: #64748b; background-color: #64748b; outline-color: #64748b; fill: #64748b;'))).toEqual([]);
         expect(failing(css('color: var(--text-faint);'))).toEqual([]);
+        expect(failing(css('color: var(--nope, #64748b);'))).toHaveLength(1);
+        expect(failing(css('color: var(--nope, #64748b); background: #fff'))).toEqual([]);
+        expect(failing(css('color: var(--text-faint, #000);'))).toEqual([]); // a defined token wins over the fallback
         expect(failing(textColours('x.css', '.a-icon', 'color: #ef4444;', true))).toEqual([]);
         expect(failing(textColours('x.css', '.a-icon', 'color: #475569;', true))).toHaveLength(1);
     });
