@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-button-followups review",
   "description": "Non-blocking findings from the review of PR #480 (task ui-component-button-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/index.css, page stylesheets",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T17:11:02Z",
@@ -37,5 +36,12 @@
     "pr_number": 583,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/583",
     "pushed_at": "2026-12-23T17:16:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T17:25:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/583",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gates run: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1649), coverage-gate ui 100%, full yarn smoke passed, board validator exit 0, PR checks + CodeQL green, 0 open code-scanning alerts. Mutations: reverting the CSS fails category-list-narrow with clipped-by-.category-tree-card messages; making the danger dialog focus Confirm fails the confirm-dialog scenario. Non-blocking findings tracked in ui-component-button-followups-followups-followups."
   }
 }
