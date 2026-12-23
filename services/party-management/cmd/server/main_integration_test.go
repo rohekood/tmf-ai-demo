@@ -44,6 +44,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	listenHTTP = kernelAssignedPort(listenHTTP)
 	code := m.Run()
 	ctx := context.Background()
 	if pgC != nil {
@@ -106,14 +107,48 @@ func setMigrations(t *testing.T, url string) {
 	t.Cleanup(func() { migrationsURL = old })
 }
 
-func freePort(t *testing.T) string {
+// testHTTPPort is the HTTP_PORT value tests use to ask for a kernel-assigned port. It is a valid
+// port, because configuration never admits 0; kernelAssignedPort rewrites it to ":0" at the bind.
+const testHTTPPort = "65535"
+
+// kernelAssignedPort wraps the HTTP bind so the address ":"+testHTTPPort binds port 0.
+func kernelAssignedPort(listen func(network, addr string) (net.Listener, error)) func(network, addr string) (net.Listener, error) {
+	return func(network, addr string) (net.Listener, error) {
+		if addr == ":"+testHTTPPort {
+			addr = ":0"
+		}
+		return listen(network, addr)
+	}
+}
+
+// boundHTTPPort makes the next run report the port its HTTP server bound. The kernel assigns the
+// port at the one bind the service performs, so there is no window between choosing a port and
+// binding it for another process to take it (the former listen-close-bind helper listened on :0, closed,
+// and handed the number over, which could fail with "address already in use"). The returned func
+// waits for that port.
+func boundHTTPPort(t *testing.T) func() string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = l.Close() }()
-	_, port, err := net.SplitHostPort(l.Addr().String())
-	require.NoError(t, err)
-	return port
+	ports := make(chan string, 4)
+	old := listenHTTP
+	listenHTTP = func(network, addr string) (net.Listener, error) {
+		ln, err := old(network, addr)
+		if err == nil {
+			_, port, _ := net.SplitHostPort(ln.Addr().String())
+			ports <- port
+		}
+		return ln, err
+	}
+	t.Cleanup(func() { listenHTTP = old })
+	return func() string {
+		t.Helper()
+		select {
+		case p := <-ports:
+			return p
+		case <-time.After(60 * time.Second):
+			t.Fatal("the HTTP server never bound a port")
+			return ""
+		}
+	}
 }
 
 func TestRunMigrations(t *testing.T) {
@@ -176,10 +211,10 @@ func TestNewPublisherAndListener(t *testing.T) {
 func TestRun_FullStack(t *testing.T) {
 	pg, url := stack(t)
 	setMigrations(t, migrationsDir(t))
-	port := freePort(t)
+	httpPort := boundHTTPPort(t)
 	t.Setenv("POSTGRES_URL", pg)
 	t.Setenv("RABBITMQ_URL", url)
-	t.Setenv("HTTP_PORT", port)
+	t.Setenv("HTTP_PORT", testHTTPPort)
 	t.Setenv("RABBITMQ_AUTO_DECLARE", "true")
 
 	var rpc *rabbitmq.RPCClient
@@ -198,6 +233,7 @@ func TestRun_FullStack(t *testing.T) {
 		done <- run(ctx, os.Getenv, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
+	port := httpPort()
 
 	require.Eventually(t, func() bool {
 		resp, err := http.Get("http://127.0.0.1:" + port + "/health")
@@ -243,7 +279,7 @@ func TestRun_ListenerStartFailureStopsService(t *testing.T) {
 	conn, err := amqp.Dial(url)
 	require.NoError(t, err)
 	require.NoError(t, conn.Close())
-	t.Setenv("HTTP_PORT", freePort(t))
+	t.Setenv("HTTP_PORT", testHTTPPort)
 	t.Setenv("RABBITMQ_URL", url)
 	dial, _, migrate, pub := mockDeps()
 
@@ -482,10 +518,10 @@ func killBrokerConnections(t *testing.T) {
 func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	pg, url := stack(t)
 	setMigrations(t, migrationsDir(t))
-	port := freePort(t)
+	httpPort := boundHTTPPort(t)
 	t.Setenv("POSTGRES_URL", pg)
 	t.Setenv("RABBITMQ_URL", url)
-	t.Setenv("HTTP_PORT", port)
+	t.Setenv("HTTP_PORT", testHTTPPort)
 	t.Setenv("RABBITMQ_AUTO_DECLARE", "true")
 	old := listenerRetryInterval
 	listenerRetryInterval = 100 * time.Millisecond
@@ -507,6 +543,7 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 		done <- run(ctx, os.Getenv, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
+	port := httpPort()
 
 	healthy := func() bool {
 		resp, err := http.Get("http://127.0.0.1:" + port + "/health")
@@ -614,8 +651,8 @@ func TestRun_HTTPServerFailureStopsService(t *testing.T) {
 // A request still in flight when shutdown starts outlives the 5s grace period:
 // the failure to drain is logged and the service still stops.
 func TestRun_ShutdownTimesOutOnStuckConnection(t *testing.T) {
-	port := freePort(t)
-	t.Setenv("HTTP_PORT", port)
+	httpPort := boundHTTPPort(t)
+	t.Setenv("HTTP_PORT", testHTTPPort)
 	dial, rabbit, migrate, pub := mockDeps()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -626,6 +663,7 @@ func TestRun_ShutdownTimesOutOnStuckConnection(t *testing.T) {
 			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) { return nil, nil },
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
+	port := httpPort()
 
 	// An unfinished request keeps the connection active.
 	var conn net.Conn

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -47,19 +48,27 @@ var (
 	runOutbox       = func(ctx context.Context, w *worker.OutboxWorker) { w.Start(ctx) }
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
-	// HTTP_PORT=0, instead of probing for a free port and racing other processes for it.
+	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
 )
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
-// tests bind a free port instead of fighting over it.
+// tests can point it at their sentinel port.
 var defaultHealthPort = "8080"
 
-func portOf(getEnv func(string) string) string {
-	if p := getEnv("HTTP_PORT"); p != "" {
-		return p
+// portOf returns the probe server's port: HTTP_PORT, or the default when unset. It must be an
+// integer in 1-65535: 0 would let the kernel pick a port nothing can probe, and a non-numeric
+// value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
+// the listenProbes seam; the configuration never admits 0.
+func portOf(getEnv func(string) string) (string, error) {
+	p := defaultHealthPort
+	if v := getEnv("HTTP_PORT"); v != "" {
+		p = v
 	}
-	return defaultHealthPort
+	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+		return "", fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", p)
+	}
+	return p, nil
 }
 
 func main() {
@@ -84,6 +93,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
+	}
+	port, err := portOf(getEnv)
+	if err != nil {
+		return err
 	}
 
 	// 2. Database Connection
@@ -212,7 +225,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := listenProbes(":"+portOf(getEnv), health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}
