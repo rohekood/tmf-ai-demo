@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-button-followups review",
   "description": "Non-blocking findings from the review of PR #480 (task ui-component-button-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/index.css, page stylesheets",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "CategoryListPage at 390px: row action buttons (View/Edit/Delete) are clipped on the right, the Broadband row's Delete is not visible at all (identical on main, pre-existing; page width assertion still passes). Make the row wrap or shrink so every action is reachable, and assert it in the category-list-narrow smoke scenario",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke only checks that focus lands on Cancel; consider also asserting the default-tone ConfirmDialog (Confirm focused) and that Enter immediately after opening a danger dialog does not delete",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T17:11:02Z",
+      "recorded_by": "task-worker",
+      "decision": "CategoryListPage rows wrap instead of shrinking: .category-item gets flex-wrap and a row/column gap, .category-info min-width 0, .category-actions flex-shrink 0 and margin-left auto. Only CategoryListPage uses the .category-item row markup (CategoryPicker's .category-actions is a different list), so no other page needed the fix. At 390px the actions drop to a second line, right-aligned, for every row including indented children.",
+      "rationale": "Before (390px screenshot): Broadband row showed only View and Edit, its Delete was cut off by the card's overflow:hidden, and Mobile's Delete was half cut. After: every row shows View/Edit/Delete fully inside the card, wrapped under the name. Rejected shrinking the buttons (32px square touch targets) and removing the card's overflow:hidden (hides the clipping instead of fixing it)."
+    },
+    {
+      "timestamp": "2026-12-23T17:11:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The default-tone ConfirmDialog is asserted in smoke by mounting the real ConfirmDialog from the Vite dev server's modules (sharing the app's React) in a new confirm-dialog-default scenario, because no page in the app opens a default-tone confirm (every useConfirm call site is a deletion with tone danger).",
+      "rationale": "Rejected adding an app code path or test-only hook just for smoke, and rejected relying only on the existing unit test since the task asked for a smoke assertion. The unit test and this scenario both pin Confirm focus."
     }
   ]
 }

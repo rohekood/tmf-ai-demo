@@ -500,6 +500,32 @@ async function checkConfirmFlow(page, problems, requests, shot, { open, title, m
     if (!requests.includes(`DELETE ${deletePath}`)) problems.push(`confirming ${title} did not send DELETE ${deletePath}`);
 }
 
+// Every row action (View/Edit/Delete) of the category tree must be reachable: its whole box lies inside the viewport
+// AND inside every ancestor that clips (overflow other than visible). The card clips with overflow:hidden, so a row
+// that overflows the card hides its buttons while the page itself stays within the viewport.
+async function expectRowActionsUnclipped(page, problems, when) {
+    const bad = await page.evaluate(() => {
+        const out = [];
+        const vw = globalThis.document.documentElement.clientWidth;
+        const vh = globalThis.innerHeight;
+        const els = [...globalThis.document.querySelectorAll('.category-item .category-actions > *')];
+        if (els.length === 0) return ['no row action buttons found'];
+        for (const el of els) {
+            const r = el.getBoundingClientRect();
+            const name = `${el.closest('.category-item').textContent.trim().split(/\s+/)[0]} ${el.getAttribute('title')}`;
+            if (r.left < -0.5 || r.right > vw + 0.5 || r.top < -0.5 || r.bottom > vh + 0.5) out.push(`${name} outside the viewport ${vw}x${vh}: ${JSON.stringify(r)}`);
+            for (let a = el.parentElement; a; a = a.parentElement) {
+                const o = globalThis.getComputedStyle(a);
+                if (o.overflowX === 'visible' && o.overflowY === 'visible') continue;
+                const c = a.getBoundingClientRect();
+                if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5) out.push(`${name} clipped by .${a.className || a.tagName}: button ${JSON.stringify(r)} vs clip ${JSON.stringify(c)}`);
+            }
+        }
+        return out;
+    });
+    for (const b of bad) problems.push(`${when}: ${b}`);
+}
+
 // WCAG contrast ratio of two opaque computed colours (`rgb(r, g, b)`).
 function rgbRatio(a, b) {
     const lum = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -878,10 +904,51 @@ const scenarios = [
             await shot('confirm-dialog-open');
             await page.keyboard.press('Escape');
             await expectDialogClosedFocusOn(page, problems, dialog, del, 'Escape', 'dialog');
+            // Enter pressed immediately after opening a danger dialog (a stray key from the click that opened it)
+            // must not delete: focus is on Cancel, so Enter cancels.
+            await del.click();
+            await dialog.waitFor({ timeout: 5_000 });
+            if (!(await dialog.getByRole('button', { name: 'Cancel' }).evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus is not on Cancel right after opening the danger dialog (before Enter)');
+            await page.keyboard.press('Enter');
+            await expectDialogClosedFocusOn(page, problems, dialog, del, 'Enter', 'danger dialog');
+            if (requests.some((r) => r.startsWith('DELETE '))) problems.push('Enter right after opening a danger dialog sent DELETE');
             await del.click();
             await dialog.getByRole('button', { name: 'Cancel' }).click();
             await expectDialogClosedFocusOn(page, problems, dialog, del, 'Cancel', 'dialog');
             if (requests.some((r) => r.startsWith('DELETE '))) problems.push('a cancelled confirmation still sent DELETE');
+        },
+    },
+    {
+        // The app has no default-tone confirmation today (every ConfirmDialog call site is a deletion), so the
+        // default tone is mounted from the dev server's own modules, sharing the app's React instance: initial
+        // focus is on Confirm, and Enter confirms (the non-destructive counterpart of the danger case below).
+        name: 'confirm-dialog-default', path: '/customers', expect: 'Zed Communications',
+        async check(page, problems, requests, shot) {
+            await page.evaluate(async () => {
+                const urls = globalThis.performance.getEntriesByType('resource').map((e) => e.name);
+                const dep = (name) => urls.find((u) => u.includes(`/node_modules/.vite/deps/${name}.js`));
+                const [reactUrl, domUrl] = [dep('react'), dep('react-dom_client')];
+                if (!reactUrl || !domUrl) throw new Error('react modules not found among the page resources');
+                // Pre-bundled CommonJS deps expose their API on `default`.
+                const React = await import(reactUrl).then((m) => m.default ?? m);
+                const { createRoot } = await import(domUrl).then((m) => m.default ?? m);
+                const { ConfirmDialog } = await import('/src/components/dialogs/ConfirmDialog.tsx');
+                const host = globalThis.document.createElement('div');
+                host.id = 'smoke-default-confirm';
+                globalThis.document.body.append(host);
+                globalThis.smokeConfirmed = false;
+                createRoot(host).render(React.createElement(ConfirmDialog, {
+                    open: true, title: 'Publish catalog', message: 'Publish this catalog?', confirmLabel: 'Publish',
+                    onConfirm: () => { globalThis.smokeConfirmed = true; }, onCancel: () => {},
+                }));
+            });
+            const dialog = page.getByRole('dialog', { name: 'Publish catalog' });
+            await dialog.waitFor({ timeout: 5_000 });
+            const focused = await page.evaluate(() => globalThis.document.activeElement?.textContent);
+            if (focused !== 'Publish') problems.push(`default-tone dialog: initial focus is on "${focused}", not the Publish (Confirm) button`);
+            await shot('confirm-dialog-default-open');
+            await page.keyboard.press('Enter');
+            if (!(await page.waitForFunction(() => globalThis.smokeConfirmed === true, null, { timeout: 5_000 }).then(() => true, () => false))) problems.push('Enter on the focused Confirm of a default-tone dialog did not confirm');
         },
     },
     {
@@ -1072,6 +1139,12 @@ const scenarios = [
             }
             const parent = page.locator('.category-item').filter({ hasText: 'Broadband' }).getByRole('button', { name: 'Remove sub-categories first' });
             if (!(await parent.isDisabled())) problems.push('Delete of a category with children is not disabled');
+            // Every action of every row is fully visible, also for a nested (indented) row: 3 per row, 3 rows once expanded.
+            await expectRowActionsUnclipped(page, problems, 'category-list');
+            await page.getByRole('button', { name: 'Expand Broadband' }).click();
+            await page.locator('.category-item').filter({ hasText: 'Fibre' }).waitFor({ timeout: 5_000 });
+            if (await page.locator('.category-item .category-actions > *').count() !== 9) problems.push('expected 9 row actions with the tree expanded');
+            await expectRowActionsUnclipped(page, problems, 'category-list expanded');
             await shot('category-list-tree');
         },
     },
