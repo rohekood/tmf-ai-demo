@@ -9,11 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "The fail-safe branch of the 'no statements' check in scripts/coverage-gate.sh (go list fails -> assume production code, `|| prod_files=1`) has no test: changing it to `|| prod_files=0` leaves all 9 cases of scripts/coverage-gate.test.sh green. Add a case (e.g. a stub `go` earlier on PATH that fails for `go list -f` but delegates otherwise) that expects exit 1 and the 'non-test .go files' message",
-      "done": false
-    },
-    {
-      "step": "scripts/coverage-gate.sh runs `go list` for every module even when the profile has statements and the result is unused, and discards go list's stderr (2>/dev/null) so a fail-safe [fail] gives no hint why; compute prod_files only inside the mode-only-profile branch and print go list's error in the failure message",
+      "step": "scripts/coverage-gate.sh runs `go list` for every module even when the profile has statements and the result is unused; compute prod_files only inside the mode-only-profile branch",
       "done": false
     }
   ]

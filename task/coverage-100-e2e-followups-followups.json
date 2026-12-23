@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e-followups review",
   "description": "Non-blocking findings from the review of coverage-100-e2e-followups (PR #432, https://github.com/rohekood/tmf-ai-demo/pull/432).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -48,8 +48,15 @@
   "review": {
     "reviewed_at": "2026-12-23T00:25:13Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/518",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Gate output per module on the real repo is unchanged (only tests/e2e has 0 compiled files; go list counts match). All 9 fixture cases pass; mutation 'always no statements' is caught by nontest-no-statements; mutation 'go list failure -> 0' is NOT caught (follow-up). shellcheck 0.10.0 clean on both scripts. gofmt, vet, golangci-lint (9 modules), coverage-gate.sh go (100%, e2e no statements), check-modules-standalone, TestE2ESuite all pass; CI and CodeQL green, 0 open code-scanning alerts. No visible surface (shell script only), no smoke run. Human-only items moved to ci-quality-gates; non-blocking findings in coverage-100-e2e-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking (pr-decision): the fail-safe `|| prod_files=1` in the new 'no statements' check is untested. Mutating it to `|| prod_files=0` keeps all 9 cases of scripts/coverage-gate.test.sh green (reproduced). It is the safety property of this PR: a go list failure must not let a module with an empty profile pass as 'no statements'. Add a case with a stub `go` earlier on PATH whose `list -f` fails (delegating other subcommands to the real go) and assert exit 1 with the 'non-test .go files' failure message. Also surface go list's stderr in that failure message instead of discarding it (2>/dev/null).",
+        "file": "scripts/coverage-gate.sh",
+        "line": 43
+      }
+    ],
+    "notes": "Gate output per module on the real repo is unchanged (only tests/e2e has 0 compiled files; go list counts match). All 9 fixture cases pass; mutation 'always no statements' is caught by nontest-no-statements; mutation 'go list failure -> 0' is NOT caught (follow-up). shellcheck 0.10.0 clean on both scripts. gofmt, vet, golangci-lint (9 modules), coverage-gate.sh go (100%, e2e no statements), check-modules-standalone, TestE2ESuite all pass; CI and CodeQL green, 0 open code-scanning alerts. No visible surface (shell script only), no smoke run. Human-only items moved to ci-quality-gates; non-blocking findings in coverage-100-e2e-followups-followups-followups. PR-decision override: the reviewer filed the untested fail-safe as non-blocking; it is new behaviour whose revert survives the test suite, so the verdict is changed to needs_work. That item is removed from coverage-100-e2e-followups-followups-followups."
+  },
+  "stage": "needs_work"
 }
