@@ -23,6 +23,10 @@
     {
       "step": "Without crypto.subtle (non-secure context, e.g. the dev UI served over plain http on a non-localhost host via DEV_UI_ORIGIN) the dev login clears the cart on every reload. Not a documented URL; consider keeping the cart when the owner is unverifiable for dev auth, or document the limit.",
       "done": false
+    },
+    {
+      "step": "useSessionCleanup.test.tsx: the first test's vi.waitFor for the snapshot clear uses the default 1000ms timeout while the owner waits use 5000ms; give it the same explicit timeout to stay robust under load.",
+      "done": false
     }
   ]
 }

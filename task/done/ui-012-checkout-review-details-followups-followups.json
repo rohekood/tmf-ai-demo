@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details-followups review",
   "description": "Non-blocking findings from the review of PR #532 (https://github.com/rohekood/tmf-ai-demo/pull/532), parent task ui-012-checkout-review-details-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "depends_on": [
@@ -41,7 +41,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:54:59Z",
@@ -93,16 +92,10 @@
     "pushed_at": "2026-12-23T04:55:19Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T05:19:16Z",
+    "reviewed_at": "2026-12-23T05:45:07Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/535",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The new test 'A -> logout -> B clears the cart id and the snapshots and records B as the owner' is timing-flaky: the coverage gate failed 3 of 4 runs of scripts/coverage-gate.sh ui (and 1 of 1 direct 'vitest --coverage' runs of the full suite) with \"expected 'cart-1' to be null\" at line 48, while it passes in isolation and in a plain full run. flush() waits a single setTimeout(0), but the SHA-256 digest is resolved on a worker thread, so under load A's hash has not landed when the test rerenders out then B; A's effect is cancelled before it records an owner, B then finds no owner and claims the cart instead of clearing. Fix the test, not the hook: wait on the observable outcome (vi.waitFor / waitFor on CART_OWNER_KEY equal to sha256(A) before rerendering, and on the final state after) instead of a fixed macrotask; audit the other flush()-based tests for the same pattern. The 100% coverage gate is a blocking check and must be reliably green.",
-        "file": "services/demo-ui/ui/src/auth/useSessionCleanup.test.tsx",
-        "line": 48
-      }
-    ],
-    "notes": "Prior blocker is fixed in the code: the owner hash persists across logout and a different owner clears. Mutations (skip clear on different owner: 3 tests fail; raw sub stored: 6 fail; clear on same owner: 3 fail) all killed. Grep confirms only the hash is stored (cartOwner via setCartOwner(owner), raw sub never written). Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, plain vitest 161 files/1581 tests, yarn smoke (foreground, passed), CodeQL and 3 analyze green, 0 open code-scanning alerts on refs/pull/535/merge, mergeStateStatus CLEAN at 32f8d567. Fails: coverage gate flaky (see comment). No regression vs main found: documented dev UI URLs are all http://localhost (compose 8088, vite 5173), a secure context where crypto.subtle exists; Auth0 is disabled on non-localhost http (isSecureOrigin), so the fail-safe clear cannot hit a real Auth0 session. Same-user reload and re-login keep the cart (tests). See follow-up task for non-blocking items."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Prior flaky-test blocker fixed. scripts/coverage-gate.sh ui passed 4 of 4 (100%). Mutations killed: skip clear on different owner (3 tests fail), drop cancel flag (discards-a-late-hash test fails). Test file: negative assertions are guarded by a digest spy (never-called asserts, or waitFor the expected digest count then await the resolved digests); spy restored by vi.restoreAllMocks in afterEach; waitFor timeouts 5000ms. Hook unchanged. Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 161 files/1581 tests, yarn smoke, CodeQL + analyze green, 0 open code-scanning alerts on refs/pull/535/merge, mergeable (merge of origin/main in branch explains the larger diff vs 144f5547; vs main 16 files). See follow-up task for non-blocking items."
   }
 }
