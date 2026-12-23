@@ -11,7 +11,7 @@ import (
 )
 
 // testOnlyImports are packages that exist for tests and must never be linked into a binary.
-var testOnlyImports = []string{"tmf/pkg/rabbitmq/rabbittest", "tmf/pkg/rabbitmq/topologytest"}
+var testOnlyImports = []string{"tmf/pkg/rabbitmq/rabbittest", "tmf/pkg/rabbitmq/topologytest", "tmf/pkg/porttest"}
 
 // forbiddenImports returns "file: import" for every non-test .go file under root that imports a
 // test-only package, plus the paths of all non-test .go files it parsed.
@@ -51,7 +51,7 @@ func forbiddenImports(t *testing.T, root string) (bad, scanned []string) {
 	return bad, scanned
 }
 
-// TestTestOnlyPackagesAreImportedOnlyFromTests pins that rabbittest and topologytest, documented
+// TestTestOnlyPackagesAreImportedOnlyFromTests pins that rabbittest, topologytest and porttest, documented
 // as test helpers, are imported only from _test.go files across the repository.
 func TestTestOnlyPackagesAreImportedOnlyFromTests(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -81,7 +81,7 @@ func TestTestOnlyPackagesAreImportedOnlyFromTests(t *testing.T) {
 // ignores a _test.go file importing the same packages.
 func TestForbiddenImportsFlagsNonTestImports(t *testing.T) {
 	dir := t.TempDir()
-	src := "package x\n\nimport _ \"tmf/pkg/rabbitmq/rabbittest\"\nimport _ \"tmf/pkg/rabbitmq/topologytest\"\n"
+	src := "package x\n\nimport _ \"tmf/pkg/rabbitmq/rabbittest\"\nimport _ \"tmf/pkg/rabbitmq/topologytest\"\nimport _ \"tmf/pkg/porttest\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +97,8 @@ func TestForbiddenImportsFlagsNonTestImports(t *testing.T) {
 		}
 	}
 	got, scanned := forbiddenImports(t, dir)
-	if len(got) != 2 {
-		t.Fatalf("want 2 findings for a.go only, got %v", got)
+	if len(got) != 3 {
+		t.Fatalf("want 3 findings for a.go only, got %v", got)
 	}
 	if len(scanned) != 1 {
 		t.Fatalf("want only a.go scanned (test files and skipped dirs ignored), got %v", scanned)
