@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T17:11:02Z",
@@ -31,5 +31,11 @@
       "decision": "The default-tone ConfirmDialog is asserted in smoke by mounting the real ConfirmDialog from the Vite dev server's modules (sharing the app's React) in a new confirm-dialog-default scenario, because no page in the app opens a default-tone confirm (every useConfirm call site is a deletion with tone danger).",
       "rationale": "Rejected adding an app code path or test-only hook just for smoke, and rejected relying only on the existing unit test since the task asked for a smoke assertion. The unit test and this scenario both pin Confirm focus."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-button-followups-followups",
+    "pr_number": 583,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/583",
+    "pushed_at": "2026-12-23T17:16:56Z"
+  }
 }
