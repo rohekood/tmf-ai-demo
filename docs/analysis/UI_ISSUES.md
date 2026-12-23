@@ -125,7 +125,7 @@ field (UX M5); `features/debug/DebugConsolePage.tsx:56` only `<h2>`. Task:
 `features/ordering/CartPage.tsx:32`, `OrderStatusPage.tsx:26` (bare alerts, no retry/link),
 `components/state/ErrorState.tsx:33-43` (no retry), no `aria-*` in `OrderStepTracker.tsx`; failure text is the raw
 backend `errorReason` (`OrderStatusPage.tsx:38-46`); list pages still show `Failed to load <x>: Request failed with
-status code 500` (`components/state/variants.ts:26-29`). UX M1, M8. Task: `ui-011-ordering-feedback-states` (M3).
+status code 500` (`components/state/variants.ts`, since replaced). UX M1, M8. Task: `ui-011-ordering-feedback-states` (M3). *(Fixed: the Cart and order-status pages, the list-page error text and the list-page Retry are all resolved, see "Fixed on main".)*
 
 **UI-012 Checkout: ungrouped payment radios, no review of what is ordered.** Evidence:
 `features/ordering/CheckoutPage.tsx:56-75` (no fieldset), `:32` (fixed token `tok_visa_demo`); UX H2/L3. Payment
@@ -217,7 +217,8 @@ touched by the tasks above (reviewers should hold new tests to the doc).
 | UI-029 | Storybook build broken by mixed 10.x/11.x (UI_ANALYSIS F2) | `ui-component-storybook-repair` (closed, `task/done/`) | `package.json:33-37,52,56` all `^11.0.7`. Follow-ups remain in `ui-component-storybook-repair-followups` |
 | UI-030 | Duplicated app shell: design-system Sidebar/TopBar/Footer, unused ButtonArea (F3) | `ui-component-app-shell` (#244) | `design-system/components/layout/` no longer exists |
 | UI-031 | Page header repeated per page (REUSABLE_COMPONENTS) | `ui-component-page-header` (#250) | `components/PageHeader/PageHeader.tsx` used by Cart/Checkout pages. Remaining header variants: `ui-component-page-header-followups` |
-| UI-032 | Hand-copied loading/error ladders on list/detail pages (F6 second part, UX M1 first part) | `ui-component-state-cards` (#248) and follow-ups #270, #274; list scaffold `ui-component-list-scaffold` (#252) | `components/state/{Loading,Error}State.tsx`, `components/list/DataTable.tsx:24-25`. What is left (raw error text, no retry, Cart/Status pages) is UI-011 |
+| UI-032 | Hand-copied loading/error ladders on list/detail pages (F6 second part, UX M1 first part) | `ui-component-state-cards` (#248) and follow-ups #270, #274; list scaffold `ui-component-list-scaffold` (#252) | `components/state/{Loading,Error}State.tsx`, `components/list/DataTable.tsx:24-25`. Cart/Status pages are done (UI-011). Lists now show friendly error text and a Retry wired to each list's refetch (`DataTable` `onRetry`, required), fixed in `ui-011-ordering-feedback-states-followups-followups` (#526) |
+| UI-011 | Cart and order-status pages: poor error states, no live region (UX M1, M8); list-page raw error text and missing Retry | `ui-011-ordering-feedback-states` (#459); follow-ups `ui-011-ordering-feedback-states-followups` (#524) and `ui-011-ordering-feedback-states-followups-followups` (#526) | `CartPage.tsx:37`, `OrderStatusPage.tsx:80` use `ErrorState` with Retry and a way back; `OrderStepTracker.tsx:66` sr-only `aria-live` region; `OrderStatusPage.tsx` no longer shows the raw `errorReason`; completed orders clear the cart id and `CartBadge` follows via `useCartId` (`OrderStatusPage.cartBadge.test.tsx`, and end to end with the real `useSagaStatus` in `OrderStatusPage.sagaPolling.test.tsx`). `errorMessage` (`components/state/variants.ts`) maps network, timeout, 401/403, 404 and 5xx to user-facing text without the Axios message; every list page passes `onRetry` (its `refetch`) to `DataTable` |
 
 ## Existing tasks the issues map to
 

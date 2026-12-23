@@ -181,8 +181,11 @@ func TestCatalogRPCHandler_HandleListOfferings(t *testing.T) {
 		repo.On("List", mock.Anything, map[string]any(nil)).Return(nil, errors.New("db down")).Once()
 		h := newRPCHandler(repo, pub)
 
-		assert.EqualError(t, h.HandleListOfferings(context.Background(), nil), "missing replyTo or correlationId in context")
-		assert.EqualError(t, h.HandleListOfferings(context.Background(), nil), "missing replyTo or correlationId in context")
+		for range 2 {
+			err := h.HandleListOfferings(context.Background(), nil)
+			assert.EqualError(t, err, "missing replyTo or correlationId in context")
+			assert.True(t, rabbitmq.IsPermanent(err), "an unanswerable request is dead-lettered, not retried")
+		}
 		pub.AssertNotCalled(t, "PublishToQueue", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }
@@ -211,4 +214,36 @@ func TestCatalogRPCHandler_HandleDispatch_RoutesByRoutingKey(t *testing.T) {
 
 		pub.AssertExpectations(t)
 	})
+}
+
+func TestCatalogRPCHandler_ErrorClassification(t *testing.T) {
+	t.Run("malformed JSON is permanent", func(t *testing.T) {
+		err := newRPCHandler(new(MockOfferingRepo), new(MockPublisher)).HandleGetOffersByCategory(replyCtx(), []byte(`{`))
+		assert.True(t, rabbitmq.IsPermanent(err))
+	})
+	t.Run("a repository failure stays retryable", func(t *testing.T) {
+		repo := new(MockOfferingRepo)
+		repo.On("List", mock.Anything, map[string]any{"category": "mobile"}).Return(nil, errors.New("connection reset"))
+
+		err := newRPCHandler(repo, new(MockPublisher)).HandleGetOffersByCategory(replyCtx(), []byte(`{"category":"mobile"}`))
+
+		assert.Error(t, err)
+		assert.False(t, rabbitmq.IsPermanent(err), "a transient database error must be retried")
+	})
+}
+
+// A payload that is not valid JSON never becomes valid on redelivery: every command and query
+// handler must report it as permanent so it is dead-lettered at once.
+func TestRabbitMQHandler_MalformedPayloadIsPermanent(t *testing.T) {
+	h := &RabbitMQHandler{}
+	for name, fn := range map[string]rabbitmq.ConsumerHandler{
+		"create catalog":  h.handleCreateCatalog,
+		"update catalog":  h.handleUpdateCatalog,
+		"delete offering": h.handleDeleteProductOffering,
+		"get catalog":     h.handleGetCatalog,
+	} {
+		err := fn(context.Background(), []byte(`{`))
+		assert.Error(t, err, name)
+		assert.True(t, rabbitmq.IsPermanent(err), name)
+	}
 }

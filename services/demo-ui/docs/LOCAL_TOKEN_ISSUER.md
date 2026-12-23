@@ -95,6 +95,12 @@ Bearer for every API call and as the `access_token.<jwt>` websocket subprotocol.
 handling work unchanged; a forced refresh simply mints a new token for the same role. The
 scopes sent per role are placeholders in `ui/src/auth/devAuth.ts` until gap-010 fixes the names.
 
+The checkout cart is kept per browser user (see `useSessionCleanup`), but every dev login shares one
+role-independent cart owner (`dev`), so switching role (customer -> admin) keeps the cart. The dev login
+also keeps the cart when the browser has no `crypto.subtle` (the dev UI served over plain http on a
+non-localhost host): real auth clears the cart there because it cannot verify the owner, the dev login
+has no real users to protect.
+
 ```bash
 export AUTH0_AUDIENCE=http://localhost/api
 AUTH_ISSUER_MODE=local AUTH_ISSUER_URL=http://token-issuer:9000/ \

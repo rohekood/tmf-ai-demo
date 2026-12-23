@@ -393,7 +393,7 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 			if routingKey != cmdCartItemRemove {
 				t.Errorf("Expected routing key %q, got %q", cmdCartItemRemove, routingKey)
 			}
-			return []byte(`{}`), nil
+			return []byte(`{"cartId":"cart1","itemId":"item1","status":"removed"}`), nil
 		}
 
 		req := httptest.NewRequest("DELETE", "/api/cart/cart1/items/item1", nil)
@@ -402,6 +402,33 @@ func TestOrderHandler_RemoveCartItem(t *testing.T) {
 
 		if w.Code != http.StatusNoContent {
 			t.Errorf("Expected status NoContent, got %v", w.Code)
+		}
+	})
+
+	t.Run("UnknownCartReplyIs404", func(t *testing.T) {
+		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+			return []byte(`{"error":"cart not found","code":"NOT_FOUND"}`), nil
+		}
+		req := httptest.NewRequest("DELETE", "/api/cart/cart1/items/item1", nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("Expected status NotFound, got %v", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "cart not found") {
+			t.Errorf("Expected the cart's error text, got %s", w.Body.String())
+		}
+	})
+
+	t.Run("TimeoutIs504", func(t *testing.T) {
+		mockClient.CallRPCFunc = func(ctx context.Context, exchange, routingKey string, payload any, headers map[string]any) ([]byte, error) {
+			return nil, context.DeadlineExceeded
+		}
+		req := httptest.NewRequest("DELETE", "/api/cart/cart1/items/item1", nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusGatewayTimeout {
+			t.Errorf("Expected status GatewayTimeout, got %v", w.Code)
 		}
 	})
 

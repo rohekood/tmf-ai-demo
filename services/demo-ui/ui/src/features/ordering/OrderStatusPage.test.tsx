@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CART_ID_KEY } from './storage';
+import { CART_ID_KEY, getQualifiedLines, saveQualifiedService } from './storage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OrderStatusPage from './OrderStatusPage';
 import * as api from './api';
@@ -201,7 +201,7 @@ describe('OrderStatusPage', () => {
     it('shows an error state with Retry and a link back to the cart when the status fails to load', async () => {
         const refetch = vi.fn();
         renderPage({ data: undefined, isLoading: false, error: new Error('Network Error'), refetch });
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load order status: Network Error');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load order status. Check your internet connection and try again.');
         await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
         expect(refetch).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('link', { name: 'Back to Cart' })).toHaveAttribute('href', '/order/cart');
@@ -211,6 +211,26 @@ describe('OrderStatusPage', () => {
         localStorage.setItem(CART_ID_KEY, 'cart-1');
         renderPage({ data: { status: 'COMPLETED', cartId: 'cart-1', orderId: 'o1' }, isLoading: false, error: null });
         expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+    });
+
+    it('removes the remembered qualified address once the order is COMPLETED, even if the cart id is no longer current', () => {
+        const addr = { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' };
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-2', addr, 'o1', 'Fibre 500');
+        localStorage.setItem(CART_ID_KEY, 'cart-2');
+        renderPage({ data: { status: 'COMPLETED', cartId: 'cart-1', orderId: 'o1' }, isLoading: false, error: null });
+        expect(getQualifiedLines('cart-1')).toEqual({});
+        expect(getQualifiedLines('cart-2')).not.toEqual({});
+    });
+
+    // By design: a failed, timed-out or cancelled order keeps the snapshot (and the cart id) so "Modify Cart"
+    // still shows the items with their address. Only COMPLETED drops it. Do not "tidy" this into a clear.
+    it.each(['FAILED', 'TIMED_OUT', 'CANCELLED', 'IN_PROGRESS'])('keeps the remembered qualified address and cart id while the saga is %s', (status) => {
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'o1', 'Fibre 500');
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+        renderPage({ data: { status, cartId: 'cart-1', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        expect(getQualifiedLines('cart-1')).not.toEqual({});
+        expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-1');
     });
 
     it('keeps a newer stored cart id when an older saga completes', () => {

@@ -13,6 +13,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
@@ -57,7 +58,10 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
-	newRPCClient    = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
+	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
+	// their sentinel port, instead of probing for a free port and racing other processes for it.
+	listenProbes = health.Listen
+	newRPCClient = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
 		c, err := rabbitmq.NewRPCClient(url, opts...)
 		if err != nil {
 			return nil, err
@@ -69,11 +73,12 @@ var (
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
 const defaultHealthPort = "8080"
 
-func portOf(getEnv func(string) string) string {
-	if p := getEnv("HTTP_PORT"); p != "" {
-		return p
-	}
-	return defaultHealthPort
+// portOf returns the probe server's port: HTTP_PORT, or the default when unset or empty. It must
+// be an integer in 1-65535: 0 would let the kernel pick a port nothing can probe, and a
+// non-numeric value only fails at bind time. Tests that need a kernel-assigned port rewrite the
+// address in the listenProbes seam; the configuration never admits 0.
+func portOf(getEnv func(string) string) (string, error) {
+	return httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
 }
 
 func main() {
@@ -90,6 +95,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 	logger.Info("Starting Qualification Service...")
+
+	port, err := portOf(getEnv)
+	if err != nil {
+		return err
+	}
 
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
@@ -250,7 +260,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := health.Listen(":"+portOf(getEnv), health.New(db.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+port, health.New(db.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

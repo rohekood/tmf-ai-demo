@@ -772,6 +772,9 @@ func TestListener_Routing(t *testing.T) {
 		return getErr == nil
 	}, 10*time.Second, 50*time.Millisecond, "Failed to find routed individual in DB")
 	assert.Equal(t, "Routed", saved.GivenName)
+	// The row is committed before the handler replies and acks. Stopping the listener while the
+	// delivery is still unacknowledged would requeue the create for the next test's consumer.
+	waitQueuesDrained(t, PartyQueue)
 }
 
 func TestIntegration_HeaderPropagation(t *testing.T) {

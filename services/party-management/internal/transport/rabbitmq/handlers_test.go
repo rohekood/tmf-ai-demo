@@ -89,6 +89,7 @@ func TestHandleCreateParty_Individual(t *testing.T) {
 
 	ctx := context.Background()
 	mockRepo.On("CreateIndividual", ctx, testifymock.AnythingOfType("*domain.Individual")).Return(nil)
+	mockRepo.On("GetIndividual", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 
 	payload := map[string]any{
 		"@type":      "Individual",
@@ -112,6 +113,7 @@ func TestHandleCreateParty_Organization(t *testing.T) {
 
 	ctx := context.Background()
 	mockRepo.On("CreateOrganization", ctx, testifymock.AnythingOfType("*domain.Organization")).Return(nil)
+	mockRepo.On("GetOrganization", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 
 	payload := map[string]any{
 		"@type":         "Organization",

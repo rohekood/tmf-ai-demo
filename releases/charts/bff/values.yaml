@@ -21,6 +21,21 @@ env:
     domainKey: AUTH0_DOMAIN
     audienceKey: AUTH0_AUDIENCE
   extra: []
+  # How the bff receives the events it pushes to /ws/events (EVENTS_QUEUE_MODE).
+  #   shared (default): consume the one durable queue q.bff.events that the broker topology
+  #     provisions (the user needs no declare right). Each event reaches ONE replica only, so this
+  #     mode is refused with replicaCount > 1 or autoscaling.enabled.
+  #   exclusive (opt-in): every replica declares its own exclusive, auto-delete, server-named queue
+  #     bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market
+  #     (evt.qual.#), so every replica receives every event and the bff scales (replicaCount, HPA).
+  #     PRECONDITIONS: (1) the RabbitMQ user has configure/write/read rights to declare and bind a
+  #     queue (RABBITMQ_PASSIVE_DECLARE=true covers only the exchanges, never this queue; without
+  #     the rights the bff exits at startup and crash-loops); (2) in the SAME change, remove the
+  #     provisioned queue q.bff.events and its bindings from the broker topology (tmf-gitops), or
+  #     give it x-max-length / x-message-ttl: no replica consumes it any more, so it would grow
+  #     without bound. The queue disappears with the replica's connection: events published while
+  #     a replica is disconnected are lost for its clients (they reconnect and refetch).
+  eventsQueueMode: shared
   # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
   # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The demo-ui
   # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry
@@ -39,6 +54,10 @@ env:
 # release containing PR #402) answer 404, so enabling probes against them makes liveness kill
 # the pod (CrashLoop). Set probes.enabled=true only once the deployed image tag contains the
 # endpoints. Within an enabled set, set one probe to {} to omit it.
+#
+# The same 404 makes the demo UI's sidebar show "API offline" permanently (it reads /readyz through
+# the UI's nginx), even though /api works and whatever probes.enabled says: use an image from a
+# release containing PR #402 (see services/demo-ui/docs/BFF_RUNBOOK.md).
 probes:
   enabled: false
 
@@ -65,7 +84,74 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-resources: {}
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# Enable it only with env.eventsQueueMode=exclusive (every replica then receives every event, so any
+# replica count works); the chart refuses the HPA with eventsQueueMode=shared (the default). A scale-down or a pod restart closes
+# that pod's /ws clients, which reconnect (through the ingress, to any replica): hence the long
+# default scale-down stabilization window.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # autoscaling/v2 behavior block.
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL, ...). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # The demo-ui pods of the same release (nginx proxies /api and /ws here).
+    allowDemoUi: true
+    # Other peers: by default the ingress controller's namespace.
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Auth0 JWKS discovery (HTTPS) when AUTH0_DOMAIN is set; the tenant has no fixed IP.
+    auth0:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
 
 nodeSelector: {}
 tolerations: []

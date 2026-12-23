@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"tmf/pkg/audituser"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
-	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -176,8 +176,11 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
 
-	if payload.ID == "" {
-		payload.ID = uuid.New().String()
+	// An id-less create derives its id from the message's correlation id, so a redelivery or
+	// retry of the same message maps to the same customer instead of inserting a duplicate.
+	derivedID := payload.ID == ""
+	if derivedID {
+		payload.ID = rabbitmq.DeriveCreateID("customer.customer", d.CorrelationId)
 	}
 
 	// Validate party exists and is not deleted.
@@ -267,9 +270,24 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		return nil
 	})
 	if err != nil {
+		if derivedID && isDuplicateKey(err) {
+			// The first delivery already committed this customer: reply with it, not a conflict.
+			if existing, getErr := h.repo.GetCustomer(ctx, payload.ID); getErr == nil {
+				return h.replyTo(ctx, d, existing)
+			}
+		}
 		return err
 	}
 
+	// Reply with the stored row, the same shape a redelivery's reply has (Postgres truncates
+	// timestamps to microseconds). The create committed, so a failed read-back falls back to the
+	// entity that was built.
+	stored, getErr := h.repo.GetCustomer(ctx, customer.ID)
+	if getErr != nil {
+		slog.Warn("create committed but read-back failed, replying with the built entity", "customer_id", customer.ID, "error", getErr)
+	} else if stored != nil {
+		return h.replyTo(ctx, d, stored)
+	}
 	return h.replyTo(ctx, d, customer)
 }
 
@@ -455,8 +473,9 @@ func (h *Handlers) HandleLogInteraction(ctx context.Context, d amqp.Delivery) er
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
 
-	if payload.ID == "" {
-		payload.ID = uuid.New().String()
+	derivedID := payload.ID == ""
+	if derivedID {
+		payload.ID = rabbitmq.DeriveCreateID("customer.interaction", d.CorrelationId)
 	}
 
 	var interactionDate time.Time
@@ -476,8 +495,13 @@ func (h *Handlers) HandleLogInteraction(ctx context.Context, d amqp.Delivery) er
 		AgentID:         payload.AgentID,
 	}
 
-	if err := h.repo.AddInteraction(ctx, interaction); err != nil {
-		return fmt.Errorf("failed to log interaction: %w", err)
+	if err := h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+		return h.repo.AddInteraction(ctx, interaction)
+	}); err != nil {
+		// A duplicate derived id means the first delivery already logged it: reply as it did.
+		if !derivedID || !isDuplicateKey(err) {
+			return fmt.Errorf("failed to log interaction: %w", err)
+		}
 	}
 
 	return h.replyTo(ctx, d, map[string]string{"status": "logged", "id": interaction.ID})
@@ -497,7 +521,7 @@ func (h *Handlers) HandlePartyEvent(ctx context.Context, d amqp.Delivery) error 
 	// For events, we might have a user or use system user
 	ctx = h.extractUser(ctx, d)
 	if ctx.Value(domain.UserContextKey) == nil {
-		ctx = context.WithValue(ctx, domain.UserContextKey, "system.customer-management")
+		ctx = context.WithValue(ctx, domain.UserContextKey, audituser.SystemUser("customer-management"))
 	}
 
 	var payload PartyEventPayload
@@ -534,7 +558,7 @@ func (h *Handlers) handlePartyUpdated(ctx context.Context, p PartyEventPayload) 
 
 		if cust.Name != newName {
 			updates := map[string]any{"name": newName}
-			if err := h.repo.PatchCustomer(ctx, cust.ID, updates); err != nil {
+			if err := h.patchCustomer(ctx, cust.ID, updates); err != nil {
 				slog.Error("failed to sync party update to customer", "customer_id", cust.ID, "error", err)
 			}
 		}
@@ -553,7 +577,7 @@ func (h *Handlers) handlePartyDeleted(ctx context.Context, p PartyEventPayload) 
 			"status":        domain.CustomerStatusClosed,
 			"status_reason": "Linked party was deleted",
 		}
-		if err := h.repo.PatchCustomer(ctx, cust.ID, updates); err != nil {
+		if err := h.patchCustomer(ctx, cust.ID, updates); err != nil {
 			slog.Error("failed to close customer on party deletion", "customer_id", cust.ID, "error", err)
 		}
 	}
@@ -599,6 +623,15 @@ func (h *Handlers) handlePartyDeletionInitiated(ctx context.Context, p PartyEven
 }
 
 // Helpers
+
+// patchCustomer patches one customer in its own transaction, so the audit user of the context is
+// set on it. A party event syncs each linked customer independently: one failing patch is logged
+// by the caller and does not roll back the others.
+func (h *Handlers) patchCustomer(ctx context.Context, id string, updates map[string]any) error {
+	return h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+		return h.repo.PatchCustomer(ctx, id, updates)
+	})
+}
 
 func (h *Handlers) extractUser(ctx context.Context, d amqp.Delivery) context.Context {
 	if user, ok := d.Headers["user"].(string); ok && user != "" {

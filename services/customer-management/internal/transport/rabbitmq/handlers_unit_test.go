@@ -69,7 +69,7 @@ func (m *MockPublisher) DeclareTopicExchange(name string, durable, autoDelete, i
 func TestHandlers_HandleLogInteraction(t *testing.T) {
 	mockRepo := new(MockRepository)
 	mockPub := new(MockPublisher)
-	h := NewHandlers(mockRepo, mockPub, nil, nil) // TM and EventPub not needed for this
+	h := NewHandlers(mockRepo, mockPub, &mockTransactionManager{}, nil) // the write runs in a transaction; EventPub not needed
 
 	ctx := context.Background()
 	payload := `{"customerId": "cust-1", "channel": "Web", "type": "Call", "description": "Support call", "agentId": "agent-1"}`

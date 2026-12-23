@@ -1,0 +1,70 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #553 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/553).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management (cmd/server/main_integration_test.go), party-management (cmd/server/main_integration_test.go) and product-catalog-management (cmd/server/main_test.go) still use the freePort listen-close-bind helper, with the same 'address already in use' TOCTOU race. Apply the listenProbes seam + HTTP_PORT=0 + bound-port wrapper used in PR #553.",
+      "done": true
+    },
+    {
+      "step": "HTTP_PORT accepts any string, including '0' (a kernel-assigned port) and non-numeric values; port 0 in production would run an unprobeable service. Validate 1-65535 at config parse time in customer-management, party-management, product-catalog-management and shopping-cart (invalid values fail startup with a clear error; tests ask for a kernel-assigned port through the bind seam, never through config).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T10:34:49Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management and party-management had no listenProbes seam (they call http.Server.ListenAndServe), so each gets a package var listenHTTP = net.Listen and the goroutine does listenHTTP then srv.Serve; product-catalog-management gets listenProbes = health.Listen like #553.",
+      "rationale": "Serving on a listener obtained through a var is the smallest change giving tests the bound port at the single bind; bind failure is still reported the same way (http server failed / health check server failed). Rejected: pkg/health migration, which touches pkg and is out of scope."
+    },
+    {
+      "timestamp": "2026-12-23T10:34:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests keep a valid HTTP_PORT sentinel (65535) and a wrapper around the bind seam rewrites that address to ':0', then boundHTTPPort/boundProbePort records the bound port. Validation never admits 0 and has no test hook.",
+      "rationale": "HTTP_PORT=0 literally would now be rejected at config parse time. Rejected: a production variable allowing 0 under test (reachable code path for a value production must refuse) and tests setting the env only through a seam (the sentinel keeps the env path under test). Tests that bind a deliberately taken port still pass the real port, so the wrapper leaves it alone."
+    },
+    {
+      "timestamp": "2026-12-23T10:34:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (shared boundProbePort helper) is deferred, left unchecked.",
+      "rationale": "It needs edits in qualification, pocv and pkg/, which another PR is editing concurrently, and the three services this task changed now carry their own copies. The orchestrator will move it to a follow-up."
+    },
+    {
+      "timestamp": "2026-12-23T10:34:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 is done for customer-management, party-management, product-catalog-management and shopping-cart; qualification and pocv are a new unchecked item. The check is four copies of a small strconv.Atoi range test (party in internal/config.Load, which now returns an error), validated at the start of run before any dial.",
+      "rationale": "qualification and pocv tests are being edited by a concurrent PR. A shared validator would live in pkg/, which is out of scope here; the logic is five lines per service. docs/ARCHITECTURE.md states the new validation."
+    },
+    {
+      "timestamp": "2026-12-23T11:00:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests use HTTP_PORT=65535 as a sentinel that the test bind seam rewrites to ':0', rather than HTTP_PORT=0 with a plain seam as in #553.",
+      "rationale": "The new validation rejects 0 (1-65535), so HTTP_PORT=0 can no longer reach the bind at all. 65535 is a valid value, so the whole config path (env, validation, bind address) still runs in tests; only the last step, the net.Listen address, is rewritten, and only for exactly ':65535'. Tests that need a taken port pass the real port and are untouched. Rejected: letting config accept 0 under a test flag (production-reachable relaxation) and bypassing the env in tests (leaves the validated path untested)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 559,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/559",
+    "pushed_at": "2026-12-23T11:02:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T11:11:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/559",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 412ec765. net.Listen+Serve binds the same srv.Addr as ListenAndServe, same handler/timeouts, Shutdown and taken-port error unchanged. HTTP_PORT validation runs before any dial/migration; chart values (8080/8081), defaults and e2e ports all valid. Sentinel 65535 rewritten to :0 in the test seam is documented and reasonable. gofmt, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite green; CodeQL pass, 0 open alerts; CLEAN, 1 behind main. Own mutations (restored): customer n<1 -> n<0 fails TestHTTPPort and RejectsInvalidHTTPPort; party bound change fails config and run tests; wrapper not recording fails customer TestMain_StartsAndStopsOnSigterm and party TestRun_FullStack with 'never bound a port' after 60s. No freePort remains. Non-blocking findings in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T11:29:33Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch. Empty HTTP_PORT on main before the PR bound ':' (ephemeral port) in customer and party, so the new error is an improvement, not a regression; follow-up item 1 updated. Fixed customer-management TestRun_RejectsInvalidHTTPPort with failing stub deps (mutation now fails cleanly with an assertion; follow-up item 2 removed). Own mutation in product-catalog-management healthPort validation makes TestHealthPort fail. No freePort function remains (comments only). Skimmed full diff. On the final head: gofmt, golangci-lint on all 9 modules, coverage-gate.sh go 100%, check-modules-standalone.sh, e2e TestE2ESuite and the board validator all pass; go.work.sum unchanged."
+  }
+}

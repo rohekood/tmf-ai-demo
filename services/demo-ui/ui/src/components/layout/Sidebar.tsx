@@ -6,6 +6,8 @@ import { LogoutButton } from '../auth/LogoutButton';
 import { useAuth } from '../../auth/context';
 import { claimImageUrl, claimInitial, claimString } from '../../lib/claims';
 import { CartBadge } from '../../features/ordering/CartBadge';
+import { useApiHealth } from '../../hooks/useApiHealth';
+import { ApiStatus } from './ApiStatus';
 import './Sidebar.css';
 
 interface NavItemProps {
@@ -50,6 +52,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
     const userName = claimString(user?.name);
     const userEmail = claimString(user?.email);
     const userPicture = claimImageUrl(user?.picture);
+    const apiHealth = useApiHealth();
     const closeRef = useRef<HTMLButtonElement>(null);
 
     // Move focus into the drawer when it opens so keyboard users land in it.
@@ -207,14 +210,7 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
                     )}
                 </div>
 
-                <div
-                    className={`sidebar-status ${collapsed ? 'sidebar-status--center' : ''}`}
-                    role="status"
-                    title="API connection online"
-                >
-                    <span className="sidebar-status-dot sidebar-status-dot--connected"></span>
-                    {!collapsed && <span className="sidebar-status-text">API online</span>}
-                </div>
+                <ApiStatus state={apiHealth} collapsed={collapsed} />
 
                 <button
                     className="sidebar-collapse-toggle"

@@ -1,0 +1,82 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #535 (https://github.com/rohekood/tmf-ai-demo/pull/535), parent task ui-012-checkout-review-details-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The hint paragraph is plain text with no status role; fine for a static page, but confirm with a screen-reader pass that associating it (aria-describedby on the summary) is not wanted.",
+      "done": true
+    },
+    {
+      "step": "Async race: the owner hash resolves after render, so for a few ms after B authenticates, cart/checkout queries may fire with A's cart id before the clear lands. Gate cart reads on 'owner verified' (e.g. the hook returns a ready flag, or reads wait for it) so B never requests A's cart.",
+      "done": true
+    },
+    {
+      "step": "LocalAuthProvider passes dev|<role>, so switching role in the dev login (customer -> admin) clears the cart id; no documented flow or smoke scenario exercises it. Document it in LOCAL_TOKEN_ISSUER.md or key the dev owner on a role-independent value.",
+      "done": true
+    },
+    {
+      "step": "Without crypto.subtle (non-secure context, e.g. the dev UI served over plain http on a non-localhost host via DEV_UI_ORIGIN) the dev login clears the cart on every reload. Not a documented URL; consider keeping the cart when the owner is unverifiable for dev auth, or document the limit.",
+      "done": true
+    },
+    {
+      "step": "useSessionCleanup.test.tsx: the first test's vi.waitFor for the snapshot clear uses the default 1000ms timeout while the owner waits use 5000ms; give it the same explicit timeout to stay robust under load.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T08:46:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The ambiguity hint paragraph is NOT associated via aria-describedby; it stays plain paragraph text.",
+      "rationale": "Checked with a Playwright ariaSnapshot in the smoke checkout-ambiguous scenario: the Order Summary region (already named by its h2) exposes heading, paragraph hint, rows, button in reading order. describedby on the region would make a screen reader read the hint twice (on landing and again in order). The smoke now asserts the paragraph and the absence of aria-describedby. Rejected: describedby (duplicate announcement), role=status (static content, not a live update)."
+    },
+    {
+      "timestamp": "2026-12-23T08:46:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart reads are gated on an 'owner verified' flag: useSessionCleanup returns it, AuthClient.ownerVerified carries it, useCartId returns undefined while it is false.",
+      "rationale": "The flag is computed during render (verifiedId state === current userId), so it is false from the first render of an authenticated user and a child query never fires with the previous user's cart id before the clear lands (child effects run before the parent's, so an effect-set flag would be too late). It resets on logout and is ready for anonymous visitors, loading, a missing id and a first visit with no cart. Proven by cartOwnerGate.test.tsx (delayed crypto.subtle.digest, request spy on apiClient.get: no request for A's cart after B authenticates). Rejected: gating inside each page (three pages plus the badge), reading localStorage inside the digest callback only (leaves the window open). Known residue: for a few ms the cart pages show the empty state; the qualify page could add a cart in that window and the pending clear would drop it, accepted as user-driven timing in milliseconds."
+    },
+    {
+      "timestamp": "2026-12-23T08:46:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Dev login uses one role-independent cart owner ('dev'); the token sub stays dev|<role>.",
+      "rationale": "Switching customer -> admin is the same browser user, so the cart is kept (test in LocalAuthProvider.test.tsx; mutation reverting to dev|<role> fails it). Documented in LOCAL_TOKEN_ISSUER.md. Real auth is untouched. Rejected: only documenting the clear."
+    },
+    {
+      "timestamp": "2026-12-23T08:46:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Without crypto.subtle the dev login keeps the cart (option keepCartWhenUnverifiable, set only by LocalAuthProvider); real auth still clears it and stores no marker.",
+      "rationale": "The dev login has no real users and is compiled out of production, so keeping the cart cannot leak a real user's cart; real auth never sets the option, so an unverifiable real user still fails safe (existing and new tests). A verified different owner is still cleared even with the option. Rejected: only documenting the limit (cart lost on every reload on an insecure dev host)."
+    },
+    {
+      "timestamp": "2026-12-23T08:57:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Compare-and-clear in useSessionCleanup: the stale clear removes the cart id (and all snapshots) only if getCartId() still equals the id read when the check started; otherwise only the stale cart own snapshot is removed. Did not disable Add to cart on QualifyPage.",
+      "rationale": "Compare-and-clear closes the data-loss window at its source with no UX change and also covers any other cart writer. Disabling Add to cart until ownerVerified would be redundant, touch another page and its tests, and still leave the window for other writers. Rejected clearing all snapshots when the id changed: it would drop the new cart snapshot."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups-followups",
+    "pr_number": 548,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/548",
+    "pushed_at": "2026-12-23T08:47:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T09:12:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/548",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at a901fe23 after rework round 1. Owner comparison still decides WHETHER to clear (stored owner present and different, or unverifiable on real auth); the id comparison only decides WHAT is cleared (everything when unchanged, only the stale cart snapshot when changed). Covered by tests: same owner reload kept, A->logout->A kept, different owner unchanged id cleared, different owner changed id keeps new cart and records B as owner, real-auth unverifiable cleared (hook and Auth0 bridge test), dev-auth unverifiable kept, logout clears snapshots. Mutations: dropping the owner comparison fails 8 tests incl. same-owner ones; unconditional clear fails 3; keepCart on the Auth0 bridge fails client.test.tsx. Gates green: install --immutable, no root yarn.lock, lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1604), coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open alerts, CLEAN. One non-blocking residue tracked in follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:18:01Z",
+    "verdict": "merge",
+    "notes": "Traced logout->login-as-B (verifiedId reset on logout, B unverified until hash done, useCartId returns undefined; A same-owner reload keeps cart). Mutation: useCartId ignoring ownerVerified fails 2 tests in src/auth. Diff and LOCAL_TOKEN_ISSUER.md skimmed, accurate. Re-ran install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1604, coverage-gate ui 100%, smoke passed, board validator exit 0. CodeQL pass, 0 open alerts, branch not behind main."
+  }
+}

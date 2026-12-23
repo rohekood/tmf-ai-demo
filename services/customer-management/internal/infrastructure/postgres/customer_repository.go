@@ -18,7 +18,10 @@ func NewCustomerRepository(db *gorm.DB) *CustomerRepository {
 }
 
 func (r *CustomerRepository) CreateCustomer(ctx context.Context, c *domain.Customer) error {
-	tx := GetTx(ctx, r.db)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	m := customerToModel(*c)
 	if err := tx.Create(&m).Error; err != nil {
 		return fmt.Errorf("failed to create customer: %w", err)
@@ -104,7 +107,10 @@ var associationPatches = []associationPatch{
 }
 
 func (r *CustomerRepository) PatchCustomer(ctx context.Context, id string, updates map[string]any) error {
-	tx := GetTx(ctx, r.db)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 
 	// Handle associations separately
 	for _, p := range associationPatches {
@@ -130,7 +136,10 @@ func (r *CustomerRepository) PatchCustomer(ctx context.Context, id string, updat
 }
 
 func (r *CustomerRepository) DeleteCustomer(ctx context.Context, id string) error {
-	tx := GetTx(ctx, r.db)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	result := tx.Delete(&customerModel{}, "id = ?", id)
 	if result.Error != nil {
 		return fmt.Errorf("failed to delete customer: %w", result.Error)
@@ -170,7 +179,10 @@ func (r *CustomerRepository) SearchCustomers(ctx context.Context, criteria map[s
 }
 
 func (r *CustomerRepository) AddInteraction(ctx context.Context, interaction *domain.CustomerInteraction) error {
-	tx := GetTx(ctx, r.db)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
 	m := interactionToModel(*interaction)
 	if err := tx.Create(&m).Error; err != nil {
 		return fmt.Errorf("failed to add interaction: %w", err)

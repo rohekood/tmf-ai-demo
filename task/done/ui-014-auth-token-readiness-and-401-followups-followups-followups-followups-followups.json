@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/350).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "noteAuthState writes module state during render, so a discarded render (e.g. a suspended transition) that saw a different settled state can set lastAuthState without committing; a later committed render with that state then skips the timeout reset. Very narrow (auth state is not normally rendered in transitions); consider moving to useSyncExternalStore-style state or accept and document.",
+      "done": true
+    },
+    {
+      "step": "A discarded render that clears timedOut and arms a gate has no committed effect to release it, so the gate can only end by its 15s timeout. Same narrow caveat as above; consider covering with a note or test.",
+      "done": true
+    },
+    {
+      "step": "Add an explicit test that logout after a gate timeout clears timedOut but does not arm a new hold (the #346 behaviour) at the client level, asserting no gate timer after the logout render.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T14:01:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved noteAuthState and the in-session-login hold from render into a useLayoutEffect in AuthTokenSync (deps isLoading, isAuthenticated, syncedFor).",
+      "rationale": "Layout effects of the whole tree run in the commit before any passive effect, so requests fired from passive effects still cannot leave without the token, while discarded renders (StrictMode double render, suspended transitions) no longer touch module state or arm a gate. This resolves items 1 and 2 together: every hold now comes from a committed effect that the passive sync effect then settles. Rejected: useSyncExternalStore (needs a subscribable client store, larger change, same outcome) and documenting the caveat only (leaves the bug). Existing render-time tests were rewritten to observe the commit (a sibling's passive effect) instead of a sibling's render."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups-followups-followups-followups-followups",
+    "pr_number": 569,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/569",
+    "pushed_at": "2026-12-23T14:02:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:10:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/569",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full UI gates pass (lint, lint:classes, tsc, build, storybook build, test:stories, vitest 1640, coverage 100%, smoke, CodeQL green, 0 open alerts). AuthTokenSync is first in the tree and no request starts in render or layout effects, so no unheld-request regression. Mutations: useEffect instead of useLayoutEffect fails 2 tests; removing timedOut reset fails the logout test. Rewritten tests not weakened. Non-blocking nit tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T14:15:52Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main; skimmed full diff; confirmed main.tsx mounts AuthTokenSync first and hold is idempotent (gate guard), then added the tree-order/StrictMode comment and deleted the now-empty follow-up task. Mutation useLayoutEffect->useEffect fails 2 AuthTokenSync tests (restored). Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1640), coverage-gate ui 100%, yarn smoke passed, validator."
+  }
+}

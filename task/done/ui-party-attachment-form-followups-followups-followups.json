@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from ui-party-attachment-form-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #454 (https://github.com/rohekood/tmf-ai-demo/pull/454), parent task ui-party-attachment-form-followups-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
+  "depends_on": [
+    "ui-party-attachment-form-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PartyFormPage.css: input[readonly] is scoped only as .form-group input[readonly] and the file is imported app-wide; today only the stored attachment URL matches, but scope it (e.g. a modifier class) so a future readonly field is not silently restyled.",
+      "done": true
+    },
+    {
+      "step": "PartyFormPage.css: the dashed border (#2a3650 on the card) is ~1.4:1, below the 3:1 non-text guideline, same as editable inputs. Consider --border-strong for the read-only state so the dashed outline stays visible.",
+      "done": true
+    },
+    {
+      "step": "integration_attachment_url_stored_test.go: the uuid-suffixed party is never deleted; add a t.Cleanup deleting it so the shared DB does not accumulate rows across -count runs.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/ui-party-attachment-form-followups-followups-followups",
+    "pr_number": 577,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/577",
+    "pushed_at": "2026-12-23T15:39:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T16:03:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/577",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Cleanup deletes the party via Repo.DeleteParty (child tables cascade via ON DELETE CASCADE), runs LIFO before channel close/cancel, DB closed only in TestMain. Mutation (removing the delete) fails the test; -count=3 passes; gofmt, golangci-lint, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite, validator all pass. Non-blocking findings tracked in ui-party-attachment-form-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T17:03:48Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (3 commits behind) into the branch. Read the full diff (one t.Cleanup in integration_attachment_url_stored_test.go); confirmed ON DELETE CASCADE in migrations 000009/000013. Mutations: leftover-count compare to -1 fails the test; removing the DeleteParty call fails the test. -count=3 passes. gofmt, golangci-lint (party-management), check-modules-standalone, e2e TestE2ESuite pass; go.work.sum unchanged. A clean full `scripts/coverage-gate.sh go` pass (every module 100%, exit 0, foreground, GOFLAGS=-count=1) was obtained on head 9a6d00c8 (after merging origin/main again). Two earlier full runs had failed on unrelated services/pocv packages under load (load average ~17); pocv passed in the clean run."
+  }
+}

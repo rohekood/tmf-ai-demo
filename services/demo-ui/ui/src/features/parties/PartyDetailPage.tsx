@@ -15,6 +15,7 @@ import './PartyDetailPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
+import { actionErrorMessage, type LoadError } from '../../components/state/variants';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { DetailSection } from '../../components/DetailSection/DetailSection';
 
@@ -51,7 +52,7 @@ export default function PartyDetailPage() {
                     const status = (err as { response?: { status?: number } }).response?.status;
                     const fallback = status === 409
                         ? 'Cannot delete: party has linked customers.'
-                        : `Failed to delete: ${(err as Error).message}`;
+                        : actionErrorMessage('delete the party', err as LoadError);
                     showToast(saveErrorMessage(err, fallback), 'error');
                 },
             });

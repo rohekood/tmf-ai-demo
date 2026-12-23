@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 
@@ -144,7 +145,7 @@ func TestSagaRepository_Create_WithEmptyEvents(t *testing.T) {
 	}
 
 	// Pass nil events — takes the "no outbox" branch (len(outbox) > 0 is false)
-	err := repo.Create(ctx, saga, nil)
+	err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, nil) })
 	if err != nil {
 		t.Fatalf("unexpected error creating saga with no events: %v", err)
 	}
@@ -185,7 +186,7 @@ func TestSagaRepository_Update_WithEmptyEvents(t *testing.T) {
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 	}
-	if err := repo.Create(ctx, saga, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, nil) }); err != nil {
 		t.Fatalf("unexpected error creating saga: %v", err)
 	}
 
@@ -194,7 +195,7 @@ func TestSagaRepository_Update_WithEmptyEvents(t *testing.T) {
 	saga.Status = domain.SagaStatusCompleted
 	saga.UpdatedAt = time.Now()
 
-	err := repo.Update(ctx, saga, nil)
+	err := inRun(db, ctx, func(ctx context.Context) error { return repo.Update(ctx, saga, nil) })
 	if err != nil {
 		t.Fatalf("unexpected error updating saga with no events: %v", err)
 	}
@@ -298,7 +299,7 @@ func TestSagaRepository_Update_OutboxInsertError(t *testing.T) {
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 	}
-	if err := repo.Create(ctx, saga, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, nil) }); err != nil {
 		t.Fatalf("failed to create base saga: %v", err)
 	}
 
@@ -352,15 +353,15 @@ func assertRepeatCheckoutSchema(t *testing.T, db *gorm.DB) {
 	}
 
 	first := mk("IN_PROGRESS")
-	if err := repo.Create(ctx, first, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, first, nil) }); err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	if err := repo.Create(ctx, mk("IN_PROGRESS"), nil); err == nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, mk("IN_PROGRESS"), nil) }); err == nil {
 		t.Fatal("a second active saga for the cart must violate the unique index")
 	}
 
 	alias := uuid.New().String()
-	if err := repo.CreateAlias(ctx, alias, first.ID); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.CreateAlias(ctx, alias, first.ID) }); err != nil {
 		t.Fatalf("alias: %v", err)
 	}
 	if got, err := repo.GetByAlias(ctx, alias); err != nil || got == nil || got.ID != first.ID {
@@ -368,13 +369,13 @@ func assertRepeatCheckoutSchema(t *testing.T, db *gorm.DB) {
 	}
 
 	first.Status = domain.SagaStatusFailed
-	if err := repo.Update(ctx, first, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Update(ctx, first, nil) }); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	if got, err := repo.GetActiveByCartID(ctx, cart); err != nil || got != nil {
 		t.Fatalf("terminal saga must not be active: %v, %v", got, err)
 	}
-	if err := repo.Create(ctx, mk("IN_PROGRESS"), nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, mk("IN_PROGRESS"), nil) }); err != nil {
 		t.Fatalf("new saga after terminal: %v", err)
 	}
 }
@@ -445,7 +446,7 @@ func TestSagaRepository_OrderID_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	saga := &domain.SagaInstance{ID: uuid.New().String(), CartID: uuid.New().String(), CurrentStep: domain.StepOrderCreation, Status: domain.SagaStatusInProgress, Payload: []byte(`{}`)}
-	if err := repo.Create(ctx, saga, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := repo.Get(ctx, saga.ID); err != nil || got == nil || got.OrderID != nil {
@@ -455,7 +456,7 @@ func TestSagaRepository_OrderID_RoundTrip(t *testing.T) {
 	orderID := uuid.New().String()
 	saga.Status = domain.SagaStatusCompleted
 	saga.OrderID = &orderID
-	if err := repo.Update(ctx, saga, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Update(ctx, saga, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repo.Get(ctx, saga.ID)
@@ -479,7 +480,7 @@ func TestSagaRepository_UserAndHeadersRoundTrip(t *testing.T) {
 	saga := &domain.SagaInstance{ID: sagaID, CartID: uuid.NewString(), UserID: "auth0|rt", CurrentStep: domain.StepInventory,
 		Status: domain.SagaStatusInProgress, Payload: []byte(`{}`), History: []byte(`[]`), CreatedAt: now, UpdatedAt: now}
 	events := []domain.OutboxEvent{{ID: evtID, Topic: "t", Payload: []byte(`{}`), Headers: []byte(`{"X-User-ID":"auth0|rt"}`), Status: "PENDING", CreatedAt: now}}
-	if err := repo.Create(ctx, saga, events); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, events) }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repo.Get(ctx, sagaID)
@@ -487,7 +488,7 @@ func TestSagaRepository_UserAndHeadersRoundTrip(t *testing.T) {
 		t.Fatalf("Get = %+v, %v; want the saga user", got, err)
 	}
 	got.CurrentStep = domain.StepPayment
-	if err := repo.Update(ctx, got, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Update(ctx, got, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := repo.Get(ctx, sagaID); again == nil || again.UserID != "auth0|rt" {
@@ -552,5 +553,32 @@ func TestListStalePendingIDs_UsesPartialIndex(t *testing.T) {
 	var def string
 	if err := db.Raw("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_saga_instances_pending_updated'").Scan(&def).Error; err != nil || !strings.Contains(def, "COMPENSATING") {
 		t.Errorf("index predicate %q (%v) must include COMPENSATING", def, err)
+	}
+}
+
+// TestSagaRepository_InvalidUUIDIsPermanent proves with the real driver that PostgreSQL rejecting
+// a non-uuid id (SQLSTATE 22P02) surfaces as an error the consumer dead-letters at once, while a
+// failure that is not a data exception (a cancelled context) stays retryable.
+func TestSagaRepository_InvalidUUIDIsPermanent(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+
+	_, err := repo.Get(context.Background(), "not-a-uuid")
+	if err == nil || !rabbitmq.IsPermanent(err) {
+		t.Errorf("Get(non-uuid) error = %v, want a permanent error", err)
+	}
+	_, err = repo.GetActiveByCartID(context.Background(), "cart-1")
+	if err == nil || !rabbitmq.IsPermanent(err) {
+		t.Errorf("GetActiveByCartID(non-uuid) error = %v, want a permanent error", err)
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = repo.Get(cancelled, uuid.New().String())
+	if err == nil || rabbitmq.IsPermanent(err) {
+		t.Errorf("Get with a cancelled context error = %v, want a retryable error", err)
 	}
 }

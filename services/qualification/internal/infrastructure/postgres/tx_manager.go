@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"tmf/pkg/audituser"
@@ -23,12 +24,29 @@ type DBTX interface {
 type txContextKey struct{}
 
 // GetTx returns the transaction the use case opened (TxManager.Run) when ctx carries one, else
-// defaultDB. Repositories call it for every statement.
+// defaultDB. Reads only: a write takes WriteTx, which refuses a context without a transaction.
 func GetTx(ctx context.Context, defaultDB *sql.DB) DBTX {
 	if tx, ok := ctx.Value(txContextKey{}).(*sql.Tx); ok {
 		return tx
 	}
 	return defaultDB
+}
+
+// ErrNoTransaction is returned by WriteTx when the context carries no transaction.
+var ErrNoTransaction = errors.New("postgres: write outside TxManager.Run: no transaction in context")
+
+// WriteTx returns the context's transaction for a write to an audited table, and
+// ErrNoTransaction when there is none. Every table of this service has the audit trigger, and
+// only TxManager.Run/RunAs sets app.current_user on the transaction (GAP-016); a write on the
+// bare connection would be audited as the database login, silently. Repository writes and the
+// outbox worker (also its claim, an UPDATE ... RETURNING) therefore take their handle from
+// WriteTx, never from GetTx, which is for reads. TestRepositoryAndWorkerNeverWriteOnTheBareConnection
+// fails when a statement does not.
+func WriteTx(ctx context.Context) (DBTX, error) {
+	if tx, ok := ctx.Value(txContextKey{}).(*sql.Tx); ok && tx != nil {
+		return tx, nil
+	}
+	return nil, ErrNoTransaction
 }
 
 // TxManager implements ports.TransactionManager on database/sql. It is the single place that

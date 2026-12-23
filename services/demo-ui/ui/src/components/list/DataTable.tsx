@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { flexRender, type Table } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
 import { ErrorState } from '../state/ErrorState';
+import type { LoadError } from '../state/variants';
 import './DataTable.css';
 
 const ARIA_SORT = { none: 'none', asc: 'ascending', desc: 'descending' } as const;
@@ -11,9 +12,11 @@ export interface DataTableProps<T> {
     /** The TanStack table instance built by the page (see `useReactTable`). */
     table: Table<T>;
     isLoading: boolean;
-    error?: { message: string } | null;
+    error?: LoadError | null;
     /** Plural noun for the rows, e.g. "parties": used in the loading, error and footer text. */
     subject: string;
+    /** Refetches the list: wired to the "Retry" button of the error state. */
+    onRetry: () => void;
     /** Rendered (usually an `EmptyState`) when there are no rows. */
     empty: ReactNode;
 }
@@ -22,8 +25,43 @@ export interface DataTableProps<T> {
  * The list-page body: error, loading, empty, then the sortable table card with
  * a row-count footer. The first matching state wins, in that order.
  */
-export function DataTable<T>({ table, isLoading, error, subject, empty }: DataTableProps<T>) {
-    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" />;
+export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
+    // The Retry button unmounts while the list reloads, which would drop keyboard focus to <body>.
+    // This plain wrapper stays mounted across error, loading and data: Retry moves focus onto it
+    // for the loading phase, and once the list errors again focus moves on to the new Retry button.
+    const anchor = useRef<HTMLDivElement>(null);
+    const retried = useRef(false);
+    useEffect(() => {
+        if (error && retried.current) {
+            retried.current = false;
+            anchor.current?.querySelector<HTMLButtonElement>('.state-error button')?.focus();
+        } else if (!error && !isLoading) {
+            retried.current = false;
+        }
+    }, [error, isLoading]);
+    const retry = () => {
+        retried.current = true;
+        anchor.current?.focus();
+        onRetry();
+    };
+    return (
+        // While loading, the wrapper is a named, busy group: focusing it after Retry announces
+        // "<subject> list, group, busy" instead of nothing (LoadingState's status region is freshly
+        // mounted on reload, which screen readers do not reliably announce by itself). Once data is
+        // shown it is a plain div again, so it does not duplicate the "<subject> table" region.
+        <div
+            ref={anchor}
+            tabIndex={-1}
+            data-list-anchor=""
+            {...(isLoading && !error ? { role: 'group', 'aria-label': `${subject} list`, 'aria-busy': true } : {})}
+        >
+            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} empty={empty} />
+        </div>
+    );
+}
+
+function DataTableBody<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
+    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;
     if (rows.length === 0) return <>{empty}</>;

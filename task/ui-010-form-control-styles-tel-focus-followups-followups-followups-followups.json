@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #568 (https://github.com/rohekood/tmf-ai-demo/pull/568) for task ui-010-form-control-styles-tel-focus-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "focusRulesDroppingOutline (src/index.contrast.test.ts): a rule whose own body continues after a nested rule (`.a:focus { outline: none; .b { color: red } }`) is read as selector `.b` and missed (CSS nesting); `outline: calc(0px)` is collapsed to `()` and not seen as zero. Handle or document in the scanner comment; none occurs in the repo",
+      "done": false
+    }
+  ]
+}

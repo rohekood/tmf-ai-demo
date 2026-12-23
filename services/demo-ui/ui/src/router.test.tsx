@@ -1,13 +1,19 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const { stub, ctl } = vi.hoisted(() => ({
     ctl: { fail: false, layoutFail: false, authenticated: true },
     stub: (name: string) => () => <div data-testid="page">{name}</div>,
 }))
 
+// GUARD: every lazy() page in router.tsx MUST be vi.mock'ed below (enforced by the 'mocks every lazy
+// page' test at the end of this file). A lazy page resolving after a pending test's vi.resetModules()
+// imports its dependencies from a fresh module registry, so an un-mocked page would mix graphs
+// (e.g. a NotificationProvider context that does not match the one the router graph uses).
 vi.mock('./features/parties/PartyListPage', () => ({ default: stub('PartyListPage') }))
 vi.mock('./features/parties/PartyDetailPage', () => ({ default: stub('PartyDetailPage') }))
 vi.mock('./features/parties/PartyFormPage', () => ({ default: stub('PartyFormPage') }))
@@ -55,16 +61,23 @@ vi.mock('./features/provisioning/useProvisioning', () => ({
 vi.mock('./features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 // Every page is lazy() at module level in router.tsx and a lazy component stays resolved once its
-// chunk has loaded. Each test therefore gets a freshly evaluated router module (vi.resetModules +
-// dynamic import) so no test depends on which pages an earlier one already loaded. Dependencies in
-// node_modules are externalised and keep their single React instance.
-// NotificationProvider comes from the same fresh graph: its context must match the one the pages read.
+// chunk has loaded. Only the PageLoader-pending tests observe that state, so only they evaluate a
+// fresh router graph (loadFreshGraph: vi.resetModules + dynamic import); resetting before every test
+// roughly doubled the file's run time. All other tests share one graph loaded in beforeAll and only
+// assert on resolved pages, so they are order independent whichever pages were loaded before.
+// Dependencies in node_modules are externalised and keep their single React instance.
+// NotificationProvider comes from the same graph as the router: its context must match the one the
+// pages read.
+const loadFreshGraph = async () => {
+    vi.resetModules()
+    const { router } = await import('./router')
+    const { NotificationProvider } = await import('./design-system/components/common/ToastProvider')
+    return { router, NotificationProvider }
+}
 let router: typeof import('./router').router
 let NotificationProvider: typeof import('./design-system/components/common/ToastProvider').NotificationProvider
-beforeEach(async () => {
-    vi.resetModules()
-    ;({ router } = await import('./router'))
-    ;({ NotificationProvider } = await import('./design-system/components/common/ToastProvider'))
+beforeAll(async () => {
+    ;({ router, NotificationProvider } = await loadFreshGraph())
 })
 
 const cases: Array<[string, string]> = [
@@ -106,13 +119,14 @@ const firstPathPerPage = cases.filter(([, page], i) => cases.findIndex(([, p]) =
 describe('router', () => {
     // Every page is lazy(): until its chunk has loaded the route must show the PageLoader (LazyRoute),
     // not a blank shell. The first assertion runs right after render, before the import() resolves.
-    // The router module is re-evaluated per test (see beforeEach above), so the lazy() components
+    // Each of these tests evaluates its own router graph (loadFreshGraph), so the lazy() components
     // start unresolved whatever order the tests run in.
     it.each(firstPathPerPage)('shows the PageLoader inside the shell while the chunk of %s is pending', async (path, page) => {
-        const memory = createMemoryRouter(router.routes, { initialEntries: [path] })
+        const fresh = await loadFreshGraph()
+        const memory = createMemoryRouter(fresh.router.routes, { initialEntries: [path] })
         render(
             <QueryClientProvider client={new QueryClient()}>
-                <NotificationProvider><RouterProvider router={memory} /></NotificationProvider>
+                <fresh.NotificationProvider><RouterProvider router={memory} /></fresh.NotificationProvider>
             </QueryClientProvider>,
         )
         const main = screen.getByRole('main')
@@ -216,5 +230,24 @@ describe('router', () => {
             expect(await screen.findByRole('heading', { level: 1, name: /something went wrong/i })).toBeInTheDocument()
             expect(screen.queryByText(/cart exploded/)).not.toBeInTheDocument()
         })
+    })
+})
+
+describe('router page mocks', () => {
+    it('mocks every lazy page in router.tsx so shared and fresh module graphs never mix', () => {
+        const srcDir = __dirname
+        // Read from disk: this file's own vi.mock calls are hoisted but remain in the source text.
+        const routerSrc = readFileSync(join(srcDir, 'router.tsx'), 'utf8')
+        const testSrc = readFileSync(join(srcDir, 'router.test.tsx'), 'utf8')
+        // Tolerant of whitespace/newlines, single or double quotes, async arrows and trailing commas.
+        const lazyImport = /\blazy\(\s*(?:async\s*)?\(\s*\)\s*=>\s*import\(\s*(['"])([^'"]+)\1\s*,?\s*\)\s*,?\s*\)/g
+        const lazyPaths = [...routerSrc.matchAll(lazyImport)].map((m) => m[2])
+        const mocked = new Set([...testSrc.matchAll(/^vi\.mock\(\s*(['"])([^'"]+)\1/gm)].map((m) => m[2]))
+        // Any lazy( form the parser cannot read (e.g. lazy(loadPage)) must fail loudly, not drop out.
+        const lazyCalls = routerSrc.match(/\blazy\(/g) ?? []
+        // The import statement itself ('import { lazy } from') has no call paren, so it is not counted.
+        expect(lazyPaths).toHaveLength(lazyCalls.length)
+        expect(lazyPaths.length).toBeGreaterThan(20)
+        expect(lazyPaths.filter((p) => !mocked.has(p))).toEqual([])
     })
 })

@@ -20,6 +20,7 @@ func TestHandleCreateParty_IndividualPublishCreatedError(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("CreateIndividual", ctx, testifymock.Anything).Return(nil)
+	repo.On("GetIndividual", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	pub.On("Publish", ctx, EventExchange, EvtPartyCreated, testifymock.Anything).Return(errors.New("pub error"))
 
 	body, _ := json.Marshal(map[string]any{
@@ -35,6 +36,7 @@ func TestHandleCreateParty_OrgPublishError(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("CreateOrganization", ctx, testifymock.Anything).Return(nil)
+	repo.On("GetOrganization", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	pub.On("Publish", ctx, EventExchange, EvtPartyCreated, testifymock.Anything).Return(errors.New("pub error"))
 
 	body, _ := json.Marshal(map[string]any{

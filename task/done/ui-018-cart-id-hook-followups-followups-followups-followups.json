@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/511).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/router.test.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Document `yarn test:shuffle` (and replaying a failure with --sequence.seed=<seed>) in the scripts table of services/demo-ui/ui/README.md",
+      "done": true
+    },
+    {
+      "step": "router.test.tsx now takes ~21s vs ~10s because vi.resetModules() + re-import of the router graph runs before each of 63 tests: measure and, if worthwhile, reset only for the PageLoader-pending tests (or a describe block) while keeping order independence",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:43:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Reset the router module graph only inside the 26 PageLoader-pending tests (loadFreshGraph helper); all other router tests share one graph loaded in beforeAll. Test count unchanged at 63.",
+      "rationale": "Measured router.test.tsx before: 21.6/20.9/21.1 s; after: 18.3/18.3/19.0 s (about 13% faster, not the 2x hoped for). Per-test timings show the dominant cost is the ~300 ms first lazy load of each page, not vi.resetModules, so the saving is modest; kept it because it is simple and still order independent. Verified order independence with --sequence.shuffle seeds 1,7,42,1234,99999 on the file and 3,17,2026 on the full suite (1457 tests, all pass). Mutation: Suspense fallback={null} in LazyRoute makes exactly the 26 pending tests fail; restored via git checkout. Rejected: dropping the reset entirely (pending tests would depend on order) and per-describe reset (pending tests are one it.each, no gain)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups-followups-followups",
+    "pr_number": 519,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/519",
+    "pushed_at": "2026-12-23T00:45:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T00:58:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/519",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Latent fragility: shared-graph lazy pages that load after a pending test's vi.resetModules() resolve their deps from a fresh module registry (different ToastProvider/context instance than the beforeAll NotificationProvider). Harmless today because every lazy page is vi.mock'ed; tracked in follow-up."
+      }
+    ],
+    "notes": "Order independence verified: router.test.tsx with 6 new shuffle seeds (5,11,77,313,8080,424242) plus seed 9 via `yarn test:shuffle --sequence.seed=9 <file>` (flag passes through, README command correct), each describe block isolated with -t under 2 seeds, full suite with seeds 101,202,303 (157 files, 1457 tests) all pass. No fresh/shared graph mixing inside a single test (pending tests use only fresh.router/fresh.NotificationProvider; others only the shared pair). Mutations: Suspense fallback={null} -> exactly the 26 pending tests fail; dropping vi.resetModules() in loadFreshGraph -> 12 and 16 failures under shuffle seeds 5 and 11 (passes unshuffled, so shuffle is what catches it). Restored via git checkout. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories (109), coverage-gate ui 100%, yarn smoke passed; gh pr checks green; 0 open code-scanning alerts for refs/pull/519/merge. mergeStateStatus CLEAN (branch 1 commit behind main, note only). Gain is modest (~21s -> ~18.5s) but the decision records the measurement honestly and the helper is small."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T01:04:04Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase). Re-ran in services/demo-ui/ui: lint, lint:classes, tsc -b, build, build-storybook, test:stories (109), full vitest (157 files/1457 tests), coverage-gate ui 100%, yarn smoke passed, board validator exit 0 (353 files). router.test.tsx under shuffle seeds 2468 and 13579: 63 pass. Mutations: Suspense fallback null -> exactly 26 fail; loadFreshGraph without vi.resetModules -> 12/16 fail under seeds 5/11; restored via git checkout. Skimmed full diff; README test:shuffle row matches package.json script; follow-up task covers un-mocked lazy pages."
+  }
+}

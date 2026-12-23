@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details review",
+  "description": "Follow-ups from the review of ui-012-checkout-review-details (PR #483: https://github.com/rohekood/tmf-ai-demo/pull/483).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details"
+  ],
+  "checklist": [
+    {
+      "step": "Checkout review block: show the qualified address and service. Needs the cart (or the frontend) to keep the qualification session id (QualifyPage does not persist it; GET /api/qualification/session/{id} exists in the BFF but nothing links a cart to a session); then fetch and render address/service in the Order Summary. Terms do not exist in any API. [Done frontend-only: address and service snapshot persisted per cart; see decisions.]",
+      "done": true
+    },
+    {
+      "step": "Associate the demo-payment note with the payment fieldset (aria-describedby on the fieldset pointing at the note id) so screen reader users hear it when focusing the radios; add a test with toHaveAccessibleDescription.",
+      "done": true
+    },
+    {
+      "step": "Decide whether DetailSection's title weight (700, inherited from global h2) vs the previous .section-title 600 should be aligned across pages; record the decision.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T04:07:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Qualified address/service are a frontend-only hint, never the source of truth for the cart: on add-to-cart success QualifyPage merges {address, service} per offering id into sessionStorage under qualifiedService:<cartId> (storage.ts), and CheckoutPage derives the Order Summary rows from the CURRENT cart lines (qualifiedGroups): only lines still in the cart get a row, lines for different addresses are shown as separate address blocks, and lines with no remembered qualification (e.g. Static IP add-ons) are not labelled. The record is removed when the order completes (OrderStatusPage, by the completed cart id) and every record is cleared on logout (both auth providers). No BFF change and no split task.",
+      "rationale": "The task assumed persisting the session id and fetching GET /api/qualification/session/{id}, but that payload has no street number and sessions can expire, so a fetch adds failure modes and a BFF dependency. The first version stored one address and a service list per cart, which was not exact: removing an item left it listed and a second address overwrote the first, so a mixed cart showed one address (review of PR 532). Now the data is per offering and reconciled against the cart at render time. The same offering added for two different addresses is marked ambiguous and not shown (rejected: guessing which address). Missing, malformed, other-tab or logged-out data hides the affected rows (no address is better than a wrong one). Rejected: cart-side persistence (needs BFF/cart service changes, areas in flight) and localStorage (address is personal data and would outlive the session). Terms are still omitted since no API has them."
+    },
+    {
+      "timestamp": "2026-12-23T04:07:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment fieldset gets aria-describedby pointing at the id of the demo-payment note.",
+      "rationale": "Screen readers announce the note on focusing the radios; asserted with toHaveAccessibleDescription and in the smoke checkout scenario."
+    },
+    {
+      "timestamp": "2026-12-23T04:07:23Z",
+      "recorded_by": "task-worker",
+      "decision": "DetailSection title weight stays at 700 (global h2); no change and no alignment across pages.",
+      "rationale": "Every DetailSection page already renders 700 consistently; the 600 .section-title is only used by the qualify results h2s at a larger 1.25rem size, a different role (page-level result headings), so aligning would restyle unrelated pages for no consistency gain."
+    },
+    {
+      "timestamp": "2026-12-23T04:26:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Logout clears all qualifiedService:* records (not just the current cart's), in LocalAuthProvider.logout and the Auth0 AuthBridge logout wrapper.",
+      "rationale": "A later user in the same tab must never see an earlier user's address, even if the cart id is reused; the cart id is not tied to a user on the client, so wiping every record is the only safe scope. Rejected: clearing only the current cart's record (misses carts left behind)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups",
+    "pr_number": 532,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/532",
+    "pushed_at": "2026-12-23T04:11:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T04:38:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/532",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 1307feaf. All three prior blockers fixed. Gates pass: lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest 1548, coverage-gate ui 100%, smoke, CI incl. CodeQL green, 0 open alerts, mergeState CLEAN, no root yarn.lock. Mutations (skip AuthBridge clear, rows from stored records, drop ambiguous check) each fail tests. Smoke screenshots checked: checkout and checkout-narrow show one Service address/Qualified service block above the cart rows; checkout-mixed shows two separate blocks (Main St 10 Tallinn / Fibre 500, then Side Rd 2 Tartu / Static IP) before the priced rows. Decision text matches code. Non-blocking items in followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T04:44:06Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (gap-006) into branch, no conflicts. Re-ran locally: lint, lint:classes, tsc -b, build, build-storybook, test:stories 110, vitest 1548, coverage-gate ui 100%, smoke passed (checkout-mixed.png shows two separate address/service blocks, Main St 10 Tallinn/Fibre 500 and Side Rd 2 Tartu/Static IP, above priced rows), board validator exit 0, no root yarn.lock. Mutations: skipping removeQualifiedService on completion fails OrderStatusPage test; overwriting instead of merging on add fails 5 tests (checkout and storage). Privacy: sessionStorage is tab-scoped and rows render only for lines in the current cart fetched with the current user's token, so the unsaved-snapshot after session expiry exposes nothing main does not already expose via the localStorage cart id and the cart itself; not a new cross-user leak, follow-up item tracked. Decision text matches code. CI incl. CodeQL green, 0 open alerts."
+  }
+}

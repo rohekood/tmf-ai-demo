@@ -131,36 +131,46 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 	defer cancel()
 	// The relay acts for the service, not for the users whose events it publishes.
 	err := w.tm.RunAs(txCtx, repository.SystemUser, func(tctx context.Context) error {
-		tx := repository.GetTx(tctx, w.db)
-		var events []repository.OutboxEventModel
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("status = ? OR (status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?))",
-				repository.StatusPending, repository.StatusFailed, time.Now().UTC()).
-			Order("created_at ASC").
-			Limit(batchSize).
-			Find(&events).Error; err != nil {
-			return err
-		}
-		for i := range events {
-			if ctx.Err() != nil {
-				return nil
-			}
-			stale, err := w.skipIfStale(ctx, tx, &events[i])
-			if err != nil {
-				return err
-			}
-			if stale {
-				continue
-			}
-			if err := w.publishEvent(ctx, tx, &events[i]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return w.relayBatch(ctx, tctx)
 	})
 	if err != nil {
 		slog.Error("POCV: error processing outbox batch", "error", err)
 	}
+}
+
+// relayBatch claims, publishes and saves one batch on the transaction in tctx; ctx is the
+// worker's (cancelled on shutdown). It takes WriteTx: the event rows are written here, and
+// without a transaction the change would be audited as the database login.
+func (w *OutboxWorker) relayBatch(ctx, tctx context.Context) error {
+	tx, err := repository.WriteTx(tctx)
+	if err != nil {
+		return err
+	}
+	var events []repository.OutboxEventModel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		Where("status = ? OR (status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?))",
+			repository.StatusPending, repository.StatusFailed, time.Now().UTC()).
+		Order("created_at ASC").
+		Limit(batchSize).
+		Find(&events).Error; err != nil {
+		return err
+	}
+	for i := range events {
+		if ctx.Err() != nil {
+			return nil
+		}
+		stale, err := w.skipIfStale(ctx, tx, &events[i])
+		if err != nil {
+			return err
+		}
+		if stale {
+			continue
+		}
+		if err := w.publishEvent(ctx, tx, &events[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // issuingStep maps each saga command that starts a provider step to the saga step that issued

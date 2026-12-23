@@ -8,7 +8,10 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
+import { useQualifiedSummary } from './useQualifiedSummary';
 import { formatMoney } from '../../lib/format';
+import { saveErrorMessage } from '../../lib/saveError';
+import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { DetailSection } from '../../components/DetailSection/DetailSection';
@@ -25,6 +28,8 @@ export default function CheckoutPage() {
     const { showToast } = useNotification();
 
     const [paymentMethod, setPaymentMethod] = useState('credit_card');
+    // Reactive to the stored snapshot (hook before the early returns).
+    const { groups: qualified, ambiguous } = useQualifiedSummary(cartId, cart?.items);
 
     if (!cartId) {
         return (
@@ -49,6 +54,8 @@ export default function CheckoutPage() {
     // Defined after the empty-cart guard so cartId is narrowed to a string here.
     const handleCheckout = (e: React.FormEvent) => {
         e.preventDefault();
+        // Defensive, unreachable through the UI: ProvisioningGate renders this page only once the customer exists.
+        // Kept because customerId is typed optional here and a silent no-op submit would be worse than a toast.
         if (!customerId) {
             showToast('Your customer account is not ready yet. Please try again in a moment.', 'error');
             return;
@@ -67,7 +74,7 @@ export default function CheckoutPage() {
                     navigate(`/order/status/${data.sagaId}`);
                 },
                 onError: (err) => {
-                    showToast('Checkout failed: ' + err.message, 'error');
+                    showToast(saveErrorMessage(err, actionErrorMessage('complete checkout', err)), 'error');
                 }
             }
         );
@@ -80,7 +87,7 @@ export default function CheckoutPage() {
             <div className="checkout-grid">
                 <DetailSection title="Payment">
                     <form id="checkout-form" onSubmit={handleCheckout} className="stack-sm">
-                        <fieldset className="checkout-methods">
+                        <fieldset className="checkout-methods" aria-describedby="checkout-payment-note">
                             <legend className="checkout-methods__legend">Payment method</legend>
                             <label className="checkbox-row">
                                 <input
@@ -103,7 +110,7 @@ export default function CheckoutPage() {
                                 <span>PayPal</span>
                             </label>
                         </fieldset>
-                        <p className="field-hint" role="note">
+                        <p id="checkout-payment-note" className="field-hint" role="note">
                             Demo payment: no card or PayPal details are collected and nothing is charged. A fixed test
                             token is sent whichever method you pick.
                         </p>
@@ -111,6 +118,19 @@ export default function CheckoutPage() {
                 </DetailSection>
 
                 <DetailSection title="Order Summary" className="checkout-summary">
+                    {qualified.map((group) => (
+                        <dl key={JSON.stringify(group.address)} className="summary-qualified">
+                            <dt>Service address</dt>
+                            <dd>{`${group.address.street} ${group.address.number}, ${group.address.zip} ${group.address.city}`}</dd>
+                            <dt>Qualified service</dt>
+                            <dd>{group.services.join(', ')}</dd>
+                        </dl>
+                    ))}
+                    {ambiguous.length > 0 && (
+                        <p className="field-hint summary-qualified-hint">
+                            {`Added for more than one address: ${ambiguous.join(', ')}. No address is shown for these.`}
+                        </p>
+                    )}
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>

@@ -11,6 +11,7 @@ vi.mock('../../auth/context', () => ({
         logout: vi.fn(), loginWithRedirect: vi.fn(),
     }),
 }))
+vi.mock('../../hooks/useApiHealth', () => ({ useApiHealth: () => 'online' }))
 vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 const renderLayout = () => render(<MemoryRouter><Layout /></MemoryRouter>)

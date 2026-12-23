@@ -3,7 +3,6 @@ package app_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -16,7 +15,10 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
+	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/worker"
 	"tmf/services/pocv/internal/app"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
@@ -193,15 +195,23 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
-func freePort(t *testing.T) string {
+// boundProbePort makes the next app.Run report the port its probe server bound. Tests start Run
+// with HealthPort porttest.Sentinel (a valid port: app.Run rejects 0), which the wrapper rewrites
+// to port 0, so the kernel assigns the port at the one bind the service performs. The returned
+// func waits for that port.
+func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	return port
+	bound := porttest.NewBound()
+	t.Cleanup(app.SetListenProbes(func(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
+		return func(addr string, h http.Handler) (*health.Server, error) {
+			srv, err := listen(porttest.Rewrite(addr), h)
+			if err == nil {
+				bound.Record(srv.Addr())
+			}
+			return srv, err
+		}
+	}))
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -521,6 +531,54 @@ func TestRun_SuperviseFailsReturnsPromptly(t *testing.T) {
 	runReturnsPromptly(t, cfg, reached, "failed to create consumer")
 }
 
+// signalConsumer is a consumer whose Subscribe closes reached (once) and fails: the later setup
+// steps (subscribing the saga consumer, binding the RPC handlers) are the point of failure.
+type signalConsumer struct {
+	reached chan struct{}
+	once    *sync.Once
+}
+
+func (c signalConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
+	c.once.Do(func() { close(c.reached) })
+	return errInjected
+}
+func (signalConsumer) Close() error { return nil }
+
+// TestRun_SetupFailsAtLaterStepReturnsPromptly: Supervise's setup failing after the consumers
+// were built (the saga subscribe, then the RPC handler bind) is also an early return with the
+// workers running; Run must not wait on them.
+func TestRun_SetupFailsAtLaterStepReturnsPromptly(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	amqpURL := rabbitURL(t)
+	cases := []struct {
+		name    string
+		okFirst bool // the saga consumer subscribes fine, so the failure is the RPC bind
+		want    string
+	}{
+		{"subscribe", false, "failed to subscribe"},
+		{"bind", true, "failed to bind rpc handlers"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reached := make(chan struct{})
+			failing := signalConsumer{reached: reached, once: new(sync.Once)}
+			n := 0
+			defer app.SetConstructors(nil, func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+				n++
+				if tc.okFirst && n == 1 {
+					return fakeConsumer{}, nil
+				}
+				return failing, nil
+			})()
+			cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.fail"}
+			runReturnsPromptly(t, cfg, reached, tc.want)
+		})
+	}
+}
+
 // brokerConnectionNames lists the connection_name of every connection on the broker.
 func brokerConnectionNames(t *testing.T, rmq *tcrabbit.RabbitMQContainer) []string {
 	t.Helper()
@@ -528,27 +586,9 @@ func brokerConnectionNames(t *testing.T, rmq *tcrabbit.RabbitMQContainer) []stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	names, err := rabbittest.ConnectionNames(base)
 	if err != nil {
 		t.Fatal(err)
-	}
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&conns); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
 	}
 	return names
 }
@@ -581,10 +621,11 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	defer cancel()
 	cfg := app.DefaultConfig()
 	cfg.DatabaseURL, cfg.RabbitMQURL = pgConnStr, url
-	cfg.HealthPort = freePort(t)
-	port := cfg.HealthPort
+	cfg.HealthPort = porttest.Sentinel
+	probePort := boundProbePort(t)
 	done := make(chan error, 1)
 	go func() { done <- app.Run(runCtx, cfg) }()
+	port := probePort()
 
 	dial := func() *amqp.Connection {
 		deadline := time.Now().Add(30 * time.Second)
@@ -829,5 +870,18 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 func TestDefaultConfig_PoolDefaults(t *testing.T) {
 	if got := app.DefaultConfig().DBPool; got != dbpool.DefaultConfig() {
 		t.Fatalf("DBPool = %+v, want dbpool defaults", got)
+	}
+}
+
+// app.Run validates a non-empty HealthPort itself, so an entry point other than cmd/server cannot
+// bypass the check; it fails before it touches the database or the broker.
+func TestRun_RejectsAnInvalidHealthPort(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "65536", "abc", " 80"} {
+		cfg := app.Config{DatabaseURL: "postgres://unused", RabbitMQURL: "amqp://unused", HealthPort: bad}
+		err := app.Run(context.Background(), cfg)
+		want := `invalid HTTP_PORT "` + bad + `": must be an integer from 1 to 65535`
+		if err == nil || err.Error() != want {
+			t.Errorf("HealthPort %q: got %v, want %q", bad, err, want)
+		}
 	}
 }

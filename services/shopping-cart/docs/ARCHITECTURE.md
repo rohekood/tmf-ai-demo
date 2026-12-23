@@ -26,7 +26,7 @@ The service consumes commands via RabbitMQ (from BFF or Pricing Service).
 | `cmd.cart.session.create` | `CreateCartCmd` | BFF | Create a new session. |
 | `cmd.cart.item.add` | `AddCartItemCmd` | BFF | Add an offering to the cart. |
 | `cmd.cart.item.update` | `UpdateCartItemCmd` | BFF | Change quantity/config. |
-| `cmd.cart.item.remove` | `RemoveCartItemCmd` | BFF | Remove an item. |
+| `cmd.cart.item.remove` | `RemoveCartItemCmd` | BFF | Remove an item. An RPC: replies when committed (also for an already-removed item), or `NOT_FOUND` for an unknown cart (acked after that reply, not dead-lettered: the caller already has its answer; only a reply that fails to publish is retried); needs a `replyTo`. `query.cart.get` for an unknown cart still replies `null` (not NOT_FOUND): the UI stores the cartId before the async add creates the cart and reads `null` as an empty cart. |
 | `cmd.cart.price.update` | `UpdateCartPriceCmd` | Pricing Svc | Apply calculated prices to items/total. |
 | `cmd.cart.session.checkout` | `CheckoutCartCmd` | BFF | Finalize and trigger Order Saga. |
 

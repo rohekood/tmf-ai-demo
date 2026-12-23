@@ -2,18 +2,13 @@ package repository_test
 
 import (
 	"context"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/writeguard"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -102,249 +97,41 @@ func TestWrites_OutsideRunFailAndWriteNothing(t *testing.T) {
 	assert.Equal(t, outboxBefore, n, "no outbox event may have been stored")
 }
 
-// bareWrites parses Go source and reports every write (Create, Save, Update(s), Delete, Exec ...)
-// whose receiver chain starts at a GetTx(...) call, at a variable assigned from one, or at a
-// struct's db field: those handles skip WriteTx, so the write would not be forced under Run.
-//
-// It is a per-function, name-based scan, not dataflow. False negatives (a bad write it cannot
-// see): a bare handle passed as an argument or returned from a helper (func w(ctx) *gorm.DB {
-// return GetTx(...) } then w(ctx).Create), a handle stored in a struct field, slice, map or
-// channel, a handle assigned through a multi-value call (a, b := f(r.db)), a handle held in an
-// interface-typed variable that does not originate from GetTx or a db field in the same function
-// (var w Writer = r.db; w.Create(m) is flagged), and a write reached through reflection. The
-// runtime test above (every write method refuses a context without a transaction) is the
-// backstop for all of these.
-//
-// False positives (a good write it flags): a name, once tainted, stays tainted for the whole
-// function. Reassigning it to a WriteTx handle (q := r.db; q, _ = WriteTx(ctx); q.Create(m)) or
-// shadowing it in an inner block (an outer WriteTx q and an inner q := r.db) therefore still
-// reports the write on that name. Shadowing can only over-report, never hide a bad write: rename
-// the variable instead.
-func bareWrites(t *testing.T, filename, src string) []string {
-	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filename, src, 0)
-	require.NoError(t, err)
-
-	writeMethods := map[string]bool{
-		"Create": true, "CreateInBatches": true, "Save": true, "Update": true, "Updates": true,
-		"UpdateColumn": true, "UpdateColumns": true, "Delete": true, "Exec": true,
-	}
-	isGetTx := func(e ast.Expr) bool {
-		c, ok := e.(*ast.CallExpr)
-		if !ok {
-			return false
-		}
-		switch f := c.Fun.(type) {
-		case *ast.Ident:
-			return f.Name == "GetTx"
-		case *ast.SelectorExpr:
-			return f.Sel.Name == "GetTx"
-		}
-		return false
-	}
-	// root walks a method chain (a.B().C()) down to its first operand.
-	root := func(e ast.Expr) ast.Expr {
-		for {
-			switch x := e.(type) {
-			case *ast.CallExpr:
-				sel, ok := x.Fun.(*ast.SelectorExpr)
-				if !ok {
-					return x
-				}
-				if isGetTx(x) {
-					return x
-				}
-				e = sel.X
-			case *ast.SelectorExpr:
-				if x.Sel.Name == "db" {
-					return x
-				}
-				e = x.X
-			default:
-				return e
-			}
-		}
-	}
-
-	var found []string
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		// Variables are matched by name within one function, so a read method's `q := GetTx(...)`
-		// does not taint a write method's own variable of the same name. A variable is tainted when
-		// it is assigned (=, :=) or declared (var) from a chain rooted at GetTx(...), at a db field
-		// or at an already tainted variable; the loop runs to a fixed point so aliases of aliases
-		// (h := r.db; h2 := h) are followed.
-		tainted := map[string]bool{}
-		isBare := func(e ast.Expr) bool {
-			r := root(e)
-			if isGetTx(r) {
-				return true
-			}
-			if s, ok := r.(*ast.SelectorExpr); ok && s.Sel.Name == "db" {
-				return true
-			}
-			id, ok := r.(*ast.Ident)
-			return ok && tainted[id.Name]
-		}
-		taint := func(names []*ast.Ident, values []ast.Expr) bool {
-			changed := false
-			if len(names) != len(values) {
-				return false
-			}
-			for i, v := range values {
-				if names[i].Name != "_" && !tainted[names[i].Name] && isBare(v) {
-					tainted[names[i].Name] = true
-					changed = true
-				}
-			}
-			return changed
-		}
-		for changed := true; changed; {
-			changed = false
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				switch x := n.(type) {
-				case *ast.AssignStmt:
-					var names []*ast.Ident
-					for _, l := range x.Lhs {
-						id, _ := l.(*ast.Ident)
-						if id == nil {
-							id = ast.NewIdent("_")
-						}
-						names = append(names, id)
-					}
-					changed = taint(names, x.Rhs) || changed
-				case *ast.ValueSpec:
-					changed = taint(x.Names, x.Values) || changed
-				}
-				return true
-			})
-		}
-		// Any selector of a write method on a bare handle counts, called or not, so a method value
-		// (w := r.db.Create) is caught where it is taken.
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if ok && writeMethods[sel.Sel.Name] && isBare(sel.X) {
-				found = append(found, fset.Position(sel.Pos()).String()+": "+sel.Sel.Name)
-			}
-			return true
-		})
-	}
-	return found
-}
-
-func TestBareWriteScanner_FlagsBypassesAndAllowsTheRightShapes(t *testing.T) {
-	const bypasses = `package p
-func f(ctx context.Context) {
-	GetTx(ctx, r.db).Create(m)
-	repository.GetTx(ctx, db).Model(x).Where("a").Updates(m)
-	q := GetTx(ctx, r.db)
-	q.Delete(x)
-	r.db.Save(m)
-	r.db.WithContext(ctx).Exec("x")
-}
-func alias(ctx context.Context) {
-	h := r.db
-	h.Create(m)
-}
-func aliasChain(ctx context.Context) {
-	h := r.db.WithContext(ctx)
-	h2 := h
-	h2.Model(x).Updates(m)
-}
-func assigned(ctx context.Context) {
-	var h *gorm.DB
-	h = r.db
-	h.Save(m)
-}
-func declared(ctx context.Context) {
-	var q = GetTx(ctx, r.db)
-	q.Delete(x)
-}
-func declaredAlias(ctx context.Context) {
-	var h, k = r.db, 1
-	_ = k
-	h.Exec("x")
-}
-func methodValue(ctx context.Context) {
-	w := r.db.Create
-	w(m)
-}
-func methodValueOnAlias(ctx context.Context) {
-	h := GetTx(ctx, r.db)
-	del := h.Delete
-	del(x)
-}`
-	// One finding per bad write: 5 direct, then one in each of the 7 functions after them.
-	assert.Len(t, bareWrites(t, "bypass.go", bypasses), 12)
-
-	const allowed = `package p
-func f(ctx context.Context) {
-	tx, _ := WriteTx(ctx)
-	tx.Create(m)
-	tx.Model(x).Where("a").Updates(m)
-	GetTx(ctx, r.db).First(&m)
-	q := GetTx(ctx, r.db)
-	q.Find(&ms)
-	r.db.Transaction(fn)
-	fn()
-}
-func g(ctx context.Context) {
-	q, _ := WriteTx(ctx)
-	q.Create(m)
-}
-func h(ctx context.Context) {
-	var q = WriteTx
-	var n, _ = WriteTx(ctx)
-	n.Create(m)
-	_ = q
-	h := r.db
-	h.First(&m)
-	var v = GetTx(ctx, r.db)
-	v.Find(&ms)
-}`
-	assert.Empty(t, bareWrites(t, "allowed.go", allowed))
-
-	// Taint is by name and never cleared: reassigning a tainted name to a WriteTx handle, or
-	// shadowing it in an inner block, over-reports (one finding each) but never hides a bad write.
-	const overReports = `package p
-func reassigned(ctx context.Context) {
-	q := r.db
-	q.First(&m)
-	q, _ = WriteTx(ctx)
-	q.Create(m)
-}
-func shadowed(ctx context.Context) {
-	q, _ := WriteTx(ctx)
-	{
-		q := r.db
-		q.First(&m)
-	}
-	q.Create(m)
-}`
-	assert.Len(t, bareWrites(t, "overreport.go", overReports), 2)
+// writeGuardConfig is the scan configuration of this service (the rules and their fixtures live in
+// pkg/writeguard, shared by every service): its repositories and its outbox publisher take their
+// write handle from WriteTx.
+var writeGuardConfig = writeguard.Config{
+	WriteMethods: []string{"Create", "CreateInBatches", "Save", "Update", "Updates", "UpdateColumn", "UpdateColumns", "Delete", "Exec"},
+	BareCalls:    []string{"GetTx"},
+	BareFields:   []string{"db"},
+	// A helper that returns a handle from GetTx or db would hide a bad write behind its own
+	// result (helper(ctx).Create), which the scan cannot follow, so no function may return one.
+	FlagBareReturns: true,
+	// Run returns the error of db.Transaction, not a handle.
+	ResultMethods: []string{"Transaction"},
 }
 
 func TestRepositoriesAndPublisherNeverWriteOnTheBareConnection(t *testing.T) {
-	var files []string
-	for _, dir := range []string{".", "../publisher"} {
-		matches, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		for _, m := range matches {
-			if !strings.HasSuffix(m, "_test.go") {
-				files = append(files, m)
-			}
-		}
-	}
-	require.NotEmpty(t, files)
+	found, err := writeguard.ScanDirs(writeGuardConfig, ".", "../publisher")
+	require.NoError(t, err)
+	assert.Empty(t, found,
+		"these files write on a handle from GetTx or on db directly: use WriteTx so the write only happens under TransactionManager.Run")
+}
 
-	for _, f := range files {
-		src, err := os.ReadFile(f)
-		require.NoError(t, err)
-		assert.Empty(t, bareWrites(t, f, string(src)),
-			"%s writes on a handle from GetTx or on db directly: use WriteTx so the write only happens under TransactionManager.Run", f)
-	}
+// The scan configuration is what makes the guard bite: this pins that it reports a helper that
+// returns a GetTx handle (FlagBareReturns) and a write on a bare handle, so turning either off
+// does not leave the guard silently weaker.
+func TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper(t *testing.T) {
+	const helper = `package p
+func w(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func f(ctx context.Context) { w(ctx).Create(m) }`
+	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
+
+	const bare = `package p
+func f(ctx context.Context) { GetTx(ctx, r.db).Create(m) }`
+	found, err = writeguard.BareWrites("bare.go", bare, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a write on a GetTx handle must be reported")
 }

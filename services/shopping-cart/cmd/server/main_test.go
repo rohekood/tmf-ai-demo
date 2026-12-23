@@ -16,7 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
+	"tmf/services/shopping-cart/internal/adapter/health"
 	"tmf/services/shopping-cart/internal/adapter/worker"
 
 	"github.com/google/uuid"
@@ -95,18 +98,37 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
-	defaultHealthPort = "0"
+	defaultHealthPort = testProbePort
+	listenProbes = kernelAssignedPort(listenProbes)
 	return m.Run()
 }
 
-func freePort(t *testing.T) string {
+// testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testProbePort = porttest.Sentinel
+
+// kernelAssignedPort wraps the probe-server bind so the address ":"+testProbePort binds port 0.
+func kernelAssignedPort(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
+	return func(addr string, h http.Handler) (*health.Server, error) {
+		return listen(porttest.Rewrite(addr), h)
+	}
+}
+
+// boundProbePort makes the next run report the port its probe server bound; the kernel assigns it
+// at the one bind the service performs. The returned func waits for that port.
+func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = ln.Close() }()
-	_, port, err := net.SplitHostPort(ln.Addr().String())
-	require.NoError(t, err)
-	return port
+	bound := porttest.NewBound()
+	old := listenProbes
+	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
+		srv, err := old(addr, h)
+		if err == nil {
+			bound.Record(srv.Addr())
+		}
+		return srv, err
+	}
+	t.Cleanup(func() { listenProbes = old })
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -126,8 +148,36 @@ func waitProbe(t *testing.T, port, path string, want int) {
 }
 
 func TestPortOf(t *testing.T) {
-	assert.Equal(t, defaultHealthPort, portOf(func(string) string { return "" }))
-	assert.Equal(t, "9090", portOf(func(string) string { return "9090" }))
+	p, err := portOf(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Equal(t, defaultHealthPort, p)
+	for _, ok := range []string{"1", "9090", "65535"} {
+		p, err = portOf(func(string) string { return ok })
+		require.NoError(t, err, ok)
+		assert.Equal(t, ok, p)
+	}
+}
+
+func TestPortOf_RejectsInvalidPorts(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "65536", "99999", "http", "80.5", " 80"} {
+		_, err := portOf(func(string) string { return bad })
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+	}
+}
+
+func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "HTTP_PORT":
+			return "0"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
 }
 
 func TestRun_FailsWhenTheHealthPortIsTaken(t *testing.T) {
@@ -523,22 +573,12 @@ func TestRun_ConsumedUserAndCorrelationReachTheRelayedEvent(t *testing.T) {
 func brokerConnectionNames(t *testing.T, rmq *rabbitmq.RabbitMQContainer) []string {
 	t.Helper()
 	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
-	require.NoError(t, err)
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
-	require.NoError(t, err)
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
+	if err != nil {
+		t.Fatal(err)
 	}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
+	names, err := rabbittest.ConnectionNames(base)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return names
 }
@@ -560,7 +600,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	// Long enough that the readiness check can observe the reconnect window.
 	rabbitRetryDelay = 750 * time.Millisecond
 	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
-	port := freePort(t)
+	probePort := boundProbePort(t)
 
 	dbURL := newDatabase(t, "reconnect_e2e")
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
@@ -580,11 +620,12 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 			case "RABBITMQ_URL":
 				return url
 			case "HTTP_PORT":
-				return port
+				return testProbePort
 			}
 			return ""
 		})
 	}()
+	port := probePort()
 
 	dial := func() *amqp.Connection {
 		var conn *amqp.Connection

@@ -1,0 +1,40 @@
+{
+  "title": "Reflow the PyYAML sentence in docs/KUBERNETES.md",
+  "description": "Split out of gap-030-chart-resources-hpa-pdb-netpol-followups-followups (review of PR #527): in the Prometheus/OTLP subsection of docs/KUBERNETES.md the PyYAML sentence is a very long line. Reflow it to the file's wrap width. Kept separate because PR #530 is editing the same file; do it after that PR merges.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs/KUBERNETES.md",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reflow the PyYAML sentence in the Prometheus/OTLP subsection of docs/KUBERNETES.md to the file's wrap width, with no wording change",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T05:54:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Reflowed only the PyYAML paragraph (greedy wrap at 100 columns). Left the Markdown table rows and three prose lines slightly over 100 columns alone: lines 171 and 184 (101 chars each) and line 213 (102 chars, 2 over, in the NetworkPolicy section). All three are outside the Prometheus subsection.",
+      "rationale": "Prevailing prose wrap is 100 columns (measured). Table rows cannot be wrapped; the three over-width prose lines are outside the scoped subsection and only 1-2 columns over, so reflowing them would churn unrelated paragraphs (filed as a follow-up)."
+    }
+  ],
+  "git": {
+    "branch": "task/kubernetes-md-reflow-pyyaml",
+    "pr_number": 538,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/538",
+    "pushed_at": "2026-12-23T05:54:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:57:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/538",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Whitespace-normalised text identical to main; no code span, link or list item broken by new breaks; diff limited to doc and task JSON; CodeQL ran on ac1fe84a and passed; no open code-scanning alerts for refs/pull/538/merge. Non-blocking findings filed in kubernetes-md-reflow-pyyaml-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:57:22Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 1 behind). Whitespace-normalised KUBERNETES.md text identical to origin/main; new breaks fall inside plain prose, none inside a code span, link or list item, so rendering unchanged. Diff limited to the doc and task JSONs. Corrected the decision wording (lines 171, 184 at 101 chars and 213 at 102 chars) and dropped the wording item from the follow-ups. Docs-only, so tests, coverage and smoke not applicable. Board validator and PR checks and code-scanning verified."
+  }
+}

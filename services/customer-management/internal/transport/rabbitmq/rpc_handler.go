@@ -3,12 +3,17 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 )
+
+// errMissingReply: a request that names no reply destination can never be answered, however
+// often it is redelivered, so it is dead-lettered at once.
+var errMissingReply = rabbitmq.Permanent(errors.New("missing replyTo or correlationId in context"))
 
 // RPCHandler handles RPC requests for customer management
 type RPCHandler struct {
@@ -66,7 +71,7 @@ func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) erro
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
 
 	if replyTo == nil || correlationID == nil {
-		return fmt.Errorf("missing replyTo or correlationId in context")
+		return errMissingReply
 	}
 
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), response)
@@ -78,7 +83,7 @@ func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
 
 	if replyTo == nil || correlationID == nil {
-		return fmt.Errorf("missing replyTo or correlationId in context")
+		return errMissingReply
 	}
 
 	errResponse := logAndReply(ctx, correlationID.(string), err)

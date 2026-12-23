@@ -3,6 +3,8 @@ import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
 import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReason } from './context';
 import { getRuntimeConfig } from '../config/runtime';
 import { LocalAuthProvider } from './LocalAuthProvider';
+import { clearAllQualifiedServices } from '../features/ordering/storage';
+import { useSessionCleanup } from './useSessionCleanup';
 import { safeReturnTo } from './returnTo';
 
 const isSecureOrigin = () => {
@@ -23,17 +25,22 @@ const getDisabledReason = (): AuthDisabledReason => {
 
 function AuthBridge({ children }: { children: ReactNode }) {
   const auth0 = useAuth0();
+  const ownerVerified = useSessionCleanup(auth0.isAuthenticated, auth0.isLoading, auth0.user?.sub);
 
   const authClient = useMemo<AuthClient>(() => ({
     enabled: true,
     disabledReason: null,
     isAuthenticated: auth0.isAuthenticated,
     isLoading: auth0.isLoading,
+    ownerVerified,
     user: auth0.user,
     loginWithRedirect: auth0.loginWithRedirect,
-    logout: auth0.logout,
+    logout: (options) => {
+      clearAllQualifiedServices();
+      return auth0.logout(options);
+    },
     getAccessTokenSilently: auth0.getAccessTokenSilently,
-  }), [auth0]);
+  }), [auth0, ownerVerified]);
 
   return <AuthContext.Provider value={authClient}>{children}</AuthContext.Provider>;
 }

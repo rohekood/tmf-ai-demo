@@ -1,0 +1,92 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens-followups review",
+  "description": "Non-blocking findings from the review of PR #522 (https://github.com/rohekood/tmf-ai-demo/pull/522) for task ui-006-contrast-tokens-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Contrast guard: make an unparsed colour form fail loudly instead of being skipped. The scan reads only #rgb/#rrggbb, white and black; rgb()/rgba()/hsl(), 8-digit hex (#rrggbbaa) and named colours (the test even asserts `color: gray` is ignored) pass silently. None is used today (verified by grep), but a future one is an invisible hole. Also scan var(--x, #fallback) text colours.",
+      "done": true
+    },
+    {
+      "step": "Unguarded token text: index.css uses color: var(--danger) for text (.field-error, danger button/link variants, CartPage.tsx inline) at 4.48:1 on --surface and 3.98:1 on --surface-2, below 4.5:1 and covered by no test. Switch to --danger-text where the text sits on a card, or add a token test for --danger/--success/--warning as text.",
+      "done": true
+    },
+    {
+      "step": "Smoke does not render the states whose colour changed: .consent-status--revoked (CustomerDetail), .connection-status.disconnected (DebugConsole) and .action-btn--danger:hover (PartyList). Add smoke scenarios (or a computed-style assertion) so the #fb7185 on its red tint (4.5-5.6:1 by calculation) is seen, not just reasoned.",
+      "done": true
+    },
+    {
+      "step": "Guard design: rules with rgba() backgrounds (tinted badges/status pills) are measured against the base surfaces only, ignoring the tint, and text on --surface-2/--surface-3 (table headers, row hover) is not measured at all (documented exclusion). Consider blending rgba over the surface set, and listing the surface-2/3 rules explicitly in a table, so the exclusion is not a blanket pass.",
+      "done": true
+    },
+    {
+      "step": "Contrast guard var() fallback: the regex `var(--x, fallback)` rejects nested/function fallbacks (`var(--a, var(--b, #777))`, `var(--a, rgba(...))`) so they are skipped silently, and `tokens` holds only hex-valued index.css tokens, so a defined non-hex token (e.g. --primary-soft) with a hex fallback is treated as undefined and the fallback is measured. No such usage today; handle recursively or fail loudly.",
+      "done": true
+    },
+    {
+      "step": "Smoke does not show the toast error/info/close hover states or a sidebar badge on a non-active item; only success/info toasts and the active Shopping Cart badge are captured. Consider asserting computed colours for .toast-close and .toast-icon.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T03:43:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Danger text uses --danger-text everywhere (.field-error, .btn-icon--danger:hover, .btn-icon--outline-danger and its hover, CartPage Remove). The scan now measures any non-text token used as `color` (only TEXT_TOKENS are skipped as covered by the token tests), so color: var(--danger) fails.",
+      "rationale": "Rejected a separate token test for --danger/--success/--warning: the scan already catches every use, including future ones, and a token test would not. A token test asserts --danger is below 4.5:1 so it cannot be silently added to TEXT_TOKENS."
+    },
+    {
+      "timestamp": "2026-12-23T03:43:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Colour parser throws on any colour form it cannot read (named colours other than white/black/transparent, hwb, color-mix, oklch, undefined var() without fallback, circular var()); it reads hex 3/4/6/8, rgb()/rgba(), hsl()/hsla(), nested var() and tokens of any form. Gradient/url backgrounds count as no own background.",
+      "rationale": "Rejected embedding the 148-name CSS colour table: failing loudly satisfies the item and the message tells the author to use hex. Rejected throwing on gradient backgrounds: they are legitimate and not a flat colour; text on them falls back to the surfaces."
+    },
+    {
+      "timestamp": "2026-12-23T03:43:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Translucent own backgrounds (rgba, alpha hex, rgba tokens, transparent) are blended over each candidate surface (or over the BACKGROUND_OF colour for a parent-painted rule). Raised surfaces are an explicit RAISED_SURFACE_TEXT table (party icon circles on --surface-2, category picker items on --surface-2/--surface-3) with a staleness test, not a blanket pass.",
+      "rationale": "Listing every rule on --surface-2/3 by selector was chosen over measuring all rules on all six surfaces, which flagged rules that never sit there (consent/connection pills: 4.43:1 on --surface-3 hypothetical only). Rows hovering to --surface-3 (.data-list) only hold token-coloured text, covered by the token tests."
+    },
+    {
+      "timestamp": "2026-12-23T03:43:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed two real failures the stricter scan revealed: .skip-link and .chip.active used var(--color-primary) (alias of --primary) behind white text at 4.47:1; now --primary-solid (4.96:1). Earlier the guard skipped them because the alias is not a hex token.",
+      "rationale": "--primary-solid is the existing token for exactly this; changing --primary itself would alter every brand use."
+    },
+    {
+      "timestamp": "2026-12-23T03:43:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke: new scenarios consent-status, debug-console-disconnected (the /ws/debug socket is closed on connect, via a debugSocket scenario option), party-row-danger-hover, toast-error-info, sidebar-badge-inactive, qualify-field-error, and a Remove-link contrast assertion in cart. Computed colour pairs are measured in-page (own background blended over ancestors) and logged. The hover target is the rendered IconButton .icon-btn--danger (3:1 glyph rule); .action-btn--danger:hover in PartyListPage.css is not used by any TSX, so no smoke state exists for it, and the dead rule is left in place (still scanned, passes at 6+:1).",
+      "rationale": "Removing the dead .action-btn rules is out of scope for a contrast task. The sidebar badge uses .cart-badge (the .sidebar-nav-badge rule is the other badge style)."
+    },
+    {
+      "timestamp": "2026-12-23T03:43:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Failing-first: each guard extension was mutated on a committed tree (rgb, rgba, hsl, 8-digit hex, named gray, nested and function var() fallbacks, non-hex defined token, var(--danger) in css and in CartPage.tsx, rgba and 8-digit tints, unreadable background, a low-contrast colour in a RAISED rule, a stale table key) and each failed the guard; every file was restored with git checkout.",
+      "rationale": "Required by the task; mutations ran in one-line CSS appends, never committed."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-006-contrast-tokens-followups-followups",
+    "pr_number": 531,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/531",
+    "pushed_at": "2026-12-23T03:45:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T03:51:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/531",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 6030b27f; CI (CodeQL x5) green, mergeStateStatus CLEAN, 0 open code-scanning alerts. Independently recomputed ratios (primary-solid/white 4.959, primary/white 4.467, danger-text 6.106 on surface and 4.895 on surface-3, danger 4.475/3.984, blended rgba(239,68,68,.1) over surface = #2c2335, 8393ab on surface-3 4.22), hsl(215,16%,47%) and 4/8-digit hex parsing all match; blend is sRGB-space source-over before luminance. All UI gates pass (lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1510, coverage gate 100%), smoke passed with all new scenarios and screenshots inspected. Mutations (rgba white text, hwb, .field-error var(--danger), removed RAISED_SURFACE_TEXT target colour) each failed as expected; restored. debugSocket only exists in smoke/run.mjs. Non-blocking findings tracked in ui-006-contrast-tokens-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T03:57:11Z",
+    "verdict": "merge",
+    "notes": "Head 3d53924a. Re-ran yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1510), coverage-gate ui 100%, yarn smoke (passed; viewed consent-status, qualify-field-error, toast-error-info screenshots; computed contrast logs all above thresholds). Mutations: .chip.active back to --color-primary failed the guard (4.47:1); color-mix() made the guard throw; both restored. Recomputed danger-text on surface-2 = 5.435:1, white on primary-solid = 4.959:1. Skimmed full diff (CSS token swaps, CartPage, guard, smoke). Board validator exit 0. gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}

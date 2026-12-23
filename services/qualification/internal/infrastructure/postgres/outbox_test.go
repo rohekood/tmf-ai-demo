@@ -198,7 +198,10 @@ func TestSaveResultAtomic(t *testing.T) {
 		s.QualifiedOffers = []domain.QualifiedOffer{{Price: domain.Price{Amount: math.NaN()}}}
 		e := newEvent("evt.qual.checked")
 
-		_, err := repo.CreateIfAbsent(ctx, s)
+		err := runTx(db, ctx, func(ctx context.Context) error {
+			_, err := repo.CreateIfAbsent(ctx, s)
+			return err
+		})
 		assert.ErrorContains(t, err, "failed to marshal qualified offers")
 		err = saveResult(db, ctx, s, e)
 		assert.ErrorContains(t, err, "failed to marshal qualified offers")

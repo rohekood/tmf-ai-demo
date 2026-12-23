@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/httpport"
 	"tmf/services/pocv/internal/app"
 )
 
@@ -45,9 +46,14 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		cfg.RabbitMQURL = v
 	}
 
-	if v := getenv("HTTP_PORT"); v != "" {
-		cfg.HealthPort = v
+	// HTTP_PORT unset or empty keeps the default; the port must be an integer in 1-65535: 0 would
+	// let the kernel pick a port nothing can probe, and a non-numeric value only fails at bind time.
+	port, perr := httpport.Resolve(getenv("HTTP_PORT"), cfg.HealthPort)
+	if perr != nil {
+		logger.Error("POCV Service failed", "error", perr)
+		return perr
 	}
+	cfg.HealthPort = port
 
 	// SAGA_TIMEOUT / SAGA_TIMEOUT_INTERVAL are Go durations ("5m", "30s"); an
 	// invalid or non-positive value is rejected at startup rather than ignored.

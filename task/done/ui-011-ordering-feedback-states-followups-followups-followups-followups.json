@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #529 (https://github.com/rohekood/tmf-ai-demo/pull/529) for task ui-011-ordering-feedback-states-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "When auth is disabled (enabled=false) a 401 reads 'Please sign in again' but no Sign in button is offered; reword or document that case.",
+      "done": true
+    },
+    {
+      "step": "Focusing the unnamed tabIndex=-1 DataTable wrapper during loading announces nothing by itself; confirm LoadingState's live region announces the reload, and verify with a screen reader.",
+      "done": true
+    },
+    {
+      "step": "Sign in on a 401 calls loginWithRedirect directly, bypassing the client's 30s redirect cooldown; acceptable as user-initiated, but note it in the ErrorState/DataTable docs.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T09:24:46Z",
+      "recorded_by": "task-worker",
+      "decision": "A 401 without a Sign in button (auth disabled, or no onSignIn) reads 'You are not signed in, or your session has expired, so X could not be loaded. Reload the page or contact an administrator.'; ErrorState passes canSignIn to errorMessage (default true keeps the old copy).",
+      "rationale": "Rejected: always changing the copy, which would drop the instruction where the button exists; rejected: only DataTable overriding the text, as every ErrorState without onSignIn has the same unactionable wording."
+    },
+    {
+      "timestamp": "2026-12-23T09:24:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The DataTable wrapper is role=group, aria-label '<subject> list', aria-busy only while loading (not error); a plain div otherwise. LoadingState keeps its status region.",
+      "rationale": "A freshly mounted role=status is not reliably announced on reload, so the focused wrapper needs its own name and busy state. Rejected: always-on group, since an earlier test forbids a near-duplicate of the '<subject> table' region. Verified through an accessibility-tree role/name assertion in vitest; no real screen reader was available."
+    },
+    {
+      "timestamp": "2026-12-23T09:24:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the Sign in cooldown bypass as intentional (user-initiated) in the ErrorState prop doc, a DataTable code comment and the State/DataTable story docs, with new 401 stories.",
+      "rationale": "Component docs and stories are the project's docs for these components; no README exists for them."
+    },
+    {
+      "timestamp": "2026-12-23T09:47:29Z",
+      "recorded_by": "task-worker",
+      "decision": "ErrorState reads useAuth itself, but only for a 401 load error (inner UnauthorizedState component). With auth enabled it shows 'Please sign in again to view X' plus a Sign in button (loginWithRedirect, returnTo current page) on every page; the 'sign-in unavailable' copy (reason-specific from disabledReason) is shown only when auth is disabled. The onSignIn and signInUnavailableReason props and DataTable's own wiring were removed.",
+      "rationale": "Smallest correct design: one place owns the behaviour, so no caller can get it wrong. Rejected: caller-passed enabled/disabledReason (every one of eight callers would need edits and could regress again); calling useAuth unconditionally in ErrorState (breaks the shell-less root/route error pages whose message-only states must not depend on the auth provider; router test caught a throwing useAuth)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups-followups-followups",
+    "pr_number": 552,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/552",
+    "pushed_at": "2026-12-23T09:27:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T10:01:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/552",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 accepted after the orchestrator override. ErrorState now reads useAuth inside UnauthorizedState (401 load errors only): enabled -> 'Please sign in again' + Sign in on every page; disabled or no provider (fallback context: enabled false) -> unavailable copy. 403/404/5xx copy, Retry and children unchanged for all callers; message-only root/route error pages do not call useAuth; AuthProvider wraps RouterProvider in main.tsx. returnTo = pathname+search+hash, same construction as api/client.ts redirectToLogin, a path passed to the SDK as appState and re-validated by safeReturnTo on return (no open redirect). Cooldown bypass documented in ErrorState doc and DataTable stories. Busy group intact. Mutations (canSignIn forced true; returnTo dropped) each fail tests. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1617), coverage gate 100%, smoke, CodeQL all green; 0 open code-scanning alerts; no root yarn.lock; mergeState CLEAN. Non-blocking items appended to the followups-x5 task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T10:08:07Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff; no remaining callers of removed onSignIn/signInUnavailableReason props in src (ErrorView-internal onSignIn only). Own mutation (canSignIn forced true in UnauthorizedState) fails 2 ErrorState tests, restored. CustomerDetailPage 401 with auth enabled shows Sign in button (temporary test, removed). Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1617), coverage gate 100%, smoke passed. No root yarn.lock. CodeQL and all checks pass, 0 open code-scanning alerts, mergeState CLEAN."
+  }
+}

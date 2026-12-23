@@ -6,7 +6,9 @@ import (
 	"math"
 	"testing"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
+	"tmf/services/shopping-cart/internal/core/ports"
 	"tmf/services/shopping-cart/internal/usecase"
 
 	"github.com/stretchr/testify/assert"
@@ -29,6 +31,12 @@ func (m *MockCartRepository) Get(ctx context.Context, id string) (*domain.Cart, 
 func (m *MockCartRepository) Save(ctx context.Context, cart *domain.Cart, events []domain.OutboxEvent) error {
 	args := m.Called(ctx, cart, events)
 	return args.Error(0)
+}
+
+// WithCartLock is a passthrough: the tests assert the Get/Save calls, the lock is covered by
+// the real-DB test in the repository package.
+func (m *MockCartRepository) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
+	return fn(ctx)
 }
 
 func (m *MockCartRepository) GetPrice(ctx context.Context, offeringID string) (*domain.ProductPrice, error) {
@@ -110,9 +118,10 @@ func TestManageItemsUseCase_RemoveItem(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
+		assert.ErrorIs(t, err, ports.ErrCartNotFound)
 	})
 
-	t.Run("Should return error when item not found in cart", func(t *testing.T) {
+	t.Run("Should succeed without saving when item not found in cart", func(t *testing.T) {
 		mockRepo := new(MockCartRepository)
 		mockQual := new(MockQualificationClient)
 		uc := usecase.NewManageItemsUseCase(mockRepo, mockQual)
@@ -128,8 +137,10 @@ func TestManageItemsUseCase_RemoveItem(t *testing.T) {
 
 		err := uc.RemoveItem(ctx, "cart-1", "item-not-here")
 
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "not found")
+		assert.NoError(t, err)
+		mockRepo.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
+		assert.Equal(t, 1, existingCart.Version)
+		assert.Len(t, existingCart.Items, 1)
 	})
 
 	t.Run("Should return error when repo Get fails", func(t *testing.T) {
@@ -246,6 +257,7 @@ func TestManageItemsUseCase_AddItem(t *testing.T) {
 		mockRepo := new(MockCartRepository)
 		mockQual := new(MockQualificationClient)
 		uc := usecase.NewManageItemsUseCase(mockRepo, mockQual)
+		mockRepo.On("GetPrice", ctx, "off-1").Return((*domain.ProductPrice)(nil), nil)
 		mockRepo.On("Get", ctx, "cart-1").Return((*domain.Cart)(nil), errors.New("db error"))
 		err := uc.AddItem(ctx, "cart-1", "off-1", "", 1)
 		assert.Error(t, err)
@@ -344,4 +356,45 @@ func TestManageItemsUseCase_AddItem_PriceLookupFallbacks(t *testing.T) {
 			mockRepo.AssertExpectations(t)
 		})
 	}
+}
+
+// statefulRepo keeps the cart between calls so a command can be processed twice.
+type statefulRepo struct {
+	MockCartRepository
+	cart   *domain.Cart
+	saves  int
+	events []domain.OutboxEvent
+}
+
+func (r *statefulRepo) Get(context.Context, string) (*domain.Cart, error) {
+	c := *r.cart
+	c.Items = append([]domain.CartItem(nil), r.cart.Items...)
+	return &c, nil
+}
+
+func (r *statefulRepo) Save(_ context.Context, c *domain.Cart, ev []domain.OutboxEvent) error {
+	r.cart, r.saves = c, r.saves+1
+	r.events = append(r.events, ev...)
+	return nil
+}
+
+func TestManageItemsUseCase_RemoveItem_Redelivery(t *testing.T) {
+	ctx := context.Background()
+	repo := &statefulRepo{cart: &domain.Cart{ID: "c", Version: 1, TotalPriceAmount: 30, Items: []domain.CartItem{
+		{ID: "i1", Quantity: 1, UnitAmount: 10}, {ID: "i2", Quantity: 1, UnitAmount: 20},
+	}}}
+	uc := usecase.NewManageItemsUseCase(repo, new(MockQualificationClient))
+
+	first := uc.RemoveItem(ctx, "c", "i1")
+	second := uc.RemoveItem(ctx, "c", "i1") // redelivery after a lost ack
+
+	assert.NoError(t, first)
+	assert.NoError(t, second)
+	assert.False(t, rabbitmq.IsPermanent(second))
+	assert.Equal(t, 1, repo.saves, "the redelivery must not save again")
+	assert.Len(t, repo.events, 1, "the redelivery must not emit a duplicate event")
+	assert.Equal(t, 2, repo.cart.Version)
+	assert.Equal(t, 20.0, repo.cart.TotalPriceAmount)
+	assert.Len(t, repo.cart.Items, 1)
+	assert.Equal(t, "i2", repo.cart.Items[0].ID)
 }

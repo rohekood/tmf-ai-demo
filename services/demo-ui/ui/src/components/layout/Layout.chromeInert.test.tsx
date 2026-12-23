@@ -10,6 +10,7 @@ vi.mock('../../auth/context', () => ({
         isAuthenticated: true, isLoading: false, user: { name: 'T' },
         logout: vi.fn(), loginWithRedirect: vi.fn(), }),
 }))
+vi.mock('../../hooks/useApiHealth', () => ({ useApiHealth: () => 'online' }))
 vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 function Page({ id }: { id: string }) {

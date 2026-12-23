@@ -102,7 +102,7 @@ describe('OfferingDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load offering: explode');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load offering. Please try again.');
     });
 
     it.each(['Active', 'Retired', 'Draft', 'Suspended'] as LifecycleStatus[])(

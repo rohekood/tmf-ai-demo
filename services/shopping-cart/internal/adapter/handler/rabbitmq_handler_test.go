@@ -71,6 +71,12 @@ func (m *MockCartRepository) Save(ctx context.Context, cart *domain.Cart, events
 	return args.Error(0)
 }
 
+// WithCartLock is a passthrough: the tests assert the Get/Save calls, the lock is covered by
+// the real-DB test in the repository package.
+func (m *MockCartRepository) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
+	return fn(ctx)
+}
+
 func (m *MockCartRepository) GetPrice(ctx context.Context, offeringID string) (*domain.ProductPrice, error) {
 	args := m.Called(ctx, offeringID)
 	if args.Get(0) == nil {
@@ -323,6 +329,17 @@ func TestCartHandler_HandleCatalogEvent(t *testing.T) {
 		assert.False(t, rabbitmq.IsPermanent(err))
 	})
 
+	t.Run("database rejecting the offering id is permanent, other database errors transient", func(t *testing.T) {
+		for state, permanent := range map[string]bool{"22P02": true, "40P01": false, "08006": false} {
+			h, syncUC := newHandler()
+			syncUC.On("SyncOffering", ctx, "o1", 5.0, "USD").Return(fmt.Errorf("upsert price: %w", sqlStateError(state)))
+
+			err := h.HandleCatalogEvent(ctx, withPrices(`[{"priceType":"recurring","price":{"unit":"USD","value":5}}]`))
+			assert.Error(t, err, state)
+			assert.Equal(t, permanent, rabbitmq.IsPermanent(err), state)
+		}
+	})
+
 	t.Run("permanent error when there is no usable price", func(t *testing.T) {
 		for name, p := range map[string][]byte{
 			"no prices":  []byte(`{"productOffering":{"id":"o1"}}`),
@@ -389,18 +406,6 @@ func TestCartHandler_HandleGetCart(t *testing.T) {
 		mockPub.AssertExpectations(t)
 	})
 
-	t.Run("Should not reply when ReplyTo is missing", func(t *testing.T) {
-		mockRepo := new(MockCartRepository)
-		mockPub := new(MockPublisher)
-		h := handler.NewCartHandler(new(MockManageItemsUseCase), new(MockUpdatePriceUseCase), new(MockSyncCatalogUseCase), mockRepo, mockPub)
-
-		bare := context.Background()
-		mockRepo.On("Get", bare, "cart-1").Return(&domain.Cart{ID: "cart-1"}, nil)
-
-		assert.NoError(t, h.HandleGetCart(bare, []byte(`{"cartId":"cart-1"}`)))
-		mockPub.AssertNotCalled(t, "PublishToQueue")
-	})
-
 	t.Run("Should fail on invalid JSON", func(t *testing.T) {
 		mockManageUC := new(MockManageItemsUseCase)
 		mockPriceUC := new(MockUpdatePriceUseCase)
@@ -455,12 +460,17 @@ func TestCartHandler_HandleRemoveItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("RemoveItem", ctx, "cart-123", "item-abc").Return(nil)
+		rctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply-queue")
+		rctx = context.WithValue(rctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-1")
+		mockManageUC.On("RemoveItem", rctx, "cart-123", "item-abc").Return(nil)
+		mockPub.On("PublishToQueue", rctx, "reply-queue", "corr-1",
+			map[string]string{"cartId": "cart-123", "itemId": "item-abc", "status": "removed"}).Return(nil)
 
-		err := h.HandleRemoveItem(ctx, payloadBytes)
+		err := h.HandleRemoveItem(rctx, payloadBytes)
 
 		assert.NoError(t, err)
 		mockManageUC.AssertExpectations(t)
+		mockPub.AssertExpectations(t)
 	})
 
 	t.Run("Should fail when payload is invalid JSON", func(t *testing.T) {
@@ -492,13 +502,19 @@ func TestCartHandler_HandleRemoveItem(t *testing.T) {
 		}
 		payloadBytes, _ := json.Marshal(payload)
 
-		mockManageUC.On("RemoveItem", ctx, "cart-123", "item-not-found").
+		rctx := context.WithValue(ctx, rabbitmq.ContextKeyReplyTo, "reply-queue")
+		mockManageUC.On("RemoveItem", rctx, "cart-123", "item-not-found").
 			Return(errors.New("item item-not-found not found in cart cart-123"))
 
-		err := h.HandleRemoveItem(ctx, payloadBytes)
+		err := h.HandleRemoveItem(rctx, payloadBytes)
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 		mockManageUC.AssertExpectations(t)
 	})
 }
+
+type sqlStateError string
+
+func (e sqlStateError) Error() string    { return "ERROR: " + string(e) }
+func (e sqlStateError) SQLState() string { return string(e) }

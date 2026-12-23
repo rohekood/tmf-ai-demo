@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
@@ -91,7 +92,7 @@ func TestHandleSagaEvent(t *testing.T) {
 		{"InventoryReleased", rabbitmq.EvtInventoryResourceReleased, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentAuthorized", rabbitmq.EvtPaymentTransactionAuthorized, []byte(`{"sagaId": "s1"}`)},
 		{"PaymentDeclined", rabbitmq.EvtPaymentTransactionDeclined, []byte(`{"sagaId": "s1"}`)},
-		{"OrderCreated", rabbitmq.EvtOrderManagementCreated, []byte(`{"sagaId": "s1", "orderId": "o1"}`)},
+		{"OrderCreated", rabbitmq.EvtOrderManagementCreated, []byte(`{"sagaId": "s1", "orderId": "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"}`)},
 		{"Unknown", "unknown.key", []byte(`{}`)},
 	}
 
@@ -115,8 +116,8 @@ func TestHandleSubmitOrder(t *testing.T) {
 	}{
 		{"Success", []byte(`{"cartId": "c1"}`), nil, false},
 		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, false}, // Returns nil on unmarshal err
-		{"MalformedSagaIdDropped", []byte(`{"cartId": "c1", "sagaId": "not-a-uuid"}`), errors.New("must not be called"), false},
+		{"UnmarshalError", []byte(`invalid`), nil, true}, // Returns nil on unmarshal err
+		{"MalformedSagaId", []byte(`{"cartId": "c1", "sagaId": "not-a-uuid"}`), errors.New("must not be called"), true},
 		{"UseCaseError", []byte(`{"cartId": "c1"}`), errors.New("err"), true},
 	}
 
@@ -132,6 +133,7 @@ func TestHandleSubmitOrder(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleSubmitOrder() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 		})
 	}
 }
@@ -145,7 +147,7 @@ func TestHandleInventoryReserved(t *testing.T) {
 	}{
 		{"Success", []byte(`{"orderId": "o1"}`), nil, false},
 		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, false},
+		{"UnmarshalError", []byte(`invalid`), nil, true},
 		{"UseCaseError", []byte(`{"orderId": "o1"}`), errors.New("err"), true},
 	}
 
@@ -161,6 +163,7 @@ func TestHandleInventoryReserved(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleInventoryReserved() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 		})
 	}
 }
@@ -174,7 +177,7 @@ func TestHandleInventoryFailed(t *testing.T) {
 	}{
 		{"Success", []byte(`{"orderId": "o1"}`), nil, false},
 		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, false},
+		{"UnmarshalError", []byte(`invalid`), nil, true},
 		{"UseCaseError", []byte(`{"orderId": "o1"}`), errors.New("err"), true},
 	}
 
@@ -190,6 +193,7 @@ func TestHandleInventoryFailed(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleInventoryFailed() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 		})
 	}
 }
@@ -203,7 +207,7 @@ func TestHandlePaymentAuthorized(t *testing.T) {
 	}{
 		{"Success", []byte(`{"sagaId": "s1"}`), nil, false},
 		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, false},
+		{"UnmarshalError", []byte(`invalid`), nil, true},
 		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), true},
 	}
 
@@ -219,6 +223,7 @@ func TestHandlePaymentAuthorized(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandlePaymentAuthorized() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 		})
 	}
 }
@@ -232,7 +237,7 @@ func TestHandlePaymentDeclined(t *testing.T) {
 	}{
 		{"Success", []byte(`{"sagaId": "s1"}`), nil, false},
 		{"SuccessWithSagaId", []byte(`{"cartId": "c1", "sagaId": "s1"}`), nil, false},
-		{"UnmarshalError", []byte(`invalid`), nil, false},
+		{"UnmarshalError", []byte(`invalid`), nil, true},
 		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), true},
 	}
 
@@ -248,6 +253,7 @@ func TestHandlePaymentDeclined(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandlePaymentDeclined() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 		})
 	}
 }
@@ -262,7 +268,7 @@ func TestHandleInventoryReleased(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", []byte(`{"sagaId": "s1"}`), nil, "s1", true, false},
-		{"UnmarshalError", []byte(`invalid`), nil, "", false, false},
+		{"UnmarshalError", []byte(`invalid`), nil, "", false, true},
 		{"UseCaseError", []byte(`{"sagaId": "s1"}`), errors.New("err"), "s1", true, true},
 	}
 
@@ -281,6 +287,7 @@ func TestHandleInventoryReleased(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleInventoryReleased() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 			if called != tt.wantCalled || gotID != tt.wantSagaID {
 				t.Errorf("called=%v sagaID=%q, want %v %q", called, gotID, tt.wantCalled, tt.wantSagaID)
 			}
@@ -299,10 +306,10 @@ func TestHandleOrderCreated(t *testing.T) {
 		expectError bool
 	}{
 		{"Success", `{"sagaId": "` + sagaID + `", "orderId": "` + orderID + `"}`, nil, true, false},
-		{"UnmarshalError", `invalid`, nil, false, false},
-		{"MissingSagaId", `{"orderId": "` + orderID + `"}`, nil, false, false},
-		{"MissingOrderId", `{"sagaId": "` + sagaID + `"}`, nil, false, false},
-		{"MalformedOrderId", `{"sagaId": "` + sagaID + `", "orderId": "o1"}`, nil, false, false},
+		{"UnmarshalError", `invalid`, nil, false, true},
+		{"MissingSagaId", `{"orderId": "` + orderID + `"}`, nil, false, true},
+		{"MissingOrderId", `{"sagaId": "` + sagaID + `"}`, nil, false, true},
+		{"MalformedOrderId", `{"sagaId": "` + sagaID + `", "orderId": "o1"}`, nil, false, true},
 		{"UseCaseError", `{"sagaId": "` + sagaID + `", "orderId": "` + orderID + `"}`, errors.New("err"), true, true},
 	}
 
@@ -321,6 +328,7 @@ func TestHandleOrderCreated(t *testing.T) {
 			if (err != nil) != tt.expectError {
 				t.Errorf("HandleOrderCreated() error = %v, expectError %v", err, tt.expectError)
 			}
+			assertRetryClass(t, tt.name, err)
 			if called != tt.wantCalled {
 				t.Fatalf("use case called = %v, want %v", called, tt.wantCalled)
 			}
@@ -328,6 +336,23 @@ func TestHandleOrderCreated(t *testing.T) {
 				t.Errorf("use case got saga %q order %q", gotSaga, gotOrder)
 			}
 		})
+	}
+}
+
+// assertRetryClass: a payload that can never be processed (malformed or incomplete) must be
+// permanent so it is dead-lettered at once; a use case failure (e.g. a database error) must stay
+// retryable.
+func assertRetryClass(t *testing.T, name string, err error) {
+	t.Helper()
+	switch {
+	case strings.HasPrefix(name, "Unmarshal"), strings.HasPrefix(name, "Malformed"), strings.HasPrefix(name, "Missing"):
+		if !rabbitmq.IsPermanent(err) {
+			t.Errorf("%s: error %v must be permanent (dead-lettered, not retried)", name, err)
+		}
+	case name == "UseCaseError":
+		if rabbitmq.IsPermanent(err) {
+			t.Errorf("%s: use case error %v must stay retryable", name, err)
+		}
 	}
 }
 
@@ -352,3 +377,42 @@ func (m *mockPublisher) DeclareTopicExchange(name string, durable, autoDelete, i
 	return nil
 }
 func (m *mockPublisher) Close() error { return nil }
+
+type sqlStateError string
+
+func (e sqlStateError) Error() string    { return "ERROR: " + string(e) }
+func (e sqlStateError) SQLState() string { return string(e) }
+
+// A transient database error stays retryable; the database rejecting the id itself
+// (SQLSTATE 22P02, e.g. a non-uuid sagaId) is permanent and dead-lettered at once.
+func TestSagaHandlersClassifyDatabaseErrors(t *testing.T) {
+	const id = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	for name, tc := range map[string]struct {
+		state     string
+		permanent bool
+	}{
+		"invalid uuid syntax": {"22P02", true},
+		"deadlock":            {"40P01", false},
+		"connection failure":  {"08006", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fail := func(context.Context, string) error { return sqlStateError(tc.state) }
+			uc := &mockSagaUseCase{
+				handleInventoryReserved: fail,
+				handlePaymentAuthorized: fail,
+				startSaga:               func(context.Context, string, string) error { return sqlStateError(tc.state) },
+			}
+			h := NewRabbitMQHandler(uc, &mockPublisher{})
+			ctx := context.Background()
+			for hname, err := range map[string]error{
+				"submit":    h.HandleSubmitOrder(ctx, []byte(`{"cartId":"c1","sagaId":"`+id+`"}`)),
+				"reserved":  h.HandleInventoryReserved(ctx, []byte(`{"orderId":"`+id+`"}`)),
+				"authorize": h.HandlePaymentAuthorized(ctx, []byte(`{"sagaId":"`+id+`"}`)),
+			} {
+				if err == nil || rabbitmq.IsPermanent(err) != tc.permanent {
+					t.Errorf("%s: %s error %v: permanent = %v, want %v", hname, tc.state, err, rabbitmq.IsPermanent(err), tc.permanent)
+				}
+			}
+		})
+	}
+}

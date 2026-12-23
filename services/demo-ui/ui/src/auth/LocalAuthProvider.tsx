@@ -3,12 +3,16 @@ import { AuthContext, type AuthClient } from './context';
 import { safeReturnTo } from './returnTo';
 import { DEV_ROLES, DEV_ROLE_SCOPES, devIssuerUrl, type DevRole } from './devAuth';
 import { Button } from '../components/button/Button';
+import { clearAllQualifiedServices } from '../features/ordering/storage';
 import { safeSessionItem } from '../lib/safeStorage';
+import { useSessionCleanup } from './useSessionCleanup';
 
 // DEV ONLY. Reached only through isDevLocalAuth() (build-time flag, see devAuth.ts).
 // The issuer's /token endpoint is unauthenticated by design: it is only ever called from here.
 
 const sessionItem = safeSessionItem('dev-auth.session');
+/** The cart owner of every dev login, whatever the role (the token sub stays dev|<role>). */
+const DEV_CART_OWNER = 'dev';
 const REFRESH_MARGIN_MS = 30_000;
 
 type Session = { role: DevRole; token: string; expiresAt: number };
@@ -45,6 +49,10 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const returnTo = useRef('/');
+  // One role-independent owner: switching role (customer -> admin) is the same dev browser user, so it keeps
+  // the cart. The dev login has no real users, so an unverifiable owner (no crypto.subtle on a plain-http
+  // non-localhost origin) keeps the cart too instead of clearing it on every reload.
+  const ownerVerified = useSessionCleanup(role !== null, false, role ? DEV_CART_OWNER : undefined, { keepCartWhenUnverifiable: true });
 
   const getAccessTokenSilently = useCallback(async (options?: { cacheMode?: 'on' | 'off' | 'cache-only' }) => {
     const session = readSession();
@@ -60,6 +68,7 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback<AuthClient['logout']>((options) => {
     sessionItem.remove();
+    clearAllQualifiedServices();
     window.location.assign(options?.logoutParams?.returnTo ?? window.location.origin);
   }, []);
 
@@ -68,11 +77,12 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
     disabledReason: null,
     isAuthenticated: role !== null,
     isLoading: false,
+    ownerVerified,
     user: role ? { name: role, email: `${role}@dev.local` } : undefined,
     loginWithRedirect,
     logout,
     getAccessTokenSilently,
-  }), [role, loginWithRedirect, logout, getAccessTokenSilently]);
+  }), [role, ownerVerified, loginWithRedirect, logout, getAccessTokenSilently]);
 
   const pick = async (picked: DevRole) => {
     setError(null);

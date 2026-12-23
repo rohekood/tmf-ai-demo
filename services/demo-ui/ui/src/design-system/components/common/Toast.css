@@ -15,8 +15,10 @@
     gap: 12px;
     padding: 16px;
     border-radius: 8px;
-    background: white;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
     animation: slideIn 0.3s ease-out;
     min-width: 300px;
     border-left: 4px solid transparent;
@@ -35,27 +37,45 @@
 }
 
 .toast--success {
-    border-left-color: var(--success-color, #10b981);
+    border-left-color: var(--success);
 }
 
 .toast--success .toast-icon {
-    color: var(--success-color, #10b981);
+    color: var(--success);
 }
 
+/* An error is more than a red edge: an opaque red tint (--danger-surface) and a red outline, text unchanged. */
 .toast--error {
-    border-left-color: var(--error-color, #ef4444);
+    background: var(--danger-surface);
+    border-color: var(--danger-border);
+    border-left-color: var(--danger);
 }
 
 .toast--error .toast-icon {
-    color: var(--error-color, #ef4444);
+    color: var(--danger-text);
+}
+
+/* The message reads as on .alert-danger (--danger-text-strong); the close button is tinted red too, so its hover is
+   a deeper red, not a slate square (--surface-3) on a red fill. */
+.toast--error .toast-message {
+    color: var(--danger-text-strong);
+}
+
+.toast--error .toast-close {
+    color: var(--danger-text);
+}
+
+.toast--error .toast-close:hover {
+    color: var(--danger-text-strong);
+    background-color: var(--danger-surface-hover);
 }
 
 .toast--info {
-    border-left-color: var(--primary-color, #3b82f6);
+    border-left-color: var(--info);
 }
 
 .toast--info .toast-icon {
-    color: var(--primary-color, #3b82f6);
+    color: var(--info);
 }
 
 .toast-message {
@@ -63,7 +83,7 @@
     margin: 0;
     font-size: 14px;
     font-weight: 500;
-    color: #1f2937;
+    color: var(--text);
     line-height: 1.4;
 }
 
@@ -71,7 +91,7 @@
     background: transparent;
     border: none;
     cursor: pointer;
-    color: #9ca3af;
+    color: var(--text-muted);
     padding: 4px;
     border-radius: 4px;
     display: flex;
@@ -81,6 +101,14 @@
 }
 
 .toast-close:hover {
-    color: #4b5563;
-    background-color: #f3f4f6;
+    color: var(--text);
+    background-color: var(--surface-3);
+}
+
+/* Keyboard focus ring in --primary-text, not the global --primary: the ring is drawn on the toast fill, where
+   --primary is 2.94:1 on --danger-surface (below the 3:1 of WCAG 1.4.11) while --primary-text is above 3:1 on
+   every toast fill (plain, info, success and error; index.contrast.test.ts keeps it so). Width, style and offset
+   stay the global ones. */
+.toast-close:focus-visible {
+    outline-color: var(--primary-text);
 }

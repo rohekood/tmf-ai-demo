@@ -2,12 +2,12 @@ package specification
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
-
-	"github.com/google/uuid"
 )
 
 type CreateProductSpecification struct {
@@ -26,7 +26,7 @@ func NewCreateProductSpecification(repo ports.ProductSpecificationRepository, pu
 
 func (uc *CreateProductSpecification) Execute(ctx context.Context, input ports.CreateProductSpecificationInput) (*domain.ProductSpecification, error) {
 	spec := &domain.ProductSpecification{
-		ID:              uuid.New().String(),
+		ID:              domain.NewID(input.ID),
 		Name:            input.Name,
 		ProductNumber:   input.ProductNumber,
 		Description:     input.Description,
@@ -55,8 +55,24 @@ func (uc *CreateProductSpecification) Execute(ctx context.Context, input ports.C
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, domain.ErrAlreadyExists) && input.ID != "" {
+			// Redelivery of a create that already committed: reply with the stored row. When the
+			// read-back fails keep the original conflict, not the secondary error.
+			if stored, getErr := uc.repo.Get(ctx, input.ID); getErr == nil {
+				return stored, nil
+			}
+		}
 		return nil, err
 	}
 
+	// Reply with the row as stored, the same shape a redelivery's reply has (Postgres truncates
+	// timestamps to microseconds and returns them in UTC). The create has committed, so a failed
+	// read-back falls back to the entity that was built.
+	stored, getErr := uc.repo.Get(ctx, spec.ID)
+	if getErr != nil {
+		slog.Warn("create committed but read-back failed, replying with the built entity", "id", spec.ID, "error", getErr)
+	} else if stored != nil {
+		return stored, nil
+	}
 	return spec, nil
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Operate the pkg/rabbitmq DLQs: replay procedure, depth alert and production topology",
+  "description": "Split out of gap-006-rabbitmq-dlq-retry-lib-followups (its operability and gitops items), which depend on tmf-gitops. Until the production queues carry x-dead-letter-exchange, Nack(false,false) still drops exhausted and permanent messages (pkg/rabbitmq/README.md), and even once they do nothing alerts on or replays dead-lettered messages. The tmf-gitops board has no task for the topology yet (the earlier gap-006-dlq-queue-topology-gitops reference does not exist on either board), so this task tracks both repositories: the tmf-gitops change is made through a task on that repository's board created from this one.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops, docs, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Create the matching task on the tmf-gitops board and link it from this one: every pkg-consumed queue (including q.mock.billing if deployed) gets x-dead-letter-exchange <queue>.dlx, the exchange, the <queue>.dlq queue and the binding, and the recreate of existing queues is sequenced with a service rollout",
+      "done": false
+    },
+    {
+      "step": "Document the replay procedure for dead-lettered messages (reading the x-death header, a shovel or a republish script, idempotency caveat) in pkg/rabbitmq/README.md or docs/",
+      "done": false
+    },
+    {
+      "step": "Add a queue-depth alert (and metric) for every <queue>.dlq in the gitops monitoring manifests, with a runbook link",
+      "done": false
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/handler"
 	"tmf/services/pocv/internal/adapter/health"
@@ -29,6 +30,16 @@ const (
 	rpcConnectionName       = "tmf-pocv-cart-rpc"
 )
 
+// The saga consumer's topology. DefaultConfig and Run use these, and the saga integration tests
+// build their consumer from them. The drift test (TestSagaTopology_MatchesDefinitionsJSON) is what
+// ties them to scripts/rabbitmq/definitions.json: a change here that the file does not match fails
+// it. Only the exchange, queue and binding key are covered; the DLX/DLQ names come from pkg/rabbitmq.
+const (
+	SagaExchange   = "ex.domain.order"
+	SagaQueue      = "q.pocv.saga"
+	SagaBindingKey = "#"
+)
+
 // Constructors of the RabbitMQ components that can fail after the publisher is
 // up; variables so tests can drive those error paths.
 var (
@@ -39,6 +50,10 @@ var (
 	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
+	// listenProbes binds the probe server; tests wrap it to rewrite the porttest Sentinel to port 0
+	// and learn the port the kernel assigned (an empty HealthPort is also kernel-assigned), instead
+	// of probing for a free port and racing other processes for it.
+	listenProbes = health.Listen
 )
 
 // Config holds all connection configuration for the application.
@@ -47,7 +62,11 @@ type Config struct {
 	RabbitMQURL string
 	Exchange    string
 	QueueName   string
-	// HealthPort is the port of the probe server (/healthz, /readyz, /health).
+	// HealthPort is the port of the probe server (/healthz, /readyz, /health). Run rejects a
+	// non-empty value that is not an integer from 1 to 65535 (pkg/httpport), so a second entry
+	// point cannot bypass the check cmd/server makes. Empty is left to the kernel, which picks
+	// a free port (the zero Config in tests); the services' configuration never produces it,
+	// because an empty HTTP_PORT resolves to the default 8080 before Run is called.
 	HealthPort string
 	// SagaTimeout is how long a saga may wait for a provider reply before the
 	// TimeoutMonitor times it out; TimeoutInterval is how often it looks.
@@ -66,8 +85,8 @@ func DefaultConfig() Config {
 	return Config{
 		DatabaseURL: "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
 		RabbitMQURL: "amqp://guest:guest@localhost:5672/",
-		Exchange:    "ex.domain.order",
-		QueueName:   "q.pocv.saga",
+		Exchange:    SagaExchange,
+		QueueName:   SagaQueue,
 		HealthPort:  "8080",
 
 		SagaTimeout:     usecase.DefaultSagaTimeout,
@@ -102,6 +121,11 @@ func openDB(dialector gorm.Dialector, pool dbpool.Config) (*gorm.DB, *sql.DB, er
 // Run wires up all application components and runs until ctx is cancelled.
 // Returns an error if any component fails to initialize.
 func Run(ctx context.Context, cfg Config) error {
+	if cfg.HealthPort != "" {
+		if err := httpport.Validate(cfg.HealthPort); err != nil {
+			return err
+		}
+	}
 	db, sqlDB, err := openDB(gormPostgres.Open(cfg.DatabaseURL), cfg.DBPool)
 	if err != nil {
 		return err
@@ -184,7 +208,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		consumers = append(consumers, consumer)
 
-		if err := consumer.Subscribe("#", h.HandleSagaEvent); err != nil {
+		if err := consumer.Subscribe(SagaBindingKey, h.HandleSagaEvent); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to subscribe: %w", err)
 		}
@@ -216,7 +240,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := health.Listen(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

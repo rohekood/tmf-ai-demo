@@ -9,9 +9,10 @@ Spec: `docs/design/01_architecture_eda.md` s.5.1-5.2.
 | Handler outcome | Result |
 |---|---|
 | returns `nil` | ack |
-| permanent error (`rabbitmq.Permanent(err)`, `rabbitmq.ErrPermanent`, or an `encoding/json` `SyntaxError`/`UnmarshalTypeError`) | `Nack(requeue=false)` at once, the broker dead-letters it to the DLQ |
+| permanent error (`rabbitmq.Permanent(err)`, `rabbitmq.ErrPermanent`, an `encoding/json` `SyntaxError`/`UnmarshalTypeError`, or a PostgreSQL data exception, SQLSTATE class 22) | `Nack(requeue=false)` at once, the broker dead-letters it to the DLQ |
 | any other error (transient) | retried in-process after 500ms, 1s, 2s (each attempt gets a fresh `WithMessageTimeout` context); after the 3rd retry `Nack(requeue=false)` to the DLQ |
 | consumer closed while waiting to retry | left unacknowledged, the broker redelivers it |
+| consumer closed with deliveries still buffered in the client | their handlers do not run; they stay unacknowledged and the broker redelivers them |
 
 Options: `WithMaxRetries(n)` (default 3), `WithRetryBackoff(base)` (default 500ms, doubles per retry),
 `WithDeadLetterExchange(name)`, `WithMessageTimeout(d)`.
@@ -21,6 +22,26 @@ than a TTL retry queue or a republish with an attempt header: it needs no extra 
 lose or reorder the message. Handlers must stay idempotent (at-least-once delivery).
 
 Mark errors that retrying cannot fix with `rabbitmq.Permanent(err)`; unmarked domain errors are retried.
+`IsPermanent` also recognises, without a driver dependency, any wrapped error exposing `SQLState() string`
+(`pgconn.PgError`) whose class is 22, so a database that rejects the value itself (`22P02` invalid uuid) is
+dead-lettered at once, while connection loss, deadlock (`40P01`), serialization failure (`40001`), timeouts and
+constraint violations (class 23, which callers such as the saga's active-cart race handle themselves) stay
+transient. Services should still validate what they can before the database does, and mark an undecodable
+payload or a request that can never be answered (no `replyTo`) permanent.
+
+### Prefetch and head-of-line blocking
+
+The consumer sets a QoS prefetch of `DefaultPrefetch` (10) unacknowledged deliveries (`WithPrefetch(n)`, or the
+`RABBITMQ_PREFETCH` environment variable for every consumer that does not set the option; `0` means unbounded).
+Deliveries are still handled one at a time, so a prefetch above 1 only hides the broker round trip between
+messages. The trade-off: while one handler is retrying (up to 3.5s of backoff, plus up to 4 x `WithMessageTimeout`
+for a hung handler) the other prefetched deliveries sit unacknowledged on this replica and another replica cannot
+take them; a smaller prefetch narrows that window, a larger one raises throughput. 10 bounds the stall and the
+redelivery burst after a crash without a round trip per message. Parallel workers per queue were rejected for now:
+they would reorder messages of one saga and need handlers that tolerate concurrent delivery. An RPC queue whose
+handler retries can exceed the caller's timeout (`RPCClient.Request` takes a context): the caller gives up and
+sees a timeout, the retry still runs; RPC handlers answer domain errors with an error reply and return only
+transport failures, which are idempotent reads.
 
 A service that reads its own deliveries (party-management's `Listener`, which needs the whole `amqp.Delivery` and
 replies to RPC callers) cannot use `Consumer`; it applies the same policy with `rabbitmq.Retry(ctx, done, rabbitmq.DefaultRetryPolicy, fn, onRetry)`,
@@ -44,7 +65,7 @@ as `failed to declare queue`). Consequences:
   argument (plus their `.dlx`/`.dlq`), matching what the consumer declares. A stale `rabbitmq_data` volume
   from before this change needs `docker compose down -v`.
 * production (tmf-gitops, task `gap-006-dlq-queue-topology-gitops`): the `Queue` objects of every
-  pkg-consumed queue (bff `q.bff.events`; pocv `q.pocv.saga`, `q.pocv.rpc`; customer `customer_rpc_queue`;
+  pkg-consumed queue (bff `q.bff.events`, unused in exclusive mode; pocv `q.pocv.saga`, `q.pocv.rpc`; customer `customer_rpc_queue`;
   catalog `catalog_commands`, `catalog_queries`, `catalog_rpc_queue`; cart `q.cart.commands`,
   `q.cart.catalog.sync`, `q.cart.rpc.v2`) must gain `x-dead-letter-exchange: <queue>.dlx` and be accompanied by
   `Exchange <queue>.dlx` (fanout, durable), `Queue <queue>.dlq` and a `Binding`. Until that lands the live
@@ -52,6 +73,35 @@ as `failed to declare queue`). Consequences:
   regardless). Adding the argument to an existing queue is a recreate (delete + declare), not an in-place
   change. The older customer/party queues use the shared `tmf.dlx`/`customer.dlq`/`party.dlq`; they are not
   pkg consumers and are unchanged.
+
+## Idempotent creates: `DeriveCreateID`
+
+A create command is redelivered when a consumer crashes or nacks before the ack, and
+retried by the consumer's retry path. `DeriveCreateID(scope, correlationID)` gives such a
+create a stable id, so the repeat maps onto the row the first delivery inserted instead of
+inserting a second one.
+
+- **What it derives:** a UUIDv5 (fixed namespace) of `scope + "|" + correlationID`. `scope`
+  is the entity kind, for example `catalog.offering` or `party.individual`, so two different
+  kinds created from one correlation id still get different ids.
+- **Which correlation id:** the AMQP correlation id of the delivery (`d.CorrelationId`, or
+  `ContextKeyAMQPCorrelationID` in a context), which `RPCClient` sets to a fresh UUID per
+  request and which is identical on a redelivery. Not the `X-Correlation-ID` header: it
+  is propagated across the commands of one flow and would give two creates in that flow
+  the same id.
+- **Scope of use:** consumers call it only where the payload carries no id
+  (customer-management, party-management) or ignores it (product-catalog-management). A
+  caller-supplied id is used as given. The consumer then treats a primary key violation on
+  the derived id as a redelivery and replies with the stored row; if no such row exists the
+  violation is something else and the original error is returned.
+- **Empty correlation id:** a message published without one (the RPC client's fire-and-forget
+  publish sets none) has nothing stable to derive from, so a random id is returned and a
+  redelivery still creates a duplicate. `Publisher.Publish` instead copies the flow-wide
+  `X-Correlation-ID` header into the AMQP correlation id, so a create sent that way would share
+  one id across a flow (see the reuse caveat).
+- **Reuse caveat:** the same correlation id and scope always give the same id. A publisher that
+  reuses one correlation id for two different creates of the same kind gets the first row back
+  for the second. Every publisher must use a fresh correlation id per create.
 
 ## Publisher guarantees
 
@@ -78,6 +128,14 @@ updating the test) and when a queue is missing from `scripts/rabbitmq/definition
 `TestEveryServiceConsumerGoesThroughARecordedSeam` fails when a service source file other than the known seams
 references `rabbitmq.NewConsumer(WithConnection)`, so a consumer cannot be built around the recorded seam. A new
 consuming service therefore needs a constructor seam, a topology test and an entry in that test's `recordedSeams`.
+
+### Broker connection names in a service test
+
+A service test that runs against a real broker and wants to see its named connections
+(`rabbitmq.DialNamed`, `WithConnectionName`) calls `rabbittest.ConnectionNames(base)` or
+`rabbittest.AwaitConnectionName(base, want, timeout, poll)` with the management API URL. They use a client with
+a 10s request timeout, so a hung management API fails the test instead of stalling it. `rabbittest` is
+stdlib-only and imported only from `_test.go` files.
 
 ### RPC replies during a reconnect
 

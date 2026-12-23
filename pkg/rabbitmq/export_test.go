@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -135,4 +136,52 @@ func PublisherPending(p Publisher) (pending, got int) {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
 	return len(pc.pending), len(pc.got)
+}
+
+// FailQos makes the Consumer's prefetch call fail with err.
+func FailQos(c Consumer, err error) { c.(*rabbitConsumer).qos = func(int) error { return err } }
+
+// PrefetchFromEnvForTest exposes prefetchFromEnv.
+func PrefetchFromEnvForTest() int { return prefetchFromEnv() }
+
+// PrefetchOf returns the prefetch a consumer configured with opts would use.
+func PrefetchOf(_ testing.TB, opts ...ConsumerOption) int {
+	c := &rabbitConsumer{prefetch: prefetchFromEnv()}
+	for _, o := range opts {
+		o(c)
+	}
+	return c.prefetch
+}
+
+// SignalClose does the first half of Consumer.Close (marks it closing) and leaves the channel
+// open, reproducing the window in which Close has started but the broker has not yet closed the
+// channel, so deliveries the client already buffered are still handed to the dispatch loop.
+func SignalClose(c Consumer) { rc := c.(*rabbitConsumer); rc.closeOnce.Do(func() { close(rc.done) }) }
+
+// FailQosOnce makes the Consumer's next prefetch call fail with err; later calls reach the broker.
+func FailQosOnce(c Consumer, err error) {
+	rc := c.(*rabbitConsumer)
+	real := rc.qos
+	rc.qos = func(n int) error {
+		rc.qos = real
+		return err
+	}
+}
+
+// FailConsumeOnce makes the Consumer's next basic.consume fail with err; later calls reach the broker.
+func FailConsumeOnce(c Consumer, err error) {
+	rc := c.(*rabbitConsumer)
+	real := rc.consume
+	rc.consume = func() (<-chan amqp.Delivery, error) {
+		rc.consume = real
+		return nil, err
+	}
+}
+
+// HandlerCount returns how many handlers the Consumer has registered.
+func HandlerCount(c Consumer) int {
+	rc := c.(*rabbitConsumer)
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	return len(rc.handlers)
 }

@@ -46,6 +46,8 @@ releases/
 1. A running Kubernetes cluster with [Flux CD v2](https://fluxcd.io/docs/installation/) bootstrapped.
 2. Helm 3 installed locally (for testing/dry-runs).
 3. Container images built and pushed to `ghcr.io/rohekood/<service-name>`.
+4. To run `scripts/check-helm-charts.sh`: `helm` and `python3` with PyYAML (`pip install pyyaml`);
+   the script stops with a clear message when PyYAML is missing. `kubeconform` is optional.
 
 ## Quick Start with Flux
 
@@ -135,6 +137,13 @@ qualification, shopping-cart, pocv) sets the `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_C
 maxOpenConns` connections from each service, so keep the total below `max_connections`. Keep
 `maxOpenConns` at 2 or more: the outbox relay holds one connection for its publish transaction
 (a lower value is ignored in favour of the default). `maxIdleConns` above `maxOpenConns` is lowered to `maxOpenConns`.
+
+## Resources, HPA, PDB and NetworkPolicy
+
+Each chart ships default resource requests and a memory limit, and opt-in (`enabled: false`)
+`autoscaling`, `podDisruptionBudget` and `networkPolicy` values. See `docs/KUBERNETES.md` section 4
+for the defaults, the RabbitMQ/Postgres isolation rules and the GitOps notes; `scripts/check-helm-charts.sh`
+verifies them.
 
 ## Customising Values
 

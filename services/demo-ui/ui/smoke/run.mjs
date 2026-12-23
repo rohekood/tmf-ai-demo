@@ -72,6 +72,10 @@ const categoryTree = [
     { id: 'cg-2', name: 'Fibre', description: 'FTTH plans', lifecycleStatus: 'Active', parentId: 'cg-1' },
     { id: 'cg-3', name: 'Mobile', lifecycleStatus: 'Active', isRoot: true },
 ];
+// One category name that cannot wrap at a space: at 390px the picker list is about 240px wide, so a row has to
+// shrink it (ellipsis) instead of pushing past the card.
+const LONG_CATEGORY = 'EnterpriseGradeMetropolitanEthernetConnectivityServicesUnbrokenLabel';
+const pickerCategories = [...categoryTree, { id: 'cg-4', name: LONG_CATEGORY, lifecycleStatus: 'Active', isRoot: true }];
 const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep: 'PAYMENT' };
 
 // path (no query) -> JSON body
@@ -146,22 +150,24 @@ async function checkFormFields(page, problems) {
 // main is possible, then screenshots the first text-like control while it has focus.
 // Options: `selector` (default: the form controls of <main>), `anyColour` (buttons and links keep their own ring
 // colour; only its presence is asserted).
-// Runtime: the walk stops as soon as Tab wraps back to an element it has already visited (instead of a fixed 80
-// presses), and the 0.15s border-color / box-shadow transition is awaited as a condition (every running
+// Runtime: the walk stops as soon as Tab wraps back to the first element it visited (instead of a fixed 80
+// presses; it is logged with its press count, and hitting the cap is a failure), and the 0.15s border-color / box-shadow transition is awaited as a condition (every running
 // animation finished, in the same round trip as the measurement), not as a fixed 250 ms sleep.
+const MAX_TABS = 80;
 const FORM_CONTROLS = 'main input, main select, main textarea';
 
 // Runs in the page: waits for running transitions, then measures `document.activeElement` if it matches `sel`.
-// Returns null when it does not (or is disabled), `{ repeat: true }` when it was already visited in this walk.
+// Returns null when it does not (or is disabled), `{ repeat: true }` when focus is back on the FIRST element of this
+// walk (Tab wrapped round). Any other revisit is measured again: a widget may legitimately redirect focus to a control
+// that already had it, and that must not end the walk early.
 async function measureActiveInPage({ sel, track }) {
     const doc = globalThis.document;
     const el = doc.activeElement;
     if (track) {
-        globalThis.__smokeVisited ??= new WeakSet();
         // A date input holds several Tab stops (month, day, year): the same element again right away is not a wrap.
         if (el && el !== doc.body && el !== globalThis.__smokeLast) {
-            if (globalThis.__smokeVisited.has(el)) return { repeat: true };
-            globalThis.__smokeVisited.add(el);
+            if (!globalThis.__smokeFirst) globalThis.__smokeFirst = el;
+            else if (el === globalThis.__smokeFirst) return { repeat: true };
         }
         globalThis.__smokeLast = el;
     }
@@ -217,18 +223,23 @@ function assertFocusRing(m, ring, anyColour, problems) {
 
 async function checkInputFocus(page, problems, shot, name, { selector = FORM_CONTROLS, anyColour = false } = {}) {
     const ring = await ringColour(page);
-    await page.evaluate(() => { globalThis.__smokeVisited = new WeakSet(); globalThis.__smokeLast = null; });
+    await page.evaluate(() => { globalThis.__smokeFirst = null; globalThis.__smokeLast = null; });
     const seen = new Map();
     let shotTaken = false;
-    for (let i = 0; i < 80; i++) {
+    let presses = 0;
+    let ended = `the ${MAX_TABS}-press cap`;
+    for (let i = 0; i < MAX_TABS; i++) {
         await page.keyboard.press('Tab');
+        presses++;
         const m = await page.evaluate(measureActiveInPage, { sel: selector, track: true });
-        if (m?.repeat) break; // Tab wrapped back to a control already visited: the whole tab order has been walked
+        if (m?.repeat) { ended = 'wrap'; break; } // Tab is back on the first element of the walk: the whole tab order has been walked
         if (m && !seen.has(m.key)) {
             seen.set(m.key, m);
             if (!shotTaken && !['radio', 'checkbox'].includes(m.type)) { shotTaken = true; await shot(`${name}-focused`); }
         }
     }
+    console.log(`       tab walk ${name}: ${presses} Tab presses, ended by ${ended}`);
+    if (ended !== 'wrap') problems.push(`${name}: the Tab walk never wrapped back to its first element in ${MAX_TABS} presses`);
     if (!seen.size) problems.push('no form control received keyboard focus');
     for (const m of seen.values()) {
         console.log(`       focus ${name} ${m.type} ${m.key}: outline ${m.outline}; border ${m.border}; shadow ${m.shadow}; ${m.width}x${m.height}`);
@@ -267,6 +278,47 @@ async function checkDetailOutline(page, problems, sections) {
     }
 }
 
+// Runs in the page: the WCAG contrast ratio of an element's computed text colour on the colour it is really painted
+// over (its own background, blended over each ancestor's until one is opaque; white if the chain never is). Waits
+// for the element's running transitions first, so a :hover state is measured after the colour has settled. Used where
+// a screenshot cannot show a state (hover) or where the exact colour pair is the point. Returns the pair as well, so
+// a failure names the colours. Also returns the alpha of the element's own background: an ancestor can make a missing
+// fill look fine (white on the page is 18.83:1), so callers whose element must paint its own fill assert it is opaque.
+async function measureContrastInPage(el) {
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+    const parse = (c) => {
+        if (!/^rgba?\(/.test(c)) throw new Error(`unexpected computed colour ${c}`);
+        const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number);
+        return { r, g, b, a };
+    };
+    const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+    const layers = [];
+    for (let a = el; a; a = a.parentElement) {
+        const c = parse(globalThis.getComputedStyle(a).backgroundColor);
+        layers.push(c);
+        if (c.a === 1) break;
+    }
+    const ownAlpha = layers[0].a;
+    let bg = layers[layers.length - 1].a === 1 ? layers.pop() : { r: 255, g: 255, b: 255, a: 1 };
+    while (layers.length) bg = over(layers.pop(), bg);
+    const fg = over(parse(globalThis.getComputedStyle(el).color), bg);
+    const lum = ({ r, g, b }) => [r, g, b].map((v) => v / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    const hex = (c) => `#${[c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+    return { ratio: (hi + 0.05) / (lo + 0.05), text: hex(fg), background: hex(bg), ownAlpha };
+}
+
+// Asserts `locator` reaches `min`:1 (4.5 for text, 3 for an icon) and logs the measured pair, so the run output is evidence.
+// `ownFill: true` also requires the element's own background to be opaque (a pill, chip or button that must paint its
+// own colour), so deleting that fill fails here by itself instead of passing on the ancestor's background. Only the
+// background colour counts: a gradient or background-image fill reports alpha 0, so it is out of scope for ownFill.
+async function expectContrast(locator, problems, label, min = 4.5, { ownFill = false } = {}) {
+    const m = await locator.evaluate(measureContrastInPage);
+    console.log(`       contrast ${label}: ${m.text} on ${m.background} = ${m.ratio.toFixed(2)}:1 (needs ${min}:1)`);
+    if (m.ratio < min) problems.push(`${label}: ${m.text} on ${m.background} is ${m.ratio.toFixed(2)}:1, needs ${min}:1`);
+    if (ownFill && m.ownAlpha !== 1) problems.push(`${label}: own background is not opaque (alpha ${m.ownAlpha}), contrast was measured on an ancestor`);
+}
+
 const qualifyRoutes = {
     'POST /api/qualification/check': {
         sessionId: 'qs-1', status: 'Qualified',
@@ -292,6 +344,7 @@ async function checkCart(page, problems, requests, shot) {
         if (!btn || !card || btn.x < card.x || btn.x + btn.width > card.x + card.width) problems.push(`Proceed to Checkout (${JSON.stringify(btn)}) is not inside its card (${JSON.stringify(card)})`);
     }
     // The cart has no text inputs: its keyboard stops are buttons and links, which keep their own ring colour.
+    await expectContrast(page.getByRole('button', { name: 'Remove' }).first(), problems, 'cart Remove link');
     const seen = await checkInputFocus(page, problems, shot, vp.width <= 640 ? 'cart-narrow' : 'cart', { selector: 'main button, main a', anyColour: true });
     if (!seen.has('Proceed to Checkout')) problems.push('Proceed to Checkout did not receive keyboard focus');
 }
@@ -299,6 +352,32 @@ async function checkCart(page, problems, requests, shot) {
 // Narrow layouts: nothing inside a card may stick out past the card's content box (a non-wrapping
 // price/button row once clipped "Proceed to Checkout"). Elements inside a horizontally scrolling
 // region (data tables) are exempt: they scroll on purpose.
+// Every row of the open category picker list (the long name included) must sit inside the list and its card
+// without being scrolled or clipped: a scrollbar or a cut-off row is an overflow too.
+async function checkPickerRowsFit(page, problems) {
+    const m = await page.evaluate((longName) => {
+        const doc = globalThis.document;
+        const items = [...doc.querySelectorAll('.picker-dropdown .picker-item')];
+        const list = doc.querySelector('.picker-dropdown .picker-list');
+        const card = list?.closest('.card');
+        const lr = list?.getBoundingClientRect();
+        const cr = card?.getBoundingClientRect();
+        return {
+            hasLong: items.some((i) => i.textContent.includes(longName)),
+            listWidth: lr && Math.round(lr.width),
+            bad: items.filter((i) => {
+                const r = i.getBoundingClientRect();
+                return i.scrollWidth > i.clientWidth + 0.5 || r.right > lr.right + 0.5 || r.left < lr.left - 0.5 || (cr && r.right > cr.right + 0.5);
+            }).map((i) => `${i.textContent.slice(0, 20)}: ${i.scrollWidth} > ${i.clientWidth}, right ${Math.round(i.getBoundingClientRect().right)} vs list ${Math.round(lr.right)} / card ${cr && Math.round(cr.right)}`),
+            listOverflow: list && list.scrollWidth > list.clientWidth + 0.5,
+        };
+    }, LONG_CATEGORY);
+    if (!m.hasLong) problems.push('category picker does not list the long category name');
+    for (const b of m.bad) problems.push(`category picker row overflows its list or card: ${b}`);
+    if (m.listOverflow) problems.push('category picker list scrolls horizontally');
+    console.log(`       category picker list ${m.listWidth}px wide, ${m.bad.length} overflowing row(s)`);
+}
+
 async function checkFitsCards(page, problems) {
     const bad = await page.evaluate(() => {
         const out = [];
@@ -343,22 +422,147 @@ async function checkQualifyOffers(page, problems) {
 
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
 // visible and the order summary shows each cart line and the total.
-async function checkCheckout(page, problems, shot, name) {
+async function checkCheckout(page, problems, shot, name, kind = 'single') {
     const group = page.getByRole('group', { name: 'Payment method' });
     if (await group.getByRole('radio').count() !== 2) problems.push('payment method group does not hold the two radios');
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
+    // Rows come from the cart lines: Fibre 500 (qualified) gets its address; the Static IP add-on has no
+    // qualification data and is never labelled; a line qualified for another address gets its own block.
+    // 'none' (no snapshot or a malformed one) hides the block entirely and the page still works; 'ambiguous'
+    // hides the address of the offering added for two addresses and says so in a quiet hint.
+    const blocks = await page.locator('.checkout-summary dl.summary-qualified').allTextContents();
+    const wantBlocks = { single: 1, mixed: 2, none: 0, ambiguous: 0 }[kind];
+    if (blocks.length !== wantBlocks) problems.push(`expected ${wantBlocks} qualified block(s), got ${blocks.length}`);
+    const hint = await page.locator('.checkout-summary .summary-qualified-hint').allTextContents();
+    if (hint.length !== (kind === 'ambiguous' ? 1 : 0)) problems.push(`expected ${kind === 'ambiguous' ? 1 : 0} ambiguity hint(s), got ${hint.length}`);
+    if (kind === 'ambiguous' && !/more than one address: Fibre 500/.test(hint[0] ?? '')) problems.push('ambiguity hint does not name Fibre 500');
+    if (kind === 'ambiguous') {
+        // Accessibility tree of the Order Summary region: the hint is plain paragraph text read in order
+        // after the section name, and the region carries no aria-describedby (decision: not wanted, the
+        // hint is part of the content a screen reader walks through, not a description of the region).
+        const tree = await page.getByRole('region', { name: 'Order Summary' }).ariaSnapshot();
+        console.log(`[checkout-ambiguous a11y tree]\n${tree}`);
+        if (!/- paragraph: .*more than one address: Fibre 500/.test(tree)) problems.push('a11y tree: the ambiguity hint is not a plain paragraph in the Order Summary region');
+        if (await page.getByRole('region', { name: 'Order Summary' }).getAttribute('aria-describedby') !== null) problems.push('Order Summary region has an aria-describedby');
+    }
+    if (kind === 'single' || kind === 'mixed') {
+        if (!plainSpaces(summary).includes('Main St 10, 10001 Tallinn')) problems.push('order summary lacks the qualified address');
+        if (!plainSpaces(blocks[0] ?? '').includes('Qualified serviceFibre 500')) problems.push('first qualified block is not Fibre 500');
+        if (kind === 'mixed' ? !plainSpaces(blocks[1] ?? '').includes('Side Rd 2, 50050 Tartu') : blocks.some((b) => b.includes('Static IP'))) problems.push(kind === 'mixed' ? 'mixed cart lacks the second address' : 'the add-on without qualification data is labelled');
+    } else if (/Service address|Tallinn|Tartu/.test(summary)) problems.push('an address is shown although no usable qualification data exists');
+    if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the demo notice');
     for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
     const seen = await checkInputFocus(page, problems, shot, name);
     if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
 }
 
+// The wait is defensive against focus-return timing under load, since the original flake was observed once.
+// A dialog closes and Radix hands focus back to its trigger a frame or two AFTER the key press / click, so neither is
+// read immediately (that raced, and failed once with "focus did not return to the Delete button after Escape"):
+// wait, with a bounded timeout, until the dialog is gone and `trigger` is the active element, then report which
+// half failed. `triggerName` null skips the focus half (a caller whose trigger is re-rendered by the action).
+async function expectDialogClosedFocusOn(page, problems, dialog, trigger, how, what, triggerName = 'Delete button') {
+    try { await dialog.waitFor({ state: 'detached', timeout: 5_000 }); } catch { problems.push(`${how} did not close the ${what}`); return; }
+    if (triggerName === null) return;
+    const handle = await trigger.elementHandle({ timeout: 5_000 });
+    try {
+        await page.waitForFunction((el) => el === globalThis.document.activeElement, handle, { timeout: 5_000 });
+    } catch { problems.push(`focus did not return to the ${triggerName} after ${how}`); }
+}
+
+// A delete confirm on a list/detail page: opening it shows a modal dialog named `title` that mentions `mention`,
+// Cancel closes it without a DELETE, and confirming sends exactly the DELETE to `deletePath`.
+async function checkConfirmFlow(page, problems, requests, shot, { open, title, mention, deletePath, shotName }) {
+    const dialog = page.getByRole('dialog', { name: title });
+    await open().click();
+    await dialog.waitFor({ timeout: 5_000 });
+    if (mention && !(await dialog.textContent())?.includes(mention)) problems.push(`${title} dialog does not mention ${mention}`);
+    if (await dialog.getAttribute('aria-modal') === 'false') problems.push(`${title} dialog is not modal`);
+    await shot(shotName);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expectDialogClosedFocusOn(page, problems, dialog, open(), 'Cancel', `${title} dialog`, null);
+    if (requests.some((r) => r.startsWith('DELETE '))) problems.push(`a cancelled ${title} still sent DELETE`);
+    await open().click();
+    await dialog.waitFor({ timeout: 5_000 });
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.waitForFunction(() => !globalThis.document.querySelector('[role=dialog]'), null, { timeout: 5_000 });
+    if (!requests.includes(`DELETE ${deletePath}`)) problems.push(`confirming ${title} did not send DELETE ${deletePath}`);
+}
+
+// WCAG contrast ratio of two opaque computed colours (`rgb(r, g, b)`).
+function rgbRatio(a, b) {
+    const lum = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+}
+
+// Tabs (a real keyboard, so :focus-visible applies) onto the close button of `toast`, then asserts its ring: a solid
+// >= 2px ring in the --primary-text token colour that is not clipped, and >= 3:1 against the toast's own fill
+// (WCAG 1.4.11; the global --primary ring was 2.94:1 on the error toast).
+async function checkToastCloseFocus(page, problems, toast, kind, shot) {
+    const sel = `.toast--${kind} .toast-close`;
+    await page.evaluate(() => { globalThis.document.activeElement?.blur(); });
+    let m = null;
+    for (let i = 0; i < MAX_TABS && !m; i++) {
+        await page.keyboard.press('Tab');
+        m = await page.evaluate(measureActiveInPage, { sel, track: false });
+    }
+    if (!m) { problems.push(`toast--${kind} close button never received keyboard focus in ${MAX_TABS} Tab presses`); return; }
+    const fill = await toast.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+    const ratio = rgbRatio(m.outlineColor, fill);
+    console.log(`       focus toast--${kind} close: outline ${m.outline}; ring ${m.outlineColor} on ${fill} = ${ratio.toFixed(2)}:1 (needs 3:1)`);
+    assertFocusRing(m, await ringColour(page), false, problems);
+    if (ratio < 3) problems.push(`toast--${kind} close focus ring ${m.outlineColor} on ${fill} is ${ratio.toFixed(2)}:1, needs 3:1`);
+    await shot(`toast-${kind}-close-focused`);
+}
+
+// Every .alert-danger user must be an alert for assistive technology and actually visible: exactly one matching
+// `.alert-danger` element with role=alert that is visible with a non-empty box. Contrast is measured on the paint.
+async function expectAlertDanger(alert, problems, label, shot, shotName) {
+    try { await alert.waitFor({ state: 'visible', timeout: 15_000 }); } catch { problems.push(`${label} is not visible`); return; }
+    if (await alert.getAttribute('role') !== 'alert') problems.push(`${label} has no role=alert`);
+    if (!(await alert.getAttribute('class'))?.split(' ').includes('alert-danger')) problems.push(`${label} is not an .alert-danger`);
+    const box = await alert.boundingBox();
+    if (!box || box.width < 1 || box.height < 1) problems.push(`${label} has an empty box: ${JSON.stringify(box)}`);
+    await expectContrast(alert, problems, `${label} text`);
+    if (shotName) await alert.screenshot({ path: join(outDir, `${shotName}.png`) });
+}
+
+// A toast is an alert (role=alert does the announcing; its container is aria-live=off) and stays exposed to
+// assistive technology: it is not inside an aria-hidden subtree.
+async function expectToast(page, problems, text, kind) {
+    const toast = page.getByRole('alert').filter({ hasText: text });
+    await toast.waitFor({ timeout: 10_000 });
+    if (!(await toast.getAttribute('class'))?.includes(`toast--${kind}`)) problems.push(`toast "${text}" is not a ${kind} toast`);
+    if (await toast.evaluate((el) => !!el.closest('[aria-hidden=true]'))) problems.push(`toast "${text}" is inside an aria-hidden subtree`);
+    return toast;
+}
+
 // ---- Scenarios -------------------------------------------------------------
-// `expect` is text that must be visible; the shot is written to smoke/screenshots/<name>.png.
+// `expect` is text that must be visible (`alsoExpect`: a second one, waited for too); the shot is written to smoke/screenshots/<name>.png.
+// Toasts slide in; wait until each box stops moving (and is inside the viewport) before a screenshot.
+async function settleToasts(...toasts) {
+    const vp = (toasts[0].page()).viewportSize();
+    for (const t of toasts) {
+        let prev = await t.boundingBox();
+        for (let i = 0; i < 50; i++) {
+            await t.page().waitForTimeout(100);
+            const next = await t.boundingBox();
+            const still = prev && next && ['x', 'y', 'width', 'height'].every((k) => Math.abs(prev[k] - next[k]) < 0.5);
+            prev = next;
+            if (still && next.x >= 0 && next.x + next.width <= vp.width) break;
+        }
+    }
+}
+
 const scenarios = [
     { name: 'home', path: '/', expectUrl: /\/parties$/, expect: 'Ada' },
+    // The sidebar's API status follows the health probe (UI-013); offline needs two failed probes.
+    { name: 'api-status-online', path: '/parties', expect: 'API online', alsoExpect: 'Ada' },
+    { name: 'api-status-offline', path: '/parties', expect: 'API offline', alsoExpect: 'Ada', apiDown: true },
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'catalog-list-search') },
@@ -445,7 +649,7 @@ const scenarios = [
     {
         // Category picker (CategoryPicker.css .form-control / .input-group input): open it, then Tab through it.
         name: 'category-picker', path: '/catalog/catalogs/cat-1/edit', expect: 'Lifecycle Status',
-        routes: { '/api/categories': categoryTree },
+        routes: { '/api/categories': pickerCategories },
         async check(page, problems, requests, shot) {
             await page.getByRole('button', { name: /Link Category/ }).click();
             const search = page.getByPlaceholder('Search categories...');
@@ -454,6 +658,11 @@ const scenarios = [
             // The search box must fit the viewport (at 390px it once sat at x=83 and 464px wide, off the right edge).
             const box = await search.boundingBox();
             if (!box || box.x < 0 || box.x + box.width > vp.width + 0.5) problems.push(`category picker search (${JSON.stringify(box)}) does not fit the ${vp.width}px viewport`);
+            await checkPickerRowsFit(page, problems);
+            await page.locator('.picker-dropdown').scrollIntoViewIfNeeded();
+            await page.locator('.picker-item', { hasText: LONG_CATEGORY }).scrollIntoViewIfNeeded();
+            await page.locator('.picker-dropdown').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await shot(`${vp.width <= 640 ? 'category-picker-narrow' : 'category-picker'}-rows`);
             await page.keyboard.press('Shift+Tab'); // from the autofocused search box back to the start of the tab order
             const seen = await checkInputFocus(page, problems, shot, vp.width <= 640 ? 'category-picker-narrow' : 'category-picker');
             if (![...seen.values()].some((m) => m.key === 'Search categories...' || m.type === 'text')) problems.push('category picker search did not receive keyboard focus');
@@ -472,11 +681,12 @@ const scenarios = [
     {
         name: 'order-status-timed-out', path: '/order/status/saga-timed-out', expect: 'Order timed out',
         // TIMED_OUT is terminal: danger badge, failed step, alert, a way back to the cart, no polling.
-        async check(page, problems, requests) {
+        async check(page, problems, requests, shot) {
             const badge = await page.getByText('TIMED_OUT', { exact: true }).getAttribute('class');
             if (!badge?.includes('badge-danger')) problems.push(`TIMED_OUT badge is not danger: ${badge}`);
             if (await page.getByTestId('step-payment').getAttribute('data-status') !== 'failed') problems.push('payment step is not failed');
             const alert = page.getByRole('alert');
+            await expectAlertDanger(alert, problems, 'order status terminal alert', shot);
             const text = (await alert.textContent()) ?? '';
             if (!/could not confirm your order in time/i.test(text)) problems.push(`alert copy unexpected: ${text}`);
             if (/cancel/i.test(text)) problems.push(`alert must not say cancelled: ${text}`);
@@ -490,21 +700,87 @@ const scenarios = [
     },
     {
         // A failing cart load: ErrorState (alert) with Retry and a way to Check Availability.
-        name: 'cart-error', path: '/order/cart', expect: 'Failed to load cart',
+        name: 'cart-error', path: '/order/cart', expect: 'Could not load cart',
         storage: { cartId: 'cart-err' }, failing: ['/api/cart/cart-err'],
         async check(page, problems) {
-            if (!(await page.getByRole('alert').textContent())?.includes('Failed to load cart')) problems.push('cart error is not an alert');
+            if (!(await page.getByRole('alert').textContent())?.includes('Could not load cart')) problems.push('cart error is not an alert');
             if (!(await page.getByRole('button', { name: 'Retry' }).isVisible())) problems.push('Retry button missing');
             if (await page.locator('.state-error').getByRole('link', { name: 'Check Availability' }).getAttribute('href') !== '/order/qualify') problems.push('Check Availability link missing');
         },
     },
     {
         // A failing saga-status load: ErrorState with Retry and a link back to the cart.
-        name: 'order-status-error', path: '/order/status/saga-err', expect: 'Failed to load order status',
+        name: 'order-status-error', path: '/order/status/saga-err', expect: 'Could not load order status',
         failing: ['/api/orders/saga/saga-err'],
         async check(page, problems) {
             if (!(await page.getByRole('button', { name: 'Retry' }).isVisible())) problems.push('Retry button missing');
             if (await page.locator('.state-error').getByRole('link', { name: 'Back to Cart' }).getAttribute('href') !== '/order/cart') problems.push('Back to Cart link missing');
+        },
+    },
+    {
+        // A list that is still loading: in a real browser the DataTable wrapper is a named, busy group.
+        // The accessibility tree (Playwright ariaSnapshot) exposes `group "customers list"` containing the
+        // "Loading customers..." status; aria-busy is checked on the element. No screen reader is run here.
+        name: 'customers-list-loading-group', path: '/customers', expect: 'Loading customers...',
+        stall: ['/api/customers'],
+        async check(page, problems) {
+            const group = page.getByRole('group', { name: 'customers list' });
+            if ((await group.count()) !== 1) { problems.push('no role=group named "customers list" while loading'); return; }
+            if (await group.getAttribute('aria-busy') !== 'true') problems.push('loading wrapper is not aria-busy=true');
+            const tree = await group.ariaSnapshot();
+            if (!/- group "customers list"/.test(tree) || !tree.includes('Loading customers...')) problems.push(`unexpected accessibility tree for the loading wrapper: ${tree}`);
+            if (await page.getByRole('region', { name: 'customers table' }).count()) problems.push('table region shown while loading');
+        },
+    },
+    {
+        // A 401 on a detail page with auth enabled (stubbed Auth0): "Please sign in again" plus a Sign in button
+        // that starts loginWithRedirect; the stubbed /authorize navigation proves returnTo is the current
+        // path+search+hash (recorded from the SDK's login transaction, `a0.spajs.txs.<clientId>`, as it is written).
+        // The API client's own 401 redirect is held off by a future-dated cooldown in sessionStorage.
+        name: 'party-detail-unauthorized', path: '/parties/p-1?tab=x#top', expect: 'Please sign in again',
+        unauthorized: ['/api/parties/p-1'],
+        sessionStorage: { 'auth.401-login-redirect-at': String(Date.now() + 86_400_000) },
+        async check(page, problems, requests, shot, login) {
+            const alert = page.getByRole('alert');
+            if (!/Please sign in again to view party\./.test((await alert.textContent()) ?? '')) problems.push('401 copy missing "Please sign in again to view party."');
+            await shot('party-detail-unauthorized-state');
+            await page.getByRole('button', { name: 'Sign in' }).click();
+            try { await page.waitForURL(/\/authorize/, { timeout: 15_000 }); } catch { problems.push(`Sign in did not navigate to /authorize (at ${page.url()})`); return; }
+            if (login.authorize.length !== 1) problems.push(`expected one /authorize navigation, saw ${login.authorize.length}`);
+            const state = login.authorize[0]?.searchParams.get('state');
+            if (!state) problems.push('/authorize has no state');
+            const txn = login.transactions.at(-1);
+            if (!txn) { problems.push('no stored login transaction'); return; }
+            if (txn.state !== state) problems.push('stored transaction state does not match the /authorize state');
+            const returnTo = txn.appState?.returnTo;
+            if (returnTo !== '/parties/p-1?tab=x#top') problems.push(`returnTo is ${returnTo}, expected /parties/p-1?tab=x#top`);
+            await page.screenshot({ path: join(outDir, 'party-detail-unauthorized-authorize.png') });
+        },
+    },
+    {
+        // A failing list load: friendly text (no raw Axios message), Retry, and Retry refetches the list.
+        name: 'customers-list-error', path: '/customers', expect: 'Could not load customers',
+        failing: ['/api/customers'],
+        async check(page, problems) {
+            const alert = page.getByRole('alert');
+            const text = (await alert.textContent()) ?? '';
+            if (/status code|Request failed|AxiosError/.test(text)) problems.push(`list error leaks the technical message: ${text}`);
+            const retry = page.getByRole('button', { name: 'Retry' });
+            if (!(await retry.isVisible())) { problems.push('Retry button missing on the list error'); return; }
+            // The route handler fills `requests` asynchronously: wait for the refetch instead of counting right after the click.
+            const refetched = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/customers', { timeout: 15_000 });
+            await retry.click();
+            try { await refetched; } catch { problems.push('Retry did not refetch the list'); }
+            // Keyboard focus must stay inside the list (the Retry button unmounts while it reloads).
+            try { await page.waitForFunction(() => globalThis.document.activeElement?.closest('[data-list-anchor]') != null, null, { timeout: 5_000 }); } catch { problems.push('focus left the list after Retry'); }
+            // The list reloads (and may retry) before it errors again: wait for the error with its Retry button
+            // (however many attempts that takes) so the screenshot shows it, and fail if it never comes back.
+            try {
+                await page.getByRole('alert').waitFor({ timeout: 30_000 });
+                await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 30_000 });
+            } catch { problems.push('list error did not come back after Retry'); return; }
+            // ... and keyboard focus moves onto that new Retry button instead of resting on the wrapper.
+            try { await page.waitForFunction(() => globalThis.document.activeElement?.textContent === 'Retry', null, { timeout: 5_000 }); } catch { problems.push('focus did not move to the new Retry button'); }
         },
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',
@@ -516,10 +792,35 @@ const scenarios = [
         // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
         // order summary lists the cart.
         name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout'),
     },
     {
+        // Mixed cart: each line shows the address it was qualified for, never one address for both.
+        name: 'checkout-mixed', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' }, 'off-2': { address: { street: 'Side Rd', number: '2', city: 'Tartu', zip: '50050' }, service: 'Static IP' } } }) },
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-mixed', 'mixed'),
+    },
+    {
+        // Malformed snapshot (not JSON): the block is hidden and the rest of checkout is untouched.
+        name: 'checkout-malformed', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': '{oops' },
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-malformed', 'none'),
+    },
+    {
+        // No snapshot at all (e.g. a cart from another session): same layout, no block.
+        name: 'checkout-no-snapshot', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-no-snapshot', 'none'),
+    },
+    {
+        // Fibre 500 added for two addresses: no address for it, a quiet hint says why.
+        name: 'checkout-ambiguous', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500', ambiguous: true } } }) },
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-ambiguous', 'ambiguous'),
+    },
+    {
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
         viewport: { width: 390, height: 800 },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-narrow'),
     },
@@ -566,13 +867,66 @@ const scenarios = [
             }
             await shot('confirm-dialog-open');
             await page.keyboard.press('Escape');
-            if (await dialog.count()) problems.push('Escape did not close the dialog');
-            if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Escape');
+            await expectDialogClosedFocusOn(page, problems, dialog, del, 'Escape', 'dialog');
             await del.click();
             await dialog.getByRole('button', { name: 'Cancel' }).click();
-            if (await dialog.count()) problems.push('Cancel did not close the dialog');
-            if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Cancel');
+            await expectDialogClosedFocusOn(page, problems, dialog, del, 'Cancel', 'dialog');
             if (requests.some((r) => r.startsWith('DELETE '))) problems.push('a cancelled confirmation still sent DELETE');
+        },
+    },
+    {
+        // The other delete confirms share ConfirmDialog: catalog list (row icon button), category tree and customer detail.
+        name: 'confirm-catalog-delete', path: '/catalog/catalogs', expect: 'Broadband Catalog',
+        deletes: ['/api/catalogs/cat-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Broadband Catalog/ }).getByTitle('Delete'),
+            title: 'Delete catalog', mention: 'Broadband Catalog', deletePath: '/api/catalogs/cat-1', shotName: 'confirm-catalog-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-category-delete', path: '/catalog/categories', expect: 'Broadband',
+        routes: { '/api/categories': categoryTree }, deletes: ['/api/categories/cg-3'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.locator('.category-item').filter({ hasText: 'Mobile' }).getByRole('button', { name: 'Delete category' }),
+            title: 'Delete category', mention: 'delete this category', deletePath: '/api/categories/cg-3', shotName: 'confirm-category-delete-open',
+        }),
+    },
+    {
+        // Offering and specification lists: the same row Delete button; the dialog message names the item.
+        name: 'confirm-offering-delete', path: '/catalog/offerings', expect: 'Fibre 500',
+        routes: { '/api/offerings': [apiRoutes['/api/offerings/off-1']] }, deletes: ['/api/offerings/off-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Fibre 500/ }).getByTitle('Delete'),
+            title: 'Delete offering', mention: 'delete offering "Fibre 500"', deletePath: '/api/offerings/off-1', shotName: 'confirm-offering-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-specification-delete', path: '/catalog/specifications', expect: 'Fibre Access Spec',
+        routes: { '/api/specifications': [{ id: 'spec-1', name: 'Fibre Access Spec', description: 'FTTH access', lifecycleStatus: 'Active', isBundle: false, lastUpdate: '2026-01-15T10:00:00Z', validFor: { startDateTime: '2026-01-01T00:00:00Z' } }] },
+        deletes: ['/api/specifications/spec-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Fibre Access Spec/ }).getByTitle('Delete'),
+            title: 'Delete specification', mention: 'delete specification "Fibre Access Spec"', deletePath: '/api/specifications/spec-1', shotName: 'confirm-specification-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-customer-detail-delete', path: '/customers/c-1', expect: 'Main account',
+        deletes: ['/api/customers/c-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('button', { name: 'Delete', exact: true }),
+            title: 'Delete customer', mention: 'Zed Communications', deletePath: '/api/customers/c-1', shotName: 'confirm-customer-detail-delete-open',
+        }),
+    },
+    {
+        // Checkout failure: the refused order shows an error toast (role=alert) and the page stays on checkout.
+        name: 'checkout-error-toast', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        failing: ['/api/orders/checkout'],
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Place Order' }).click();
+            const toast = await expectToast(page, problems, /complete checkout|forced failure/i, 'error');
+            await settleToasts(toast);
+            if (!/\/order\/checkout$/.test(page.url())) problems.push(`left the checkout page: ${page.url()}`);
+            await shot('checkout-error-toast');
         },
     },
     {
@@ -592,8 +946,7 @@ const scenarios = [
             if (!(await dialog.count())) problems.push('dialog closed after a failed save');
             await shot('log-interaction-error-open');
             await page.keyboard.press('Escape');
-            if (await dialog.count()) problems.push('Escape did not close the log-interaction dialog');
-            if (!(await opener.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Log Interaction button');
+            await expectDialogClosedFocusOn(page, problems, dialog, opener, 'Escape', 'log-interaction dialog', 'Log Interaction button');
         },
     },
     {
@@ -785,7 +1138,297 @@ const scenarios = [
             if (!m.outline.endsWith('+-2px')) problems.push(`drawer ring is not drawn inside its edge: ${m.outline}`);
             await shot(`debug-console-drawer-focused-${width}`);
             await page.keyboard.press('Escape');
-            if (await drawer.getByRole('button', { name: 'Copy Payload' }).isVisible()) problems.push('Escape did not close the drawer');
+            try { await drawer.getByRole('button', { name: 'Copy Payload' }).waitFor({ state: 'hidden', timeout: 5_000 }); } catch { problems.push('Escape did not close the drawer'); }
+        },
+    },
+    {
+        // Status colours (#fb7185 text on a red tint, #10b981 on a green one, ...) that screenshots alone cannot vouch
+        // for: the three consent states are rendered and their computed colour pair is measured.
+        name: 'consent-status', path: '/customers/c-1', expect: 'Privacy Consents',
+        routes: {
+            '/api/customers/c-1': {
+                ...customers[0], accounts: [],
+                privacyConsents: [
+                    { id: 'pc-1', consentType: 'Marketing emails', status: 'given' },
+                    { id: 'pc-2', consentType: 'Profiling', status: 'revoked' },
+                    { id: 'pc-3', consentType: 'Third-party sharing', status: 'pending' },
+                ],
+            },
+        },
+        async check(page, problems, requests, shot) {
+            for (const status of ['given', 'revoked', 'pending']) {
+                const pill = page.locator(`.consent-status--${status}`);
+                if (await pill.count() !== 1) { problems.push(`.consent-status--${status} is not rendered once`); continue; }
+                await expectContrast(pill, problems, `consent-status--${status}`);
+            }
+            await page.locator('.consent-list').scrollIntoViewIfNeeded();
+            await shot('consent-status');
+        },
+    },
+    {
+        // The Debug Console header pill while the event stream is not live (.connection-status.disconnected). The
+        // socket is closed on connect, so the page never reaches `Live`.
+        name: 'debug-console-disconnected', path: '/debug', expect: 'events captured', debugSocket: 'closed',
+        async check(page, problems, requests, shot) {
+            const pill = page.locator('.connection-status.disconnected');
+            await pill.waitFor({ timeout: 10_000 });
+            if (await page.locator('.connection-status.connected').count()) problems.push('the stream shows as connected');
+            await expectContrast(pill.locator('span').first(), problems, 'connection-status.disconnected text');
+            await expectContrast(pill, problems, 'connection-status.disconnected');
+            await shot('debug-console-disconnected');
+        },
+    },
+    {
+        // The danger icon button of a party row on :hover (red tint, red glyph) and its resting state. Screenshots
+        // cannot show hover on their own, so the hovered colour is measured as well as captured.
+        name: 'party-row-danger-hover', path: '/parties', expect: 'Ada',
+        async check(page, problems) {
+            const del = page.getByRole('row', { name: /Ada/ }).getByTitle('Delete');
+            const resting = await del.evaluate((el) => globalThis.getComputedStyle(el).color);
+            await del.hover();
+            await expectContrast(del, problems, 'icon-btn--danger:hover glyph', 3);
+            const hovered = await del.evaluate((el) => globalThis.getComputedStyle(el).color);
+            if (hovered === resting) problems.push(`danger hover did not change the colour (${hovered})`);
+            await page.getByRole('row', { name: /Ada/ }).screenshot({ path: join(outDir, 'party-row-danger-hover.png') });
+        },
+    },
+    {
+        // Toasts on the white card: error (delete refused) then info (delete accepted), each measured for message,
+        // icon and the close button at rest and on :hover.
+        name: 'toast-error-info', path: '/parties', expect: 'Ada',
+        failing: ['/api/parties/p-1'],
+        deletes: ['/api/parties/p-2'],
+        afterDelete: { '/api/parties/p-2': [{ ...org, status: 'DeletionPending' }] },
+        async check(page, problems, requests, shot) {
+            const confirmDelete = async (name) => {
+                await page.getByRole('row', { name }).getByTitle('Delete').click();
+                const dialog = page.getByRole('dialog', { name: 'Delete party' });
+                await dialog.waitFor({ timeout: 5_000 });
+                await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+            };
+            const fills = {};
+            const measureToast = async (kind, shotName) => {
+                const toast = page.locator(`.toast--${kind}`);
+                await toast.waitFor({ timeout: 10_000 });
+                // The toast paints its own opaque theme fill (not white): the dark surface, a red tint for an error.
+                await expectContrast(toast, problems, `toast--${kind} text on its fill`, 4.5, { ownFill: true });
+                const fill = await toast.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+                if (fill === 'rgb(255, 255, 255)') problems.push(`toast--${kind} is a white box on the dark theme`);
+                fills[kind] = fill;
+                await expectContrast(toast.locator('.toast-message'), problems, `toast--${kind} message`);
+                await expectContrast(toast.locator('.toast-icon'), problems, `toast--${kind} icon`, 3);
+                const close = toast.locator('.toast-close');
+                await expectContrast(close, problems, `toast--${kind} close`);
+                const rest = await close.evaluate((el) => globalThis.getComputedStyle(el).color);
+                await close.hover();
+                await expectContrast(close, problems, `toast--${kind} close:hover`);
+                const hover = await close.evaluate((el) => globalThis.getComputedStyle(el).color);
+                if (hover === rest) problems.push(`toast--${kind} close hover did not change the colour (${hover})`);
+                await shot(shotName);
+                await page.mouse.move(0, 0);
+                await checkToastCloseFocus(page, problems, toast, kind, shot);
+            };
+            await confirmDelete(/Ada/);
+            await measureToast('error', 'toast-error-hover');
+            await confirmDelete(/Analytical Engines/);
+            await measureToast('info', 'toast-info-hover');
+            if (fills.error === fills.info) problems.push(`the error toast has the same fill as the info toast (${fills.error}): no tint`);
+        },
+    },
+    {
+        // .alert-danger (the category list load failure): text measured on its own translucent tint over the card, shot for the eye.
+        name: 'alert-danger-category-list', path: '/catalog/categories', expect: 'Error loading categories.',
+        failing: ['/api/categories'],
+        async check(page, problems, requests, shot) {
+            const alert = page.locator('.alert-danger');
+            await alert.waitFor({ timeout: 30_000 });
+            await expectAlertDanger(alert, problems, 'category list alert-danger', shot, 'alert-danger-category-list');
+        },
+    },
+    {
+        // The other .alert-danger users, which share the rule with the list: a failed category save (CategoryEditPage's
+        // form error, role=alert) and a failed sign-in start (ErrorState's "Could not start sign in", role=alert).
+        name: 'alert-danger-category-edit-save', path: '/catalog/categories/cg-3/edit', expect: 'Mobile',
+        routes: { '/api/categories': categoryTree },
+        failingWrites: ['PUT /api/categories/cg-3'],
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Save Changes' }).click();
+            const alert = page.locator('.alert-danger');
+            await expectAlertDanger(alert, problems, 'category edit alert-danger', shot, 'alert-danger-category-edit');
+            if (!(await alert.textContent())?.includes('smoke: forced failure')) problems.push(`category edit alert text: ${await alert.textContent()}`);
+        },
+    },
+    {
+        name: 'alert-danger-sign-in-failure', path: '/parties/p-1', expect: 'Please sign in again',
+        unauthorized: ['/api/parties/p-1'], signInFails: true,
+        sessionStorage: { 'auth.401-login-redirect-at': String(Date.now() + 86_400_000) },
+        async check(page, problems, requests, shot, login) {
+            // The digest override is installed after the session is established, so this exercises ErrorState only, not
+            // useSessionCleanup's fail-closed path.
+            // loginWithRedirect hashes its PKCE verifier with crypto.subtle: make that reject so starting the sign-in fails.
+            await page.evaluate(() => { Object.defineProperty(globalThis.SubtleCrypto.prototype, 'digest', { value: () => Promise.reject(new Error('smoke: digest unavailable')), configurable: true }); });
+            await page.getByRole('button', { name: 'Sign in' }).click();
+            const alert = page.locator('.alert-danger');
+            await expectAlertDanger(alert, problems, 'sign-in failure alert-danger', shot, 'alert-danger-sign-in-failure');
+            if (!(await alert.textContent())?.includes('Could not start sign in')) problems.push(`sign-in failure alert text: ${await alert.textContent()}`);
+            if (login.authorize.length) problems.push('a failed sign-in still navigated to /authorize');
+        },
+    },
+    {
+        // The Shopping Cart count badge on a nav item that is NOT the current page (the party list is): the badge
+        // is its own filled pill, so it must read the same whether or not its item is active.
+        name: 'sidebar-badge-inactive', path: '/parties', expect: 'Ada', storage: { cartId: 'cart-1' },
+        async check(page, problems) {
+            const item = page.locator('.sidebar-nav-item', { has: page.locator('.cart-badge') });
+            await item.waitFor({ timeout: 10_000 });
+            if ((await item.getAttribute('class'))?.includes('sidebar-nav-item--active')) problems.push('the Shopping Cart item is active on the party list');
+            const badge = item.locator('.cart-badge');
+            if ((await badge.textContent())?.trim() !== '2') problems.push(`cart badge shows "${await badge.textContent()}", expected 2`);
+            await expectContrast(badge, problems, 'inactive-item cart badge');
+            await page.locator('.sidebar').screenshot({ path: join(outDir, 'sidebar-badge-inactive-sidebar.png') });
+        },
+    },
+    {
+        // Removing a cart line that fails (the BFF answers 404 {error:"cart not found"} for an unknown cart, 504 when the
+        // cart service does not reply) shows an error toast instead of failing silently. The 404 toast is the CartPage's
+        // own text (the terse BFF body is not shown); the 504 toast shows the BFF's reason without its trailing "Reference: <id>".
+        name: 'cart-remove-error', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
+        deleteStatus: { '/api/cart/cart-1/items/ci-1': 404, '/api/cart/cart-1/items/ci-2': 504 },
+        // The BFF's real error envelopes (writeRPCFailure): the shopping-cart NOT_FOUND reply and the RPC deadline.
+        deleteBody: {
+            '/api/cart/cart-1/items/ci-1': { error: 'cart not found', correlationId: '6f1c1d0e-0000-4000-8000-000000000001' },
+            '/api/cart/cart-1/items/ci-2': { error: 'Failed to remove cart item: the service did not respond in time. Reference: 6f1c1d0e-0000-4000-8000-000000000002', correlationId: '6f1c1d0e-0000-4000-8000-000000000002' },
+        },
+        // After the 404 the cart is gone: GET of an unknown cart is null, so the refetch shows the empty state.
+        afterDelete: { '/api/cart/cart-1': [null] },
+        async check(page, problems, requests, shot) {
+            // 504 first: the cart service did not reply, so the cart is still there and the lines stay.
+            await page.getByRole('button', { name: 'Remove' }).nth(1).click();
+            const gateway = page.getByRole('alert').filter({ hasText: 'Failed to remove cart item: the service did not respond in time.' });
+            await gateway.waitFor({ timeout: 10_000 });
+            if (await page.getByText(/Reference:|6f1c1d0e/).count()) problems.push('the 504 toast must not show the raw correlation id');
+            await settleToasts(gateway);
+            if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed (504) remove must leave the cart lines in place');
+            await shot('cart-remove-error-504');
+            // 404 next: the cart no longer exists, so the stale lines give way to the empty state.
+            await page.getByRole('button', { name: 'Remove' }).first().click();
+            const notFound = page.getByRole('alert').filter({ hasText: 'Could not remove the item: your cart no longer exists or has expired.' });
+            await notFound.waitFor({ timeout: 10_000 });
+            if (await page.getByText('cart not found', { exact: true }).count()) problems.push('the terse BFF body must not replace the cart-gone message');
+            await page.getByRole('button', { name: 'Browse Services', exact: true }).waitFor({ timeout: 10_000 });
+            await page.getByText('Your cart is empty.').waitFor({ timeout: 10_000 });
+            if (await page.getByText('Fibre 500').count()) problems.push('the cart lines must be gone after the 404');
+            await settleToasts(notFound, gateway);
+            if (!requests.includes('DELETE /api/cart/cart-1/items/ci-1') || !requests.includes('DELETE /api/cart/cart-1/items/ci-2')) problems.push('both removes were not sent');
+            await shot('cart-remove-error-404-empty');
+        },
+    },
+    {
+        // The red error line under the address form (.field-error, text on the card) and the cart's red "Remove" link:
+        // both were var(--danger) (4.48:1 on the card); measured here as rendered.
+        name: 'qualify-field-error', path: '/order/qualify', expect: 'Street', failing: ['/api/qualification/check'],
+        async check(page, problems, requests, shot) {
+            await page.getByLabel('Street').fill('Main St');
+            await page.getByLabel('Number').fill('1');
+            await page.getByLabel('City').fill('Tallinn');
+            await page.getByLabel('ZIP').fill('10111');
+            await page.getByRole('button', { name: /check/i }).first().click();
+            const err = page.locator('.field-error', { hasText: 'Failed to check qualification' });
+            await err.waitFor({ timeout: 15_000 });
+            await expectContrast(err, problems, 'field-error');
+            await shot('qualify-field-error');
+        },
+    },
+    {
+        // A selected filter chip (.chip.active, white on --primary-solid) and the focused skip link (same fill).
+        name: 'debug-console-chip-active', path: '/debug', expect: 'tmf.party.smoke_debug_event',
+        async check(page, problems) {
+            const chip = page.locator('.filter-chips .chip', { hasText: 'party' }).first();
+            await chip.click();
+            await page.locator('.filter-chips .chip.active').first().waitFor({ timeout: 10_000 });
+            await page.mouse.move(0, 0); // not hovered, so the resting active colour is measured
+            await page.waitForTimeout(300); // .chip has a 0.15s transition
+            await expectContrast(chip, problems, 'chip.active', 4.5, { ownFill: true });
+            const bg = await chip.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+            if (bg !== 'rgb(90, 93, 238)') problems.push(`chip.active background is ${bg}, expected --primary-solid rgb(90, 93, 238)`);
+            await page.locator('.filter-chips').first().screenshot({ path: join(outDir, 'debug-console-chip-active.png') });
+        },
+    },
+    {
+        name: 'skip-link-contrast', path: '/parties', expect: 'Ada',
+        async check(page, problems, requests, shot) {
+            const skip = page.locator('.skip-link');
+            await skip.focus();
+            if (!(await skip.evaluate((el) => el === globalThis.document.activeElement))) problems.push('skip link did not take focus');
+            await expectContrast(skip, problems, 'skip-link:focus', 4.5, { ownFill: true });
+            const bg = await skip.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+            if (bg !== 'rgb(90, 93, 238)') problems.push(`skip-link background is ${bg}, expected --primary-solid rgb(90, 93, 238)`);
+            await shot('skip-link-focus');
+        },
+    },
+    {
+        // Debug console stacking at 390px: the filter panel, the feed and the (closed) message pane must not overlap
+        // or clip one another, and nothing may be wider than the viewport. Boxes are compared programmatically.
+        name: 'debug-console-layout', path: '/debug', expect: 'tmf.party.smoke_debug_event',
+        async check(page, problems, requests, shot) {
+            const vp = page.viewportSize();
+            const m = await page.evaluate(() => {
+                const rect = (sel) => { const el = globalThis.document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); const cs = globalThis.getComputedStyle(el); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, visible: cs.visibility !== 'hidden' && cs.display !== 'none' }; };
+                const wide = [];
+                for (const el of globalThis.document.querySelectorAll('.debug-console *')) {
+                    if (el.closest('.console-details') && !el.closest('.console-details.is-open')) continue;
+                    if (el.scrollWidth > globalThis.innerWidth) wide.push(`${el.tagName}.${String(el.className).split(' ')[0]} ${el.scrollWidth}`);
+                }
+                return { header: rect('.console-header'), sidebar: rect('.console-sidebar'), feed: rect('.console-feed'), details: rect('.console-details'), wide };
+            });
+            console.log(`       layout ${vp.width}px ${JSON.stringify(m)}`);
+            const { sidebar, feed, details } = m;
+            const inside = (r) => r.left >= -0.5 && r.right <= vp.width + 0.5;
+            for (const [what, r] of [['header', m.header], ['filter panel', sidebar], ['feed', feed]]) if (!inside(r)) problems.push(`${what} is clipped by the ${vp.width}px viewport: ${JSON.stringify(r)}`);
+            if (details.visible && details.right > 0 && details.left < vp.width && details.right - details.left > 0) {
+                if (vp.width <= 1024) problems.push(`closed message pane is on screen: ${JSON.stringify(details)}`);
+            }
+            const overlap = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+            if (overlap(sidebar, feed)) problems.push(`filter panel overlaps the feed: ${JSON.stringify([sidebar, feed])}`);
+            if (vp.width <= 1024 && feed.top < sidebar.bottom - 0.5) problems.push('feed does not stack below the filter panel');
+            m.wide.forEach((w) => problems.push(`element wider than the viewport: ${w}`));
+            await shot(`debug-console-layout-${vp.width}`);
+            if (vp.width > 1024) return;
+            // The pane slides in and out over 0.3s. Assert only the settled states (never a sample taken mid-slide):
+            // wait until the pane box has stopped moving, then check where it is and what it covers.
+            const paneBox = () => page.evaluate(() => { const el = globalThis.document.querySelector('.console-details'); const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, visibility: globalThis.getComputedStyle(el).visibility }; });
+            // Settled = the transition has reached its end state: open means the box rests at the viewport edge, closed
+            // means the delayed visibility flip (0s 0.3s, after the slide) has happened.
+            const waitSettled = async (what, isSettled) => {
+                const settled = await page.waitForFunction(isSettled, null, { timeout: 5_000 }).then(() => true, () => false);
+                if (!settled) problems.push(`message pane did not settle after ${what}`);
+                return settled;
+            };
+            // Elements that must stay uncovered once the pane is closed: the point at each one's centre is not inside the pane.
+            const coveredByPane = () => page.evaluate(() => {
+                const covered = [];
+                for (const sel of ['.console-header', '.console-sidebar', '.console-feed']) {
+                    const r = globalThis.document.querySelector(sel).getBoundingClientRect();
+                    const top = globalThis.document.elementFromPoint(Math.min(r.left + r.width / 2, globalThis.innerWidth - 1), Math.min(r.top + r.height / 2, globalThis.innerHeight - 1));
+                    if (top && top.closest('.console-details, .console-details-scrim')) covered.push(sel);
+                }
+                return covered;
+            });
+            await page.getByRole('option', { name: /smoke_debug_event/ }).click();
+            // Opened = the slide has ended exactly at the viewport edge (left === 0, no sub-pixel tolerance).
+            if (!(await waitSettled('opening', () => { const el = globalThis.document.querySelector('.console-details'); return el.getBoundingClientRect().left === 0 && globalThis.getComputedStyle(el).visibility === 'visible'; }))) return;
+            const open = await paneBox();
+            console.log(`       drawer opened ${JSON.stringify(open)}`);
+            if (open.left < -0.5 || open.right > vp.width + 0.5 || open.visibility !== 'visible' || open.right - open.left <= 0) problems.push(`opened drawer is not fully on screen once settled: ${JSON.stringify(open)}`);
+            await shot(`debug-console-layout-${vp.width}-drawer`);
+            await page.getByRole('button', { name: 'Close' }).click();
+            if (!(await waitSettled('closing', () => globalThis.getComputedStyle(globalThis.document.querySelector('.console-details')).visibility === 'hidden'))) return;
+            const closed = await paneBox();
+            console.log(`       drawer closed ${JSON.stringify(closed)}`);
+            if (closed.visibility !== 'hidden' && closed.left < vp.width - 0.5) problems.push(`closed drawer is still on screen once settled: ${JSON.stringify(closed)}`);
+            const covered = await coveredByPane();
+            if (covered.length) problems.push(`closed drawer still covers: ${covered.join(', ')}`);
+            await shot(`debug-console-layout-${vp.width}-closed`);
         },
     },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',
@@ -793,7 +1436,7 @@ const scenarios = [
 ];
 
 // The button scenarios also run on a phone-width viewport.
-for (const name of ['category-list', 'debug-console-detail', 'customer-edit', 'category-picker', 'debug-console-drawer-focus']) {
+for (const name of ['category-list', 'debug-console-detail', 'customer-edit', 'category-picker', 'debug-console-drawer-focus', 'debug-console-layout']) {
     const base = scenarios.find((s) => s.name === name);
     scenarios.push({ ...base, name: `${name}-narrow`, viewport: { width: 390, height: 800 } });
 }
@@ -852,7 +1495,7 @@ async function startVite() {
     throw new Error(`vite did not start:\n${log}`);
 }
 
-async function newContext(browser, baseURL, problems, requests, scenario = {}) {
+async function newContext(browser, baseURL, problems, requests, scenario = {}, login = { authorize: [], transactions: [] }) {
     let deleted = false;
     const context = await browser.newContext({ baseURL, viewport: scenario.viewport ?? { width: 1280, height: 800 } });
     const host = new URL(baseURL).hostname;
@@ -860,11 +1503,27 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
     await context.addInitScript((entries) => {
         for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, JSON.stringify(v));
     }, authSeed());
+    // The Auth0 SDK keeps the login transaction (state, appState.returnTo) in the app origin's sessionStorage,
+    // which is unreachable once the page has navigated to the Auth0 origin: record writes as they happen.
+    await context.exposeBinding('smokeLoginTransaction', (_source, value) => { login.transactions.push(JSON.parse(value)); });
+    await context.addInitScript(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (String(key).startsWith('a0.spajs.txs.')) globalThis.smokeLoginTransaction(String(value));
+            return set.call(this, key, value);
+        };
+    });
 
     if (scenario.storage) {
         await context.addInitScript((entries) => {
             for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
         }, scenario.storage);
+    }
+
+    if (scenario.sessionStorage) {
+        await context.addInitScript((entries) => {
+            for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v);
+        }, scenario.sessionStorage);
     }
 
     await context.route('**/config.js', (route) => route.fulfill({
@@ -876,6 +1535,11 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         const { pathname } = new URL(route.request().url());
         requests.push(pathname);
         if (route.request().method() === 'DELETE') requests.push(`DELETE ${pathname}`);
+        // `deleteStatus`: DELETEs of these paths fail with the given HTTP status (the BFF's 404 / 504).
+        if (route.request().method() === 'DELETE' && scenario.deleteStatus?.[pathname]) {
+            if (scenario.deleteStatus[pathname] === 404) deleted = true; // the cart is gone: `afterDelete` GETs apply
+            return route.fulfill({ status: scenario.deleteStatus[pathname], json: scenario.deleteBody?.[pathname] ?? {} });
+        }
         if (route.request().method() === 'DELETE' && scenario.deletes?.includes(pathname)) {
             deleted = true;
             return route.fulfill({ status: 202, json: {} });
@@ -883,6 +1547,12 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         // After a mocked delete, GETs of these paths answer from a queue; the last entry repeats.
         const queue = deleted && route.request().method() === 'GET' ? scenario.afterDelete?.[pathname] : undefined;
         if (queue) return route.fulfill({ json: queue.length > 1 ? queue.shift() : queue[0] });
+        // `stall`: the request is held open (never answered), so the page stays in its loading state.
+        if (scenario.stall?.includes(pathname)) return new Promise(() => {});
+        // `unauthorized`: the BFF rejects the token with a 401.
+        if (scenario.unauthorized?.includes(pathname)) return route.fulfill({ status: 401, json: { error: 'smoke: unauthorized' } });
+        // `failingWrites`: `METHOD /api/...` keys that fail with a 500 while the GETs of the same path still answer.
+        if (scenario.failingWrites?.includes(`${route.request().method()} ${pathname}`)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         if (scenario.failing?.includes(pathname)) return route.fulfill({ status: 500, json: { error: 'smoke: forced failure' } });
         const routes = { ...apiRoutes, ...scenario.routes };
         if (route.request().method() === 'GET' && pathname in routes) return route.fulfill({ json: routes[pathname] });
@@ -892,7 +1562,22 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
     });
+    // The Auth0 tenant: token refreshes fail, and the /authorize navigation that loginWithRedirect starts
+    // is recorded in `login.authorize` (and answered with a stub page) instead of leaving for the network.
+    await context.route((url) => url.hostname === DOMAIN, (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === '/authorize' && route.request().resourceType() === 'document') {
+            login.authorize.push(url);
+            return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>stub authorize</title><p>stub Auth0 /authorize</p>' });
+        }
+        return route.abort();
+    });
+    // The sidebar's API status probes the public readiness route (outside /api). `apiDown` makes it 503.
+    await context.route((url) => url.pathname === '/readyz', (route) =>
+        scenario.apiDown ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'broker connection not ready' })
+            : route.fulfill({ contentType: 'text/plain', body: 'ok' }));
     await context.routeWebSocket(/\/ws\/debug/, (ws) => {
+        if (scenario.debugSocket === 'closed') return ws.close();
         ws.send(JSON.stringify({ id: 'm-1', timestamp: new Date().toISOString(), type: 'event', service: 'party', topic: 'tmf.party.smoke_debug_event', payload: { note: 'smoke' } }));
     });
     await context.routeWebSocket(/\/ws\/events/, () => { /* open, silent */ });
@@ -930,16 +1615,19 @@ async function main() {
             if (only && !only.test(s.name)) continue;
             const problems = [];
             const requests = []; // /api paths requested, in order
-            const context = await newContext(browser, baseURL, problems, requests, s);
+            const login = { authorize: [], transactions: [] }; // Auth0 /authorize navigations and stored login transactions
+            const context = await newContext(browser, baseURL, problems, requests, s, login);
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-            page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
+            page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.failingWrites && /status of 500/.test(m.text()) && s.failingWrites.some((key) => m.location().url.endsWith(key.slice(key.indexOf(' ') + 1)))) && !(s.signInFails && /^Error starting sign in/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
+                // Optional second text, so the screenshot shows the loaded page rather than its "Loading..." state.
+                if (s.alsoExpect) await page.getByText(s.alsoExpect).first().waitFor({ timeout: 15_000 });
                 if (s.viewport && s.viewport.width <= 640 && /^(cart|checkout|confirmation|qualify-offers|offering-detail|complete-profile|category-picker)-narrow$/.test(s.name)) await checkFitsCards(page, problems);
-                if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }));
+                if (s.check) await s.check(page, problems, requests, (name) => page.screenshot({ path: join(outDir, `${name}.png`) }), login);
                 // No scenario may widen the page beyond its viewport (e.g. an escaped absolute element).
                 const pageW = await page.evaluate(() => ({ sw: globalThis.document.documentElement.scrollWidth, iw: globalThis.innerWidth }));
                 if (pageW.sw > pageW.iw) problems.push(`page is wider than the viewport (${pageW.sw} > ${pageW.iw})`);

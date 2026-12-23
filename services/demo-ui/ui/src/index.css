@@ -26,14 +26,14 @@
   /* ---- Text ---- */
   --text: #f1f5f9;            /* primary */
   --text-muted: #94a3b8;      /* secondary */
-  --text-faint: #74829a;      /* tertiary / placeholders — ~4.9:1 on --bg-app (WCAG AA) */
+  --text-faint: #74829a;      /* tertiary / placeholders — 4.84:1 on --bg-app, 4.59:1 on --bg-app-2 (WCAG AA) */
 
   /* ---- Brand / accents ---- */
   --primary: #6366f1;
   --primary-hover: #4f46e5;
   --primary-solid: #5a5dee;   /* filled-button background: white text is 4.96:1 (WCAG AA; --primary is 4.47:1) */
-  --primary-text: #818cf8;    /* brand colour as TEXT/links on dark surfaces: 5.5:1 on --surface, 4.4:1 on --surface-3 (--primary is 3.7:1) */
-  --primary-text-hover: #a5b4fc; /* link hover: 8.2:1 on --surface */
+  --primary-text: #818cf8;    /* brand colour as TEXT/links on dark surfaces: 5.51:1 on --surface, 4.42:1 on --surface-3 (--primary is 3.68:1 on --surface) */
+  --primary-text-hover: #a5b4fc; /* link hover: 8.24:1 on --surface */
   --primary-soft: rgba(99, 102, 241, 0.14);
   --primary-border: rgba(99, 102, 241, 0.3);
   --accent-grad: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
@@ -43,8 +43,12 @@
   --success-soft: rgba(16, 185, 129, 0.12);
   --danger: #f43f5e;
   --danger-solid: #e11d48;    /* filled-button background: white text is 4.70:1 (--danger is 3.67:1) */
+  --danger-text: #fb7185;     /* danger as TEXT on dark surfaces: 6.11:1 on --surface, 4.89:1 on --surface-3 (--danger itself is 4.48:1 on --surface, 3.7:1 under white text) */
+  --danger-text-strong: #fecdd3; /* text ON a danger tint (.alert-danger, the error toast message and its hovered close button): 12.06:1 on the alert over --bg-app, 9.3:1 on --danger-surface, 8.25:1 on its hover */
   --danger-soft: rgba(244, 63, 94, 0.12);
   --danger-border: rgba(244, 63, 94, 0.3);
+  --danger-surface: #382c3f;  /* opaque error tint for a floating surface (toast): --danger-soft over --surface-2; --text is 11.98:1 on it (index.contrast.test.ts keeps it in step) */
+  --danger-surface-hover: #4f2e43; /* the same tint hovered: --danger-soft over --danger-surface, for the error toast's close button (index.contrast.test.ts keeps it in step) */
   --warning: #f59e0b;
   --warning-soft: rgba(245, 158, 11, 0.12);
   --info: #38bdf8;
@@ -369,7 +373,7 @@ button {
 
 .btn-icon--danger:hover:not(:disabled) {
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .btn-icon--outline {
@@ -387,13 +391,13 @@ button {
 
 .btn-icon--outline-danger {
   border-color: var(--danger-border);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .btn-icon--outline-danger:hover:not(:disabled) {
   background: var(--danger-soft);
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* =======================  Forms  ======================= */
@@ -432,8 +436,8 @@ button {
 
 /* A stored value that cannot change: shown as fixed, not as an editable field.
    Opt-in modifier (not `input[readonly]`) so a future read-only field is not restyled by accident.
-   The dashed outline must reach the 3:1 non-text guideline (1.4.11): --border is 1.4:1 and
-   --border-strong 1.8:1 on the card, so it uses --text-faint (4.2:1 on --surface). */
+   The dashed outline must reach the 3:1 non-text guideline (1.4.11): --border is 1.36:1 and
+   --border-strong 1.84:1 on the card, so it uses --text-faint (4.23:1 on --surface). */
 .form-field input.input--fixed {
   background: transparent;
   border-color: var(--text-faint);
@@ -487,7 +491,7 @@ textarea:focus {
 }
 
 /* Keyboard focus ring: a 2px outline like the buttons', in --primary-text because --primary is only 2.95:1 on
-   --surface-3 (below the 3:1 of WCAG 1.4.11) while --primary-text is 4.4:1 or more on every surface; the 2px
+   --surface-3 (below the 3:1 of WCAG 1.4.11) while --primary-text is 4.42:1 or more on every surface; the 2px
    offset keeps it clear of the 1px border. The soft glow above is decoration, never the only cue. */
 .input:focus-visible,
 .select:focus-visible,
@@ -504,7 +508,7 @@ textarea { resize: vertical; min-height: 88px; }
 select option { background: var(--surface-2); color: var(--text); }
 
 .field-hint { font-size: 0.8125rem; color: var(--text-muted); }
-.field-error { font-size: 0.8125rem; color: var(--danger); }
+.field-error { font-size: 0.8125rem; color: var(--danger-text); }
 
 .checkbox-row {
   display: flex;
@@ -539,7 +543,7 @@ select option { background: var(--surface-2); color: var(--text); }
 .alert-info { background: var(--info-soft); border-color: rgba(56, 189, 248, 0.35); color: #bae6fd; }
 .alert-success { background: var(--success-soft); border-color: rgba(16, 185, 129, 0.35); color: #a7f3d0; }
 .alert-warning { background: var(--warning-soft); border-color: rgba(245, 158, 11, 0.35); color: #fde68a; }
-.alert-danger { background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.35); color: #fecdd3; }
+.alert-danger { background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.35); color: var(--danger-text-strong); }
 
 /* =======================  Badges  ======================= */
 

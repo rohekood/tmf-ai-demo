@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { errorMessage, isNotFound, stateClassName, type LoadError, type StateVariant } from './variants';
+import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type SignInUnavailableReason, type StateVariant } from './variants';
+import { useAuth } from '../../auth/context';
 import './State.css';
 import { Button } from '../button/Button';
 
@@ -33,18 +34,54 @@ interface MessageErrorProps extends ErrorStateBaseProps {
 
 export type ErrorStateProps = LoadErrorProps | MessageErrorProps;
 
-export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children }: ErrorStateProps) {
+/**
+ * The auth context is read only for a 401 load error (see `UnauthorizedState`), so the shell-less root
+ * and route error pages, which render a plain `message`, never depend on the auth provider.
+ */
+export function ErrorState(props: ErrorStateProps) {
+    if (props.message === undefined && isUnauthorized(props.error)) return <UnauthorizedState {...props} />;
+    return <ErrorView {...props} />;
+}
+
+/**
+ * A 401 load error. Auth state decides the wording and the button, not whether the caller passed a
+ * handler: every page gets "Please sign in again" plus a Sign in button while auth is enabled, and the
+ * "sign-in unavailable" copy only when auth is actually disabled.
+ * Sign in is user-initiated, so it calls loginWithRedirect directly and deliberately bypasses the
+ * API client's 30s automatic-redirect cooldown (which only guards against automatic redirect loops).
+ */
+function UnauthorizedState(props: ErrorStateProps) {
+    const { enabled, disabledReason, loginWithRedirect } = useAuth();
+    const [signInFailed, setSignInFailed] = useState(false);
+    const signIn = () => {
+        const { pathname, search, hash } = window.location;
+        setSignInFailed(false);
+        loginWithRedirect({ appState: { returnTo: pathname + search + hash } }).catch((err: unknown) => {
+            console.error('Error starting sign in', err);
+            setSignInFailed(true);
+        });
+    };
+    return <ErrorView {...props} canSignIn={enabled} onSignIn={signIn} signInFailed={signInFailed} disabledReason={disabledReason} />;
+}
+
+function ErrorView({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, children, canSignIn = false, onSignIn, signInFailed = false, disabledReason }: ErrorStateProps & { canSignIn?: boolean; onSignIn?: () => void; signInFailed?: boolean; disabledReason?: SignInUnavailableReason }) {
     // A real failure is announced assertively; "not found" is informational.
     const role = message === undefined && isNotFound(error, mapNotFound) ? 'status' : 'alert';
     return (
         <div className={stateClassName('error', variant)}>
             {variant === 'page' && <AlertCircle size={48} className="state-error-icon" aria-hidden="true" />}
-            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound)}</p>
+            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound, canSignIn, disabledReason)}</p>
             {onRetry && (
                 <Button variant="primary" onClick={onRetry}>
                     Retry
                 </Button>
             )}
+            {canSignIn && (
+                <Button variant="primary" onClick={onSignIn}>
+                    Sign in
+                </Button>
+            )}
+            {signInFailed && <div role="alert" className="alert alert-danger">Could not start sign in. Please try again.</div>}
             {children}
         </div>
     );

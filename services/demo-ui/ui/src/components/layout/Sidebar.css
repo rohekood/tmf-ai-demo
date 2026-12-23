@@ -263,10 +263,22 @@
     background: var(--text-faint);
 }
 
-.sidebar-status-dot--connected {
+.sidebar-status-dot--online {
     background: #10b981;
     box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
     animation: pulse 2s infinite;
+}
+
+/* Hollow ring: distinguishable from the filled online dot without relying on colour. */
+.sidebar-status-dot--offline {
+    box-sizing: border-box;
+    background: transparent;
+    border: 2px solid var(--danger);
+}
+
+.sidebar-status-dot--checking {
+    background: var(--warning);
+    animation: pulse 1s infinite;
 }
 
 @keyframes pulse {
@@ -289,7 +301,7 @@
     height: 20px;
     padding: 0 6px;
     border-radius: 10px;
-    background: var(--color-primary, #6366f1);
+    background: var(--primary-solid);
     color: #ffffff;
     font-size: 0.6875rem;
     font-weight: 700;

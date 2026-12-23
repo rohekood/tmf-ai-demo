@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/worker"
 )
 
@@ -63,4 +65,12 @@ func SetRunOutbox(run func(context.Context, *worker.OutboxWorker)) (restore func
 	old := runOutbox
 	runOutbox = run
 	return func() { runOutbox = old }
+}
+
+// SetListenProbes exposes the probe server's binder, so a test can wrap it and read the port the
+// kernel assigned; it returns a restore func.
+func SetListenProbes(wrap func(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error)) (restore func()) {
+	old := listenProbes
+	listenProbes = wrap(old)
+	return func() { listenProbes = old }
 }

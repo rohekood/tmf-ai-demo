@@ -4,7 +4,7 @@ import { useSagaStatus } from './api';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { LoadingState } from '../../components/state/LoadingState';
 import { ErrorState } from '../../components/state/ErrorState';
-import { clearCartId, getCartId } from './storage';
+import { clearCartId, getCartId, removeQualifiedService } from './storage';
 import { useEventsWebSocket } from '../events/useEventsWebSocket';
 import OrderStepTracker from './OrderStepTracker';
 import './ordering.css';
@@ -45,6 +45,7 @@ export default function OrderStatusPage() {
     // not a newer one). FAILED / TIMED_OUT keep it so "Modify Cart" still shows the items.
     const completedCartId = statusData?.status === 'COMPLETED' ? statusData.cartId : undefined;
     useEffect(() => {
+        if (completedCartId) removeQualifiedService(completedCartId);
         if (completedCartId && getCartId() === completedCartId) {
             clearCartId();
         }

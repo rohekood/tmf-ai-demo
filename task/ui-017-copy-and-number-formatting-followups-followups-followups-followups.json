@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups-followups (PR #573, https://github.com/rohekood/tmf-ai-demo/pull/573).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/design-system/components/common/DateInput.tsx",
+  "depends_on": [
+    "ui-017-copy-and-number-formatting-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "DateInput is the first design-system component importing from lib/ (lib/format APP_LOCALE); no architecture doc or ESLint rule states whether design-system may depend on lib. Document the allowed direction in the UI docs (or add a no-restricted-imports rule) so the choice is explicit",
+      "done": false
+    }
+  ]
+}

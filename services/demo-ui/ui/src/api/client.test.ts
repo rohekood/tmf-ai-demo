@@ -6,6 +6,7 @@ import {
     AUTH_READY_TIMEOUT_MS,
     holdRequestsUntilAuthReady,
     markAuthReady,
+    noteAuthState,
     onLateAuthReady,
     resetAuthTimeout,
     setAuthToken,
@@ -42,6 +43,7 @@ describe('apiClient interceptors', () => {
         // Never leak the module-level timeout state into later tests, even if a test failed midway.
         markAuthReady()
         onLateAuthReady(null)
+        resetAuthTimeout()
     })
 
     it('does not rewrite request urls (the base URL is an origin, so no double prefix)', async () => {
@@ -185,6 +187,26 @@ describe('apiClient interceptors', () => {
                 expect(seen).toBeUndefined()
                 markAuthReady()
                 await Promise.all([open, held])
+            })
+
+            it('logout after a gate timeout clears the timeout but does not arm a new hold', async () => {
+                vi.spyOn(console, 'error').mockImplementation(() => {})
+                noteAuthState(true)
+                holdRequestsUntilAuthReady()
+                await vi.advanceTimersByTimeAsync(AUTH_READY_TIMEOUT_MS)
+                expect(vi.getTimerCount()).toBe(0)
+                // Logout: the settled state flips. AuthTokenSync holds only when authenticated.
+                noteAuthState(false)
+                expect(vi.getTimerCount()).toBe(0) // no gate timer armed
+                const pending = apiClient.get('/api/public')
+                await vi.advanceTimersByTimeAsync(0)
+                await pending // not held
+                expect(seen?.headers.Authorization).toBeUndefined()
+                expect(vi.getTimerCount()).toBe(0)
+                // timedOut was cleared: the next authenticated session gets a real hold.
+                noteAuthState(true)
+                holdRequestsUntilAuthReady()
+                expect(vi.getTimerCount()).toBe(1)
             })
 
             it('does not fire the timeout once auth became ready', async () => {

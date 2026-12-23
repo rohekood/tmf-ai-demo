@@ -33,7 +33,7 @@
 
 .connection-status.disconnected {
     background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+    color: var(--danger-text);
 }
 
 .message-count {
@@ -116,6 +116,14 @@
         inset: 0;
         z-index: 49;
         background: rgba(0, 0, 0, 0.5);
+    }
+}
+
+/* Users who ask for reduced motion get the pane switched at once instead of slid in. */
+@media (prefers-reduced-motion: reduce) {
+    .console-details,
+    .console-details.is-open {
+        transition: none;
     }
 }
 

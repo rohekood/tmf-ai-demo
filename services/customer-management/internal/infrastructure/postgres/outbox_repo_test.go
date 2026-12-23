@@ -36,8 +36,8 @@ func TestOutboxRepository_FetchAndMark(t *testing.T) {
 		CreatedAt:  time.Now(),
 	}
 
-	require.NoError(t, repo.Save(ctx, event1))
-	require.NoError(t, repo.Save(ctx, event2))
+	require.NoError(t, repo.Save(asTx(ctx, repo.db), event1))
+	require.NoError(t, repo.Save(asTx(ctx, repo.db), event2))
 
 	// Test FetchPending
 	fetched, err := repo.FetchPending(ctx, 10)

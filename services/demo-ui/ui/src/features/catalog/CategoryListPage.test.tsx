@@ -106,6 +106,8 @@ describe('CategoryListPage', () => {
 
         renderComponent();
         expect(screen.getByText('Error loading categories.')).toBeInTheDocument();
+        // A load failure replaces the page: it is announced (role=alert), like the other .alert-danger users.
+        expect(screen.getByRole('alert')).toHaveTextContent('Error loading categories.');
     });
 
     it('navigates to the new category page from the empty state', () => {

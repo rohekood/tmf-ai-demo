@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { ReactNode } from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
+import { useEffect, type ReactNode } from 'react'
 
 const auth0 = vi.hoisted(() => ({
     props: undefined as Record<string, unknown> | undefined,
@@ -12,7 +12,8 @@ vi.mock('@auth0/auth0-react', () => ({
 }))
 
 import { AuthProvider } from './client'
-import { useAuth } from './context'
+import { useAuth, type AuthClient } from './context'
+import { CART_ID_KEY, getQualifiedLines, saveQualifiedService } from '../features/ordering/storage'
 
 function Probe() {
     const a = useAuth()
@@ -121,5 +122,39 @@ describe('AuthProvider', () => {
         setWindowConfig(full)
         render(<AuthProvider><Probe /></AuthProvider>)
         expect(auth0.props).toMatchObject({ domain: 'd.auth0.com' })
+    })
+
+    it('logout forgets remembered qualified addresses, then calls Auth0 logout with the same options', () => {
+        setWindowConfig(full)
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'o1', 'Fibre 500')
+        const seen = {} as { client: AuthClient }
+        function Grab() { const c = useAuth(); useEffect(() => { seen.client = c }); return null }
+        render(<AuthProvider><Grab /></AuthProvider>)
+        const opts = { logoutParams: { returnTo: 'http://localhost' } }
+        seen.client.logout(opts)
+        expect(getQualifiedLines('cart-1')).toEqual({})
+        expect(auth0.state.logout).toHaveBeenCalledWith(opts)
+    })
+
+    it('forgets remembered qualified addresses when the Auth0 session ends without logout', () => {
+        setWindowConfig(full)
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'o1', 'Fibre 500')
+        const { rerender } = render(<AuthProvider><Probe /></AuthProvider>)
+        expect(Object.keys(getQualifiedLines('cart-1'))).toHaveLength(1)
+        auth0.state = { ...auth0.state, isAuthenticated: false, user: undefined as never }
+        rerender(<AuthProvider><Probe /></AuthProvider>)
+        expect(getQualifiedLines('cart-1')).toEqual({})
+        auth0.state = { ...auth0.state, isAuthenticated: true, user: { name: 'U' } }
+    })
+
+    it('never keeps the cart for an unverifiable owner (no crypto.subtle): real auth clears it', async () => {
+        setWindowConfig(full)
+        const before = auth0.state
+        auth0.state = { ...before, user: { name: 'U', sub: 'auth0|A' } as typeof before.user }
+        onTestFinished(() => { auth0.state = before })
+        localStorage.setItem(CART_ID_KEY, 'cart-1')
+        vi.stubGlobal('crypto', {})
+        render(<AuthProvider><Probe /></AuthProvider>)
+        await vi.waitFor(() => expect(localStorage.getItem(CART_ID_KEY)).toBeNull(), { timeout: 5000 })
     })
 })

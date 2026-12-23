@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -1093,13 +1095,16 @@ func (s *E2ESuite) newSagaParty() (*sagaParty, func()) {
 func (s *E2ESuite) seedActiveCustomer(partyID string) { s.seedPartyCustomer(partyID, "active") }
 
 // seedPartyCustomer links a customer with the given status to the party in the customer database.
-func (s *E2ESuite) seedPartyCustomer(partyID, status string) {
+// It returns the customer's id.
+func (s *E2ESuite) seedPartyCustomer(partyID, status string) string {
 	custDB := s.dbConn("customer")
 	defer func() { _ = custDB.Close(s.ctx) }()
+	id := uuid.New().String()
 	_, err := custDB.Exec(s.ctx, `
 		INSERT INTO customers (id, name, status, party_id, party_type, created_at, updated_at)
-		VALUES ($1, 'Saga Customer', $3, $2, 'Individual', NOW(), NOW())`, uuid.New().String(), partyID, status)
+		VALUES ($1, 'Saga Customer', $3, $2, 'Individual', NOW(), NOW())`, id, partyID, status)
 	s.Require().NoError(err)
+	return id
 }
 
 // Test9: the party deletion saga across party-management and customer-management, happy branch.
@@ -1268,6 +1273,197 @@ func (s *E2ESuite) Test13_CatalogWrites_PersistAndAreAuditedAsTheCommandUser() {
 	s.Equal([]string{user}, auditedUsers(created.ID, "D"), "the delete must be audited as the command's user")
 }
 
+// Test13b: the category, specification and offering writes take the same WriteTx/Run path as the
+// catalog's, so each create must persist and be audited as the user of the command's X-User-ID
+// header. Test13 only covers the catalog aggregate, so a bypass in one of these repositories would
+// otherwise go unseen end to end.
+func (s *E2ESuite) Test13b_CategorySpecificationOfferingCreates_PersistAndAreAuditedAsTheCommandUser() {
+	const user = "auth0|e2e-catalog-aggregates-user"
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	catalogDB := s.dbConn("catalog")
+	defer func() { _ = catalogDB.Close(s.ctx) }()
+	reply := s.bindReplyQueue(ch)
+
+	for _, c := range []struct{ aggregate, table, payload string }{
+		{"category", "categories", `{"name":"E2E audited category","isRoot":true}`},
+		{"specification", "product_specifications", `{"name":"E2E audited specification","productNumber":"E2E-AUDIT-1"}`},
+		{"offering", "product_offerings", `{"name":"E2E audited offering","isSellable":true}`},
+	} {
+		routingKey := "cmd.catalog." + c.aggregate + ".create"
+		s.Require().NoError(ch.PublishWithContext(s.ctx, "catalog_events", routingKey, false, false, amqp.Publishing{
+			ContentType:   "application/json",
+			Body:          []byte(c.payload),
+			CorrelationId: uuid.New().String(),
+			ReplyTo:       reply.name,
+			Headers:       amqp.Table{rabbitmq.HeaderUserID: user},
+		}))
+		body := s.next(reply.msgs, routingKey).Body
+		var created struct {
+			ID string `json:"id"`
+		}
+		s.Require().NoError(json.Unmarshal(body, &created), string(body))
+		s.Require().NotEmpty(created.ID, string(body))
+
+		var name string
+		s.Require().NoError(catalogDB.QueryRow(s.ctx, "SELECT name FROM "+c.table+" WHERE id = $1", created.ID).Scan(&name), c.aggregate)
+		s.Contains(name, "E2E audited", c.aggregate+" must be persisted")
+		s.Equal([]string{user}, s.customerAuditedUsers(catalogDB, c.table, "I", created.ID),
+			c.aggregate+": the insert must be audited as the command's user")
+	}
+}
+
+// customerAuditedUsers lists the users the audit trigger recorded for one action on a row of a
+// customer-management table (matched by the row's id).
+func (s *E2ESuite) customerAuditedUsers(custDB *pgx.Conn, table, action, id string) []string {
+	rows, err := custDB.Query(s.ctx, `
+		SELECT user_name FROM audit.logged_actions
+		WHERE table_name = $1 AND action = $2 AND coalesce(new_data->>'id', original_data->>'id') = $3`, table, action, id)
+	s.Require().NoError(err)
+	defer rows.Close()
+	var users []string
+	for rows.Next() {
+		var u string
+		s.Require().NoError(rows.Scan(&u))
+		users = append(users, u)
+	}
+	s.Require().NoError(rows.Err())
+	return users
+}
+
+// distinct returns the sorted unique values of in.
+func distinct(in []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, v := range in {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// customerAuditCases are the two attributions the customer-management handlers give a write: the
+// user of the "user" header, or the service's own system user when the message carries none.
+var customerAuditCases = []struct{ name, user, wantAudit string }{
+	{"with a command user", "auth0|e2e-customer-user", "auth0|e2e-customer-user"},
+	{"without a user", "", "system.customer-management"},
+}
+
+// customerHeaders is the header set of a customer command or event: the user (when given) and, for
+// commands, the Authorization header the command path requires.
+func customerHeaders(user string, withAuth bool) amqp.Table {
+	h := amqp.Table{}
+	if user != "" {
+		h[rabbitmq.HeaderUser] = user
+	}
+	if withAuth {
+		h[rabbitmq.HeaderAuthorization] = "Bearer e2e"
+	}
+	return h
+}
+
+// Test14: cmd.customer.interaction.log writes the interaction under TransactionManager.RunInTransaction:
+// the row persists and the audit trigger attributes it to the command's user, or to
+// system.customer-management when the command carries none.
+func (s *E2ESuite) Test14_CustomerInteractionLog_PersistsAndIsAuditedAsTheCommandUser() {
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	custDB := s.dbConn("customer")
+	defer func() { _ = custDB.Close(s.ctx) }()
+	reply := s.bindReplyQueue(ch)
+
+	for _, tc := range customerAuditCases {
+		customerID := s.seedPartyCustomer(uuid.New().String(), "active")
+		s.Require().NoError(ch.PublishWithContext(s.ctx, "tmf.customer", "cmd.customer.interaction.log", false, false, amqp.Publishing{
+			ContentType:   "application/json",
+			Body:          []byte(fmt.Sprintf(`{"customerId":%q,"channel":"phone","type":"call","description":"e2e %s","agentId":"agent-1"}`, customerID, tc.name)),
+			CorrelationId: uuid.New().String(),
+			ReplyTo:       reply.name,
+			Headers:       customerHeaders(tc.user, true),
+		}))
+		body := s.next(reply.msgs, "the interaction log reply ("+tc.name+")").Body
+		var logged struct{ Status, ID string }
+		s.Require().NoError(json.Unmarshal(body, &logged), string(body))
+		s.Require().Equal("logged", logged.Status, string(body))
+		s.Require().NotEmpty(logged.ID)
+
+		var description string
+		s.Require().NoError(custDB.QueryRow(s.ctx, "SELECT description FROM customer_interactions WHERE id = $1", logged.ID).Scan(&description), tc.name)
+		s.Equal("e2e "+tc.name, description)
+		s.Equal([]string{tc.wantAudit}, distinct(s.customerAuditedUsers(custDB, "customer_interactions", "I", logged.ID)),
+			"%s: the interaction insert must be audited as %s", tc.name, tc.wantAudit)
+	}
+}
+
+// publishPartyEvent publishes an evt.party.* event as party-management's outbox relay does: no
+// Authorization header, the user header only when there is a user.
+func (s *E2ESuite) publishPartyEvent(routingKey, payload, user string) {
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	s.Require().NoError(ch.PublishWithContext(s.ctx, "tmf.events", routingKey, false, false, amqp.Publishing{
+		ContentType:   "application/json",
+		Body:          []byte(payload),
+		CorrelationId: uuid.New().String(),
+		Headers:       customerHeaders(user, false),
+	}))
+}
+
+// Test15: evt.party.updated renames the customer linked to the party, in a transaction of its own
+// per customer, so the update is audited as the event's user (or system.customer-management).
+func (s *E2ESuite) Test15_PartyUpdatedEvent_PatchesTheLinkedCustomerAndIsAudited() {
+	custDB := s.dbConn("customer")
+	defer func() { _ = custDB.Close(s.ctx) }()
+
+	for _, tc := range customerAuditCases {
+		partyID := uuid.New().String()
+		customerID := s.seedPartyCustomer(partyID, "active")
+		s.publishPartyEvent("evt.party.updated",
+			fmt.Sprintf(`{"id":%q,"@type":"Individual","givenName":"Ada","familyName":"Lovelace"}`, partyID), tc.user)
+
+		s.Require().Eventually(func() bool {
+			var name string
+			return custDB.QueryRow(s.ctx, "SELECT name FROM customers WHERE id = $1", customerID).Scan(&name) == nil && name == "Ada Lovelace"
+		}, 60*time.Second, 200*time.Millisecond, "%s: the customer must take the party's new name", tc.name)
+		s.Equal([]string{tc.wantAudit}, distinct(s.customerAuditedUsers(custDB, "customers", "U", customerID)),
+			"%s: the rename must be audited as %s", tc.name, tc.wantAudit)
+	}
+}
+
+// Test16: evt.party.deleted closes the customer linked to the party, audited like Test15.
+func (s *E2ESuite) Test16_PartyDeletedEvent_ClosesTheLinkedCustomerAndIsAudited() {
+	custDB := s.dbConn("customer")
+	defer func() { _ = custDB.Close(s.ctx) }()
+
+	for _, tc := range customerAuditCases {
+		partyID := uuid.New().String()
+		customerID := s.seedPartyCustomer(partyID, "active")
+		s.publishPartyEvent("evt.party.deleted", fmt.Sprintf(`{"id":%q}`, partyID), tc.user)
+
+		s.Require().Eventually(func() bool {
+			var status, reason string
+			return custDB.QueryRow(s.ctx, "SELECT status, coalesce(status_reason, '') FROM customers WHERE id = $1", customerID).Scan(&status, &reason) == nil &&
+				strings.EqualFold(status, "closed") && reason == "Linked party was deleted"
+		}, 60*time.Second, 200*time.Millisecond, "%s: the customer must be closed", tc.name)
+		s.Equal([]string{tc.wantAudit}, distinct(s.customerAuditedUsers(custDB, "customers", "U", customerID)),
+			"%s: the closing must be audited as %s", tc.name, tc.wantAudit)
+	}
+}
+
 // replyQueue is an exclusive queue for RPC replies.
 type replyQueue struct {
 	name string
@@ -1281,4 +1477,75 @@ func (s *E2ESuite) bindReplyQueue(ch *amqp.Channel) replyQueue {
 	msgs, err := ch.Consume(q.Name, "", true, true, false, false, nil)
 	s.Require().NoError(err)
 	return replyQueue{name: q.Name, msgs: msgs}
+}
+
+// Test17: the BFF's DELETE /api/cart/{cartId}/items/{itemId} sends cmd.cart.item.remove as an RPC
+// (the same pkg RPC client, direct reply-to) and waits for the cart's reply. The cart used to
+// never reply, so the UI waited the full 15s cartRPCTimeout and then failed. The cart must answer
+// a successful remove, a redelivered remove (the item is already gone: idempotent success) and a
+// remove on an unknown cart (a NOT_FOUND error envelope the BFF maps to 404), and the removal
+// must be visible to a query.cart.get issued after the reply (the UI refetches right after).
+func (s *E2ESuite) Test17_CartRemoveItem_RepliesToTheBFFRPC() {
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	s.Require().NoError(ch.ExchangeDeclare("ex.domain.commerce", "topic", true, false, false, false, nil))
+
+	offeringID := uuid.New().String()
+	s.seedProductOffering(offeringID, 100.0)
+
+	updated := s.bindQueue(ch, "ex.domain.commerce", "evt.cart.session.updated")
+	cartID := uuid.New().String()
+	s.publish(ch, "ex.domain.commerce", "cmd.cart.item.add",
+		fmt.Sprintf(`{"cartId": %q, "offeringId": %q, "quantity": 1}`, cartID, offeringID))
+	var added struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	s.Require().NoError(json.Unmarshal(s.next(updated, "the cart after the add").Body, &added))
+	s.Require().Len(added.Items, 1)
+	itemID := added.Items[0].ID
+
+	rpc, err := rabbitmq.NewRPCClient(s.rabbitURL, rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue))
+	s.Require().NoError(err)
+	defer func() { _ = rpc.Close() }()
+	call := func(routingKey string, payload map[string]string) ([]byte, error) {
+		// The BFF allows 15s (cartRPCTimeout); a healthy cart answers within moments.
+		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		defer cancel()
+		return rpc.RequestWithHeaders(ctx, "ex.domain.commerce", routingKey, payload, nil)
+	}
+	remove := map[string]string{"cartId": cartID, "itemId": itemID}
+
+	reply, err := call("cmd.cart.item.remove", remove)
+	s.Require().NoError(err, "the cart must reply to cmd.cart.item.remove instead of leaving the BFF to time out")
+	s.NotContains(string(reply), `"error"`)
+
+	cart, err := call("query.cart.get", map[string]string{"cartId": cartID})
+	s.Require().NoError(err)
+	s.JSONEq(`[]`, itemsOf(s, cart), "the item must be gone once the remove reply arrived")
+
+	reply, err = call("cmd.cart.item.remove", remove)
+	s.Require().NoError(err, "a redelivered remove (item already gone) must be answered too")
+	s.NotContains(string(reply), `"error"`)
+
+	reply, err = call("cmd.cart.item.remove", map[string]string{"cartId": uuid.New().String(), "itemId": itemID})
+	s.Require().NoError(err, "a remove on an unknown cart must be answered with an error envelope")
+	var env map[string]string
+	s.Require().NoError(json.Unmarshal(reply, &env), string(reply))
+	s.Equal("NOT_FOUND", env["code"])
+	s.NotEmpty(env["error"])
+}
+
+// itemsOf returns the JSON of a cart reply's items array.
+func itemsOf(s *E2ESuite, cartJSON []byte) string {
+	var c struct {
+		Items json.RawMessage `json:"items"`
+	}
+	s.Require().NoError(json.Unmarshal(cartJSON, &c), string(cartJSON))
+	return string(c.Items)
 }

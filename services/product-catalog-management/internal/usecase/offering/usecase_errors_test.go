@@ -199,6 +199,7 @@ func TestCreateOffering_AllFields(t *testing.T) {
 
 	specRepo.On("Get", ctx, specID).Return(&domain.ProductSpecification{ID: specID, Name: "Spec"}, nil)
 	repo.On("Create", ctx, mock.Anything).Return(nil)
+	repo.On("Get", ctx, mock.Anything).Return(&domain.ProductOffering{ID: "stored"}, nil)
 	pub.On("PublishProductOfferingCreated", ctx, mock.Anything).Return(nil)
 
 	_, err := uc.Execute(ctx, ports.CreateProductOfferingInput{

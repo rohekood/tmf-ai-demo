@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #552 (https://github.com/rohekood/tmf-ai-demo/pull/552) for task ui-011-ordering-feedback-states-followups-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/smoke/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a smoke ariaSnapshot (or role/name assertion) of the DataTable loading wrapper in a real browser (role=group name '<subject> list', aria-busy=true) and verify with a real screen reader that focusing it after Retry announces something useful; the vitest assertion only covers the accessibility tree in jsdom. (Done as a browser-level accessibility-tree assertion; the real screen reader part was not possible in this environment, see decisions.)",
+      "done": true
+    },
+    {
+      "step": "Add a smoke/browser walkthrough of a 401 on a detail page with auth enabled (stubbed): assert the 'Please sign in again' copy and that Sign in starts loginWithRedirect with returnTo set to the current path+search+hash. Current smoke has no 401 scenario; only vitest and stories cover it.",
+      "done": true
+    },
+    {
+      "step": "UnauthorizedState's Sign in click only console.errors when loginWithRedirect rejects, so the user sees nothing. Surface a short inline failure message (or notification) and cover it with a test.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T11:46:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Loading-wrapper smoke ('customers-list-loading-group') asserts getByRole('group',{name:'customers list'}), aria-busy=true and the Playwright ariaSnapshot of the wrapper, against a stalled /api/customers response. No real screen reader was run.",
+      "rationale": "No screen reader exists in this headless container, so the 'announces something useful after Retry' part of the follow-up cannot be verified and is NOT claimed. What the smoke proves is what Chromium's accessibility tree exposes: a group named 'customers list' containing the 'Loading customers...' status, with aria-busy on the element. Rejected: claiming screen-reader verification, or driving focus-after-Retry (vitest already covers focus movement)."
+    },
+    {
+      "timestamp": "2026-12-23T11:46:45Z",
+      "recorded_by": "task-worker",
+      "decision": "The 401 smoke ('party-detail-unauthorized') uses real Auth0 SDK code with seeded cache, routes the stub tenant domain, and reads returnTo from the SDK's own login transaction.",
+      "rationale": "Sign in calls the real loginWithRedirect, which navigates to https://<domain>/authorize; the smoke fulfils that navigation with a stub page and records the URL, and an init script records writes of the a0.spajs.txs.<clientId> sessionStorage entry (unreachable from the app origin once the page has left it) so appState.returnTo can be compared with path+search+hash ('/parties/p-1?tab=x#top') and the transaction state with the /authorize state param. Rejected: stubbing the Auth0 client (would not test the real call), decoding state (it is an opaque random value, appState is not in it). The API client's own 401 auto-redirect is held off with a future-dated cooldown key in sessionStorage and the tenant's token endpoint is aborted so the refresh fails; the expected console errors for that path are tolerated only in scenarios flagged `unauthorized`."
+    },
+    {
+      "timestamp": "2026-12-23T11:46:45Z",
+      "recorded_by": "task-worker",
+      "decision": "A failed Sign in shows 'Could not start sign in. Please try again.' as a role=alert paragraph under the buttons, cleared on the next attempt; console.error is kept.",
+      "rationale": "Inline text beside the action is the least intrusive place; role=alert so it is announced like the load failure. Rejected: a toast (the state components do not depend on the toast provider)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups-followups-followups-followups",
+    "pr_number": 562,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/562",
+    "pushed_at": "2026-12-23T11:56:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T12:04:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/562",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All UI gates, coverage 100%, full smoke, CodeQL green; mutations (remove alert, break returnTo, flip aria-busy) each fail the right test. Non-blocking findings tracked in ui-011-ordering-feedback-states-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T12:10:38Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (go.mod bump only). Skimmed full diff. Fixed two follow-ups (smoke 401 console tolerance now requires the stubbed path in the message location; sign-in failure alert uses 'alert alert-danger') and removed them from the x6 follow-up task. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), full vitest (1628), coverage-gate ui 100%, yarn smoke (smoke passed), board validator exit 0. Mutation reasoning: dropping the s.unauthorized gate is harmless since the tolerance is only needed in that scenario; the narrower scoping was confirmed by code read."
+  }
+}

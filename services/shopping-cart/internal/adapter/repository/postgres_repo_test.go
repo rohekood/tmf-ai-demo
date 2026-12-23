@@ -28,9 +28,18 @@ func setupDB(t *testing.T) *gorm.DB {
 	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", dbURL)
 	require.NoError(t, err)
 	_ = m.Up()
+	// migrate holds its own connection; leaving it open exhausts max_connections under -count=N.
+	t.Cleanup(func() { _, _ = m.Close() })
 
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
 	require.NoError(t, err)
+	// Close the pool when the test ends: every test opens its own, and leaked pools exhaust
+	// the server's connections ("too many clients already", 53300) under -count=N.
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
 	return db
 }
 

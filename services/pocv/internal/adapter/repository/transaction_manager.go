@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"tmf/pkg/audituser"
 
@@ -32,6 +33,22 @@ func GetTx(ctx context.Context, defaultDB *gorm.DB) *gorm.DB {
 		return tx
 	}
 	return defaultDB.WithContext(ctx)
+}
+
+// ErrNoTransaction is returned by WriteTx when the context carries no transaction.
+var ErrNoTransaction = errors.New("repository: write outside TransactionManager.Run: no transaction in context")
+
+// WriteTx returns the context's transaction for a write to an audited table, and
+// ErrNoTransaction when there is none. Every table of this service has the audit trigger, and
+// only TransactionManager.Run/RunAs sets app.current_user on the transaction (GAP-016); a write
+// on the bare connection would be audited as the database login, silently. Repository writes and
+// the outbox worker therefore take their handle from WriteTx, never from GetTx, which is for
+// reads. TestRepositoryAndWorkerNeverWriteOnTheBareConnection fails when a write does not.
+func WriteTx(ctx context.Context) (*gorm.DB, error) {
+	if tx, ok := DBFromContext(ctx); ok && tx != nil {
+		return tx, nil
+	}
+	return nil, ErrNoTransaction
 }
 
 // SystemUser is the audit identity of POCV's own workers (outbox relay, timeout monitor) and of

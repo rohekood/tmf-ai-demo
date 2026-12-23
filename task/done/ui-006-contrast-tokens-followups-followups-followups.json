@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #531 (https://github.com/rohekood/tmf-ai-demo/pull/531) for task ui-006-contrast-tokens-followups-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Remove the dead .action-btn family from services/demo-ui/ui/src/features/parties/PartyListPage.css (.action-btn, .action-btn:hover, .action-btn--danger:hover, .action-btn:disabled): no .tsx, story or smoke uses the class (the party list uses .btn-icon). The PR switched .action-btn--danger:hover to --danger-text, polishing a rule that never renders; delete it instead of scanning it.",
+      "done": true
+    },
+    {
+      "step": "Smoke shows no .chip.active (debug filters) screenshot or computed-colour assertion: the PR moved it to --primary-solid but only the unit-level guard covers it. Add a click on a filter chip and expectContrast for white on --primary-solid (4.96:1). The skip-link is covered by cart.png focus only visually; add a computed assertion too.",
+      "done": true
+    },
+    {
+      "step": "RAISED_SURFACE_TEXT entries are hand-listed per selector, so a new text rule on --surface-2/--surface-3 stays unmeasured until someone adds it. Consider deriving the list from rules whose background-bearing ancestor is --surface-2/3, or note the limitation in the test header.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T06:00:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Document the RAISED_SURFACE_TEXT limitation in the index.contrast.test.ts header instead of deriving the list.",
+      "rationale": "The surface a text rule sits on depends on DOM ancestry set in .tsx, which a stylesheet scan cannot see; deriving from descendant selectors would guess and give false positives or silent misses. Smoke expectContrast covers rendered pixels per scenario. Rejected: heuristic derivation."
+    },
+    {
+      "timestamp": "2026-12-23T06:00:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Left .action-buttons (container class) in PartyListPage.css untouched.",
+      "rationale": "Task scope names the .action-btn family only; .action-buttons also appears unused but is a separate class, so left for a separate follow-up."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-006-contrast-tokens-followups-followups-followups",
+    "pr_number": 539,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/539",
+    "pushed_at": "2026-12-23T06:07:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T06:16:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/539",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (1581 passed), coverage-gate ui 100%, yarn smoke passed (all scenarios), CodeQL and all PR checks green, 0 open code-scanning alerts, merge state CLEAN. Mutation: deleting the .skip-link background rule makes skip-link-contrast FAIL (background rgba(0,0,0,0) vs rgb(90,93,238)). smoke/run.mjs edits are additive only (+27/-0). The .action-btn family has no use in src, stories, smoke, index.html or dynamic className building; .action-buttons is equally unused, leaving it is acceptable scope-wise but is tracked as a follow-up. Test header comment is accurate."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T06:24:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently on ac3e4f1e: grep confirms .action-btn unused (only .action-buttons remains, tracked by the existing ...-followups-followups-followups-followups task); yarn smoke passed incl. debug-console-chip-active (screenshot: 'party' chip filled indigo with white text, others outlined) and skip-link-contrast (4.96:1); mutation .chip.active -> --primary makes smoke fail (4.47:1 and bg rgb(99,102,241)), restored; lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1581 passed, coverage-gate ui 100%; no root yarn.lock; PR checks incl. CodeQL pass, 0 open code-scanning alerts, merge state CLEAN. Decision texts accurate."
+  }
+}

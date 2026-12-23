@@ -25,7 +25,7 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 
 	// 1. Publish simple event
 	payload := map[string]string{"foo": "bar"}
-	err := pub.Publish(ctx, "test.routing.key", payload)
+	err := pub.Publish(asTx(ctx, sharedDB), "test.routing.key", payload)
 	require.NoError(t, err)
 
 	// Verify DB
@@ -45,7 +45,7 @@ func TestOutboxPublisher_Publish(t *testing.T) {
 	ctxWithUser := context.WithValue(ctx, domain.UserContextKey, "user-123")
 	ctxWithUser = context.WithValue(ctxWithUser, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer token")
 
-	err = pub.Publish(ctxWithUser, "test.headers", payload)
+	err = pub.Publish(asTx(ctxWithUser, sharedDB), "test.headers", payload)
 	require.NoError(t, err)
 
 	// Check latest event headers (re-fetch)

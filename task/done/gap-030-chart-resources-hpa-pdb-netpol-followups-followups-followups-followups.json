@@ -1,0 +1,54 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #543 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/543).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/shopping-cart/internal/adapter/worker/outbox_worker_test.go setupDB still leaks its migrate handle and gorm pool (same 53300 risk under -count=N as the repository package had); close both in t.Cleanup. Also dbBad at line ~128 is closed only on one path.",
+      "done": true
+    },
+    {
+      "step": "Document the ascending-cart-id rule and ErrLockOrder in docs/KUBERNETES.md shopping-cart paragraph (per-cart advisory lock), which mentions neither",
+      "done": true
+    },
+    {
+      "step": "WithCartLock: a ctx captured from a finished transaction and passed to a new WithCartLock joins the dead tx and inherits its stale held set (outermost is detected only by cartTxKey presence). Make the join fail clearly (or start fresh) and make the bare type assertion on cartLocksKey safe; add a test.",
+      "done": true
+    },
+    {
+      "step": "TestWithCartLock_NestedLocksMustAscend opposite-orders subtest: bothHold.Wait() ignores ctx, so if the first WithCartLock errors before the callback (infra failure) the other side hangs until the go test timeout; use a channel/select on ctx.Done().",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:39:13Z",
+      "recorded_by": "task-worker",
+      "decision": "A WithCartLock whose ctx carries a finished WithCartLock transaction fails with the new permanent ErrStaleCartTx; a ctx carrying a tx but no lock state fails the same way instead of panicking.",
+      "rationale": "Rejected starting a fresh transaction: a captured ctx is a caller bug, and silently opening a new transaction would hide it and take locks the caller believed were already held. Staleness is tracked by an ended flag on the per-transaction cartLocks, set when the outermost callback returns."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups",
+    "pr_number": 546,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/546",
+    "pushed_at": "2026-12-23T07:56:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T08:02:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/546",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head ce702d58. gofmt, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, CodeQL/PR checks green; 0 open code-scanning alerts. Mutation: dropping the ended defer fails the stale-ctx subtest. Non-blocking findings in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T08:04:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran on merged head: gofmt, go vet, golangci-lint (9 modules, 0 issues), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator exit 0. Traced WithCartLock callers (AddItem, RemoveItem, UpdatePrice): callbacks are synchronous, no goroutines, ctx not used after return, so no ErrStaleCartTx regression. Mutation: end() without the mutex is NOT caught by -race (no test races end against acquire); the mutex is defensive only, non-blocking. KUBERNETES.md sentences match code (ErrLockOrder permanent, raised before DB; ErrStaleCartTx). Full diff skimmed."
+  }
+}

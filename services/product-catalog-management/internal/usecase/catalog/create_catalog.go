@@ -2,12 +2,12 @@ package catalog
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
-
-	"github.com/google/uuid"
 )
 
 type CreateCatalog struct {
@@ -32,7 +32,7 @@ func (uc *CreateCatalog) Execute(ctx context.Context, input ports.CreateCatalogI
 
 	// 1. Create Domain Entity
 	catalog := &domain.Catalog{
-		ID:              uuid.New().String(),
+		ID:              domain.NewID(input.ID),
 		Name:            input.Name,
 		Description:     input.Description,
 		ValidFor:        input.ValidFor,
@@ -55,9 +55,24 @@ func (uc *CreateCatalog) Execute(ctx context.Context, input ports.CreateCatalogI
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, domain.ErrAlreadyExists) && input.ID != "" {
+			// Redelivery of a create that already committed: reply with the stored row. When the
+			// read-back fails keep the original conflict, not the secondary error.
+			if stored, getErr := uc.repo.Get(ctx, input.ID); getErr == nil {
+				return stored, nil
+			}
+		}
 		return nil, err
 	}
 
-	// 4. Return
+	// Reply with the row as stored, the same shape a redelivery's reply has (Postgres truncates
+	// timestamps to microseconds and returns them in UTC). The create has committed, so a failed
+	// read-back falls back to the entity that was built.
+	stored, getErr := uc.repo.Get(ctx, catalog.ID)
+	if getErr != nil {
+		slog.Warn("create committed but read-back failed, replying with the built entity", "id", catalog.ID, "error", getErr)
+	} else if stored != nil {
+		return stored, nil
+	}
 	return catalog, nil
 }

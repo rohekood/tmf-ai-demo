@@ -1,0 +1,78 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups review",
+  "description": "Findings from the review of PR #524 (https://github.com/rohekood/tmf-ai-demo/pull/524) for task ui-011-ordering-feedback-states-followups. The list-page half of UI-011 (raw 'Failed to load <x>: <axios message>' in components/state/variants.ts:26-29, DataTable ErrorState with no retry) was never covered by ui-011-ordering-feedback-states and has no owner.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups"
+  ],
+  "checklist": [
+    {
+      "step": "List pages: replace the raw axios message in errorMessage (components/state/variants.ts) with user-facing text, keep the technical reason out of the visible copy; update tests/stories",
+      "done": true
+    },
+    {
+      "step": "List pages: DataTable's ErrorState gets a Retry (onRetry wired to the query refetch), like Cart/OrderStatus; update the DataTable story and tests",
+      "done": true
+    },
+    {
+      "step": "When done, update the UI-011 row and the UI-032 row in docs/analysis/UI_ISSUES.md to fully fixed",
+      "done": true
+    },
+    {
+      "step": "Add an OrderStatusPage+CartBadge test that uses the real useSagaStatus (QueryClient, mocked getSagaStatus, polling to COMPLETED) instead of a mocked store, so the react-query to clearCartId path is covered end to end",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "errorMessage wording: 'Could not load <subject>. Check your internet connection and try again.' (network: no response and code ERR_NETWORK or message 'Network Error'); 'Loading <subject> took too long. Please try again.' (ECONNABORTED/ETIMEDOUT); 'You are not signed in or not allowed to view <subject>. Try signing in again.' (401/403); 'Could not load <subject>. The requested data was not found.' (404 on lists, mapNotFound false); 'Could not load <subject> because of a server problem. Please try again in a moment.' (5xx); 'Could not load <subject>. Please try again.' otherwise. Detail pages, Cart and OrderStatus share it.",
+      "rationale": "The raw Axios message and status code never appear. Rejected a collapsible technical detail and console logging: the design system has no such pattern, and logging inside render is a side effect. A plain Error with no response and no network code gets the generic text, not the offline text, so a programming error is not blamed on the user's connection."
+    },
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "DataTable's onRetry prop is required, and each list page passes () => void refetch().",
+      "rationale": "A required prop makes tsc fail if a list page forgets the wiring; rejected an optional prop (the Retry would silently vanish). PartySelector renders its own table, not DataTable, so is unaffected."
+    },
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga test mocks apiClient.get (the HTTP layer) rather than adding msw, and uses vi.useFakeTimers({ shouldAdvanceTime: true }).",
+      "rationale": "The repo has no msw and other tests mock apiClient the same way. With plain fake timers react-query never delivered the polled result, so shouldAdvanceTime is needed."
+    },
+    {
+      "timestamp": "2026-12-23T02:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the smoke scenario customers-list-error and moved cart-error and order-status-error expectations to the new copy.",
+      "rationale": "No smoke scenario showed a list error state."
+    },
+    {
+      "timestamp": "2026-12-23T02:39:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: DataTable wraps its states in a persistent focusable group (tabIndex -1); Retry focuses it before refetching. Smoke awaits the refetch request with page.waitForRequest and screenshots the error state with Retry.",
+      "rationale": "Focus stays on a mounted element through error, loading and data states. Rejected: focusing the loading status (it unmounts again when the list errors) and an outline:none rule (index.contrast.test forbids removing focus outlines)."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups",
+    "pr_number": 526,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/526",
+    "pushed_at": "2026-12-23T02:18:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T02:47:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/526",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1 on f15c9d4e. yarn smoke passed twice (customers-list-error ok both times; its screenshot now shows the 'server problem' error card with Retry). Mutations caught: no-op onRetry on CustomerListPage fails smoke ('Retry did not refetch the list'); removing the focus call or blurring instead fails both the new DataTable vitest and the smoke focus assertion. lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1486), coverage-gate ui 100%, gh pr checks green incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus UNSTABLE/MERGEABLE (not DIRTY) at review time. Wrapper is a block flex item of .page (flex column, gap), so list-page layout and screenshots are unchanged. Non-blocking findings are in ui-011-ordering-feedback-states-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T02:52:50Z",
+    "verdict": "merge",
+    "notes": "On head 2d45e0a2 (merged origin/main, branch was 1 behind, clean merge, plain push): lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (159 files, 1486 tests) all exit 0; coverage-gate ui 100%; no root yarn.lock; yarn smoke passed with customers-list-error ok (screenshot: Customers page, 'Could not load customers because of a server problem. Please try again in a moment.' in a card with a Retry button, no Axios text); board validator exit 0 (365 files). Own mutations caught and restored: 5xx mapped to generic text fails 3 ErrorState tests; dropping anchor.current?.focus() fails the DataTable focus-after-Retry test. Diff skimmed in full (variants.ts, DataTable, 5 list pages, tests, smoke scenario, UI_ISSUES.md). Earlier UNSTABLE was CodeQL Analyze jobs still in progress; now all checks pass, mergeStateStatus CLEAN, 0 open code-scanning alerts. Non-blocking findings already tracked in ui-011-ordering-feedback-states-followups-followups-followups."
+  }
+}
