@@ -3,8 +3,9 @@
 # with defaults, then with the autoscaling / podDisruptionBudget / networkPolicy flags on.
 # Asserts the defaults render no HPA, PDB or NetworkPolicy (opt-in only), the flags render them,
 # every container carries cpu/memory requests and a resources.limits.memory (parsed from the
-# rendered YAML, so a memory request alone does not count), the bff refuses to scale (HPA flag or
-# replicaCount > 1 fails to render), and (when kubeconform is on PATH)
+# rendered YAML, so a memory request alone does not count), the bff defaults to the shared
+# events-queue mode and refuses to scale there (HPA flag or replicaCount > 1) but scales in the
+# opt-in exclusive mode, and (when kubeconform is on PATH)
 # that every rendered manifest is schema-valid. Works on a temp copy so `helm dependency update`
 # never leaves charts/ behind in the repository.
 set -euo pipefail
@@ -42,8 +43,8 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
 kc() { if command -v kubeconform >/dev/null; then kubeconform -strict -summary "$1" >/dev/null || fail "kubeconform rejected $1"; fi; }
 
 mocks=" mock-billing mock-gis mock-inventory "
-# Charts with no HPA: the mocks must stay one consumer, the bff has one shared event queue.
-noscale="$mocks bff "
+# Charts with no HPA: the mocks must stay one consumer.
+noscale="$mocks"
 for c in */; do
   c=${c%/}
   helm lint "$c" >/dev/null || fail "helm lint $c"
@@ -59,6 +60,8 @@ for c in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
       { echo "$s:"; echo "  enabled: true"; echo "  networkPolicy: {enabled: true}"
         case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
+        # The bff may only autoscale with every replica receiving every event.
+        [ "$s" = bff ] && echo "  env: {eventsQueueMode: exclusive}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
     done
@@ -66,6 +69,7 @@ for c in */; do
   else
     printf 'networkPolicy: {enabled: true}\n' >"$tmp/flags.yaml"
     case "$noscale" in *" $c "*) ;; *) printf 'autoscaling: {enabled: true}\n' >>"$tmp/flags.yaml" ;; esac
+    [ "$c" = bff ] && printf 'env: {eventsQueueMode: exclusive}\n' >>"$tmp/flags.yaml"
     case "$mocks" in *" $c "*) ;; *) printf 'podDisruptionBudget: {enabled: true}\n' >>"$tmp/flags.yaml" ;; esac
     args=(-f "$tmp/flags.yaml")
   fi
@@ -82,8 +86,20 @@ for c in */; do
          grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on" ;;
     esac
     if [ "$c" = bff ]; then
-      helm template r bff --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff renders with autoscaling.enabled"
-      helm template r bff --set replicaCount=2 >/dev/null 2>&1 && fail "bff renders with replicaCount 2"
+      # Default is the shared durable queue (safe without declare rights): one replica only.
+      grep -A1 'name: EVENTS_QUEUE_MODE' "$tmp/bff.default.yaml" | grep -q 'value: "shared"' || fail "bff default is not EVENTS_QUEUE_MODE=shared"
+      helm template r bff --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff default (shared) renders with autoscaling.enabled"
+      helm template r bff --set replicaCount=2 >/dev/null 2>&1 && fail "bff default (shared) renders with replicaCount 2"
+      helm template r bff --set env.eventsQueueMode=shared >/dev/null 2>&1 || fail "bff shared mode does not render with one replica"
+      helm template r bff --set env.eventsQueueMode=shared --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff shared mode renders with autoscaling.enabled"
+      helm template r bff --set env.eventsQueueMode=shared --set replicaCount=2 >/dev/null 2>&1 && fail "bff shared mode renders with replicaCount 2"
+      # Opt-in exclusive mode: every replica gets every event, so it scales (replicas and HPA).
+      helm template r bff --set env.eventsQueueMode=exclusive --set replicaCount=2 >"$tmp/bff.two.yaml" || fail "bff exclusive does not render with replicaCount 2"
+      grep -q '^  replicas: 2$' "$tmp/bff.two.yaml" || fail "bff exclusive replicaCount 2 not rendered"
+      grep -A1 'name: EVENTS_QUEUE_MODE' "$tmp/bff.two.yaml" | grep -q 'value: "exclusive"' || fail "bff exclusive mode not rendered as EVENTS_QUEUE_MODE=exclusive"
+      helm template r bff --set env.eventsQueueMode=exclusive --set autoscaling.enabled=true >"$tmp/bff.hpa.yaml" || fail "bff exclusive does not render with autoscaling.enabled"
+      grep -q '^kind: HorizontalPodAutoscaler' "$tmp/bff.hpa.yaml" || fail "bff exclusive autoscaling.enabled renders no HPA"
+      helm template r bff --set env.eventsQueueMode=bogus >/dev/null 2>&1 && fail "bff renders with an unknown eventsQueueMode"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"

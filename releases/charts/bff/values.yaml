@@ -21,6 +21,21 @@ env:
     domainKey: AUTH0_DOMAIN
     audienceKey: AUTH0_AUDIENCE
   extra: []
+  # How the bff receives the events it pushes to /ws/events (EVENTS_QUEUE_MODE).
+  #   shared (default): consume the one durable queue q.bff.events that the broker topology
+  #     provisions (the user needs no declare right). Each event reaches ONE replica only, so this
+  #     mode is refused with replicaCount > 1 or autoscaling.enabled.
+  #   exclusive (opt-in): every replica declares its own exclusive, auto-delete, server-named queue
+  #     bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market
+  #     (evt.qual.#), so every replica receives every event and the bff scales (replicaCount, HPA).
+  #     PRECONDITIONS: (1) the RabbitMQ user has configure/write/read rights to declare and bind a
+  #     queue (RABBITMQ_PASSIVE_DECLARE=true covers only the exchanges, never this queue; without
+  #     the rights the bff exits at startup and crash-loops); (2) in the SAME change, remove the
+  #     provisioned queue q.bff.events and its bindings from the broker topology (tmf-gitops), or
+  #     give it x-max-length / x-message-ttl: no replica consumes it any more, so it would grow
+  #     without bound. The queue disappears with the replica's connection: events published while
+  #     a replica is disconnected are lost for its clients (they reconnect and refetch).
+  eventsQueueMode: shared
   # Exact browser origins (scheme://host[:port]) allowed to open the /ws/events and
   # /ws/debug WebSockets besides the BFF's own origin. Empty = same-origin only. The demo-ui
   # nginx /ws/ location passes Host and Origin through, so the UI's own origin needs no entry
@@ -78,16 +93,28 @@ resources:
   limits:
     memory: 256Mi
 
-# NOT autoscalable, and a single replica only (the chart fails to render otherwise). The bff
-# consumes the one shared durable queue q.bff.events and pushes each event to its own /ws/events
-# websocket clients, so with several replicas each event reaches only one replica and the clients
-# connected to the others miss it. This chart therefore has no HPA, and rendering with
-# autoscaling.enabled=true or replicaCount > 1 fails. Lift this only after the fan-out is fixed
-# (for example one exclusive queue per replica).
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# Enable it only with env.eventsQueueMode=exclusive (every replica then receives every event, so any
+# replica count works); the chart refuses the HPA with eventsQueueMode=shared (the default). A scale-down or a pod restart closes
+# that pod's /ws clients, which reconnect (through the ingress, to any replica): hence the long
+# default scale-down stabilization window.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # autoscaling/v2 behavior block.
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
 
 # PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
-# even at the single replica this chart allows. Leave minAvailable null: the bff never has 2
-# replicas, so minAvailable would make a node drain wait for the pod forever.
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
 podDisruptionBudget:
   enabled: false
   maxUnavailable: 1
