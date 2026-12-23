@@ -1,7 +1,7 @@
 {
   "title": "Fix BFF /ws/events fan-out for more than one replica",
   "description": "The bff consumes one shared durable queue q.bff.events and pushes each event to its own /ws/events websocket clients, so with several replicas each event reaches only one replica and clients on the others miss it. The bff chart therefore has no HPA and refuses to render with autoscaling.enabled or replicaCount > 1 (from gap-030-chart-resources-hpa-pdb-netpol-followups, review of PR #523).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/bff",
   "depends_on": [
@@ -10,15 +10,48 @@
   "checklist": [
     {
       "step": "Fan-out: every bff replica receives every event (for example an exclusive auto-delete queue per replica bound to the events exchange) with tests, including two replicas with one websocket client each",
-      "done": false
+      "done": true
     },
     {
       "step": "Remove the replicaCount/autoscaling render guard once fixed (releases/charts/bff/templates/deployment.yaml, values.yaml, docs/KUBERNETES.md section 4, scripts/check-helm-charts.sh) and offer the bff HPA/PDB",
-      "done": false
+      "done": true
     },
     {
       "step": "Gates pass: gofmt, golangci-lint, scripts/coverage-gate.sh, scripts/check-helm-charts.sh; smoke test of /ws/events through the UI",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T02:59:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Fan-out through a per-replica exclusive, auto-delete, server-named queue declared by a bff-local FanoutConsumer (services/demo-ui/bff/internal/transport/rabbitmq/fanout_consumer.go), bound to catalog_events evt.#, ex.domain.order evt.order.saga.# and ex.domain.market evt.qual.# (exactly the bindings definitions.json gives q.bff.events, pinned by a test). It implements pkg/rabbitmq.Consumer, so the events hub is unchanged and pkg/rabbitmq is not edited.",
+      "rationale": "pkg/rabbitmq's consumer binds one exchange only and always declares a named durable queue with a DLQ, so reusing it would drop the domain-exchange events (evt.order.saga, evt.qual) that the shared queue gets from definitions.json bindings; extending it would collide with the concurrent gap-006 follow-ups in pkg/rabbitmq. Rejected: one shared queue plus a fanout exchange (needs topology changes in every environment); a per-pod named durable queue (leaks queues when pods are replaced)."
+    },
+    {
+      "timestamp": "2026-12-23T02:59:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Queue mode is configuration: EVENTS_QUEUE_MODE=exclusive (default) or shared (the old q.bff.events consumer). Chart value env.eventsQueueMode maps to it. Exclusive consumes with auto-ack and drops an event whose handler fails (no retries, no DLQ); the exchanges are declared (passively when RABBITMQ_PASSIVE_DECLARE=true) and the queue is always declared actively.",
+      "rationale": "Production topology is provisioned by the RabbitMQ topology operator in tmf-gitops (clusters/dev/release/rabbitmq/bff: Queue q.bff.events durable, Binding catalog_events evt.#) and the apps run with RABBITMQ_PASSIVE_DECLARE=true. gitops declares no broker user or permissions (the broker is external, 192.168.10.254), so whether the bff user may declare a queue cannot be proven from the repository. The bff already binds (Subscribe does QueueBind) so it has write/read rights, but configure is unknown. Keeping shared mode lets an environment whose user cannot declare keep working unchanged, single replica. Auto-ack without DLQ because the stream is a UI push: a retry loop would only delay later events, and a per-replica transient queue has no DLQ topology."
+    },
+    {
+      "timestamp": "2026-12-23T02:59:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Event loss on reconnect is accepted and documented: the exclusive queue is deleted with the replica's connection, so events published while a replica is disconnected are not queued for it and are lost to its clients. The bff has no in-process reconnect (it exits on broker loss and the pod restarts with a fresh queue), and a channel the broker closes while the connection stays up is turned into a connection loss the same way (closeOnLost).",
+      "rationale": "The websocket stream carries UI refresh hints and its clients reconnect after the pod restarts anyway, so a durable per-replica queue (which would need cleanup of dead replicas' queues, x-expires, and replay of stale events) is not worth it. Documented in docs/KUBERNETES.md section 4, BFF_RUNBOOK.md, the fanout consumer doc and the chart values; proven by TestEventsFanout_ReplicaReconnect_GapEventsLost and TestFanoutConsumer_QueueDisappearsWithConnectionAndGapEventsAreLost."
+    },
+    {
+      "timestamp": "2026-12-23T02:59:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart guard is removed for the default mode and kept only for env.eventsQueueMode=shared (refuses replicaCount > 1 or autoscaling.enabled); an unknown mode fails to render. The bff gets an HPA template (like party-management, with a 300 s scale-down stabilization window because scale-down closes that pod's websockets), the Deployment omits replicas under the HPA, the PDB values comment is generalised. Chart bff 0.4.0 -> 0.5.0 and umbrella tmf-platform 0.5.0 -> 0.6.0 (the convention of PR #523).",
+      "rationale": "With the shared fallback available, silently scaling it would reintroduce the lost-events bug, so the guard stays where the bug can still occur. scripts/check-helm-charts.sh now asserts the bff scales by default and refuses to in shared mode (flipped assertions)."
+    },
+    {
+      "timestamp": "2026-12-23T02:59:50Z",
+      "recorded_by": "task-worker",
+      "decision": "gitops follow-up recorded as a new task (bff-events-exclusive-queue-gitops) instead of editing tmf-gitops: confirm the broker user may declare exclusive queues and bind them to ex.domain.order and ex.domain.market, set env.eventsQueueMode (shared until confirmed), and retire the now-unused q.bff.events Queue/Binding when exclusive is confirmed.",
+      "rationale": "tmf-gitops is out of this task's scope and read-only here; the default chart value (exclusive) takes effect for any release that picks up chart 0.5.0, so gitops must pin shared or grant the rights before bumping."
     }
   ]
 }

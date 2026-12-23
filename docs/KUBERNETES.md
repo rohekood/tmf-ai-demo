@@ -121,7 +121,7 @@ conservative starting points chosen from the services' footprint (one process, a
   Deployment omits `replicas` so the HPA owns the count. It needs metrics-server and the CPU
   request above. Every chart is still `replicaCount: 1` and the HPA stays off by default: turn it
   on per service deliberately. It is not available for the `mock-*` charts (a mock must stay a
-  single consumer) nor for the `bff` (see below).
+  single consumer). The `bff` has an HPA and PDB like the others (see the bff fan-out below).
 - What makes more than one replica safe, and what does not:
   - The `FOR UPDATE SKIP LOCKED` claim covers only the six outbox relays (customer-management,
     party-management, shopping-cart, product-catalog-management, pocv, qualification): replicas
@@ -152,18 +152,32 @@ conservative starting points chosen from the services' footprint (one process, a
     for the same cart, in one replica or several, are serialised and none is lost; commands for
     different carts do not block each other. The lock is released at commit or rollback. Covered by
     a real-database concurrency test in the repository package.
-  - Exception, bff: it consumes the single shared durable queue `q.bff.events` and pushes each event
-    to its own `/ws/events` websocket clients. With several replicas each event reaches only one
-    replica, so clients connected to the others miss it. The bff chart therefore has no HPA and
-    fails to render with `autoscaling.enabled=true` or `replicaCount` above 1.
-  - demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to
-    scale.
+  - bff, fan-out: every replica must receive every event, because it pushes each event to its own
+    `/ws/events` websocket clients. With `env.eventsQueueMode: exclusive` (the default,
+    `EVENTS_QUEUE_MODE`) each replica declares its own exclusive, auto-delete, server-named queue
+    bound to `catalog_events` (`evt.#`), `ex.domain.order` (`evt.order.saga.#`) and
+    `ex.domain.market` (`evt.qual.#`), so every replica gets every event and `replicaCount`/the HPA
+    can be anything. Covered by a real-broker test with two bff consumers and one websocket client
+    each. Consequences:
+    - The queue disappears with the replica's connection. Events published while a replica is
+      disconnected are not queued for it and are lost to its clients; the bff has no in-process
+      reconnect (it exits and the pod restarts with a fresh queue), and its websocket clients
+      reconnect and refetch. This is acceptable for a push stream of UI refresh hints.
+    - A handler error drops that event for that replica (auto-ack, no retries, no dead-letter queue).
+    - The RabbitMQ user needs the rights to declare a queue and bind it. In the GitOps deployment
+      topology is provisioned by the topology operator and the app user's permissions are not
+      declared there, so check them before relying on the default; the exchanges must exist (they
+      are declared passively when `RABBITMQ_PASSIVE_DECLARE=true`).
+    - Fallback `env.eventsQueueMode: shared`: consume the one provisioned durable queue
+      `q.bff.events` (the user needs no declare right), as before. Each event then reaches one
+      replica only, so the chart fails to render this mode with `autoscaling.enabled=true` or
+      `replicaCount` above 1.
   - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
     connections, so keep `maxReplicas x maxOpenConns`, summed over all services, below Postgres
     `max_connections`.
 - `podDisruptionBudget.enabled` renders a policy/v1 PDB with `maxUnavailable: 1` (never blocks a
   drain, even with a single replica). Set `minAvailable` (takes precedence) only with two or more
-  replicas, otherwise a node drain waits for the pod forever (never on the single-replica bff).
+  replicas, otherwise a node drain waits for the pod forever.
 
 ### NetworkPolicy (off by default)
 

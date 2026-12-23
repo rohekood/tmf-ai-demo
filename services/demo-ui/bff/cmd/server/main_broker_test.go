@@ -147,7 +147,8 @@ func TestRun_EventsChain_BrokerToUserWebSocket(t *testing.T) {
 	importDefinitions(t, c)
 
 	stubDeps(t)
-	newConsumerFunc = newEventConsumer // the real consumer on the real broker
+	newConsumerFunc = newEventConsumer      // the real consumer on the real broker
+	t.Setenv("EVENTS_QUEUE_MODE", "shared") // the queue q.bff.events and its bindings come from definitions.json
 	t.Setenv("RABBITMQ_PASSIVE_DECLARE", "true")
 	t.Setenv("RABBITMQ_URL", url)
 	t.Setenv("WS_ALLOWED_ORIGINS", "http://localhost:5173")

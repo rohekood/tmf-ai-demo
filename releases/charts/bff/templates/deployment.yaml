@@ -1,7 +1,12 @@
-{{- /* The bff consumes the single shared durable queue q.bff.events: with more than one replica each
-event reaches only one replica, so /ws/events clients on the others miss it. Refuse to scale it. */ -}}
-{{- if or (and .Values.autoscaling .Values.autoscaling.enabled) (gt (int .Values.replicaCount) 1) }}
-{{- fail "bff cannot run more than one replica or be autoscaled: it consumes the single shared durable queue q.bff.events, so each event reaches only one replica and /ws/events clients on the other replicas miss it (fan-out is not implemented)" }}
+{{- /* Fan-out: in the default eventsQueueMode "exclusive" every replica consumes its own exclusive queue and
+receives every event, so the bff scales. In "shared" mode all replicas would compete for the one durable
+queue q.bff.events, each event reaching one replica only (/ws/events clients on the others would miss
+it), so that mode is refused with more than one replica or with the HPA. */ -}}
+{{- if not (has .Values.env.eventsQueueMode (list "exclusive" "shared")) }}
+{{- fail (printf "env.eventsQueueMode must be \"exclusive\" or \"shared\", got %q" (toString .Values.env.eventsQueueMode)) }}
+{{- end }}
+{{- if and (eq .Values.env.eventsQueueMode "shared") (or (and .Values.autoscaling .Values.autoscaling.enabled) (gt (int .Values.replicaCount) 1)) }}
+{{- fail "bff with env.eventsQueueMode=shared cannot run more than one replica or be autoscaled: every replica would consume the one shared durable queue q.bff.events, so each event reaches only one replica and /ws/events clients on the other replicas miss it (use eventsQueueMode=exclusive)" }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -10,7 +15,9 @@ metadata:
   labels:
     {{- include "bff.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "bff.selectorLabels" . | nindent 6 }}
@@ -56,6 +63,8 @@ spec:
             {{- end }}
             - name: WS_ALLOWED_ORIGINS
               value: {{ join "," .Values.env.wsAllowedOrigins | quote }}
+            - name: EVENTS_QUEUE_MODE
+              value: {{ .Values.env.eventsQueueMode | quote }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}

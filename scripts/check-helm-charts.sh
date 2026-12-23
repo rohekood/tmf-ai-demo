@@ -3,8 +3,8 @@
 # with defaults, then with the autoscaling / podDisruptionBudget / networkPolicy flags on.
 # Asserts the defaults render no HPA, PDB or NetworkPolicy (opt-in only), the flags render them,
 # every container carries cpu/memory requests and a resources.limits.memory (parsed from the
-# rendered YAML, so a memory request alone does not count), the bff refuses to scale (HPA flag or
-# replicaCount > 1 fails to render), and (when kubeconform is on PATH)
+# rendered YAML, so a memory request alone does not count), the bff scales in its default
+# exclusive events-queue mode but refuses to (HPA flag or replicaCount > 1) in shared mode, and (when kubeconform is on PATH)
 # that every rendered manifest is schema-valid. Works on a temp copy so `helm dependency update`
 # never leaves charts/ behind in the repository.
 set -euo pipefail
@@ -42,8 +42,8 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
 kc() { if command -v kubeconform >/dev/null; then kubeconform -strict -summary "$1" >/dev/null || fail "kubeconform rejected $1"; fi; }
 
 mocks=" mock-billing mock-gis mock-inventory "
-# Charts with no HPA: the mocks must stay one consumer, the bff has one shared event queue.
-noscale="$mocks bff "
+# Charts with no HPA: the mocks must stay one consumer.
+noscale="$mocks"
 for c in */; do
   c=${c%/}
   helm lint "$c" >/dev/null || fail "helm lint $c"
@@ -82,8 +82,15 @@ for c in */; do
          grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on" ;;
     esac
     if [ "$c" = bff ]; then
-      helm template r bff --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff renders with autoscaling.enabled"
-      helm template r bff --set replicaCount=2 >/dev/null 2>&1 && fail "bff renders with replicaCount 2"
+      # Default (exclusive) mode: every replica gets every event, so it scales.
+      helm template r bff --set replicaCount=2 >"$tmp/bff.two.yaml" || fail "bff does not render with replicaCount 2"
+      grep -q '^  replicas: 2$' "$tmp/bff.two.yaml" || fail "bff replicaCount 2 not rendered"
+      grep -A1 'name: EVENTS_QUEUE_MODE' "$tmp/bff.two.yaml" | grep -q 'value: "exclusive"' || fail "bff default is not EVENTS_QUEUE_MODE=exclusive"
+      # Shared mode: one durable queue, one replica only.
+      helm template r bff --set env.eventsQueueMode=shared >/dev/null 2>&1 || fail "bff shared mode does not render with one replica"
+      helm template r bff --set env.eventsQueueMode=shared --set autoscaling.enabled=true >/dev/null 2>&1 && fail "bff shared mode renders with autoscaling.enabled"
+      helm template r bff --set env.eventsQueueMode=shared --set replicaCount=2 >/dev/null 2>&1 && fail "bff shared mode renders with replicaCount 2"
+      helm template r bff --set env.eventsQueueMode=bogus >/dev/null 2>&1 && fail "bff renders with an unknown eventsQueueMode"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"

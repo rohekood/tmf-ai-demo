@@ -48,6 +48,9 @@ func (c *connConsumer) Close() error {
 	return err
 }
 
+// eventsMessageTimeout bounds each events handler call.
+const eventsMessageTimeout = 30 * time.Second
+
 // eventsConnectionName is the connection_name the broker UI shows for the events
 // consumer's connection; the RPC client's is tmf-bff-rpc (see the rabbitmq package).
 const eventsConnectionName = "tmf-bff-events"
@@ -59,23 +62,54 @@ func dialNamed(url, name string) (*amqp.Connection, error) {
 	return amqp.DialConfig(url, amqp.Config{Properties: props})
 }
 
+// sharedEventsQueue is the durable queue the broker topology provisions for
+// EVENTS_QUEUE_MODE=shared.
+const sharedEventsQueue = "q.bff.events"
+
 // newEventConsumer opens a dedicated connection for the events consumer so a
 // broker drop can be observed: the shared consumer's delivery loop ends
 // silently when the broker closes the connection, and the BFF does not retry.
 // The returned channel receives the connection's close error (nil when the
 // connection is closed by Close) so run() can exit and let the orchestrator
 // restart the pod.
+//
+// An empty queue selects the per-replica fan-out consumer (an exclusive,
+// auto-delete, server-named queue bound to rabbitmq.EventBindings; the exchange
+// argument is then unused because the bindings name the exchanges); a queue name
+// consumes that provisioned shared queue.
 func newEventConsumer(url, exchange, queue string, opts ...rabbitmqpkg.ConsumerOption) (rabbitmqpkg.Consumer, <-chan *amqp.Error, error) {
 	conn, err := dialNamed(url, eventsConnectionName)
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := rabbitmqpkg.NewConsumerWithConnection(conn, exchange, queue, append(opts, rabbitmqpkg.WithMessageTimeout(30*time.Second))...)
+	if queue == "" {
+		return newFanoutEventConsumer(conn)
+	}
+	c, err := rabbitmqpkg.NewConsumerWithConnection(conn, exchange, queue, append(opts, rabbitmqpkg.WithMessageTimeout(eventsMessageTimeout))...)
 	if err != nil {
 		_ = conn.Close()
 		return nil, nil, err
 	}
 	return &connConsumer{Consumer: c, conn: conn}, conn.NotifyClose(make(chan *amqp.Error, 1)), nil
+}
+
+// newFanoutEventConsumer wraps the per-replica fan-out consumer on its dedicated
+// connection. A channel the broker closes without the connection going away is
+// turned into a connection loss (the connection is closed), so run() exits and
+// the pod restarts with a fresh queue.
+func newFanoutEventConsumer(conn *amqp.Connection) (rabbitmqpkg.Consumer, <-chan *amqp.Error, error) {
+	c, err := rabbitmq.NewFanoutConsumer(conn, rabbitmq.EventBindings, os.Getenv("RABBITMQ_PASSIVE_DECLARE") == "true", eventsMessageTimeout, closeOnLost(conn))
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	return &connConsumer{Consumer: c, conn: conn}, conn.NotifyClose(make(chan *amqp.Error, 1)), nil
+}
+
+// closeOnLost returns the callback that turns a lost delivery channel into a
+// connection loss: it closes conn, which run() observes through NotifyClose.
+func closeOnLost(conn *amqp.Connection) func(error) {
+	return func(error) { _ = conn.Close() }
 }
 
 // newAuthValidator builds the JWT validator for the configured issuer: Auth0 by
@@ -142,7 +176,14 @@ func run() error {
 	eventHub := events.NewHub()
 
 	// 4c. Start RabbitMQ Consumer for Events
-	eventConsumer, eventLost, err := newConsumerFunc(cfg.RabbitMQURL, "catalog_events", "q.bff.events")
+	// Exclusive mode (default): an empty queue name makes newEventConsumer declare this
+	// replica's own exclusive queue, so every replica receives every event. Shared mode
+	// consumes the provisioned durable queue (one replica only).
+	eventsQueue := ""
+	if cfg.EventsShared() {
+		eventsQueue = sharedEventsQueue
+	}
+	eventConsumer, eventLost, err := newConsumerFunc(cfg.RabbitMQURL, "catalog_events", eventsQueue)
 	if err != nil {
 		return fmt.Errorf("failed to create event consumer: %w", err)
 	}

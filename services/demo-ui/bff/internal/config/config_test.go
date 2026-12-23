@@ -182,3 +182,24 @@ func TestLoad_WSAllowedOrigins(t *testing.T) {
 		t.Errorf("empty = same-origin only, got %v", got)
 	}
 }
+
+func TestLoad_EventsQueueMode(t *testing.T) {
+	t.Setenv("EVENTS_QUEUE_MODE", "")
+	if cfg := Load(); cfg.EventsQueueMode != EventsQueueExclusive || cfg.EventsShared() {
+		t.Errorf("default = %q, shared %v; want exclusive", cfg.EventsQueueMode, cfg.EventsShared())
+	}
+	t.Setenv("EVENTS_QUEUE_MODE", "shared")
+	if cfg := Load(); cfg.EventsQueueMode != EventsQueueShared || !cfg.EventsShared() {
+		t.Errorf("shared = %q, shared %v", cfg.EventsQueueMode, cfg.EventsShared())
+	}
+}
+
+func TestValidate_EventsQueueMode(t *testing.T) {
+	for mode, wantErr := range map[string]bool{"": false, "exclusive": false, "shared": false, "fanout": true} {
+		cfg := &Config{AuthIssuerMode: IssuerModeAuth0, EventsQueueMode: mode}
+		err := cfg.validate(env(nil))
+		if (err != nil) != wantErr || (err != nil && !strings.Contains(err.Error(), "EVENTS_QUEUE_MODE")) {
+			t.Errorf("mode %q: err = %v, wantErr %v", mode, err, wantErr)
+		}
+	}
+}
