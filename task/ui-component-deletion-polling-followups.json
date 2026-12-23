@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T17:46:13Z",
@@ -47,5 +47,11 @@
       "decision": "Retitled this task to name its real content. The parent task's title (done/ui-component-deletion-polling.json) already reads 'shared useDeletionPolling hook' with no TanStack Query wording, so only this follow-up's title was changed.",
       "rationale": "Done tasks are a closed record and the parent title no longer mentions TanStack Query; the new title no longer implies a query-library hook."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-deletion-polling-followups",
+    "pr_number": 585,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/585",
+    "pushed_at": "2026-12-23T17:51:42Z"
+  }
 }
