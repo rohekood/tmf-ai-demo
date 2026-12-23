@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-write-guard-other-services review",
   "description": "Non-blocking findings from the review of gap-016-write-guard-other-services (PR #520, https://github.com/rohekood/tmf-ai-demo/pull/520).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Customer-management: the TestE2ESuite does not exercise HandleLogInteraction or the party.updated/party.deleted per-customer patches (it only reaches evt.party.deletion_initiated, which does not write). Add e2e steps that log an interaction and update/delete a linked party, and assert the audit row carries the expected user (the caller's, or system.customer-management)",
-      "done": false
+      "done": true
     },
     {
       "step": "Move product-catalog-management's test-local write scan onto the shared pkg/writeguard (the PR left catalog untouched on purpose) so the five services share one set of taint rules, and mutation-check it",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a test that fails if pkg/writeguard is imported from non-test code (go list -deps of each service binary, or a source scan of non-_test.go imports); the doc states it is a test aid no production code imports but nothing enforces it",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T01:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "The production-import guard is a source scan (go/parser ImportsOnly over every non-_test.go file under the repo root, skipping node_modules, .git, .worktrees and pkg/writeguard itself), placed in pkg/writeguard as production_import_test.go.",
+      "rationale": "A go list -deps check would need one invocation per module and the service main packages; the source scan also catches non-main packages and covers every module with no build. Rejected go list -deps for that reason. The test lives in the package itself so no other pkg/ file changes."
+    },
+    {
+      "timestamp": "2026-12-23T01:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog's scan config uses WriteMethods/BareCalls GetTx/BareFields db with FlagBareArguments off, scanning the repository and publisher directories; the fixtures for #512's alias, var and method-value taints already live in pkg/writeguard and were identical to catalog's local copy, so the local copy and its fixture test were deleted.",
+      "rationale": "Enabling FlagBareArguments would add a rule catalog never had and could flag read helpers; the goal is parity, not new rules. Mutation-checked all 13 WriteTx sites (12 repository, 1 publisher): each swapped for a GetTx handle was caught."
+    },
+    {
+      "timestamp": "2026-12-23T01:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer e2e steps Test14-16 each run twice, with a command/event user header and without, asserting the audit user is that user or system.customer-management.",
+      "rationale": "Both attributions are the behaviour the wrap guarantees; party.updated and party.deleted share patchCustomer, so each gets its own step. Mutation: removing the RunInTransaction in patchCustomer fails Test15 and Test16, removing it in HandleLogInteraction fails Test14."
     }
   ]
 }
