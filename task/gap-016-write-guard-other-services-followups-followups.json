@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:41:00Z",
@@ -21,5 +21,11 @@
       "decision": "Production files in subdirectories of pkg/writeguard may NOT import tmf/pkg/writeguard; the import guard now exempts only files directly in pkg/writeguard and scans its subdirectories like any other production code.",
       "rationale": "A subdirectory is a separate Go package, not part of the test aid, so a production import there would still put the scanner into a service binary. No concrete reason to exempt the subtree was found (none exists today). Rejected: recording the subtree as part of the package, which leaves a silent hole in the guard. Fixture added for pkg/writeguard/sub/sub.go (flagged) and sub_test.go (not flagged)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-016-write-guard-other-services-followups-followups",
+    "pr_number": 592,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/592",
+    "pushed_at": "2026-12-23T19:41:30Z"
+  }
 }
