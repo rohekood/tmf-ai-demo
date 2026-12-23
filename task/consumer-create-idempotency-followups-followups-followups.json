@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from consumer-create-idempotency-followups-followups review",
+  "description": "Non-blocking findings from the review of task consumer-create-idempotency-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/554).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/",
+  "depends_on": [
+    "consumer-create-idempotency-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PR #554 shows only CodeQL checks in gh pr checks; confirm the Go test/lint CI jobs actually run on PRs touching only services/ Go and docs, so the gates reviewed locally are also enforced in CI.",
+      "done": false
+    }
+  ]
+}

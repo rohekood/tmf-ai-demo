@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups (PR #555, https://github.com/rohekood/tmf-ai-demo/pull/555).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/design-system/components/common/DateInput.tsx",
+  "depends_on": [
+    "ui-017-copy-and-number-formatting-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "DateInput.tsx hardcodes lang=\"en-IE\" and its test repeats the literal; consider importing APP_LOCALE from lib/format in both so the design-system component and its test cannot drift from the app locale (mutation to et-EE is caught today, but an APP_LOCALE change would not be)",
+      "done": false
+    }
+  ]
+}

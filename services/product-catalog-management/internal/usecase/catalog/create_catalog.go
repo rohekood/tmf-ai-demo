@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -64,10 +65,13 @@ func (uc *CreateCatalog) Execute(ctx context.Context, input ports.CreateCatalogI
 		return nil, err
 	}
 
-	// Reply with the row as stored, the same shape a redelivery's reply has (Postgres rounds
+	// Reply with the row as stored, the same shape a redelivery's reply has (Postgres truncates
 	// timestamps to microseconds and returns them in UTC). The create has committed, so a failed
 	// read-back falls back to the entity that was built.
-	if stored, getErr := uc.repo.Get(ctx, catalog.ID); getErr == nil && stored != nil {
+	stored, getErr := uc.repo.Get(ctx, catalog.ID)
+	if getErr != nil {
+		slog.Warn("create committed but read-back failed, replying with the built entity", "id", catalog.ID, "error", getErr)
+	} else if stored != nil {
 		return stored, nil
 	}
 	return catalog, nil
