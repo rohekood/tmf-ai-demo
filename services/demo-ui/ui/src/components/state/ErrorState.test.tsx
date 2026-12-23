@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ErrorState } from './ErrorState';
 import { actionErrorMessage, errorMessage } from './variants';
-import { AuthContext, fallbackAuthClient, type AuthClient } from '../../auth/context';
 
 describe('ErrorState', () => {
     it('renders an alert with the load error message', () => {
@@ -75,7 +74,7 @@ describe('ErrorState', () => {
         ['an axios Network Error message', { message: 'Network Error' }, 'Could not load things. Check your internet connection and try again.'],
         ['a timeout', { message: 'timeout of 5000ms exceeded', code: 'ECONNABORTED' }, 'Loading things took too long. Please try again.'],
         ['an ETIMEDOUT', { message: 'connect ETIMEDOUT', code: 'ETIMEDOUT' }, 'Loading things took too long. Please try again.'],
-        ['a 401', { message: 'Request failed with status code 401', response: { status: 401 } }, 'You are not signed in, or your session has expired. Sign in to view things.'],
+        ['a 401', { message: 'Request failed with status code 401', response: { status: 401 } }, 'You are not signed in, or your session has expired. Please sign in again to view things.'],
         ['a 403', { message: 'Request failed with status code 403', response: { status: 403 } }, 'You are not allowed to view things.'],
         ['a 404 on a list', { message: 'Request failed with status code 404', response: { status: 404 } }, 'Could not load things. The requested data was not found.'],
         ['a 500', { message: 'Request failed with status code 500', response: { status: 500 } }, 'Could not load things because of a server problem. Please try again in a moment.'],
@@ -109,37 +108,26 @@ describe('ErrorState', () => {
 
     describe('sign-in action on a 401', () => {
         const unauthorized = { message: 'Request failed with status code 401', response: { status: 401 } };
-        const withAuth = (auth: Partial<AuthClient>, ui: React.ReactElement) =>
-            render(<AuthContext.Provider value={{ ...fallbackAuthClient, ...auth }}>{ui}</AuthContext.Provider>);
 
-        it('offers a Sign in button that restarts login and returns to the current page', async () => {
-            const loginWithRedirect = vi.fn().mockResolvedValue(undefined);
-            window.history.pushState({}, '', '/customers?x=1#h');
-            withAuth({ enabled: true, loginWithRedirect }, <ErrorState subject="customers" variant="card" error={unauthorized} />);
-            expect(screen.getByRole('alert')).toHaveTextContent('You are not signed in');
-            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-            expect(loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/customers?x=1#h' } });
+        it('offers a Sign in button outside the live region that calls onSignIn', async () => {
+            const onSignIn = vi.fn();
+            render(<ErrorState subject="customers" variant="card" error={unauthorized} onSignIn={onSignIn} />);
+            const button = screen.getByRole('button', { name: 'Sign in' });
+            expect(screen.getByRole('alert')).not.toContainElement(button);
+            await userEvent.click(button);
+            expect(onSignIn).toHaveBeenCalledTimes(1);
         });
 
-        it('logs, rather than throws, when the sign-in cannot start', async () => {
-            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            const loginWithRedirect = vi.fn().mockRejectedValue(new Error('nope'));
-            withAuth({ enabled: true, loginWithRedirect }, <ErrorState subject="customers" error={unauthorized} />);
-            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-            expect(spy).toHaveBeenCalledWith('Error starting sign in', expect.any(Error));
-            spy.mockRestore();
-        });
-
-        it('offers no sign-in for a 403, other errors, explicit messages, or when auth is unavailable', () => {
-            const enabled = { enabled: true, loginWithRedirect: vi.fn() };
-            const forbidden = { message: 'RAW-TECH', response: { status: 403 } };
-            const a = withAuth(enabled, <ErrorState subject="things" error={forbidden} />);
+        it('offers no sign-in for a 403, other errors, explicit messages, or without onSignIn', () => {
+            const onSignIn = vi.fn();
+            const forbidden = { message: 'x', response: { status: 403 } };
+            const a = render(<ErrorState subject="things" error={forbidden} onSignIn={onSignIn} />);
             expect(a.container).not.toHaveTextContent('Sign in');
             a.unmount();
-            const b = withAuth(enabled, <ErrorState message="Could not save" />);
+            const b = render(<ErrorState message="Could not save" onSignIn={onSignIn} />);
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
             b.unmount();
-            withAuth({ enabled: false }, <ErrorState subject="things" error={unauthorized} />);
+            render(<ErrorState subject="things" error={unauthorized} />);
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
         });
     });

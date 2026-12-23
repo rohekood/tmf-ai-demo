@@ -44,7 +44,7 @@ function failureText(subject: string, error: LoadError): string {
     const status = error.response?.status;
     if (error.code && TIMEOUT_CODES.has(error.code)) return `Loading ${subject} took too long. Please try again.`;
     if (isNetworkError(error)) return `Could not load ${subject}. Check your internet connection and try again.`;
-    if (status === 401) return `You are not signed in, or your session has expired. Sign in to view ${subject}.`;
+    if (status === 401) return `You are not signed in, or your session has expired. Please sign in again to view ${subject}.`;
     if (status === 403) return `You are not allowed to view ${subject}.`;
     if (status === 404) return `Could not load ${subject}. The requested data was not found.`;
     if (status !== undefined && status >= 500) return `Could not load ${subject} because of a server problem. Please try again in a moment.`;

@@ -520,7 +520,6 @@ const scenarios = [
             if (/status code|Request failed|AxiosError/.test(text)) problems.push(`list error leaks the technical message: ${text}`);
             const retry = page.getByRole('button', { name: 'Retry' });
             if (!(await retry.isVisible())) { problems.push('Retry button missing on the list error'); return; }
-            const before = requests.filter((r) => r.endsWith('/api/customers')).length;
             // The route handler fills `requests` asynchronously: wait for the refetch instead of counting right after the click.
             const refetched = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/customers', { timeout: 15_000 });
             await retry.click();

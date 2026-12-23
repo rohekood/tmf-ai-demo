@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
 import { ErrorState } from '../state/ErrorState';
 import type { LoadError } from '../state/variants';
+import { useAuth } from '../../auth/context';
 import './DataTable.css';
 
 const ARIA_SORT = { none: 'none', asc: 'ascending', desc: 'descending' } as const;
@@ -39,6 +40,16 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
             retried.current = false;
         }
     }, [error, isLoading]);
+    // A 401 reaching the UI means the client's refresh and one-time login redirect did not help.
+    const { enabled, loginWithRedirect } = useAuth();
+    const signIn = enabled
+        ? () => {
+            const { pathname, search, hash } = window.location;
+            loginWithRedirect({ appState: { returnTo: pathname + search + hash } }).catch((err: unknown) => {
+                console.error('Error starting sign in', err);
+            });
+        }
+        : undefined;
     const retry = () => {
         retried.current = true;
         anchor.current?.focus();
@@ -46,13 +57,13 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
     };
     return (
         <div ref={anchor} tabIndex={-1} data-list-anchor="">
-            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} empty={empty} />
+            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} onSignIn={signIn} empty={empty} />
         </div>
     );
 }
 
-function DataTableBody<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
-    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} />;
+function DataTableBody<T>({ table, isLoading, error, subject, onRetry, onSignIn, empty }: DataTableProps<T> & { onSignIn?: () => void }) {
+    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} onSignIn={onSignIn} />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;
     if (rows.length === 0) return <>{empty}</>;

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { createColumnHelper, getCoreRowModel, getSortedRowModel } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
 import { DataTable } from './DataTable';
+import { AuthContext, fallbackAuthClient } from '../../auth/context';
 
 interface Row { id: string; name: string }
 const helper = createColumnHelper<Row>();
@@ -175,6 +176,42 @@ describe('DataTable', () => {
         fail = true;
         await client.refetchQueries({ queryKey: ['things'] });
         expect(await screen.findByRole('button', { name: 'Retry' })).not.toHaveFocus();
+    });
+
+    describe('a 401 load error', () => {
+        const unauthorized = { message: 'Request failed with status code 401', response: { status: 401 } };
+        const renderWith = (auth: Partial<typeof fallbackAuthClient>, error: object = unauthorized) => {
+            const table = () => useReactTable({ data: [] as Row[], columns, getCoreRowModel: getCoreRowModel() });
+            function H() {
+                return <DataTable table={table()} isLoading={false} error={error} subject="things" onRetry={() => {}} empty={null} />;
+            }
+            return render(<AuthContext.Provider value={{ ...fallbackAuthClient, ...auth }}><H /></AuthContext.Provider>);
+        };
+
+        it('offers Sign in, which restarts login and returns to the current page', async () => {
+            const loginWithRedirect = vi.fn().mockResolvedValue(undefined);
+            window.history.pushState({}, '', '/things?x=1#h');
+            renderWith({ enabled: true, loginWithRedirect });
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/things?x=1#h' } });
+        });
+
+        it('logs, rather than throws, when sign-in cannot start', async () => {
+            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            renderWith({ enabled: true, loginWithRedirect: vi.fn().mockRejectedValue(new Error('nope')) });
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(spy).toHaveBeenCalledWith('Error starting sign in', expect.any(Error));
+            spy.mockRestore();
+        });
+
+        it('offers no Sign in when auth is unavailable, nor for a 403', () => {
+            const a = renderWith({ enabled: false });
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            a.unmount();
+            renderWith({ enabled: true, loginWithRedirect: vi.fn() }, { message: 'x', response: { status: 403 } });
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to view things.');
+        });
     });
 
     it('shows the empty slot when there are no rows', () => {
