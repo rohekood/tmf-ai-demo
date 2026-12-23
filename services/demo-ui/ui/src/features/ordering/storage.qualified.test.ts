@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { clearAllQualifiedServices, getQualifiedLines, qualifiedGroups, removeQualifiedService, saveQualifiedService } from './storage';
+import { breakSessionStorage } from '../../test/brokenSessionStorage';
+import { ambiguousServices, clearAllQualifiedServices, getQualifiedRaw, subscribeQualified, getQualifiedLines, qualifiedGroups, removeQualifiedService, saveQualifiedService } from './storage';
 
 const addr = { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' };
 
@@ -122,5 +123,90 @@ describe('qualified service snapshot', () => {
     it('keeps the valid lines when another line is malformed', () => {
         sessionStorage.setItem('qualifiedService:mix', `{"lines":{"bad":{"service":"x"},"ok":{"address":${A},"service":"a"}}}`);
         expect(Object.keys(getQualifiedLines('mix'))).toEqual(['ok']);
+    });
+
+    describe('cache entries', () => {
+        const lines = JSON.stringify({ lines: { o1: { address: addr, service: 'Elsewhere' } } });
+        // A failed remove leaves the cached item memory-only (it then ignores storage). Dropping the entry on
+        // remove/clear means the next read sees the real storage again, which proves the entry is gone.
+        const failRemoveThen = (act: () => void) => {
+            // jsdom's Storage cannot be spied on: swap the property for a view whose removeItem throws.
+            const real = window.sessionStorage;
+            const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage')!;
+            Object.defineProperty(window, 'sessionStorage', {
+                configurable: true,
+                get: () => ({
+                    getItem: (k: string) => real.getItem(k),
+                    setItem: (k: string, v: string) => real.setItem(k, v),
+                    removeItem: () => { throw new DOMException('denied', 'SecurityError'); },
+                    key: (i: number) => real.key(i),
+                    get length() { return real.length; },
+                }),
+            });
+            try { act(); } finally { Object.defineProperty(window, 'sessionStorage', original); }
+        };
+
+        it('removeQualifiedService drops the cart entry', () => {
+            saveQualifiedService('m1', addr, 'o1', 'Fibre 500');
+            failRemoveThen(() => removeQualifiedService('m1'));
+            sessionStorage.setItem('qualifiedService:m1', lines);
+            expect(getQualifiedLines('m1').o1?.service).toBe('Elsewhere');
+        });
+
+        it('clearAllQualifiedServices drops every entry', () => {
+            saveQualifiedService('m2', addr, 'o1', 'Fibre 500');
+            failRemoveThen(() => clearAllQualifiedServices());
+            sessionStorage.setItem('qualifiedService:m2', lines);
+            expect(getQualifiedLines('m2').o1?.service).toBe('Elsewhere');
+        });
+
+        it('reading a cart never creates an entry', () => {
+            sessionStorage.setItem('qualifiedService:m3', lines);
+            expect(getQualifiedRaw('m3')).toBe(lines);
+            // not cached: a later change in storage is seen even if a failed write would pin a cached item
+            sessionStorage.removeItem('qualifiedService:m3');
+            expect(getQualifiedRaw('m3')).toBeNull();
+        });
+
+        it('getQualifiedRaw is null when sessionStorage is unusable and nothing is cached', () => {
+            const restore = breakSessionStorage('access');
+            try { expect(getQualifiedRaw('m4')).toBeNull(); } finally { restore(); }
+        });
+    });
+
+    describe('change notifications', () => {
+        it('notifies on save, remove and clear, and not after unsubscribe', () => {
+            const fn = vi.fn();
+            const off = subscribeQualified(fn);
+            saveQualifiedService('n1', addr, 'o1', 'Fibre 500');
+            removeQualifiedService('n1');
+            clearAllQualifiedServices();
+            expect(fn).toHaveBeenCalledTimes(3);
+            off();
+            saveQualifiedService('n1', addr, 'o1', 'Fibre 500');
+            expect(fn).toHaveBeenCalledTimes(3);
+        });
+
+        it('notifies on storage events for its keys or a full clear, not for other keys, and stops after unsubscribe', () => {
+            const fn = vi.fn();
+            const off = subscribeQualified(fn);
+            window.dispatchEvent(new StorageEvent('storage', { key: 'qualifiedService:x' }));
+            window.dispatchEvent(new StorageEvent('storage', { key: null }));
+            window.dispatchEvent(new StorageEvent('storage', { key: 'cartId' }));
+            expect(fn).toHaveBeenCalledTimes(2);
+            off();
+            window.dispatchEvent(new StorageEvent('storage', { key: null }));
+            expect(fn).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    it('ambiguousServices lists the services of current cart lines that are ambiguous, once each', () => {
+        saveQualifiedService('a1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('a1', { ...addr, number: '11' }, 'o1', 'Fibre 500');
+        saveQualifiedService('a1', addr, 'o2', 'Static IP');
+        saveQualifiedService('a1', addr, 'o3', 'Fibre 500');
+        saveQualifiedService('a1', { ...addr, number: '12' }, 'o3', 'Fibre 500');
+        expect(ambiguousServices('a1', [{ offeringId: 'o1' }, { offeringId: 'o2' }, { offeringId: 'o3' }, { offeringId: 'gone' }])).toEqual(['Fibre 500']);
+        expect(ambiguousServices('a1', [{ offeringId: 'o2' }])).toEqual([]);
     });
 });

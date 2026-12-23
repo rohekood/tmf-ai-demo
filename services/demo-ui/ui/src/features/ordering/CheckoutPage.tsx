@@ -8,7 +8,7 @@ import { useProvisioning } from '../provisioning/useProvisioning';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { EmptyState } from '../../components/state/EmptyState';
 import { useCartId } from './useCartId';
-import { qualifiedGroups } from './storage';
+import { useQualifiedSummary } from './useQualifiedSummary';
 import { formatMoney } from '../../lib/format';
 import { saveErrorMessage } from '../../lib/saveError';
 import { actionErrorMessage } from '../../components/state/variants';
@@ -28,6 +28,8 @@ export default function CheckoutPage() {
     const { showToast } = useNotification();
 
     const [paymentMethod, setPaymentMethod] = useState('credit_card');
+    // Reactive to the stored snapshot (hook before the early returns).
+    const { groups: qualified, ambiguous } = useQualifiedSummary(cartId, cart?.items);
 
     if (!cartId) {
         return (
@@ -76,8 +78,6 @@ export default function CheckoutPage() {
         );
     };
 
-    const qualified = qualifiedGroups(cartId, cart?.items ?? []);
-
     return (
         <div className="page page--narrow">
             <PageHeader title="Checkout" />
@@ -124,6 +124,11 @@ export default function CheckoutPage() {
                             <dd>{group.services.join(', ')}</dd>
                         </dl>
                     ))}
+                    {ambiguous.length > 0 && (
+                        <p className="field-hint summary-qualified-hint">
+                            {`Added for more than one address: ${ambiguous.join(', ')}. No address is shown for these.`}
+                        </p>
+                    )}
                     {cart?.items.map(item => (
                         <div key={item.id} className="summary-row">
                             <span>{item.name || item.offeringId} (x{item.quantity})</span>

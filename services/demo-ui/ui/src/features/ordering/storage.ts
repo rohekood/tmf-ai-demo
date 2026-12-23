@@ -7,6 +7,12 @@ import { safeSessionItem, type SafeSessionItem } from '../../lib/safeStorage';
  */
 export const CART_ID_KEY = 'cartId';
 
+/**
+ * localStorage key of the cart's owner marker: a SHA-256 hash of the signed-in user's `sub` (never the raw
+ * sub), written next to the cart id. It survives logout on purpose, so the next different user is detected.
+ */
+export const CART_OWNER_KEY = 'cartOwner';
+
 const cartIdListeners = new Set<() => void>();
 
 /**
@@ -61,6 +67,24 @@ export function clearCartId(): void {
     cartIdListeners.forEach((notify) => notify());
 }
 
+/** The stored cart owner hash, or undefined when the cart has no owner yet (or storage is unusable). */
+export function getCartOwner(): string | undefined {
+    try {
+        return localStorage.getItem(CART_OWNER_KEY) || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** Record who owns the cart (a hash, see CART_OWNER_KEY). Best effort: unusable storage means a memory-only cart anyway. */
+export function setCartOwner(ownerHash: string): void {
+    try {
+        localStorage.setItem(CART_OWNER_KEY, ownerHash);
+    } catch {
+        // storage unusable: nothing persists, so there is no cart to mis-assign across reloads.
+    }
+}
+
 /**
  * Subscribe to cart id changes: writes made through setCartId/clearCartId in this tab, and `storage`
  * events from other tabs (key === CART_ID_KEY, or null when another tab cleared all storage).
@@ -103,7 +127,45 @@ export interface QualifiedGroup {
 }
 
 const QUALIFIED_KEY_PREFIX = 'qualifiedService:';
+// One SafeSessionItem per cart touched in this page load. An entry is dropped when its record is removed
+// (order completed) or when every record is cleared, so the map never outlives the records it fronts.
 const qualifiedItems = new Map<string, SafeSessionItem>();
+const qualifiedListeners = new Set<() => void>();
+
+function notifyQualified(): void {
+    qualifiedListeners.forEach((notify) => notify());
+}
+
+/**
+ * Subscribe to changes of the remembered qualifications: writes made through this module in this tab, and
+ * `storage` events (key under the qualifiedService: prefix, or null when storage was cleared). sessionStorage
+ * is per tab so the event rarely fires, but listening costs nothing and keeps the view honest if it does.
+ */
+export function subscribeQualified(onChange: () => void): () => void {
+    const onStorage = (e: StorageEvent) => {
+        if (e.key === null || e.key.startsWith(QUALIFIED_KEY_PREFIX)) onChange();
+    };
+    qualifiedListeners.add(onChange);
+    window.addEventListener('storage', onStorage);
+    return () => {
+        qualifiedListeners.delete(onChange);
+        window.removeEventListener('storage', onStorage);
+    };
+}
+
+/**
+ * The raw stored record of a cart (a stable string for useSyncExternalStore), null when none. Reading never
+ * creates a Map entry: only a save does, so merely viewing a cart cannot grow the map.
+ */
+export function getQualifiedRaw(cartId: string): string | null {
+    const item = qualifiedItems.get(cartId);
+    if (item) return item.get();
+    try {
+        return window.sessionStorage.getItem(QUALIFIED_KEY_PREFIX + cartId);
+    } catch {
+        return null;
+    }
+}
 
 function qualifiedItem(cartId: string): SafeSessionItem {
     let item = qualifiedItems.get(cartId);
@@ -133,11 +195,12 @@ export function saveQualifiedService(cartId: string, address: QualifiedAddress, 
     const conflict = !!previous && (previous.ambiguous || JSON.stringify(previous.address) !== JSON.stringify(address));
     lines[offeringId] = conflict ? { address, service, ambiguous: true } : { address, service };
     qualifiedItem(cartId).set(JSON.stringify({ lines }));
+    notifyQualified();
 }
 
 /** The remembered lines for a cart ({} when none, from another tab, or malformed). */
 export function getQualifiedLines(cartId: string): Record<string, QualifiedLine> {
-    const raw = qualifiedItem(cartId).get();
+    const raw = getQualifiedRaw(cartId);
     if (!raw) return {};
     try {
         const v = JSON.parse(raw) as { lines?: unknown } | null;
@@ -173,9 +236,25 @@ export function qualifiedGroups(cartId: string, items: { offeringId: string }[])
     return [...groups.values()];
 }
 
+/**
+ * Services of the CURRENT cart lines whose address is ambiguous (the same offering was added for two
+ * addresses), so checkout can say why those lines carry no address.
+ */
+export function ambiguousServices(cartId: string, items: { offeringId: string }[]): string[] {
+    const lines = getQualifiedLines(cartId);
+    const out: string[] = [];
+    for (const item of items) {
+        const line = lines[item.offeringId];
+        if (line?.ambiguous && !out.includes(line.service)) out.push(line.service);
+    }
+    return out;
+}
+
 /** Forget the remembered qualification of one cart (its order completed). */
 export function removeQualifiedService(cartId: string): void {
     qualifiedItem(cartId).remove();
+    qualifiedItems.delete(cartId);
+    notifyQualified();
 }
 
 /** Forget every remembered qualification (logout): a later user in this tab must never see an earlier user's address. */
@@ -192,4 +271,5 @@ export function clearAllQualifiedServices(): void {
     }
     qualifiedItems.forEach((item) => item.remove());
     qualifiedItems.clear();
+    notifyQualified();
 }
