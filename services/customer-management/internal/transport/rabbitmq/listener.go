@@ -63,7 +63,6 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 	routingKeys := []string{
 		"cmd.customer.onboard",
 		"cmd.customer.update",
-		"cmd.customer.patch",
 		// query.customer.get serves the BFF's full-customer fetch on the command
 		// exchange (tmf.customer). The RPCHandler on customer_rpc_queue handles the
 		// same routing key on a different exchange (customer.events) for the
