@@ -13,14 +13,6 @@
       "done": false
     },
     {
-      "step": "Customer-management: HandleLogInteraction is only tested with a mock repository and a marking transaction manager (write_tx_test.go); add a real-database test (like TestUseCase_PartyEvent_Update in integration_test.go) that the interaction row is stored and audited under the header user and under the system user when the message has none",
-      "done": false
-    },
-    {
-      "step": "Customer-management: HandlePartyEvent hardcodes the literal \"system.customer-management\" (handlers.go) while postgres.SystemUser = audituser.SystemUser(\"customer-management\") holds the same value; derive it from one place (or make RunInTransaction's fallback the only source, since it now covers a missing user) and pin them equal with a test",
-      "done": false
-    },
-    {
       "step": "Move product-catalog-management's test-local write scan onto the shared pkg/writeguard (the PR left catalog untouched on purpose) so the five services share one set of taint rules, and mutation-check it",
       "done": false
     },
