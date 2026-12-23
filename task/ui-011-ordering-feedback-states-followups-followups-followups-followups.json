@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T09:24:46Z",
@@ -41,5 +41,11 @@
       "decision": "Documented the Sign in cooldown bypass as intentional (user-initiated) in the ErrorState prop doc, a DataTable code comment and the State/DataTable story docs, with new 401 stories.",
       "rationale": "Component docs and stories are the project's docs for these components; no README exists for them."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-011-ordering-feedback-states-followups-followups-followups-followups",
+    "pr_number": 552,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/552",
+    "pushed_at": "2026-12-23T09:27:26Z"
+  }
 }
