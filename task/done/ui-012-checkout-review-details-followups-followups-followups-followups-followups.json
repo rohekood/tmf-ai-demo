@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #571 (https://github.com/rohekood/tmf-ai-demo/pull/571), parent task ui-012-checkout-review-details-followups-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "useSessionCleanup: hashUser returns undefined both when crypto.subtle is missing and when crypto.subtle.digest throws in a secure context, so on real auth a transient digest failure clears the user's cart. Decide whether to accept it or distinguish 'no subtle' from 'digest failed'.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T20:49:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Accept the clear-on-failure behaviour: both 'no crypto.subtle' and 'digest threw' clear the cart id and qualified addresses (fail closed), as on main. hashUser is unchanged; no unverified marker. The change is tests only, pinning fail-closed.",
+      "rationale": "A marker cannot identify an unverifiable owner, so every keep-variant leaks across users: with a persistent digest failure A's kept cart is seen by B, who also cannot be verified. The benefit of keeping is tiny anyway, because a kept cart only survives until the next verified load. Rejected: keeping unconditionally (cross-user leak); an 'unverified' marker (cannot tell A's cart from B's, so B keeps A's cart when B's digest also fails); keeping only a pre-login cart (needs cart-creation tracking and still lets later additions to the same cart id reach another user, for little gain). The checklist item says to accept or distinguish; accepting is the safe resolution. Tests added: digest throws with and without a marker, A fails/B ok, A ok/B fails, A fails/B fails, and the original window guard restored."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups-followups-followups-followups",
+    "pr_number": 594,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/594",
+    "pushed_at": "2026-12-23T20:36:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T21:05:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/594",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at da82c470. src diff vs origin/main is only +73 lines in useSessionCleanup.test.tsx, 0 removed; useSessionCleanup.ts identical to main. Mutation (failure branch keeps the cart) made 9 tests fail; restored. File run twice: 28/28 both times. Decision matches the code and closes the checklist item; no unverified marker left (remaining 'unverified' strings are main's pre-existing ownerVerified comment and test name). Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 164 files/1665 tests, coverage-gate ui 100%, yarn smoke passed (82 ok), validate_tasks.py exit 0, CodeQL green, 0 open code-scanning alerts on refs/pull/594/merge, mergeStateStatus CLEAN. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T21:11:26Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch. Skimmed full diff: tests only (+73 in useSessionCleanup.test.tsx), useSessionCleanup.ts identical to main. Own mutation: failure branch (digest undefined) removes the cartOwner marker -> 2 tests fail (marker untouched; A ok/B fails); restored. Gates on merged head: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 164 files/1665 tests, coverage-gate ui 100%, yarn smoke passed, validate_tasks.py exit 0."
+  }
+}

@@ -169,6 +169,79 @@ describe('useSessionCleanup', () => {
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
     });
 
+    describe('hashUser failure modes (fail closed)', () => {
+        it('subtle missing: clears the cart even with no owner stored', async () => {
+            vi.stubGlobal('crypto', {});
+            const { result } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+        });
+
+        it('digest throws, no owner stored: the cart is cleared and no marker is stored', async () => {
+            digest.mockRejectedValue(new Error('transient'));
+            const { result } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+        });
+
+        it('digest throws with an owner stored: the cart is cleared and the marker is untouched', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            digest.mockRejectedValue(new Error('transient'));
+            const { result } = setup(B);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
+        });
+
+        it('A (digest fails) -> logout -> B (digest ok): B gets no cart', async () => {
+            digest.mockRejectedValueOnce(new Error('transient'));
+            const { result, rerender } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            rerender(out);
+            rerender(B);
+            await ownerIs(hashB);
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+        });
+
+        it('A (digest ok) -> logout -> B (digest fails): B gets no cart', async () => {
+            const { rerender } = setup(A);
+            await ownerIs(hashA);
+            rerender(out);
+            digest.mockRejectedValue(new Error('transient'));
+            rerender(B);
+            await vi.waitFor(() => expect(localStorage.getItem(CART_ID_KEY)).toBeNull(), { timeout: 5000 });
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
+        });
+
+        it('A (digest fails) -> logout -> B (digest fails): B gets no cart', async () => {
+            digest.mockRejectedValue(new Error('persistent'));
+            const { result, rerender } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(cartKept()).toBe(false);
+            localStorage.setItem(CART_ID_KEY, 'cart-1'); // the cart as the next, also unverifiable, user finds it
+            saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+            rerender(out);
+            rerender(B);
+            await vi.waitFor(() => expect(cartKept()).toBe(false), { timeout: 5000 });
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+        });
+
+        it('digest ok and the user changed: clears and records the new owner', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            setup(B);
+            await ownerIs(hashB);
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+        });
+    });
+
     it('reports the owner as unverified from the first render until the hash for that id is done', async () => {
         const { result, rerender } = setup(A);
         expect(result.current).toBe(false); // the very first render of an authenticated user, before any effect
