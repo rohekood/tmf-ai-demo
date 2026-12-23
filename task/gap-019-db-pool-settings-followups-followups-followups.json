@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-019-db-pool-settings-followups-followups review",
   "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/494).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "pkg/dbpool/gormpool, task",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Service-level tests no longer pin the 'fails startup when the pool cannot be bounded' path (only gormpool does); this is acceptable because dialDB/openDB are one-line calls and the service integration tests catch a swallowed error or an unbounded handle (mutation-checked), but revisit if a service ever injects its own dialector",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:29:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Added TestServicesOpenGormOnlyThroughGormpool in pkg/dbpool/gormpool (go/ast scan of all non-test Go files in the repo for any gorm.io/gorm selector Open, alias-aware, called or taken as value) with a one-entry allowlist for services/pocv/internal/app/app.go, plus a test of the scanner itself and non-vacuity floor.",
+      "rationale": "Follows the existing pkg/writeguard and pkg/rabbitmq import-guard pattern, stays inside pkg (stdlib + testify only, no service imports, test-only so pkg coverage is unchanged). pocv already opens gorm directly in openDB (it bounds the pool from a dbpool.Config and fails if gorm has no *sql.DB), so it is allowlisted by exact path with the reason, and a stale allowlist entry also fails. Rejected: migrating pocv to gormpool (out of scope, different pool-config contract); go/packages (heavier, needs type loading across 9 modules, no extra robustness for this syntactic rule)."
     }
   ]
 }
