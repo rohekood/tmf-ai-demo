@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/350).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:01:44Z",
@@ -35,5 +34,12 @@
     "pr_number": 569,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/569",
     "pushed_at": "2026-12-23T14:02:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:10:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/569",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full UI gates pass (lint, lint:classes, tsc, build, storybook build, test:stories, vitest 1640, coverage 100%, smoke, CodeQL green, 0 open alerts). AuthTokenSync is first in the tree and no request starts in render or layout effects, so no unheld-request regression. Mutations: useEffect instead of useLayoutEffect fails 2 tests; removing timedOut reset fails the logout test. Rewritten tests not weakened. Non-blocking nit tracked in the followups task."
   }
 }

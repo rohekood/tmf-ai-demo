@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-014-auth-token-readiness-and-401-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-014-auth-token-readiness-and-401-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/569).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/auth/AuthTokenSync.tsx, services/demo-ui/ui/src/api/client.ts",
+  "depends_on": [
+    "ui-014-auth-token-readiness-and-401-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Document in AuthTokenSync/main.tsx that the hold-before-request guarantee relies on AuthTokenSync rendering before any request-firing subtree (layout effects run in tree order), and note that StrictMode re-runs the layout effect harmlessly because the hold is idempotent.",
+      "done": false
+    }
+  ]
+}
