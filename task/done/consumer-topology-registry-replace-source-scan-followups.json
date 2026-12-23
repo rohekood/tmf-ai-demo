@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from consumer-topology-registry-replace-source-scan review",
+  "description": "Non-blocking findings from the review of PR #458 (https://github.com/rohekood/tmf-ai-demo/pull/458) for task consumer-topology-registry-replace-source-scan.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "consumer-topology-registry-replace-source-scan"
+  ],
+  "checklist": [
+    {
+      "step": "Make TestEveryServiceConsumerGoesThroughARecordedSeam also assert that each recordedSeams entry has a topology_test.go in its package that calls topologytest.AssertConsumes, so a missing or gitignored topology test (as happened with qualification in PR #458) fails the guard",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T23:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The guard checks that services/<seam dir>/topology_test.go exists on disk and (by AST) contains a call topologytest.AssertConsumes, for every recordedSeams entry; the failure names the package. It does not call git ls-files.",
+      "rationale": "Presence + AST works in module-standalone runs and source archives with no git or .git dir, and fails on any checkout lacking the file: a fresh clone, harness/review worktrees, the coverage-gate run. It does NOT run in CI today: no workflow runs go test (the *-ci.yml workflows only build and push images; PR checks are CodeQL only); it will once ci-quality-gates adds Go tests to CI. (Corrected in rework round 1: an earlier version wrongly claimed CI catches a gitignored file.) Rejected git ls-files: it needs git on PATH and a repo, and would fail or skip in standalone runs."
+    },
+    {
+      "timestamp": "2026-12-22T23:52:37Z",
+      "recorded_by": "task-worker",
+      "decision": "topologyTestCallsAssertConsumes resolves the local name of the topologytest import from the file's imports (plain, aliased, dot) and requires the file to import it.",
+      "rationale": "Matching the literal identifier gave a false failure for an aliased import (review finding). Rejected type-checking the file: needs the whole module loaded, overkill for a file-level guard."
+    }
+  ],
+  "git": {
+    "branch": "task/consumer-topology-registry-replace-source-scan-followups",
+    "pr_number": 515,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/515",
+    "pushed_at": "2026-12-22T23:46:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:58:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/515",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 27999a22. Doc comment, error message and decisions are now accurate (ci-quality-gates is open and plans Go tests per module; coverage-gate.sh runs go test ./... in pkg). Alias, dot, missing-file mutations behave correctly. All gates green (gofmt, vet, golangci-lint, coverage-gate go 100%, check-modules-standalone, e2e, CodeQL, 0 alerts, CLEAN). Non-blocking findings in consumer-topology-registry-replace-source-scan-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:00:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran at cc39a872: gofmt clean, go vet + golangci-lint all modules 0 issues, scripts/coverage-gate.sh go passed 100%, check-modules-standalone ok, e2e TestE2ESuite ok, board validator exit 0. Mutations: removing a topology_test.go and replacing the AssertConsumes call each fail TestEveryServiceConsumerGoesThroughARecordedSeam naming the package (restored). Read full diff: comment, error message and decisions accurate. PR checks incl. CodeQL pass, 0 code-scanning alerts, merge state CLEAN, 0 commits behind main."
+  }
+}

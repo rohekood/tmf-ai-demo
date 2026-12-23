@@ -1,6 +1,8 @@
 package topologytest
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +12,9 @@ import (
 	"strings"
 	"testing"
 )
+
+// topologytestImportPath is the import path of this package.
+const topologytestImportPath = "tmf/pkg/rabbitmq/topologytest"
 
 // recordedSeams lists the service source files that reference rabbitmq.NewConsumer or
 // rabbitmq.NewConsumerWithConnection, each exactly once, as the initialiser of a constructor seam
@@ -76,6 +81,112 @@ func TestEveryServiceConsumerGoesThroughARecordedSeam(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, recordedSeams) {
 		t.Errorf("files constructing consumers = %v, want %v: a new consumer needs a constructor seam, a topology test using topologytest.Recorder, and an entry in recordedSeams", got, recordedSeams)
+	}
+	for _, seam := range recordedSeams {
+		dir := filepath.Dir(seam)
+		if err := topologyTestCallsAssertConsumes(filepath.Join("..", "..", "..", "services", dir)); err != nil {
+			t.Errorf("package services/%s: %v", filepath.ToSlash(dir), err)
+		}
+	}
+}
+
+// topologyTestCallsAssertConsumes checks that dir holds a topology_test.go that calls
+// AssertConsumes from the topologytest package (under whatever name the file imports it: plain,
+// aliased or dot). It checks the file on disk rather than asking git whether it is tracked, so it
+// works where there is no git (module-standalone runs, source archives). It fails on any checkout
+// that lacks the file: a fresh clone, a harness or review worktree, the coverage-gate run. No CI
+// workflow runs go test yet, so CI does not run it until ci-quality-gates lands.
+func topologyTestCallsAssertConsumes(dir string) error {
+	path := filepath.Join(dir, "topology_test.go")
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("has a recorded consumer seam but no topology_test.go (missing or gitignored, so absent from any checkout that lacks it): %w", err)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		return fmt.Errorf("cannot parse topology_test.go: %w", err)
+	}
+	name, dot := "", false
+	for _, imp := range f.Imports {
+		if strings.Trim(imp.Path.Value, "\"`") != topologytestImportPath {
+			continue
+		}
+		switch {
+		case imp.Name == nil:
+			name = "topologytest"
+		case imp.Name.Name == ".":
+			dot = true
+		default:
+			name = imp.Name.Name
+		}
+	}
+	if name == "" && !dot {
+		return errors.New("topology_test.go does not import the topologytest package")
+	}
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch fn := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			if x, ok := fn.X.(*ast.Ident); ok && name != "" && x.Name == name && fn.Sel.Name == "AssertConsumes" {
+				found = true
+			}
+		case *ast.Ident:
+			if dot && fn.Name == "AssertConsumes" {
+				found = true
+			}
+		}
+		return true
+	})
+	if !found {
+		return errors.New("topology_test.go does not call topologytest.AssertConsumes")
+	}
+	return nil
+}
+
+func TestTopologyTestCallsAssertConsumes(t *testing.T) {
+	dir := t.TempDir()
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "no topology_test.go") {
+		t.Errorf("missing file: err = %v", err)
+	}
+	put := func(src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "topology_test.go"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("package x\n\nfunc (")
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "cannot parse") {
+		t.Errorf("unparsable file: err = %v", err)
+	}
+	imp := "package x\n\nimport %s\"" + topologytestImportPath + "\"\n\nfunc f() { %s }\n"
+	put("package x\n\nimport \"" + topologytestImportPath + "\"\n\nfunc f() { other.AssertConsumes(); topologytest.Other(); g() }\n")
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
+		t.Errorf("no call: err = %v", err)
+	}
+	for _, c := range []struct{ name, alias, call string }{
+		{"plain", "", "topologytest.AssertConsumes(t, &rec, \"q\")"},
+		{"aliased", "tt ", "tt.AssertConsumes(t, &rec, \"q\")"},
+		{"dot", ". ", "AssertConsumes(t, &rec, \"q\")"},
+	} {
+		put(fmt.Sprintf(imp, c.alias, c.call))
+		if err := topologyTestCallsAssertConsumes(dir); err != nil {
+			t.Errorf("%s import: err = %v", c.name, err)
+		}
+	}
+	put(fmt.Sprintf(imp, "tt ", "topologytest.AssertConsumes(t, &rec, \"q\")"))
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
+		t.Errorf("stale name after alias: err = %v", err)
+	}
+	put(fmt.Sprintf(imp, ". ", "other.AssertConsumes(); g()"))
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
+		t.Errorf("dot import, no call: err = %v", err)
+	}
+	put("package x\n\nfunc f() { topologytest.AssertConsumes(t, &rec, \"q\") }\n")
+	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not import") {
+		t.Errorf("no import: err = %v", err)
 	}
 }
 
