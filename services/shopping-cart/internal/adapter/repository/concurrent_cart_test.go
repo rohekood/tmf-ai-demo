@@ -179,7 +179,7 @@ func TestWithCartLock_DifferentCartsDoNotBlock(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewCartRepository(db)
 	ctx := context.Background()
-	cartA, cartB := uuid.New().String(), uuid.New().String()
+	cartA, cartB := orderedCartIDs()
 
 	held := make(chan struct{})
 	release := make(chan struct{})
@@ -319,13 +319,83 @@ func TestManageItems_ConcurrentAddAndRemove_NoLostUpdate(t *testing.T) {
 	}
 }
 
+// orderedCartIDs returns two fresh cart ids with lo < hi, the order nested locks must follow.
+func orderedCartIDs() (lo, hi string) {
+	lo, hi = uuid.New().String(), uuid.New().String()
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	return lo, hi
+}
+
+// Locking several carts must follow ascending id order, or two commands taking A->B and B->A
+// deadlock (40P01). The rule is enforced: an out-of-order nested lock fails with ErrLockOrder
+// before it reaches the database, so the opposite order can never be half of a deadlock.
+func TestWithCartLock_NestedLocksMustAscend(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	lo, hi := orderedCartIDs()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	t.Run("descending order is rejected without running the callback", func(t *testing.T) {
+		err := repo.WithCartLock(ctx, hi, func(outer context.Context) error {
+			return repo.WithCartLock(outer, lo, func(context.Context) error {
+				t.Fatal("callback must not run for an out-of-order lock")
+				return nil
+			})
+		})
+		require.ErrorIs(t, err, repository.ErrLockOrder)
+		assert.True(t, rabbitmq.IsPermanent(err), "an ordering bug is not retryable")
+	})
+
+	t.Run("ascending order and re-locking a held cart are allowed", func(t *testing.T) {
+		err := repo.WithCartLock(ctx, lo, func(outer context.Context) error {
+			return repo.WithCartLock(outer, hi, func(inner context.Context) error {
+				// lo is already held, so asking for it again is not a new, lower lock.
+				return repo.WithCartLock(inner, lo, func(context.Context) error { return nil })
+			})
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("concurrent commands both ascending never deadlock", func(t *testing.T) {
+		errs := runConcurrently(8, func(int) error {
+			return repo.WithCartLock(ctx, lo, func(outer context.Context) error {
+				return repo.WithCartLock(outer, hi, func(context.Context) error {
+					time.Sleep(20 * time.Millisecond)
+					return nil
+				})
+			})
+		})
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+	})
+
+	t.Run("opposite orders: the descending one is rejected, the other succeeds", func(t *testing.T) {
+		errs := runConcurrently(2, func(i int) error {
+			first, second := lo, hi
+			if i == 1 {
+				first, second = hi, lo
+			}
+			return repo.WithCartLock(ctx, first, func(outer context.Context) error {
+				time.Sleep(50 * time.Millisecond) // let both hold their first lock
+				return repo.WithCartLock(outer, second, func(context.Context) error { return nil })
+			})
+		})
+		require.NoError(t, errs[0])
+		require.ErrorIs(t, errs[1], repository.ErrLockOrder)
+	})
+}
+
 // A nested WithCartLock joins the outer transaction (same cart or another) instead of opening
 // a second one, which would wait on the lock the outer call holds. The timeout turns that
 // self-deadlock into a failure.
 func TestWithCartLock_Reentrant(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewCartRepository(db)
-	cartA, cartB := uuid.New().String(), uuid.New().String()
+	cartA, cartB := orderedCartIDs()
 
 	t.Run("nested call for the same cart joins the transaction", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -380,7 +450,7 @@ func TestWithCartLock_Reentrant(t *testing.T) {
 func TestWithCartLock_NestedBlocksOnHeldLock(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewCartRepository(db)
-	cartA, cartB := uuid.New().String(), uuid.New().String()
+	cartA, cartB := orderedCartIDs()
 
 	held := make(chan struct{})
 	release := make(chan struct{})

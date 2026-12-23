@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups review (PR #534)",
   "description": "Non-blocking findings from the review of PR #534 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/534).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Test hygiene: setupDB in services/shopping-cart/internal/adapter/repository never closes its gorm pool, so go test -race -count=2 (and 5) fails with 'too many clients already (53300)', on main too; the new concurrency tests add more pools. Close the pool via t.Cleanup (sql.DB.Close) so -count=N works",
-      "done": false
+      "done": true
     },
     {
       "step": "Latent multi-cart deadlock: no caller locks two carts today (each use case locks one), but nothing enforces the sorted-order rule stated in the WithCartLock comment. A 40P01 deadlock is retryable (not Permanent) after #533, so the consumer would retry. If a multi-cart command is added, lock in sorted id order (helper) and test A->B vs B->A",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T06:42:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Enforce ascending cart id order in WithCartLock with a guard: the transaction context records held cart ids, and a nested call for a not-yet-held id lower than the highest held returns ErrLockOrder (permanent) before touching the DB. Re-locking a held id is allowed. Lock key unchanged (single-key hashtextextended). Also closed the golang-migrate handle in setupDB, which leaked a connection per test.",
+      "rationale": "Rejected a WithCartLocks(ids...) helper: it needs a ports.CartRepository interface change and mocks, and does not stop a future nested call from misordering. Rejected a documented-only test: it enforces nothing. The guard is a few lines, needs no interface change, and turns a runtime 40P01 deadlock into a deterministic error. Rejected ErrLockOrder being retryable: the same code path would fail identically."
     }
   ]
 }

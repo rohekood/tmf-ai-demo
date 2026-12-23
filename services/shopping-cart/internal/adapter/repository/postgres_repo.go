@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
@@ -42,6 +43,17 @@ func (r *postgresCartRepo) WithUser(ctx context.Context, fn func(tx *gorm.DB) er
 // callback run inside it.
 type cartTxKey struct{}
 
+// cartLocksKey carries the cart ids whose locks the WithCartLock transaction in ctx holds, in
+// the order taken (always ascending, see ErrLockOrder).
+type cartLocksKey struct{}
+
+// ErrLockOrder is returned by a nested WithCartLock that would take the lock of a cart id lower
+// than one the transaction already holds (and does not hold itself). Two commands locking the
+// same carts in opposite orders deadlock (40P01), so the rule is enforced, not just documented:
+// lock several carts in ascending cart id order. It is permanent: retrying the same code path
+// fails the same way.
+var ErrLockOrder = rabbitmq.Permanent(errors.New("cart locks must be taken in ascending cart id order"))
+
 // conn returns the transaction WithCartLock put in ctx, else the plain connection.
 func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
@@ -72,23 +84,32 @@ func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 // It is re-entrant: when ctx already carries a WithCartLock transaction, the nested call joins
 // it instead of opening a second one (whose lock on the same cart would self-deadlock), and
 // takes its own cart's lock inside it; a lock the session already holds is granted again at
-// once. A command that locks several carts must do so in sorted cart id order to avoid
-// deadlocks between replicas.
+// once. A command that locks several carts must do so in ascending cart id order to avoid
+// deadlocks between replicas: a nested call for a cart not yet held whose id is lower than a
+// held one fails with ErrLockOrder before touching the database.
 func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
 	lock := func(tx *gorm.DB) error {
 		return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", cartID).Error
 	}
 	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
+		held, _ := ctx.Value(cartLocksKey{}).([]string)
+		if !slices.Contains(held, cartID) {
+			if len(held) > 0 && cartID < held[len(held)-1] {
+				return ErrLockOrder
+			}
+			held = append(slices.Clone(held), cartID)
+		}
 		if err := lock(tx); err != nil {
 			return err
 		}
-		return fn(ctx)
+		return fn(context.WithValue(ctx, cartLocksKey{}, held))
 	}
 	return r.WithUser(ctx, func(tx *gorm.DB) error {
 		if err := lock(tx); err != nil {
 			return err
 		}
-		return fn(context.WithValue(ctx, cartTxKey{}, tx))
+		txCtx := context.WithValue(ctx, cartTxKey{}, tx)
+		return fn(context.WithValue(txCtx, cartLocksKey{}, []string{cartID}))
 	})
 }
 
