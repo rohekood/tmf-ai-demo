@@ -46,7 +46,7 @@
     "comments": [],
     "notes": "Real handler/usecase/Postgres repo/pkg/rabbitmq Consumer on q.pocv.saga; topology is declared by the production Consumer code with names matching definitions.json. 3 separate runs of the 3 tests pass (-race); mutations (retry off-by-one, permanent error made retryable) fail the exhausted and permanent tests. Gates: gofmt, vet, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, TestE2ESuite, CodeQL all pass; 0 open code-scanning alerts. Non-blocking findings in gap-006-saga-retry-dlq-integration-test-followups. ORCHESTRATOR OVERRIDE (2026-12-23T06:01:22Z): accepted verdict overridden for two items: (1) 'applied exactly once' is unobservable because the failure is injected before any write; (2) the 'no redelivery' check is vacuous."
   },
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T06:07:32Z",
