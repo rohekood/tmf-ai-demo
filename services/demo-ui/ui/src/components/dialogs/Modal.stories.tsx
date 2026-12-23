@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { FormField } from '../form/FormField';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -56,6 +56,41 @@ export const ConfirmDestructive: Story = {
             message={'Are you sure you want to delete customer "Zed Communications"?'}
             confirmLabel="Delete" onConfirm={() => {}} onCancel={() => {}} />
     ),
+};
+
+// Initial focus (WAI-ARIA APG alertdialog): the primary action for a default confirmation, the least
+// destructive action (Cancel) for a danger one. Enter activates whichever button holds focus.
+export const ConfirmDefaultFocus: StoryObj<typeof ConfirmDialog> = {
+    args: {
+        open: true, title: 'Publish catalog', message: 'Publish this catalog to all channels?',
+        confirmLabel: 'Publish', onConfirm: fn(), onCancel: fn(),
+    },
+    render: (args) => <ConfirmDialog {...args} />,
+    play: async ({ canvasElement, args }) => {
+        const body = within(canvasElement.ownerDocument.body);
+        await waitFor(() => expect(body.getByRole('button', { name: 'Publish' })).toHaveFocus());
+        await userEvent.keyboard('{Enter}');
+        await expect(args.onConfirm).toHaveBeenCalledTimes(1);
+        await expect(args.onCancel).not.toHaveBeenCalled();
+    },
+};
+
+export const ConfirmDangerFocus: StoryObj<typeof ConfirmDialog> = {
+    args: {
+        open: true, tone: 'danger', title: 'Delete customer', message: 'This cannot be undone.',
+        confirmLabel: 'Delete', onConfirm: fn(), onCancel: fn(),
+    },
+    render: (args) => <ConfirmDialog {...args} />,
+    play: async ({ canvasElement, args }) => {
+        const body = within(canvasElement.ownerDocument.body);
+        await waitFor(() => expect(body.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+        await userEvent.keyboard('{Enter}');
+        await expect(args.onCancel).toHaveBeenCalledTimes(1);
+        await expect(args.onConfirm).not.toHaveBeenCalled();
+        await userEvent.keyboard('{Escape}');
+        await expect(args.onCancel).toHaveBeenCalledTimes(2);
+        await expect(args.onConfirm).not.toHaveBeenCalled();
+    },
 };
 
 export const ConfirmBusy: Story = {
