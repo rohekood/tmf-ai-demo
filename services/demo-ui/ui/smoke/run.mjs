@@ -1001,6 +1001,24 @@ const scenarios = [
         },
     },
     {
+        // Removing a cart line that fails (the BFF answers 404 for an unknown cart, 504 when the cart service does not
+        // reply) shows an error toast instead of failing silently; the cart stays as it was.
+        name: 'cart-remove-error', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
+        deleteStatus: { '/api/cart/cart-1/items/ci-1': 404, '/api/cart/cart-1/items/ci-2': 504 },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Remove' }).first().click();
+            const notFound = page.getByRole('alert').filter({ hasText: 'Could not remove the item. The item was not found.' });
+            await notFound.waitFor({ timeout: 10_000 });
+            await shot('cart-remove-error-404');
+            await page.getByRole('button', { name: 'Remove' }).nth(1).click();
+            const gateway = page.getByRole('alert').filter({ hasText: 'Could not remove the item because of a server problem.' });
+            await gateway.waitFor({ timeout: 10_000 });
+            if (!requests.includes('DELETE /api/cart/cart-1/items/ci-1') || !requests.includes('DELETE /api/cart/cart-1/items/ci-2')) problems.push('both removes were not sent');
+            if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed remove must leave the cart lines in place');
+            await shot('cart-remove-error-404-504');
+        },
+    },
+    {
         // The red error line under the address form (.field-error, text on the card) and the cart's red "Remove" link:
         // both were var(--danger) (4.48:1 on the card); measured here as rendered.
         name: 'qualify-field-error', path: '/order/qualify', expect: 'Street', failing: ['/api/qualification/check'],
@@ -1137,6 +1155,10 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         const { pathname } = new URL(route.request().url());
         requests.push(pathname);
         if (route.request().method() === 'DELETE') requests.push(`DELETE ${pathname}`);
+        // `deleteStatus`: DELETEs of these paths fail with the given HTTP status (the BFF's 404 / 504).
+        if (route.request().method() === 'DELETE' && scenario.deleteStatus?.[pathname]) {
+            return route.fulfill({ status: scenario.deleteStatus[pathname], json: {} });
+        }
         if (route.request().method() === 'DELETE' && scenario.deletes?.includes(pathname)) {
             deleted = true;
             return route.fulfill({ status: 202, json: {} });
@@ -1200,7 +1222,7 @@ async function main() {
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text()))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
