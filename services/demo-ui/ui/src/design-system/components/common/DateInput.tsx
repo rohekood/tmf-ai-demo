@@ -6,7 +6,7 @@ import './DateInput.css';
 export interface DateInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
     /**
      * Optional field label. When provided, the input is wrapped in a
-     * a `FormField` together with a `<label>`. When omitted, only the input
+     * `FormField` together with a `<label>`. When omitted, only the input
      * element is rendered (so it can be placed inside an existing field group).
      */
     label?: string;
