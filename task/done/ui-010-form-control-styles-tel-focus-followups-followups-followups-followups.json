@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #568 (https://github.com/rohekood/tmf-ai-demo/pull/568) for task ui-010-form-control-styles-tel-focus-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:40:48Z",
@@ -35,16 +34,10 @@
     "pushed_at": "2026-12-23T18:46:19Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T18:54:20Z",
+    "reviewed_at": "2026-12-23T19:09:48Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/588",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "index.contrast.test.ts imports 'postcss' at runtime but it is not declared in services/demo-ui/ui/package.json; it resolves only because yarn's node-modules linker hoists vite's dependency. A vite bump/dedupe can silently break the test, and no lint rule or precedent (the only other undeclared import is the type-only @storybook/react in stories) covers it. Declare postcss as a devDependency at ^8.5.33 (the range already in yarn.lock, so the lockfile only gains the workspace entry) and update the code comment and the decision rationale ('no package.json change').",
-        "file": "services/demo-ui/ui/src/index.contrast.test.ts",
-        "line": 9
-      }
-    ],
-    "notes": "All gates green at 78db14da (lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage 100%, smoke passed, CodeQL green, 0 code-scanning alerts). Mutation (always use the lenient scan) fails the nesting test. Only blocker is the undeclared postcss import. Non-blocking findings in the -followups task."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at d5c33be1. Prior finding fixed: postcss ^8.5.33 declared; package.json +1 line, yarn.lock +1 workspace line, no version changes. Unparseable CSS throws (CssSyntaxError rewrapped, other errors rethrown, no catch-and-skip) so a real stylesheet cannot be silently skipped; a test asserts every real sheet parses. Gates: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage-gate ui 100%, smoke passed, CodeQL green, 0 open code-scanning alerts, mergeStateStatus CLEAN. Mutation (scan descends into nested rules) fails the nesting test; restored. No non-blocking findings, so no follow-up task."
   }
 }
