@@ -1,6 +1,6 @@
 // WCAG AA regression guard for the design tokens (UI-006). jsdom does not compute colours, so
 // this reads the real CSS: the token values come from `:root` in index.css, the button pairs from
-// the `.btn-*` rules, and a glob over every stylesheet forbids the old hard-coded muted grey.
+// the `.btn-*` rules, and a scan over every stylesheet and .tsx inline style measures hard-coded text colours.
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -99,11 +99,102 @@ describe('filled buttons reach 4.5:1 for their label', () => {
     }
 });
 
-describe('no hard-coded muted grey that fails contrast', () => {
-    it('#64748b (3.45:1 on --surface) appears in no stylesheet', () => {
+describe('no hard-coded text colour that fails contrast', () => {
+    // Every literal text colour (`color: #hex`, white, black) in a stylesheet or a .tsx inline style is measured
+    // against the background it sits on, so a new low-contrast grey fails here whatever its hex. Scope, on purpose:
+    //  - only the `color` property: borders, outlines, fills, backgrounds and shadows are non-text colours with a
+    //    3:1 rule of their own (see the token tests above) and would be false positives at 4.5:1;
+    //  - `var(--token)` values are covered by the token tests above, so only literals are scanned here;
+    //  - a rule whose selector names an icon (every selector of the rule: `...-icon`, `.icon-btn...`) styles a glyph, a graphical object
+    //    (WCAG 1.4.11), so it needs 3:1 instead of 4.5:1;
+    //  - the background is the rule's own `background` when it is a hex or token, else a table entry for a
+    //    background set by a parent rule (BACKGROUND_OF), else every base surface (page, card, input) at its worst.
+    const BASE_SURFACES = ['--bg-app', '--bg-app-2', '--surface', '--surface-input'];
+    // Text whose background comes from another rule or element: key `<file>|<selector or colour>` -> hex.
+    const BACKGROUND_OF: Record<string, string> = {
+        // .toast paints `background: white`; the message is a child.
+        'design-system/components/common/Toast.css|.toast-message': '#ffffff',
+        // The dev-login dialog card is `background: '#fff'`; the error line is a child.
+        'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
+    };
+    const NAMED: Record<string, string> = { white: '#ffffff', black: '#000000' };
+
+    const literal = (v: string): string | null => {
+        const t = v.trim().toLowerCase();
+        if (NAMED[t]) return NAMED[t];
+        return /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/.test(t) ? resolve(t) : null;
+    };
+    const backgroundOf = (v: string | undefined): string | null => {
+        if (!v) return null;
+        const ref = /^var\((--[\w-]+)\)$/.exec(v.trim());
+        return literal(ref ? (tokens.get(ref[1]) ?? '') : v);
+    };
+
+    interface TextColour { file: string; where: string; colour: string; background: string | null; icon: boolean }
+    // `body` is a declaration list (`a: b; c: d`); `bodyBg` its own background value, if any.
+    function textColours(file: string, where: string, body: string, icon: boolean): TextColour[] {
+        const decls = new Map<string, string>();
+        for (const d of body.split(/[;,]\s*(?=[a-zA-Z-]+\s*:)/)) {
+            const i = d.indexOf(':');
+            if (i > 0) decls.set(d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).replace(/!\s*important/i, '').replace(/;\s*$/, '').trim());
+        }
+        const colour = literal(decls.get('color') ?? '');
+        if (!colour) return [];
+        const own = backgroundOf(decls.get('background') ?? decls.get('background-color'));
+        const table = BACKGROUND_OF[`${file}|${where}`] ?? BACKGROUND_OF[`${file}|${colour}`] ?? null;
+        return [{ file, where, colour, background: own ?? table, icon }];
+    }
+
+    function scan(): TextColour[] {
+        const found: TextColour[] = [];
+        for (const [file, css] of Object.entries(sheets)) {
+            for (const m of stripCommentsAndStrings(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+                const selector = m[1].trim().replace(/\s+/g, ' ');
+                found.push(...textColours(file, selector, m[2], selector.split(',').every((s) => /icon/i.test(s))));
+            }
+        }
+        for (const entry of readdirSync(srcDir, { recursive: true, encoding: 'utf8' })) {
+            if (!/\.tsx$/.test(entry) || /\.(test|stories)\.tsx$/.test(entry)) continue;
+            const src = readFileSync(join(srcDir, entry), 'utf8');
+            // style={{ a: 'x', color: '#111' }}: object literals, converted to a declaration list.
+            for (const m of src.matchAll(/style=\{\{([^{}]*)\}\}/g)) {
+                const body = m[1].replace(/(\w+)\s*:\s*(?:'([^']*)'|"([^"]*)"|[^,]+)/g, (_all, k: string, a?: string, b?: string) => {
+                    const v = a ?? b ?? _all.slice(_all.indexOf(':') + 1).trim();
+                    return `${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v};`;
+                });
+                found.push(...textColours(entry, '(inline style)', body, false));
+            }
+        }
+        return found;
+    }
+
+    const failing = (all: TextColour[]) => all.flatMap((t) => {
+        const backgrounds = t.background ? [t.background] : BASE_SURFACES.map((s) => resolve(`var(${s})`));
+        const worst = Math.min(...backgrounds.map((bg) => contrast(t.colour, bg)));
+        const need = t.icon ? 3 : 4.5;
+        return worst < need ? [`${t.file}: ${t.where} ${t.colour} is ${worst.toFixed(2)}:1, needs ${need}:1`] : [];
+    });
+
+    it('every literal text colour in the stylesheets and .tsx inline styles reaches 4.5:1 (icons 3:1)', () => {
+        const all = scan();
         expect(Object.keys(sheets).length).toBeGreaterThan(10);
-        const offenders = Object.entries(sheets).filter(([, css]) => /#64748b/i.test(css)).map(([f]) => f);
-        expect(offenders).toEqual([]);
+        expect(all.length).toBeGreaterThan(50);
+        expect(all.some((t) => t.file.endsWith('.tsx'))).toBe(true);
+        expect(failing(all)).toEqual([]);
+    });
+
+    it('the scan flags low-contrast text, honours an own background, and ignores non-text colours', () => {
+        const css = (body: string) => textColours('x.css', '.a', body, false);
+        expect(failing(css('color: #64748b;'))).toHaveLength(1);
+        expect(failing(css('color: #777; font-size: 1px'))).toHaveLength(1);
+        expect(failing(css('color: gray;'))).toEqual([]); // unknown keyword: not a literal this scan reads
+        expect(failing(css('color: #64748b;background: #ffffff'))).toEqual([]);
+        expect(failing(css('color: #fff; background: var(--text)'))).toHaveLength(1);
+        expect(failing(css('color: white;'))).toEqual([]);
+        expect(failing(css('border-color: #64748b; background-color: #64748b; outline-color: #64748b; fill: #64748b;'))).toEqual([]);
+        expect(failing(css('color: var(--text-faint);'))).toEqual([]);
+        expect(failing(textColours('x.css', '.a-icon', 'color: #ef4444;', true))).toEqual([]);
+        expect(failing(textColours('x.css', '.a-icon', 'color: #475569;', true))).toHaveLength(1);
     });
 });
 
