@@ -452,14 +452,18 @@ func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
 	start := time.Now()
 	bErr := pub.Publish(ctx, "", "k", "b")
 	elapsed := time.Since(start)
-	// The timing assertion carries the mutation power: B's own deadline is 2s and A's confirm
-	// bound is 30s, so B returning well inside 15s proves B was not queued behind A (a global
-	// mutex, p.mu held across the wait, or send() waiting for the previous confirm all push B
-	// out to A's 30s bound, even though B would still end with DeadlineExceeded).
-	assert.Less(t, elapsed, 15*time.Second, "B must give up on its own 2s deadline, not wait for A's confirm bound")
+	// The timing assertion carries the mutation power. B's own deadline is 2s. The stall proxy
+	// drops every server-to-client byte, heartbeats included, so the client connection dies
+	// about 15s after the stall begins (measured by the reviewer); only then is A
+	// nacked and a publish serialised behind A released, at about 15s. A correct B therefore
+	// returns at ~2s, while a serialised B (p.mu or a global mutex held across the wait, or
+	// send() waiting on the previous confirm) cannot return before ~15s. The 6s bound sits
+	// between the two with a margin of ~4s on each side.
+	t.Logf("publish B returned after %v", elapsed)
+	assert.Less(t, elapsed, 6*time.Second, "B must give up on its own 2s deadline, not wait behind A (released only at ~15s by connection death)")
 	require.ErrorIs(t, bErr, context.DeadlineExceeded)
-	// A is still inside its 30s wait when B returns (B returned inside 15s, A cannot have timed
-	// out yet), so a returned A means the publishes were coupled.
+	// A is still inside its wait when B returns (B returned inside 6s, before connection death at
+	// ~15s and A's 30s bound), so a returned A means the publishes were coupled.
 	select {
 	case err := <-aDone:
 		t.Fatalf("A returned (%v) before B gave up: B was queued behind A's confirm wait", err)
