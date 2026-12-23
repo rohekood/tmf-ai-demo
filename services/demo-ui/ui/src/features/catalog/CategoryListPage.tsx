@@ -113,7 +113,7 @@ export default function CategoryListPage() {
     };
 
     if (isLoading) return <div className="p-5 text-center">Loading categories...</div>;
-    if (isError) return <div className="alert alert-danger">Error loading categories.</div>;
+    if (isError) return <div className="alert alert-danger" role="alert">Error loading categories.</div>;
 
     return (
         <div className="category-page">
