@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-016-write-guard-other-services-followups review",
+  "description": "Non-blocking findings from the review of gap-016-write-guard-other-services-followups (PR #525, https://github.com/rohekood/tmf-ai-demo/pull/525).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
+  "depends_on": [
+    "gap-016-write-guard-other-services-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether production files under a subdirectory of pkg/writeguard (e.g. pkg/writeguard/sub) may import tmf/pkg/writeguard: the guard skips the whole pkg/writeguard subtree, so such an import passes (reproduced in review). Either skip only the package's own files (SkipDir only for descendants that are test-only, or scan subdirectories) or record a decision that the subtree is part of the package; add a fixture in TestProductionImporters_FlagsOnlyNonTestImports either way",
+      "done": false
+    }
+  ]
+}
