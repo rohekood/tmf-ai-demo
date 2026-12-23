@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #571 (https://github.com/rohekood/tmf-ai-demo/pull/571), parent task ui-012-checkout-review-details-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T20:49:51Z",
@@ -29,16 +28,10 @@
     "pushed_at": "2026-12-23T20:36:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T20:48:28Z",
+    "reviewed_at": "2026-12-23T21:05:20Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/594",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Leak remains: A (digest fails) keeps the cart stamped unverified; B (digest also fails) sees the unverified marker and keeps A's cart. A persistent digest failure makes every user share one cart. The benefit is also tiny: the next verified load (even the same user) clears the unverified cart. Revert to fail-closed (clear on both unavailable and failed), drop the unverified marker, record the decision.",
-        "file": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
-        "line": 84
-      }
-    ],
-    "notes": "Reviewed at 03b7d33b. 30/30 tests pass; mutations (stamp not written: 5 fail; unverified matched as owner: 3 fail) restored. Sentinel cannot collide with a hex hash. CodeQL green, CLEAN. Full gates, coverage and smoke not run because of the blocking finding."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 at da82c470. src diff vs origin/main is only +73 lines in useSessionCleanup.test.tsx, 0 removed; useSessionCleanup.ts identical to main. Mutation (failure branch keeps the cart) made 9 tests fail; restored. File run twice: 28/28 both times. Decision matches the code and closes the checklist item; no unverified marker left (remaining 'unverified' strings are main's pre-existing ownerVerified comment and test name). Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 164 files/1665 tests, coverage-gate ui 100%, yarn smoke passed (82 ok), validate_tasks.py exit 0, CodeQL green, 0 open code-scanning alerts on refs/pull/594/merge, mergeStateStatus CLEAN. No non-blocking findings."
   }
 }
