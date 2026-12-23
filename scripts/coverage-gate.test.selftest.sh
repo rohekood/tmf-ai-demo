@@ -38,6 +38,28 @@ else
   skipped=$((skipped + 1))
 fi
 
+# The gate test must fail when the gate drops -count=1: run a copy of both scripts whose gate has
+# the flag stripped and require the tests-run-fresh failure. Isolated env as in the cgo case.
+mkdir -p "$tmp/mutant"
+cp "$script" "$tmp/mutant/"
+sed 's/ -count=1//' "$here/coverage-gate.sh" >"$tmp/mutant/coverage-gate.sh"
+chmod +x "$tmp/mutant/coverage-gate.sh" "$tmp/mutant/coverage-gate.test.sh"
+if grep -q -- '-count=1' "$tmp/mutant/coverage-gate.sh"; then
+  echo "FAIL: drops-count-1: the mutation did not remove -count=1 from the gate"
+  failures=$((failures + 1))
+else
+  out="$tmp/drops-count-1.out"
+  env -u CC CGO_ENABLED=1 REQUIRE_CGO= "$tmp/mutant/coverage-gate.test.sh" >"$out" 2>&1
+  got=$?
+  if [ "$got" -ne 1 ] || ! grep -qF "FAIL: tests-run-fresh" "$out"; then
+    echo "FAIL: drops-count-1: exit $got, want 1 with a tests-run-fresh failure"
+    sed 's/^/  /' "$out"
+    failures=$((failures + 1))
+  else
+    echo "ok: drops-count-1"
+  fi
+fi
+
 if [ "$failures" -eq 0 ]; then
   if [ "$skipped" -gt 0 ]; then echo "all self-tests passed ($skipped skipped)"; else echo "all self-tests passed"; fi
 fi
