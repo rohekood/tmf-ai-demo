@@ -15,7 +15,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T05:19:58Z",
@@ -29,5 +29,11 @@
       "decision": "A non-envelope session reply with zero ExpiresAt returns the new rpc.ErrSessionMalformed, distinct from ErrSessionUnavailable; the AddItem handler leaves it retryable (not Permanent).",
       "rationale": "A zero expiry means the reply is not a session, not that the session expired; reporting 'expired' misleads logs and wrongly dead-letters at once. Rejected: treating it as ErrSessionUnavailable (the old behaviour) and making it Permanent (a malformed reply may be a transient service fault or mid-rollout skew, so bounded retry is safer; it still reaches the DLQ after the retry limit)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery",
+    "pr_number": 536,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/536",
+    "pushed_at": "2026-12-23T05:37:40Z"
+  }
 }
