@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T11:37:50Z",
@@ -25,5 +25,11 @@
       "decision": "Added a sibling e2e Test13b (create of category, specification, offering, asserting the row and the audit.logged_actions user) and a Config.FlagBareReturns scan rule in pkg/writeguard, enabled for catalog only (with ResultMethods Transaction for Run).",
       "rationale": "A sibling keeps Test13's catalog lifecycle intact and reuses customerAuditedUsers (table-generic). A return-site rule catches the commonest bypass shape (helper returning GetTx/db) statically without dataflow; rejected: a call-graph/dataflow scan (brittle, out of proportion) and enabling it in customer-management (another PR touches that service) or the other services (not asked); a runtime-only assertion was rejected because the static rule fails faster and names the line."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups-followups",
+    "pr_number": 565,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/565",
+    "pushed_at": "2026-12-23T12:39:34Z"
+  }
 }
