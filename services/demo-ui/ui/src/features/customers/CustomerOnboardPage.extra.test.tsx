@@ -126,4 +126,17 @@ describe('CustomerOnboardPage extras', () => {
         renderPage()
         expect(screen.getByRole('button', { name: /Onboard Customer/ })).toBeDisabled()
     })
+
+    it('gives the consent and account row inputs accessible names', () => {
+        renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Add Consent' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Add Account' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Add Account' }))
+        expect(screen.getByRole('textbox', { name: 'Consent type 1' })).toBeInTheDocument()
+        for (const n of [1, 2]) {
+            for (const label of ['Account name', 'Account type', 'Bill format', 'Billing cycle']) {
+                expect(screen.getByRole('textbox', { name: `${label} ${n}` })).toBeInTheDocument()
+            }
+        }
+    })
 })
