@@ -38,5 +38,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lockfile-only re-resolve verified (parse5 8.1.1, ws 8.23.4, semver 7.8.6, zod 4.6.7, entities 9.0.0 used only by parse5 8.1.1). Remaining audit advisory is the accepted dev-only parse5 7.3.0 via types-only @types/jsdom 27. All UI gates, 100% coverage, smoke, CodeQL green. Non-blocking: @types/jsdom 28.0.x also depends on parse5 ^8 (README says only 30.x; still accurate)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T23:25:12Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (lockfile re-resolve, README note, task file move). Fixed README sentence to say @types/jsdom 28.x and later depend on parse5 ^8 (commit f5b891eb). yarn npm audit --all --recursive shows only the accepted parse5 7.3.0 advisory (via @types/jsdom 27); yarn why parse5 confirms jsdom uses 8.1.1. Re-ran install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), full vitest (1702), coverage-gate ui 100%, yarn smoke passed, board validator exit 0. gh pr checks 602 all pass incl. CodeQL on head f5b891eb, code-scanning alerts empty, mergeStateStatus CLEAN."
   }
 }
