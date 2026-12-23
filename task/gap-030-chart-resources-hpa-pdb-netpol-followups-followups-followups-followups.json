@@ -13,11 +13,7 @@
       "done": false
     },
     {
-      "step": "TestWithCartLock_NestedLocksMustAscend 'opposite orders' subtest uses time.Sleep(50ms) as sync and only proves the guard rejects the descending side (it rejects regardless of timing); drop the sleep or replace with a channel handshake so it does not imply it proved deadlock avoidance",
-      "done": false
-    },
-    {
-      "step": "Document the ascending-cart-id rule and ErrLockOrder on ports.CartRepository.WithCartLock (services/shopping-cart/internal/core/ports/ports.go) and in docs/KUBERNETES.md shopping-cart paragraph (per-cart advisory lock), which mention neither",
+      "step": "Document the ascending-cart-id rule and ErrLockOrder in docs/KUBERNETES.md shopping-cart paragraph (per-cart advisory lock), which mentions neither",
       "done": false
     }
   ]

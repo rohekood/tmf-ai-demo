@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+	"sync"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
@@ -43,9 +43,35 @@ func (r *postgresCartRepo) WithUser(ctx context.Context, fn func(tx *gorm.DB) er
 // callback run inside it.
 type cartTxKey struct{}
 
-// cartLocksKey carries the cart ids whose locks the WithCartLock transaction in ctx holds, in
-// the order taken (always ascending, see ErrLockOrder).
+// cartLocksKey carries the cartLocks of the WithCartLock transaction in ctx.
 type cartLocksKey struct{}
+
+// cartLocks is the set of cart ids whose advisory locks one WithCartLock transaction holds. It
+// is created by the outermost call and shared, by pointer, with every nested call, because the
+// locks are held until the transaction ends, not until the nested callback returns: an id is
+// never removed, so a sibling call after an earlier one has returned still sees it. It belongs
+// to one transaction and is never shared between transactions.
+type cartLocks struct {
+	mu  sync.Mutex
+	ids map[string]struct{}
+}
+
+// acquire records cartID as held, or returns ErrLockOrder when it is not held yet and is lower
+// than a held id.
+func (l *cartLocks) acquire(cartID string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, ok := l.ids[cartID]; ok {
+		return nil
+	}
+	for id := range l.ids {
+		if cartID < id {
+			return ErrLockOrder
+		}
+	}
+	l.ids[cartID] = struct{}{}
+	return nil
+}
 
 // ErrLockOrder is returned by a nested WithCartLock that would take the lock of a cart id lower
 // than one the transaction already holds (and does not hold itself). Two commands locking the
@@ -83,33 +109,34 @@ func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 //
 // It is re-entrant: when ctx already carries a WithCartLock transaction, the nested call joins
 // it instead of opening a second one (whose lock on the same cart would self-deadlock), and
-// takes its own cart's lock inside it; a lock the session already holds is granted again at
-// once. A command that locks several carts must do so in ascending cart id order to avoid
-// deadlocks between replicas: a nested call for a cart not yet held whose id is lower than a
-// held one fails with ErrLockOrder before touching the database.
+// takes its own cart's lock inside it; a lock the transaction already holds is granted again at
+// once. Advisory transaction locks are released only at commit or rollback, so every cart a
+// nested call locked stays held after its callback returns. A command that locks several carts
+// must therefore do so in ascending cart id order to avoid deadlocks between replicas: a
+// nested call for a cart not yet held whose id is lower than ANY cart the transaction holds
+// (including ones locked by earlier, already returned, nested calls) fails with ErrLockOrder
+// before touching the database. The held set is one per transaction, shared by all nested calls.
 func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
 	lock := func(tx *gorm.DB) error {
 		return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", cartID).Error
 	}
 	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
-		held, _ := ctx.Value(cartLocksKey{}).([]string)
-		if !slices.Contains(held, cartID) {
-			if len(held) > 0 && cartID < held[len(held)-1] {
-				return ErrLockOrder
-			}
-			held = append(slices.Clone(held), cartID)
+		held := ctx.Value(cartLocksKey{}).(*cartLocks)
+		if err := held.acquire(cartID); err != nil {
+			return err
 		}
 		if err := lock(tx); err != nil {
 			return err
 		}
-		return fn(context.WithValue(ctx, cartLocksKey{}, held))
+		return fn(ctx)
 	}
 	return r.WithUser(ctx, func(tx *gorm.DB) error {
 		if err := lock(tx); err != nil {
 			return err
 		}
 		txCtx := context.WithValue(ctx, cartTxKey{}, tx)
-		return fn(context.WithValue(txCtx, cartLocksKey{}, []string{cartID}))
+		txCtx = context.WithValue(txCtx, cartLocksKey{}, &cartLocks{ids: map[string]struct{}{cartID: {}}})
+		return fn(txCtx)
 	})
 }
 

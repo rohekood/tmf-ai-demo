@@ -373,19 +373,49 @@ func TestWithCartLock_NestedLocksMustAscend(t *testing.T) {
 		}
 	})
 
-	t.Run("opposite orders: the descending one is rejected, the other succeeds", func(t *testing.T) {
+	t.Run("opposite orders: the descending one is rejected, no deadlock", func(t *testing.T) {
+		// Both transactions hold their first lock before either asks for the second (a
+		// barrier, not a sleep). Without the guard this is the classic A->B / B->A deadlock.
+		var bothHold sync.WaitGroup
+		bothHold.Add(2)
 		errs := runConcurrently(2, func(i int) error {
 			first, second := lo, hi
 			if i == 1 {
 				first, second = hi, lo
 			}
 			return repo.WithCartLock(ctx, first, func(outer context.Context) error {
-				time.Sleep(50 * time.Millisecond) // let both hold their first lock
+				bothHold.Done()
+				bothHold.Wait()
 				return repo.WithCartLock(outer, second, func(context.Context) error { return nil })
 			})
 		})
+		for _, err := range errs {
+			if err != nil {
+				assert.NotContains(t, err.Error(), "40P01", "must not deadlock")
+			}
+		}
 		require.NoError(t, errs[0])
 		require.ErrorIs(t, errs[1], repository.ErrLockOrder)
+	})
+
+	t.Run("a sibling after a returned nested call still sees its lock", func(t *testing.T) {
+		// Locks live until the transaction ends, so lo, then hi (returned), then mid must be
+		// rejected: the session still holds hi.
+		mid := lo + "m" // lo < mid < hi: hi cannot have lo as a prefix (equal length, lo != hi)
+		err := repo.WithCartLock(ctx, lo, func(outer context.Context) error {
+			require.NoError(t, repo.WithCartLock(outer, hi, func(context.Context) error { return nil }))
+			return repo.WithCartLock(outer, mid, func(context.Context) error {
+				t.Fatal("callback must not run for an out-of-order sibling lock")
+				return nil
+			})
+		})
+		require.ErrorIs(t, err, repository.ErrLockOrder)
+	})
+
+	t.Run("separate transactions do not share the held set", func(t *testing.T) {
+		require.NoError(t, repo.WithCartLock(ctx, hi, func(context.Context) error { return nil }))
+		// hi was held by the previous transaction only; lo is fine in a new one.
+		require.NoError(t, repo.WithCartLock(ctx, lo, func(context.Context) error { return nil }))
 	})
 }
 

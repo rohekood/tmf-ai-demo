@@ -47,6 +47,12 @@ type CartRepository interface {
 	// WithCartLock runs fn in a transaction holding a per-cart lock. Get and Save called with
 	// the ctx passed to fn join that transaction, making read-modify-write commands atomic
 	// across replicas.
+	//
+	// Calls nest (a nested call joins the transaction). Locks are held until the transaction
+	// ends, so a command locking several carts must do so in ascending cart id order: a nested
+	// call for a not-yet-held cart whose id is lower than any cart the transaction already
+	// holds (even one locked by an earlier nested call that has returned) fails with
+	// ErrLockOrder (a permanent error) instead of risking a deadlock between replicas.
 	WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error
 
 	// Pricing Support
