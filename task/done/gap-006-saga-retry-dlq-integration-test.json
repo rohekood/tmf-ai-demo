@@ -29,7 +29,7 @@
       "done": true
     },
     {
-      "step": "Replace the vacuous no-redelivery check with queue ready+unacked==0 (passive declare) plus an unchanged attempts counter over a bounded window after a positive signal",
+      "step": "Replace the vacuous no-redelivery check with queue ready+unacked==0 via the RabbitMQ management API (was: passive declare; see decision) plus an unchanged attempts counter over a bounded window after a positive signal",
       "done": true
     }
   ],
