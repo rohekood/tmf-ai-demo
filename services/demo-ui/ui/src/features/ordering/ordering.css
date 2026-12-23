@@ -253,3 +253,7 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
+
+.summary-qualified-hint {
+  margin: 0 0 0.75rem;
+}
