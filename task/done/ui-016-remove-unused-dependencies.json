@@ -1,7 +1,7 @@
 {
   "title": "Drop unused UI dependencies (@radix-ui/react-dropdown-menu, @radix-ui/react-slot, @tanstack/react-virtual)",
   "description": "package.json lists @radix-ui/react-dropdown-menu, @radix-ui/react-slot and @tanstack/react-virtual (package.json:22-23,26) but no file in src imports them (grep, UI_ANALYSIS F9). @radix-ui/react-dialog is NOT unused: ui-component-confirm-dialog adopted it for Modal (src/components/dialogs/Modal.tsx) and it must be kept. package.json is a sharedArea.\n\nSource: docs/analysis/UI_ISSUES.md (UI-016). Sub-areas of services/demo-ui/ui/src/components/ are a sharedArea, so tasks touching it are serialised; this task's area and depends_on are set to keep non-overlapping work parallel.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
   "skill": "ui-architecture-review",
@@ -42,11 +42,17 @@
       "rationale": "Re-grep of the whole ui tree (src, stories, tests, smoke, .storybook, configs, scripts) found no import. Rejected re-pinning slot or editing ARCHITECTURE.md (checklist defers docs to gap-027)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ui-016-remove-unused-dependencies",
     "pr_number": 574,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/574",
     "pushed_at": "2026-12-23T15:06:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T15:13:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/574",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 17589892. Re-grep of services/demo-ui (src, stories, smoke, .storybook, configs, docs) finds no reference to the three packages or their direct transitives; yarn.lock diff has 282 deletions and 0 additions; yarn install --immutable passes; yarn why shows react-slot@1.2.3 kept via react-dialog and react-primitive. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1641), coverage-gate ui 100%, yarn smoke passed, board validator clean, CodeQL green, 0 open code-scanning alerts. Two non-blocking findings in ui-016-remove-unused-dependencies-followups."
   }
 }

@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-016-remove-unused-dependencies review",
+  "description": "Non-blocking findings from the review of PR #574 (https://github.com/rohekood/tmf-ai-demo/pull/574) for task ui-016-remove-unused-dependencies.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
+  "depends_on": [
+    "ui-016-remove-unused-dependencies"
+  ],
+  "checklist": [
+    {
+      "step": "Doc drift left by the dependency removal: docs/analysis/UI_ANALYSIS.md lines 62-63 and 191 and docs/analysis/UI_ISSUES.md UI-016 describe @radix-ui/react-dropdown-menu, react-slot and @tanstack/react-virtual as present in package.json; mark them removed (or resolved). gap-027-documentation-drift does not mention these packages and services/demo-ui/docs/ARCHITECTURE.md never names them, so the ui-016 checklist item 'docs mention left to gap-027' has no owner; fold it into gap-027 or close it here",
+      "done": false
+    },
+    {
+      "step": "Record a before/after bundle size comparison (yarn build on main vs this change) for the removed packages; this review only observed the post-change entry chunk (index 429.89 kB, gzip 131.81 kB) because unused imports are tree-shaken and no change was expected",
+      "done": false
+    }
+  ]
+}
