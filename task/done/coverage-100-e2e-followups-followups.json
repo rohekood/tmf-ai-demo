@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e-followups review",
   "description": "Non-blocking findings from the review of coverage-100-e2e-followups (PR #432, https://github.com/rohekood/tmf-ai-demo/pull/432).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -9,19 +9,10 @@
   ],
   "checklist": [
     {
-      "step": "Wire scripts/coverage-gate.test.sh (and the sibling scripts/check-dockerfile-go-version.test.sh, also unwired) into CI or a harness check; neither runs anywhere today. .github/workflows and .claude/ are human-merge paths, so a human must merge that PR",
-      "done": false
-    },
-    {
       "step": "Tighten the 'no statements' find in scripts/coverage-gate.sh so it ignores files that are not compiled: testdata/ and _-/.-prefixed dirs, nested modules (dirs with their own go.mod), and files excluded by build constraints (e.g. use `go list -f '{{len .GoFiles}}{{len .CgoFiles}}' ./...` or `go list` GoFiles per package instead of find). Today these only cause a false [fail] (fail-safe), never a false pass; add a fixture case in coverage-gate.test.sh",
       "done": true
-    },
-    {
-      "step": "coverage-gate.test.sh has no shellcheck run (shellcheck is not installed in the devcontainer); add shellcheck to the setup or check list so both scripts are linted",
-      "done": false
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T00:08:00Z",
@@ -40,6 +31,12 @@
       "recorded_by": "task-worker",
       "decision": "Shellcheck (item 3) left unchecked. Ran shellcheck 0.10.0 (static binary, scratch dir) on coverage-gate.sh and coverage-gate.test.sh: two SC2164 warnings (cd without || exit) fixed, both now clean. Adding shellcheck to the devcontainer/setup and a harness check requires a human (.claude/harness.json setup/checks, and CI); the sibling scripts/check-dockerfile-go-version.test.sh has 9 SC2016 info findings (intentional single-quoted ${...}) left untouched as out of scope.",
       "rationale": "There is no .devcontainer in this repo and .claude/ is human-merge. Rejected adding a shellcheck disable directive for SC2016 in the sibling script: not this task's file."
+    },
+    {
+      "timestamp": "2026-12-23T00:25:13Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Moved the two human-only checklist items (wire scripts/coverage-gate.test.sh and scripts/check-dockerfile-go-version.test.sh into CI; add shellcheck to setup/checks and CI) into the human-merge task ci-quality-gates, so this task's checklist is complete and it can close.",
+      "rationale": "Both need .github/workflows or .claude/ (human-merge paths); ci-quality-gates already owns CI wiring, so a separate task would duplicate it."
     }
   ],
   "git": {
@@ -47,5 +44,12 @@
     "pr_number": 518,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/518",
     "pushed_at": "2026-12-23T00:21:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T00:25:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/518",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate output per module on the real repo is unchanged (only tests/e2e has 0 compiled files; go list counts match). All 9 fixture cases pass; mutation 'always no statements' is caught by nontest-no-statements; mutation 'go list failure -> 0' is NOT caught (follow-up). shellcheck 0.10.0 clean on both scripts. gofmt, vet, golangci-lint (9 modules), coverage-gate.sh go (100%, e2e no statements), check-modules-standalone, TestE2ESuite all pass; CI and CodeQL green, 0 open code-scanning alerts. No visible surface (shell script only), no smoke run. Human-only items moved to ci-quality-gates; non-blocking findings in coverage-100-e2e-followups-followups-followups."
   }
 }
