@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Prior blocker fixed: KUBERNETES.md now says 8081 customer-management, 8080 party-management (matches releases/charts values.yaml service.port and HTTP_PORT in both services); OTLP claim verified (otlptracegrpc.New with WithInsecure and no explicit endpoint, so the SDK honours OTEL_EXPORTER_OTLP_ENDPOINT and defaults to localhost:4317). New tests: Get-not-joining mutation FAILS GetAndSaveJoin; Save-not-joining FAILS GetAndSaveJoin and CallbackErrorRollsBack; constant lock key FAILS DifferentCartsDoNotBlock (10s bound only hit when broken). Both new tests 5/5 pass, 0.03-0.10s each; A's lock released by a defer, even on failure. Scope vs 83965faa: only main merge plus the doc and test changes. gofmt, golangci-lint all 9 modules, coverage-gate go 100%, check-modules-standalone, check-helm-charts, e2e TestE2ESuite green; CodeQL pass, 0 open alerts; merge state CLEAN. Non-blocking findings stay in task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups.json."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T02:42:37Z",
+    "verdict": "merge",
+    "notes": "Enumerated all writes to carts/cart_items in services/shopping-cart: only saveCart via Save, called solely from removeItem, addItem and updatePrice, all inside WithCartLock. Mutations: lock removed -> ConcurrentAddItem and LockFailureAbortsBeforeCallback fail; Save not joining tx -> GetAndSaveJoinLockedTransaction and CallbackErrorRollsBack fail; both restored via git checkout. Concurrency/lock tests 3 runs pass. gofmt clean, golangci-lint 9 modules 0, coverage-gate go 100%, check-modules-standalone, check-helm-charts, e2e TestE2ESuite pass, board validator exit 0, go.work.sum clean. Full diff skimmed. PR checks incl. CodeQL pass, 0 open code-scanning alerts, merge state CLEAN, branch not behind main."
   }
 }
