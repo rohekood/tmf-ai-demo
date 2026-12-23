@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery (PR #536).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery"
+  ],
+  "checklist": [
+    {
+      "step": "BFF RemoveCartItem (services/demo-ui/bff/internal/transport/http/order_handlers.go) uses rpcClient.CallRPC and waits for a reply, but the cart's HandleRemoveItem (cmd.cart.item.remove) never replies, so the BFF waits the full 15s cartRPCTimeout and fails; docs (ANALYSIS_ORDERING.md) and the #536 comment/decision originally called the command fire-and-forget. Decide: publish with PublishCommand (as AddCartItem does) or have the cart reply, then align the docs and tests",
+      "done": false
+    },
+    {
+      "step": "HandleAddItem logs a Warn for ErrSessionUnavailable but not for ErrSessionMalformed; decide whether a malformed qualification reply deserves its own Warn log naming cartId/offeringId/session, and add a test",
+      "done": false
+    }
+  ]
+}
