@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Gates run: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1649), coverage-gate ui 100%, full yarn smoke passed, board validator exit 0, PR checks + CodeQL green, 0 open code-scanning alerts. Mutations: reverting the CSS fails category-list-narrow with clipped-by-.category-tree-card messages; making the danger dialog focus Confirm fails the confirm-dialog scenario. Non-blocking findings tracked in ui-component-button-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T17:42:08Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (vite 8.4.0 bump) and re-ran yarn install --immutable. Removed the brittle confirm-dialog-default smoke scenario (Vite-internal URLs) and recorded a decision that the default-tone checklist item is satisfied by ConfirmDialog.test.tsx; narrowed the followups-followups-followups task to a Storybook story; PR body updated. Re-ran on head e7f7c453: lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1649, coverage-gate ui 100%, full yarn smoke exit 0 'smoke passed', board validator exit 0. Viewed category-list and category-list-narrow screenshots: all View/Edit/Delete visible. Mutation: flex-wrap nowrap alone still passes (min-width:0 lets the info shrink, so nothing clips); nowrap plus dropping min-width:0 fails category-list-narrow with clipped-by-.category-tree-card. PR checks incl. CodeQL pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
