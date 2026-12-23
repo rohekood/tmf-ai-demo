@@ -601,7 +601,8 @@ func TestMain_ExitsNonZeroOnFailure(t *testing.T) {
 	codes := swapExit(t)
 	f := &fakes{pubErr: errBoom}
 	f.install(t)
-	t.Setenv("HTTP_PORT", porttest.Sentinel)
+	// No HTTP_PORT: the failure (the publisher) happens before the probe server would bind, so
+	// the port is never used.
 
 	main()
 
