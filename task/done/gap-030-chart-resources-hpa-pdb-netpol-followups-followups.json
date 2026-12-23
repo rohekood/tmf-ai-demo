@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head dff4084c). Lock line byte-identical to origin/main (single-key hashtextextended(cartId,0)); re-entrancy tests pass; mutation (nested join without lock) fails TestWithCartLock_NestedBlocksOnHeldLock and the Reentrant lock-failure subtest; new test passed 3x separately with -race -count=1 (deadline only bounds a call that must block, deterministic). Gates: gofmt, vet, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, E2E TestE2ESuite, CodeQL green, 0 open alerts, mergeStateStatus CLEAN. Non-blocking findings in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:16:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 3b62f298: gofmt, vet, golangci-lint x9 clean; coverage-gate go 100% (full); check-modules-standalone ok; e2e TestE2ESuite ok; board validator exit 0; new concurrency/re-entrancy tests -race -count=1 twice, pass; mutation (nested call always opens new tx) fails TestWithCartLock_Reentrant, restored. Skimmed full diff. Fixed the false closed item myself: added the hash-collision sentence to the WithCartLock comment and removed that item from the followups task. Checked items 1 and 2 are satisfied by code and tests. CodeQL green, 0 open alerts."
   }
 }
