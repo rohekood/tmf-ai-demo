@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of cart-remove-item-idempotent-redelivery-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/561).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Correct the decision text in cart-remove-item-idempotent-redelivery-followups-followups-followups: it lists CustomerDetailPage and CustomerListPage as saveErrorMessage callers, but they do not call it (CustomerDetailPage uses ErrorState). The actual callers are 13 files: Checkout, Cart, PartyForm, PartyDetail, PartyList, CatalogEditForm, CategoryEditPage, OfferingEditForm, SpecificationEditForm, CustomerEditForm, CustomerOnboard, LogInteractionModal, CompleteProfile. Append a corrected decision entry.",
+      "done": false
+    }
+  ]
+}

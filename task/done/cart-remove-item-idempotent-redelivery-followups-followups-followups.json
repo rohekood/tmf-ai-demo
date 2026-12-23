@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
   "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/547).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -28,12 +28,10 @@
     "pushed_at": "2026-12-23T11:31:40Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T11:25:50Z",
+    "reviewed_at": "2026-12-23T11:39:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Coverage 100 percent, all UI gates, smoke, CodeQL green. Non-blocking findings tracked in cart-remove-item-idempotent-redelivery-followups-followups-followups-followups.",
-    "override_note": "Reviewer accepted, but the orchestrator overrode: the decision rested on a false premise (about 14 other call sites show the Reference id). Reworked so stripping lives in saveErrorMessage; the follow-up task was resolved and removed. (2026-12-23T11:27:01Z)"
-  },
-  "stage": "in_review"
+    "notes": "Round 2 after override. Stripping now in saveErrorMessage for all 13 caller files; no caller/test depends on the Reference; BFF appends 'Reference:' only in writeRPCFailure 5xx (500/504) bodies, 4xx reply messages are service-authored. Mutations (skip stripping, fallback \"\") fail tests. Coverage 100, lint, lint:classes, tsc, build, storybook build, test:stories, vitest 1627, smoke, CodeQL green, 0 open alerts, validator 0. One non-blocking inaccuracy in the decision text tracked in cart-remove-item-idempotent-redelivery-followups-followups-followups-followups."
+  }
 }
