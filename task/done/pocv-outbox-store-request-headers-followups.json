@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from pocv-outbox-store-request-headers review",
+  "description": "Non-blocking findings from the review of PR #467 (task pocv-outbox-store-request-headers).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv",
+  "depends_on": [
+    "pocv-outbox-store-request-headers"
+  ],
+  "checklist": [
+    {
+      "step": "Doc: split the single very long services/pocv/docs/ARCHITECTURE.md s.5.2 paragraph (headers contract, relay allow-list, consumers, outbox claim) into short paragraphs or a list.",
+      "done": true
+    },
+    {
+      "step": "Decide whether reply-driven outbox rows (handlers of inventory/payment/order replies) should keep the originating request's correlation id (today they carry the correlation of the reply being handled, and timeout-monitor rows have none); record the decision in services/pocv/docs/ARCHITECTURE.md s.5.2.",
+      "done": true
+    },
+    {
+      "step": "Note in docs/design/01 s.4.2 or pocv ARCHITECTURE s.5.2 why pocv rows store both `user` and `X-User-ID` (BFF hub routingIDs and customer/party consumers read different keys), or converge on one key once consumers agree.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-22T23:26:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep reply-driven outbox rows carrying the correlation id of the reply being handled (timeout-monitor rows none); do not persist the originating request's id on the saga. Documented in pocv ARCHITECTURE s.5.2 (Correlation id).",
+      "rationale": "No consumer acts or routes on X-Correlation-ID: the BFF hub deliberately does not route on it (client-controlled); pocv only stores and forwards it, mock-billing forwards it on its replies and mock-inventory echoes only its capacity RPC id. Persisting it needs a saga column, a migration and handler changes for traceability only, and the sagaId in every payload already links messages. Rejected: persisting on the saga (not cheap, no consumer benefit)."
+    },
+    {
+      "timestamp": "2026-12-22T23:26:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep both user and X-User-ID in pocv rows and document why in pocv ARCHITECTURE s.5.2.",
+      "rationale": "the pkg/rabbitmq consumer copies only X-User-ID into the typed context user id, which the BFF hub, pkg/audituser (both fall back to the raw user key), shopping-cart and qualification read; party-management and customer-management read the raw user header. Converging would break one family. Rejected: dropping either key."
+    }
+  ],
+  "git": {
+    "branch": "task/pocv-outbox-store-request-headers-followups",
+    "pr_number": 514,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/514",
+    "pushed_at": "2026-12-22T23:42:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-22T23:54:48Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/514",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of head 5b782250. Every sentence of services/pocv/docs/ARCHITECTURE.md s.5.2 re-verified against code: newOutboxEvent keys/sources (saga_lifecycle.go:406-425, callers use ctx user at start, saga.UserID later), relayedHeaders and ignore-other-keys (outbox_worker.go:109,237-250), consumer copies only X-User-ID (consumer.go:307-309), hub routingIDs and audituser fall back to raw user (hub.go:162-163, audituser.go:28-31), qualification reads ContextKeyUserID (check_eligibility.go:311), shopping-cart (postgres_repo.go:28,60), party/customer read raw user (middleware.go:60/61), correlation: only saga_lifecycle.go:419 reads it in pocv, mock-billing publishes with consumer ctx so injectContextHeaders forwards it, mock-inventory echoes AMQP correlation_id only on capacity RPC (main.go:165) and reserve/release replies carry none, hub does not route on it (hub.go:150-155); claim/retry/backoff/DEAD/stale-guard/migration 000010 text matches outbox_worker.go and migrations; decisions entries accurate. Gates green: gofmt, golangci-lint all modules, coverage-gate go 100% (full run), check-modules-standalone, e2e TestE2ESuite, gh pr checks incl. CodeQL, 0 open code-scanning alerts for refs/pull/514/merge, merge state CLEAN. No smoke (docs only). No non-blocking findings worth a task (only trivial wording: decision rationale lists BFF hub/audituser/shopping-cart without qualification), so no follow-up file."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:00:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, golangci-lint all modules, scripts/coverage-gate.sh go (100%, full), check-modules-standalone, e2e TestE2ESuite, board validator; gh pr checks incl. CodeQL green, 0 open code-scanning alerts, go.work.sum unchanged. Checked 6+ sentences of ARCHITECTURE s.5.2 against code (saga_lifecycle.go:406-425 keys, outbox_worker.go:109/237-250 relay, consumer.go:307-309, hub.go:162-163, audituser.go FromContext, qualification check_eligibility.go:302-311, party/customer middleware reading raw user, mock-billing publish with consumer ctx, mock-inventory main.go:165 echo only on capacity RPC, reserve/release replies carry no correlation id). All accurate. Fixed the user-vs-X-User-ID decision rationale: it omitted qualification and that the hub and audituser fall back to the raw user key."
+  }
+}
