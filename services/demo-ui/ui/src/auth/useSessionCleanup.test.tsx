@@ -260,15 +260,18 @@ describe('useSessionCleanup', () => {
             expect(snapshotKept()).toBe(false);
         });
 
-        it('keeps a cart created during the window when the owner is unverifiable', async () => {
+        it('clears a cart created during the window when the owner is unverifiable (fail closed, no unowned cart survives)', async () => {
             let release!: () => void;
             const gate = new Promise<void>((r) => (release = r));
             vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('no subtle'); } } });
             const { result } = setup(A);
+            saveQualifiedService('cart-new', addr, 'o2', 'Fibre 1000');
             localStorage.setItem(CART_ID_KEY, 'cart-new');
             act(() => release());
             await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(0);
             expect(snapshotKept()).toBe(false);
         });
     });

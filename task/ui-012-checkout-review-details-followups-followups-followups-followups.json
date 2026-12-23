@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details-followups-followups-followups review",
   "description": "Non-blocking finding from the re-review of PR #548 (https://github.com/rohekood/tmf-ai-demo/pull/548), parent task ui-012-checkout-review-details-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "useSessionCleanup: when the owner is unverifiable on real auth (no crypto.subtle) and a cart is created inside the digest window, the new cart survives but no owner marker is stored, so a later verifiable user could claim it. Unreachable in practice (auth0-spa-js needs crypto.subtle); decide whether to clear or document.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T14:18:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Fail closed: with an unverifiable owner on real auth (no crypto.subtle) and keepCartWhenUnverifiable unset, useSessionCleanup clears the cart id and all qualified snapshots unconditionally, including a cart created inside the digest window.",
+      "rationale": "No owner marker can be stored for that cart, so a later verifiable user could claim it. The change is two lines and real users never reach it (auth0-spa-js needs crypto.subtle). Rejected: documenting the gap only, which leaves a cross-user leak path; and storing a placeholder marker, which would add a new marker semantic. The dev-only local login (keepCartWhenUnverifiable) still keeps the cart."
     }
   ]
 }
