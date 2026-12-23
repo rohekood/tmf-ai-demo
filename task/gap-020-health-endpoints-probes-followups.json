@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T13:44:00Z",
@@ -25,5 +25,11 @@
       "decision": "Deferred three follow-up items to gap-020-health-endpoints-probes-followups-followups: hung-consumer detection, the shared pkg/health move, and the chart probes default decision.",
       "rationale": "Hung-consumer detection needs a progress signal from the consumer, which lives in pkg/rabbitmq, and pkg/ is in use by another PR. The shared pkg/health also edits pkg/. The chart probes default depends on the tmf-gitops enable task having rolled out the images. Rejected: doing a service-local heartbeat wrapper, which would duplicate what pkg/rabbitmq should own."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-020-health-endpoints-probes-followups",
+    "pr_number": 570,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/570",
+    "pushed_at": "2026-12-23T14:04:51Z"
+  }
 }
