@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 565 (task gap-016-audit-current-user-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/565).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:11:15Z",
@@ -37,5 +36,12 @@
     "pr_number": 572,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/572",
     "pushed_at": "2026-12-23T14:33:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:56:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/572",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate 100% on all modules, lint/gofmt/standalone/e2e/validator green, CodeQL pass with 0 alerts. Mutations (pocv getDB(ctx).Create, customer-management helper returning GetTx) both fail the guard. One non-blocking finding tracked in gap-016-audit-current-user-followups-followups-followups-followups-followups."
   }
 }
