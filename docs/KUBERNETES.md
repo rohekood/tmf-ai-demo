@@ -94,3 +94,65 @@ spec:
 
 > [!NOTE]
 > Ensure that the variable names (`DB_URL`, `POSTGRES_URL`) match exactly what is defined in the application code.
+
+## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
+
+Every chart under `releases/charts/` (`bff`, `customer-management`, `demo-ui`, `party-management`,
+`pocv`, `product-catalog-management`, `qualification`, `shopping-cart`, and the `mock-*` stand-ins)
+sets these in `values.yaml`; the umbrella `tmf-platform` passes them through under each alias key.
+
+### Requests and limits
+
+| Chart | cpu request | memory request | memory limit |
+|-------|-------------|----------------|--------------|
+| bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pocv | 25m | 64Mi | 256Mi |
+| demo-ui (nginx) | 10m | 32Mi | 128Mi |
+| mock-* | 10m | 32Mi | 128Mi (unchanged) |
+
+There is no CPU limit on purpose (a limit only throttles a briefly busy Go service). The values are
+conservative starting points chosen from the services' footprint (one process, a pool of at most
+`dbPool.maxOpenConns` connections, small batches), not measured under load: raise them from
+`kubectl top` once a real workload runs. Override under `resources:`.
+
+### HPA and PDB (off by default)
+
+- `autoscaling.enabled` renders an `autoscaling/v2` HorizontalPodAutoscaler (CPU target 80 %,
+  `minReplicas: 1`, `maxReplicas: 3`, optional memory target and `behavior`). While it is on, the
+  Deployment omits `replicas` so the HPA owns the count. It needs metrics-server and the CPU
+  request above. Not available for the `mock-*` charts (a mock must stay a single consumer).
+- GAP-013 constraint: all six outbox relays (customer-management, party-management, shopping-cart,
+  product-catalog-management, pocv, qualification) now claim rows with `FOR UPDATE SKIP LOCKED`, so
+  more than one replica no longer double-publishes. Every chart is still `replicaCount: 1` and the
+  HPA stays off by default: turn it on per service deliberately. Each replica opens up to
+  `dbPool.maxOpenConns` Postgres connections, so keep `maxReplicas x maxOpenConns`, summed over all
+  services, below Postgres `max_connections`.
+- `podDisruptionBudget.enabled` renders a policy/v1 PDB with `maxUnavailable: 1` (never blocks a
+  drain, even with a single replica). Set `minAvailable` (takes precedence) only with two or more
+  replicas, otherwise a node drain waits for the pod forever.
+
+### NetworkPolicy (off by default)
+
+`networkPolicy.enabled` renders one NetworkPolicy per chart selecting that chart's pods, with
+ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
+
+| Chart | Ingress allowed | Egress allowed (besides DNS to kube-system) |
+|-------|-----------------|---------------------------------------------|
+| bff | demo-ui pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS) |
+| demo-ui | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
+| customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
+| pocv, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
+| qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
+| mock-* | none | RabbitMQ 5672/5671 |
+
+So only the services that use the broker or database get an egress rule to them; everything else
+(for example demo-ui) cannot reach RabbitMQ or Postgres at all. In the GitOps deployment
+(`tmf-gitops`, `clusters/dev`) RabbitMQ, Postgres and Redis run outside the cluster, so the default
+`to: []` means "any destination on that port": pin them with `networkPolicy.egress.<backend>.to`
+(for example an `ipBlock` for the broker host) and adjust `ports` if the URLs in the secrets use
+other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accept raw peers and rules.
+Kubelet probes originate from the node; CNIs that do not exempt host traffic need an ingress peer
+for the node CIDR.
+
+`scripts/check-helm-charts.sh` lints and renders every chart and the umbrella with defaults and with
+all three flags on, asserts the defaults render no HPA/PDB/NetworkPolicy, and runs `kubeconform`
+when it is on `PATH`.

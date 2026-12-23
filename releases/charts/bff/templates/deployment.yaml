@@ -5,7 +5,9 @@ metadata:
   labels:
     {{- include "bff.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "bff.selectorLabels" . | nindent 6 }}

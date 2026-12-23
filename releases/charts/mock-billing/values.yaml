@@ -39,6 +39,29 @@ resources:
   limits:
     memory: 128Mi
 
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL, ...). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  # No ingress rules: the mock serves nothing, so all ingress is denied.
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

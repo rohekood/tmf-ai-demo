@@ -5,7 +5,9 @@ metadata:
   labels:
     {{- include "demo-ui.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "demo-ui.selectorLabels" . | nindent 6 }}

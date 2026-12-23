@@ -11,11 +11,11 @@
   "checklist": [
     {
       "step": "Decide per-service requests/limits, HPA defaults (off by default while outbox is single-replica, see GAP-013) and NetworkPolicy rules; record as decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Templates added behind enabled flags; helm lint and helm template render for every chart and the umbrella",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
@@ -28,6 +28,54 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: same chart files as GAP-020 (probes) and the umbrella chart.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Requests/limits: 25m CPU / 64Mi request and 256Mi memory limit for bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart and pocv; 10m / 32Mi and 128Mi for demo-ui (nginx). The mock-* charts already had 10m/32Mi/128Mi and are unchanged. No CPU limits.",
+      "rationale": "Conservative starting points for single-process Go services with a 10-connection pool and small outbox batches; no load measurement was possible, so docs/KUBERNETES.md tells operators to tune from kubectl top. Rejected CPU limits (throttle a briefly busy Go process and give no isolation benefit the request does not) and requests equal to limits (Guaranteed QoS would overcommit small clusters for a demo). A 256Mi limit leaves wide headroom so default deployments are not OOM-killed; resources are the only default render change (verified by diffing helm template of the umbrella against main)."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "HPA is off by default in every chart (autoscaling.enabled=false; minReplicas 1, maxReplicas 3, CPU 80 %, optional memory target and behavior) and is not offered for the mock-* charts. When enabled the Deployment omits replicas.",
+      "rationale": "GAP-013 is fixed: all six outbox relays (customer-management, party-management, shopping-cart, product-catalog-management, pocv, qualification) use FOR UPDATE SKIP LOCKED, so multi-replica is safe, but every chart is still replicaCount 1 and the multi-replica path is only test-exercised, so scaling must be a deliberate per-service choice. Omitting replicas while the HPA is on stops a Helm/Flux upgrade resetting the autoscaled count; rejected leaving replicas set (fights the HPA). Mocks are excluded because a mock must remain one consumer. Docs warn that maxReplicas x dbPool.maxOpenConns across services must stay under Postgres max_connections."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "PodDisruptionBudget (policy/v1) behind podDisruptionBudget.enabled=false, default maxUnavailable: 1, optional minAvailable which takes precedence. Not added to mock-* charts.",
+      "rationale": "minAvailable: 1 at replicaCount 1 would make node drains wait forever; maxUnavailable: 1 is a harmless default that becomes protective when replicas are raised. Mocks are demo stand-ins, a PDB adds nothing there."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy behind networkPolicy.enabled=false in every chart, one policy per chart with Ingress and Egress policyTypes. Egress: DNS (kube-system, port 53) plus only the backends the chart's env actually uses: Postgres 5432 for customer-management, party-management, product-catalog-management, qualification, shopping-cart, pocv; RabbitMQ 5672/5671 for those plus bff and the mocks; Redis 6379 for qualification; HTTPS 443 for bff (Auth0 JWKS); bff:8080 (the release's bff pods) for demo-ui. Ingress denied unless listed: HTTP services allow the ingress-nginx namespace, bff also the release's demo-ui pods; consumers and mocks allow nothing.",
+      "rationale": "Derived from the Deployment templates' env (POSTGRES_URL/RABBITMQ_URL/REDIS_ADDR/AUTH0_DOMAIN), demo-ui nginx.conf (proxy_pass to BFF_HOST:8080) and the fact that the BFF reaches the other services only through RabbitMQ RPC, not HTTP. Isolation is by selecting backend access per chart: demo-ui, for instance, has no egress to the broker or database. Rejected a shared default-deny policy in the umbrella (umbrella is a shared area and must not own per-service rules) and a Helm library chart (new dependency for templates this small; per-chart copies match how the repo already duplicates _helpers.tpl)."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Backend egress peers default to empty `to` (any destination on the port), ports configurable (networkPolicy.egress.<postgres|rabbitmq|redis|auth0>.ports, .to for ipBlock/selectors), plus egress.extra and ingress.from passthroughs.",
+      "rationale": "tmf-gitops (clusters/dev) runs RabbitMQ (192.168.10.254), and the Redis address 192.168.10.254:6379, outside the cluster, with Postgres URLs coming from per-service secrets, so no in-cluster namespace/pod labels exist to select. A port-only rule keeps a default-enabled policy working for any location; operators narrow it with an ipBlock. The ports must match the URLs in the secrets (documented). Rejected hardcoding the gitops IPs in the chart. The Auth0 tenant has no fixed IP, hence 443 to any."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart versions bumped (minor) for every chart that gained values/templates: bff 0.4.0, customer-management 0.2.0, demo-ui 0.3.0, party-management 0.2.0, pocv 0.2.0, product-catalog-management 0.2.0, qualification 0.2.0, shopping-cart 0.2.0, mock-billing/gis/inventory 0.2.0, tmf-platform 0.5.0; tmf-platform/Chart.lock regenerated with helm dependency update.",
+      "rationale": "Matches the repo convention (the earlier umbrella change went 0.3.4 to 0.4.0 for new subcharts); new templates are features, not patches. The untracked tmf-platform/charts/ output of dependency update is not committed (it was not committed before)."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Added scripts/check-helm-charts.sh (lint, template defaults and all flags for every chart and the umbrella on a temp copy; asserts defaults render no HPA/PDB/NetworkPolicy, flags render them, no replicas with HPA, requests and a memory limit present; kubeconform when on PATH). It is not wired into .github/workflows.",
+      "rationale": "The repo had no chart test beyond helm lint in the harness checks. .github/workflows is a humanMergePaths area an agent must not edit, so CI wiring is left as a follow-up for a human. kubeconform v0.8.0 (static binary fetched into scratch) validated all rendered manifests against Kubernetes 1.31 schemas with 0 invalid."
+    },
+    {
+      "timestamp": "2026-12-23T01:17:25Z",
+      "recorded_by": "task-worker",
+      "decision": "tmf-gitops follow-ups, NOT done here (separate repo): (1) to turn the policies on in clusters/dev/release/apps/tmf-platform.yaml set <service>.networkPolicy.enabled=true with egress.rabbitmq.to / egress.postgres.to / egress.redis.to ipBlocks for the external broker/Postgres/Redis hosts (e.g. 192.168.10.254/32 for RabbitMQ and Redis), confirm the Postgres host/port from the per-service secrets, and confirm the ingress controller namespace label (ingress-nginx is deployed in namespace ingress-nginx); (2) optionally enable podDisruptionBudget/autoscaling per service once replicas are raised; (3) the RabbitMQ topology operator reaches the broker management API on 15672 from the operator namespace, which is outside these policies.",
+      "rationale": "Charts must stay deployment-agnostic and the task forbids editing tmf-gitops; recorded here for the tmf-gitops board."
     }
   ]
 }
