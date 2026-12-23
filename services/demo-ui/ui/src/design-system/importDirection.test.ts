@@ -21,17 +21,42 @@ const ALLOWED = [
     /^components\/state\/LoadingState(\.\w+)?(\/|$)/,
 ]
 
-/** Every .ts/.tsx file under `dir`, recursively. Test files are walked too: they obey the same direction. */
-const sourceFiles = (dir: string): string[] =>
+/** Extensions a design-system file may have. Anything else could hide imports, so it fails loudly. */
+const KNOWN_EXTENSIONS = ['.ts', '.tsx', '.css']
+const SCANNED = /\.(ts|tsx|css)$/
+
+/** Every file under `dir`, recursively. Test files are walked too: they obey the same direction. */
+const allFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name)
-        if (entry.isDirectory()) return sourceFiles(path)
-        return /\.(ts|tsx)$/.test(entry.name) ? [path] : []
+        return entry.isDirectory() ? allFiles(path) : [path]
     })
 
+/** Files of an extension this guard does not scan (relative to `dir`). Must stay empty. */
+const unknownFiles = (dir: string): string[] =>
+    allFiles(dir)
+        .filter((f) => !KNOWN_EXTENSIONS.some((ext) => f.endsWith(ext)))
+        .map((f) => relative(dir, f))
+
+/** Every scanned (.ts/.tsx/.css) file under `dir`, recursively. */
+const sourceFiles = (dir: string): string[] => allFiles(dir).filter((f) => SCANNED.test(f))
+
 /** Static imports, `export ... from` and dynamic `import()` specifiers of a source text. */
-const specifiers = (text: string): string[] =>
+const tsSpecifiers = (text: string): string[] =>
     ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName)
+
+/** `@import "x"`, `@import url(x)` and any `url(x)` targets of a stylesheet, comments stripped. */
+const cssSpecifiers = (text: string): string[] => {
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, '')
+    const found = [
+        ...code.matchAll(/@import\s+(?:url\(\s*)?(['"])(.*?)\1/g),
+        ...code.matchAll(/url\(\s*(['"]?)([^'")]*?)\1\s*\)/g),
+    ].map((m) => m[2])
+    return [...new Set(found)]
+}
+
+const specifiers = (text: string, file = 'x.ts'): string[] =>
+    file.endsWith('.css') ? cssSpecifiers(text) : tsSpecifiers(text)
 
 /** The violation message for one import, or undefined when it is allowed. Packages are allowed. */
 const violation = (file: string, specifier: string, src: string = SRC): string | undefined => {
@@ -45,7 +70,7 @@ const violation = (file: string, specifier: string, src: string = SRC): string |
 /** Every violation found by walking `dir`, resolving imports as if `dir` were src/design-system. */
 const violationsIn = (dir: string, src: string = SRC): string[] =>
     sourceFiles(dir).flatMap((file) =>
-        specifiers(readFileSync(file, 'utf8')).flatMap((s) => violation(file, s, src) ?? []),
+        specifiers(readFileSync(file, 'utf8'), file).flatMap((s) => violation(file, s, src) ?? []),
     )
 
 describe('design-system import direction', () => {
@@ -57,6 +82,10 @@ describe('design-system import direction', () => {
 
     it('imports only design-system, lib and the allowed leaf components', () => {
         expect(violationsIn(DESIGN_SYSTEM)).toEqual([])
+    })
+
+    it('contains only known file extensions (.ts, .tsx, .css)', () => {
+        expect(unknownFiles(DESIGN_SYSTEM)).toEqual([])
     })
 
     it('walks test files too, so the Modal entry is exercised by Toast.test.tsx', () => {
@@ -93,6 +122,23 @@ describe('walker over a temporary tree', () => {
         expect(violations.join('\n')).toContain('features/b')
     })
 
+    it('flags a file with an unknown extension', () => {
+        const { dir } = tree({ 'A.ts': '', 'deep/Hidden.js': "import '../../features/x'", 'Doc.mdx': '' })
+        expect(unknownFiles(dir).sort()).toEqual([join('deep', 'Hidden.js'), 'Doc.mdx'].sort())
+    })
+
+    it('catches a css @import and url() reaching app code, and allows clean css', () => {
+        const { dir, base } = tree({
+            'ok.css': "@import './other.css';\n.a { background: url('data:image/png;base64,AA') }\n",
+            'bad/Imp.css': "@import '../../features/x.css';\n",
+            'bad/Url.css': '.a { background: url(../../auth/y.png) }\n/* @import "../../hooks/z.css" */\n',
+        })
+        const violations = violationsIn(dir, base)
+        expect(violations).toHaveLength(2)
+        expect(violations.join('\n')).toContain('features/x.css')
+        expect(violations.join('\n')).toContain('auth/y.png')
+    })
+
     it('reports nothing for a clean tree', () => {
         const { dir, base } = tree({ 'A.ts': "import { x } from '../lib/x'\n" })
         expect(violationsIn(dir, base)).toEqual([])
@@ -123,6 +169,19 @@ describe('violation()', () => {
         ['components/common/X.tsx', '../../../features/x'],
     ])('rejects %s -> %s', (file, spec) => {
         expect(violation(at(file), spec)).toContain('imports')
+    })
+})
+
+describe('cssSpecifiers()', () => {
+    it('finds @import string, @import url() and url() targets, ignoring comments', () => {
+        const text = [
+            "@import './a.css';",
+            '@import url("./b.css");',
+            '@import url(./c.css);',
+            '.x { background: url(../d.png) }',
+            '/* @import "./e.css" */',
+        ].join('\n')
+        expect(cssSpecifiers(text)).toEqual(['./a.css', './b.css', './c.css', '../d.png'])
     })
 })
 

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups (PR #599, https://github.com/rohekood/tmf-ai-demo/pull/599).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/eslint.config.js",
   "depends_on": [
@@ -12,5 +12,14 @@
       "step": "Only .ts/.tsx files are scanned. A CSS @import, .js/.mdx/.jsx file under design-system would bypass the guard silently (none exist today: 5 css files, no @import). Either widen the file filter / scan css @import, or add a test asserting the tree contains only scanned extensions.",
       "done": false
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T22:19:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Assert the design-system tree contains only .ts/.tsx/.css files, and scan .css files for @import and url() targets, resolving relative ones through the same violation()/ALLOWED check.",
+      "rationale": "A closed extension allow-list fails loudly for any new file type (.js/.jsx/.mdx), and CSS scanning keeps .css useful rather than banning @import outright. Rejected: banning @import entirely (would block legitimate intra-design-system CSS imports) and widening the scan to more extensions (would need a parser per type)."
+    }
+  ],
+  "stage": "implementing"
 }

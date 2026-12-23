@@ -41,11 +41,13 @@ and must not import app code (`api/`, `auth/`, `features/`, `hooks/`, `config/`,
 Any other `components/` file (for example `components/layout`) is off limits too.
 
 This is enforced by `src/design-system/importDirection.test.ts`, part of `yarn test`. It walks
-every `.ts`/`.tsx` file (test files included, since they obey the same direction) under `src/design-system`, resolves each relative import (static,
-`export ... from` and dynamic `import()`) against the file's path, and fails unless the target is
+every `.ts`/`.tsx`/`.css` file (test files included, since they obey the same direction) under `src/design-system`, resolves each relative import (static,
+`export ... from` and dynamic `import()`, and in CSS `@import` and `url()`) against the file's path, and fails unless the target is
 inside `design-system/`, `lib/` or one of the three leaf components above. It therefore holds at
 any folder depth and catches path re-entry such as `../../../../ui/src/auth/x`. Package imports are
-allowed; the project has no path aliases. To permit a new leaf component, add it to `ALLOWED` in
+allowed; the project has no path aliases. The tree may contain only `.ts`, `.tsx` and `.css`
+files: any other extension (`.js`, `.jsx`, `.mdx`, ...) fails the test, so nothing can bypass the
+scan unseen. To permit a new leaf component, add it to `ALLOWED` in
 the test and to the list above.
 
 A `no-restricted-imports` rule on `src/design-system/**` in `eslint.config.js` gives the same
