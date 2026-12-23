@@ -1,0 +1,63 @@
+{
+  "title": "Remove dead cart price handler unless the Pricing service is built",
+  "description": "Minor. Split: the Q2-independent dead-code items moved to gap-031-dead-code-cleanup-general. This task keeps HandleUpdatePrice (services/shopping-cart rabbitmq_handler.go:55): remove it if the Q2 answer keeps qualification pricing, keep it (record as kept) if the Pricing service is built. Dead paths count against the 100% coverage rule. Source: docs/analysis/GAP_ANALYSIS.md GAP-031. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "skill": "go-lint-validation",
+  "depends_on": [
+    "gap-023-pricing-scope-decision"
+  ],
+  "checklist": [
+    {
+      "step": "Verify HandleUpdatePrice still exists and is unused; apply the Q2 answer (remove it, or record it as kept because the Pricing service consumes cmd.cart.price.update)",
+      "done": true
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: the Q2 decision (GAP-023) decides whether the cart price path is dead.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-20T23:47:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 3: narrowed to the Q2-dependent HandleUpdatePrice; other items moved to gap-031-dead-code-cleanup-general.",
+      "rationale": "Dependency on gap-023-pricing-scope-decision is a genuine prerequisite (the Q2 answer decides whether the handler is dead); this task holds no question of its own."
+    },
+    {
+      "timestamp": "2026-12-23T20:43:46Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleUpdatePrice (services/shopping-cart/internal/adapter/handler/rabbitmq_handler.go:88) is KEPT, not removed; no Go change.",
+      "rationale": "Evidence: the handler still exists; it is not subscribed (cmd/server/main.go subscribes only cmd.cart.item.add/remove and the catalog/query handlers; scripts/rabbitmq/definitions.json has no cmd.cart.price.update binding) but it is tested (TestCartHandler_HandleUpdatePrice, rabbitmq_handler_test.go:241) and the handler and usecase packages measure 100.0% statement coverage. The Q2 answer (gap-023-pricing-scope-decision) is A: Pricing is its own service. gap-023-pricing-service describes that service answering cmd.cart.price.update with for_version and says the cart's existing update_price.go path becomes the real consumer, i.e. the same mechanism HandleUpdatePrice feeds (UpdatePriceUseCase, built in main.go:141). Removing it would force the Pricing task to recreate it. Rejected: removal (contradicts Q2 A). The only gap was that the pricing task's checklist did not name the subscription, so the handler could stay dead; added an explicit checklist item to task/gap-023-pricing-service.json (wire the subscription and binding, replace the misleading Deprecated/Internal doc comment). The comment itself is left untouched here to keep this PR board-only. Verification: go vet, golangci-lint, go build on all 9 modules and gofmt clean; helm lint on all charts clean. shellcheck (0.12.0) was run by the reviewer on the configured scripts check and exited 0; the ui-lint/ui-build checks were not run (no UI or script files touched); coverage-gate.sh was not run because no Go file changed (package coverage measured directly instead)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-031-dead-code-cleanup",
+    "pr_number": 596,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/596",
+    "pushed_at": "2026-12-23T20:44:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T20:46:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/596",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only change verified. Evidence checked: main.go subscribes only cmd.cart.item.add/remove, catalog and query handlers; definitions.json has no cmd.cart.price.update binding; gap-023-pricing-service description says Pricing answers cmd.cart.price.update and update_price.go becomes the consumer; TestCartHandler_HandleUpdatePrice exists; handler and usecase packages 100.0%. Reviewer corrected the new gap-023 item: it said the binding goes in 'the chart', but bindings live in tmf-gitops (shopping-cart/bindings.yaml), so the item now points there. Items 2-3 checked honestly (no Go/script file changed; ratchet vacuous); shellcheck 0.12.0 run on scripts: clean (the decision's 'not installed' note is stale). Validator exit 0; CodeQL and all PR checks pass; 0 open code-scanning alerts. Stale '(Deprecated/Internal)' comment is covered by the gap-023 item; non-blocking. Follow-ups in gap-031-dead-code-cleanup-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T20:47:33Z",
+    "verdict": "merge",
+    "notes": "Board-only diff skimmed in full. Confirmed main.go subscribes only cmd.cart.item.add/remove, catalog and query handlers; no cmd.cart.price.update in definitions.json; TestCartHandler_HandleUpdatePrice exists (rabbitmq_handler_test.go:241); rabbitmq.CmdCartPriceUpdate exists in pkg/rabbitmq/topics.go and the tmf-gitops bindings.yaml path in the gap-023 item exists. Tidy-ups: corrected stale shellcheck wording in the decision entry; removed follow-up item 2 as a duplicate of the gap-023 item. Board validator re-run, PR checks and code-scanning re-verified on the new head."
+  }
+}

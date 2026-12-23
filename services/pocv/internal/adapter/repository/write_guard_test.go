@@ -1,7 +1,15 @@
 package repository
 
 import (
+	"bytes"
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"tmf/pkg/writeguard"
@@ -112,4 +120,48 @@ func f(ctx context.Context) { writer(ctx).Create(m) }`
 	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
 	require.NoError(t, err)
 	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
+}
+
+// ExemptFuncs skips the whole body of any function named getDB, in every file the scan reads, so
+// a write added inside one would not be reported (only call sites are). This parses every
+// non-test file of the scanned directories, requires exactly one getDB declaration among them, on
+// *SagaRepository, and pins its body to exactly `return GetTx(ctx, r.db)`: a second getDB (other
+// file or other type) or any other statement, including a write, fails here.
+func TestGetDB_IsDeclaredOnceAndItsBodyIsExactlyTheGetTxReturn(t *testing.T) {
+	fset := token.NewFileSet()
+	var decls []*ast.FuncDecl
+	for _, dir := range []string{".", "../worker"} {
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, 0)
+			require.NoError(t, err)
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "getDB" {
+					decls = append(decls, fn)
+				}
+			}
+		}
+	}
+	require.Len(t, decls, 1, "getDB is exempt from the write scan by name, so exactly one may be declared in the scanned packages")
+	fn := decls[0]
+
+	require.NotNil(t, fn.Recv, "getDB must be a method")
+	require.Len(t, fn.Recv.List, 1)
+	var recv bytes.Buffer
+	require.NoError(t, printer.Fprint(&recv, fset, fn.Recv.List[0].Type))
+	assert.Equal(t, "*SagaRepository", recv.String(), "getDB must be declared on *SagaRepository")
+
+	require.NotNil(t, fn.Body)
+	require.Len(t, fn.Body.List, 1, "getDB must hold a single statement")
+	ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
+	require.True(t, ok, "getDB's statement must be a return")
+	require.Len(t, ret.Results, 1)
+
+	var buf bytes.Buffer
+	require.NoError(t, printer.Fprint(&buf, fset, ret.Results[0]))
+	assert.Equal(t, "GetTx(ctx, r.db)", buf.String(), "getDB is exempt from the write scan, so it may only return the GetTx handle")
 }

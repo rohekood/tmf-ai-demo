@@ -167,3 +167,8 @@ the service's `SetupFunc` again). Redials back off exponentially with jitter (`E
 1s doubling to 30s, restarting after every loss; `WithSuperviseBackoff` / `WithSuperviseRetryDelay`
 replace it). `Close` does not wait for a redial in flight: a dial stuck on a black-holed address
 is abandoned and its connection, if it ever arrives, is closed.
+
+### Guard tests need the full monorepo checkout
+
+`import_guard_test.go` here and `topologytest/seams_test.go` scan the services' sources by relative path, so they fail when
+`pkg` is tested outside the monorepo. See "Repo-scanning guard tests in `pkg` need the full checkout" in `docs/ARCHITECTURE.md`.
