@@ -16,6 +16,7 @@ Run from `services/demo-ui/ui`:
 | `yarn build` | Type-check (`tsc -b`) and production build into `dist/` |
 | `yarn preview` | Serve the production build locally |
 | `yarn test` | Vitest unit tests (watch mode; `yarn test --run` for one pass) |
+| `yarn test:shuffle` | One pass with test order shuffled (`vitest run --sequence.shuffle`) to catch order dependence; it prints the seed, so replay a failing order with `yarn test:shuffle --sequence.seed=<seed>` |
 | `yarn lint` | ESLint |
 | `yarn lint:classes` | Fail on CSS classes that nothing uses (`scripts/check-dead-classes.mjs`) |
 | `yarn smoke` | Browser smoke (see below) |
