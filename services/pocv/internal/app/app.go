@@ -49,6 +49,9 @@ var (
 	dialRabbit   = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
+	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
+	// HealthPort "0", instead of probing for a free port and racing other processes for it.
+	listenProbes = health.Listen
 )
 
 // Config holds all connection configuration for the application.
@@ -226,7 +229,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := health.Listen(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+cfg.HealthPort, health.New(sqlDB.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

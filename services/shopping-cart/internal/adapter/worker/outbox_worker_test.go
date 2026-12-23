@@ -214,6 +214,10 @@ func (b *syncBuffer) String() string {
 }
 
 // captureLogs routes the default slog logger to a buffer until the test ends.
+//
+// It swaps the process-wide slog default, so it is NOT safe with t.Parallel: parallel tests would
+// see each other's logs (and restore the wrong logger). No test in this package is parallel; if
+// one becomes so, inject a logger into the worker instead of using this helper.
 func captureLogs(t *testing.T) *syncBuffer {
 	t.Helper()
 	out := &syncBuffer{}
@@ -224,9 +228,16 @@ func captureLogs(t *testing.T) *syncBuffer {
 }
 
 func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
-	errInjected := errors.New("injected db failure")
+	errQuery := errors.New("injected query failure")
+	errUpdate := errors.New("injected update failure")
+	// failOn makes every statement of kind fail with a distinct error, so a log assertion on that
+	// error proves which in-callback path of processEvents logged it.
 	failOn := func(t *testing.T, db *gorm.DB, kind string) {
 		t.Helper()
+		errInjected := errUpdate
+		if kind == "query" {
+			errInjected = errQuery
+		}
 		fn := func(tx *gorm.DB) { _ = tx.AddError(errInjected) }
 		var err error
 		if kind == "query" {
@@ -240,11 +251,14 @@ func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
 	t.Run("a failing select publishes nothing", func(t *testing.T) {
 		db := setupDB(t)
 		failOn(t, db, "query")
+		logs := captureLogs(t)
 		pub := new(MockPublisher)
 
 		worker.NewOutboxWorker(db, pub, "ex.test").ProcessEvents(context.Background())
 
 		pub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		assert.Contains(t, logs.String(), "Outbox worker error")
+		assert.Contains(t, logs.String(), errQuery.Error())
 	})
 
 	t.Run("a failing status update rolls the transaction back and leaves the event pending", func(t *testing.T) {
@@ -255,6 +269,7 @@ func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
 		}).Error)
 		t.Cleanup(func() { db.Delete(&repository.OutboxTable{}, "id = ?", evtID) })
 		failOn(t, db, "update")
+		logs := captureLogs(t)
 		pub := new(MockPublisher)
 		// Other tests may leave pending rows behind, so accept any topic.
 		pub.On("Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything).Return(nil)
@@ -263,6 +278,30 @@ func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
 
 		// The first pending row aborts the pass, which may be a leftover from another test.
 		pub.AssertCalled(t, "Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything)
+		var status string
+		require.NoError(t, setupDB(t).Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
+		assert.Equal(t, "PENDING", status)
+		assert.Contains(t, logs.String(), "Outbox worker error")
+		assert.Contains(t, logs.String(), errUpdate.Error())
+	})
+
+	t.Run("a failing publish is logged and does not fail the transaction", func(t *testing.T) {
+		db := setupDB(t)
+		evtID := uuid.New().String()
+		require.NoError(t, db.Create(&repository.OutboxTable{
+			ID: evtID, Topic: "t", Payload: []byte(`{"a":1}`), Status: "PENDING", CreatedAt: time.Now().UTC(),
+		}).Error)
+		t.Cleanup(func() { db.Delete(&repository.OutboxTable{}, "id = ?", evtID) })
+		logs := captureLogs(t)
+		errPublish := errors.New("injected publish failure")
+		pub := new(MockPublisher)
+		pub.On("Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything).Return(errPublish)
+
+		worker.NewOutboxWorker(db, pub, "ex.test").ProcessEvents(context.Background())
+
+		assert.Contains(t, logs.String(), "Failed to publish event")
+		assert.Contains(t, logs.String(), errPublish.Error())
+		assert.NotContains(t, logs.String(), "Outbox worker error", "a publish failure leaves the event pending without aborting the batch")
 		var status string
 		require.NoError(t, setupDB(t).Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
 		assert.Equal(t, "PENDING", status)
