@@ -12,7 +12,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T22:43:44Z",
@@ -20,5 +20,11 @@
       "decision": "Pin node-gyp with a yarn resolution \"node-gyp\": \"^13.2.0\" in services/demo-ui/ui/package.json instead of a documented 'yarn up -R node-gyp' routine; README notes the pin.",
       "rationale": "A resolution keeps `yarn install --immutable` reproducible and removes the floating npm:latest range declared by fsevents, so node-gyp stays 13.x and tar stays 8.1.12. The lockfile diff is a single line (descriptor npm:latest -> npm:^13.2.0; resolved version 13.2.0 and tar 8.1.12 unchanged). Caveat: Dependabot does not bump resolutions entries, so the range is raised by hand (documented in README); the routine-only alternative was rejected because it relies on someone remembering it and leaves the floating range in place. Audit (yarn npm audit --all --recursive) output is identical before and after (4 pre-existing advisories, none on node-gyp or tar)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/demo-ui-dependency-security-updates-followups",
+    "pr_number": 601,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/601",
+    "pushed_at": "2026-12-23T22:48:53Z"
+  }
 }
