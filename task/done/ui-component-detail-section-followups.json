@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head 0f48d36a. Reverting countLabel makes the new OfferingDetailPage test fail; the sparse Specification test still passes on revert (case-insensitive regex), tracked. Dropping the visible label keeps the count announced via DetailSection's sr-only ' items'. Pricing badge still reads '1 Prices': non-blocking, tracked in ui-component-detail-section-followups-followups. lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1703/1703, coverage gate 100%, yarn smoke passed; new smoke screenshots show populated pages. CodeQL green, 0 open code-scanning alerts. PR is one commit behind main (note)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T23:52:13Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main, folded in the follow-up: dropped countLabel=\"Prices\" on the offering Pricing badge (now sr-only items), pinned SpecificationDetailPage.sparse test case-sensitively, added Pricing and Attachments default-label tests and updated the OfferingDetailPage.sparse tests (full vitest caught them); each new/changed test proven to fail on mutation-revert; follow-up task file git rm'd; smoke guard extended to '1 Prices'. On head 805017b4: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1705/1705, coverage gate 100%, yarn smoke passed (offering-detail-populated screenshot viewed: badges read 1), board validator exit 0, CodeQL and all PR checks pass, 0 open code-scanning alerts. Full diff skimmed."
   }
 }
