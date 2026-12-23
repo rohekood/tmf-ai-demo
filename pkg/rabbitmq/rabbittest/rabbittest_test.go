@@ -1,16 +1,15 @@
-package testsupport_test
+package rabbittest_test
 
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
-	"tmf/services/qualification/internal/testsupport"
+	"tmf/pkg/rabbitmq/rabbittest"
 )
 
 func server(t *testing.T, body string) string {
@@ -29,18 +28,25 @@ func server(t *testing.T, body string) string {
 
 func TestConnectionNames_ListsNamedConnectionsOnly(t *testing.T) {
 	base := server(t, `[{"client_properties":{"connection_name":"a"}},{"client_properties":{}},{"client_properties":{"connection_name":7}},{"client_properties":{"connection_name":"b"}}]`)
-	names, err := testsupport.ConnectionNames(base)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"a", "b"}, names)
+	names, err := rabbittest.ConnectionNames(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names, []string{"a", "b"}) {
+		t.Fatalf("got %v", names)
+	}
 }
 
 func TestConnectionNames_Errors(t *testing.T) {
-	_, err := testsupport.ConnectionNames("http://127.0.0.1:1")
-	assert.Error(t, err, "unreachable")
-	_, err = testsupport.ConnectionNames("http://bad host")
-	assert.Error(t, err, "bad URL")
-	_, err = testsupport.ConnectionNames(server(t, "not json"))
-	assert.Error(t, err, "bad body")
+	if _, err := rabbittest.ConnectionNames("http://127.0.0.1:1"); err == nil {
+		t.Error("unreachable: want an error")
+	}
+	if _, err := rabbittest.ConnectionNames("http://bad host"); err == nil {
+		t.Error("bad URL: want an error")
+	}
+	if _, err := rabbittest.ConnectionNames(server(t, "not json")); err == nil {
+		t.Error("bad body: want an error")
+	}
 }
 
 func TestAwaitConnectionName_FoundAfterAPoll(t *testing.T) {
@@ -53,18 +59,24 @@ func TestAwaitConnectionName_FoundAfterAPoll(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"client_properties":{"connection_name":"want"}}]`))
 	}))
 	defer srv.Close()
-	require.NoError(t, testsupport.AwaitConnectionName(srv.URL, "want", 10*time.Second, time.Millisecond))
-	assert.EqualValues(t, 3, calls.Load())
+	if err := rabbittest.AwaitConnectionName(srv.URL, "want", 10*time.Second, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("calls = %d, want 3", calls.Load())
+	}
 }
 
 func TestAwaitConnectionName_TimesOutNamingWhatItSaw(t *testing.T) {
 	base := server(t, `[{"client_properties":{"connection_name":"other"}}]`)
-	err := testsupport.AwaitConnectionName(base, "want", 20*time.Millisecond, time.Millisecond)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `"want"`)
-	assert.Contains(t, err.Error(), "other")
+	err := rabbittest.AwaitConnectionName(base, "want", 20*time.Millisecond, time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), `"want"`) || !strings.Contains(err.Error(), "other") {
+		t.Fatalf("got %v, want an error naming want and other", err)
+	}
 }
 
 func TestAwaitConnectionName_APIErrorIsReturned(t *testing.T) {
-	assert.Error(t, testsupport.AwaitConnectionName("http://127.0.0.1:1", "want", time.Second, time.Millisecond))
+	if err := rabbittest.AwaitConnectionName("http://127.0.0.1:1", "want", time.Second, time.Millisecond); err == nil {
+		t.Fatal("want an error")
+	}
 }

@@ -3,7 +3,6 @@ package app_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 
 	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/worker"
 	"tmf/services/pocv/internal/app"
@@ -541,6 +541,54 @@ func TestRun_SuperviseFailsReturnsPromptly(t *testing.T) {
 	runReturnsPromptly(t, cfg, reached, "failed to create consumer")
 }
 
+// signalConsumer is a consumer whose Subscribe closes reached (once) and fails: the later setup
+// steps (subscribing the saga consumer, binding the RPC handlers) are the point of failure.
+type signalConsumer struct {
+	reached chan struct{}
+	once    *sync.Once
+}
+
+func (c signalConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
+	c.once.Do(func() { close(c.reached) })
+	return errInjected
+}
+func (signalConsumer) Close() error { return nil }
+
+// TestRun_SetupFailsAtLaterStepReturnsPromptly: Supervise's setup failing after the consumers
+// were built (the saga subscribe, then the RPC handler bind) is also an early return with the
+// workers running; Run must not wait on them.
+func TestRun_SetupFailsAtLaterStepReturnsPromptly(t *testing.T) {
+	pgConnStr := setupPGForApp(t)
+	if pgConnStr == "" {
+		return
+	}
+	amqpURL := rabbitURL(t)
+	cases := []struct {
+		name    string
+		okFirst bool // the saga consumer subscribes fine, so the failure is the RPC bind
+		want    string
+	}{
+		{"subscribe", false, "failed to subscribe"},
+		{"bind", true, "failed to bind rpc handlers"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reached := make(chan struct{})
+			failing := signalConsumer{reached: reached, once: new(sync.Once)}
+			n := 0
+			defer app.SetConstructors(nil, func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+				n++
+				if tc.okFirst && n == 1 {
+					return fakeConsumer{}, nil
+				}
+				return failing, nil
+			})()
+			cfg := app.Config{DatabaseURL: pgConnStr, RabbitMQURL: amqpURL, Exchange: "ex.domain.order", QueueName: "q.pocv.saga.fail"}
+			runReturnsPromptly(t, cfg, reached, tc.want)
+		})
+	}
+}
+
 // brokerConnectionNames lists the connection_name of every connection on the broker.
 func brokerConnectionNames(t *testing.T, rmq *tcrabbit.RabbitMQContainer) []string {
 	t.Helper()
@@ -548,27 +596,9 @@ func brokerConnectionNames(t *testing.T, rmq *tcrabbit.RabbitMQContainer) []stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	names, err := rabbittest.ConnectionNames(base)
 	if err != nil {
 		t.Fatal(err)
-	}
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&conns); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
 	}
 	return names
 }
