@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"tmf/pkg/audituser"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
@@ -499,7 +500,7 @@ func (h *Handlers) HandlePartyEvent(ctx context.Context, d amqp.Delivery) error 
 	// For events, we might have a user or use system user
 	ctx = h.extractUser(ctx, d)
 	if ctx.Value(domain.UserContextKey) == nil {
-		ctx = context.WithValue(ctx, domain.UserContextKey, "system.customer-management")
+		ctx = context.WithValue(ctx, domain.UserContextKey, audituser.SystemUser("customer-management"))
 	}
 
 	var payload PartyEventPayload

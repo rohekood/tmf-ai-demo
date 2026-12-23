@@ -767,3 +767,36 @@ func seedCustomer(ctx context.Context, c *domain.Customer) error {
 		return sharedRepo.CreateCustomer(ctx, c)
 	})
 }
+
+// GAP-016: HandleLogInteraction runs in the transaction manager, so the interaction is stored and
+// its audit row names the acting user (or the system user when the message carries none).
+func TestUseCase_LogInteraction_IsStoredAndAudited(t *testing.T) {
+	cases := []struct {
+		name    string
+		headers amqp.Table
+		want    string
+	}{
+		{"header user", amqp.Table{"user": "agent-007"}, "agent-007"},
+		{"no user", nil, "system.customer-management"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetCustomers(t)
+			require.NoError(t, sharedDB.Exec("TRUNCATE audit.logged_actions").Error)
+			ctx := context.Background()
+			handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
+			require.NoError(t, seedCustomer(ctx, &domain.Customer{ID: "cust-li-1", Name: "C", Status: domain.CustomerStatusActive}))
+			require.NoError(t, sharedDB.Exec("TRUNCATE audit.logged_actions").Error)
+
+			body := []byte(`{"id":"int-1","customerId":"cust-li-1","channel":"phone","type":"call","description":"hello"}`)
+			require.NoError(t, handlers.HandleLogInteraction(ctx, amqp.Delivery{Body: body, Headers: tc.headers}))
+
+			var stored int64
+			require.NoError(t, sharedDB.Table("customer_interactions").Where("id = ? AND customer_id = ?", "int-1", "cust-li-1").Count(&stored).Error)
+			assert.EqualValues(t, 1, stored)
+			var users []string
+			require.NoError(t, sharedDB.Raw("SELECT user_name FROM audit.logged_actions WHERE table_name = 'customer_interactions' AND action = 'I'").Scan(&users).Error)
+			assert.Equal(t, []string{tc.want}, users)
+		})
+	}
+}
