@@ -26,6 +26,10 @@
       "done": false
     },
     {
+      "step": "Wire HandleUpdatePrice: subscribe services/shopping-cart cmd/server/main.go to cmd.cart.price.update (rabbitmq.CmdCartPriceUpdate, binding to q.cart.commands in scripts/rabbitmq/definitions.json; the live-cluster binding lives in tmf-gitops clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml and is tasked on the tmf-gitops board, not in releases/charts) so the handler is no longer dead, replace its \"(Deprecated/Internal)\" doc comment, and keep it at 100% coverage with a consumer test",
+      "done": false
+    },
+    {
       "step": "Service follows GENERAL_STANDARDS (cmd/server/main.go, golang-migrate, outbox, slog, health) with its own Dockerfile, compose entry and chart",
       "done": false
     },
