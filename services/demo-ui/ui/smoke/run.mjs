@@ -459,6 +459,7 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
     if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
 }
 
+// The wait is defensive against focus-return timing under load, since the original flake was observed once.
 // A dialog closes and Radix hands focus back to its trigger a frame or two AFTER the key press / click, so neither is
 // read immediately (that raced, and failed once with "focus did not return to the Delete button after Escape"):
 // wait, with a bounded timeout, until the dialog is gone and `trigger` is the active element, then report which
@@ -1262,6 +1263,8 @@ const scenarios = [
         unauthorized: ['/api/parties/p-1'], signInFails: true,
         sessionStorage: { 'auth.401-login-redirect-at': String(Date.now() + 86_400_000) },
         async check(page, problems, requests, shot, login) {
+            // The digest override is installed after the session is established, so this exercises ErrorState only, not
+            // useSessionCleanup's fail-closed path.
             // loginWithRedirect hashes its PKCE verifier with crypto.subtle: make that reject so starting the sign-in fails.
             await page.evaluate(() => { Object.defineProperty(globalThis.SubtleCrypto.prototype, 'digest', { value: () => Promise.reject(new Error('smoke: digest unavailable')), configurable: true }); });
             await page.getByRole('button', { name: 'Sign in' }).click();
@@ -1617,7 +1620,7 @@ async function main() {
             const page = await context.newPage();
             page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
             page.on('console', (m) => { // the browser logs the forced 500 itself; only that is tolerated (as is the 503 of an `apiDown` scenario)
-                if (m.type() === 'error' && !((s.failing || s.failingWrites) && /status of 500/.test(m.text())) && !(s.signInFails && /^Error starting sign in/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
+                if (m.type() === 'error' && !(s.failing && /status of 500/.test(m.text())) && !(s.failingWrites && /status of 500/.test(m.text()) && s.failingWrites.some((key) => m.location().url.endsWith(key.slice(key.indexOf(' ') + 1)))) && !(s.signInFails && /^Error starting sign in/.test(m.text())) && !(s.apiDown && /status of 503/.test(m.text())) && !(s.deleteStatus && /status of (404|504)/.test(m.text())) && !(s.unauthorized && ((/status of 401/.test(m.text()) && s.unauthorized.some((path) => m.location().url.includes(path))) || /Unauthorized after re-login/.test(m.text())))) problems.push(`console error: ${m.text()}`); });
             try {
                 await page.goto(s.path);
                 await page.getByText(s.expect).first().waitFor({ timeout: 15_000 });
