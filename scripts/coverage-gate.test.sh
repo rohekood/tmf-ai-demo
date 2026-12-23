@@ -20,7 +20,7 @@ run_case() {
     mkdir -p "$d/mod/$(dirname "${f%%=*}")"
     printf '%b' "${f#*=}" >"$d/mod/${f%%=*}"
   done
-  (cd "$d" && GOWORK="$d/go.work" scripts/coverage-gate.sh go >"$d/out" 2>&1)
+  (cd "$d" && PATH="${STUB_PATH:+$STUB_PATH:}$PATH" GOWORK="$d/go.work" scripts/coverage-gate.sh go >"$d/out" 2>&1)
   local got=$?
   if [ "$got" -ne "$want" ] || ! grep -qF -- "$match" "$d/out"; then
     echo "FAIL: $name: exit $got, want $want, output must contain: $match"; sed 's/^/  /' "$d/out"
@@ -50,6 +50,20 @@ run_case ignores-nested-module 0 "no statements" "$T" 'sub/go.mod=module example
   'sub/x.go=package sub\n\nfunc X() {}\n'
 run_case ignores-build-constraint 0 "no statements" "$T" \
   'x.go=//go:build ignore\n\npackage a\n\nfunc X() {}\n'
+
+# go list failing must be treated as "production code present": a mode-only profile must not pass,
+# and go list's stderr must be shown. The stub fails only `go list -f` and execs the real go otherwise.
+real_go="$(command -v go)"
+mkdir -p "$tmp/stub"
+cat >"$tmp/stub/go" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = list ] && [ "\$2" = -f ]; then echo "stub go: list exploded" >&2; exit 1; fi
+exec $real_go "\$@"
+EOF
+chmod +x "$tmp/stub/go"
+STUB_PATH="$tmp/stub" run_case go-list-fails 1 "non-test .go files" "$T"
+grep -qF "go list: stub go: list exploded" "$tmp/go-list-fails/out" || {
+  echo "FAIL: go-list-fails: go list stderr not shown"; failures=$((failures + 1)); }
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"

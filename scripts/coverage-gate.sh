@@ -40,12 +40,13 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
     # next to production code means nothing was instrumented, which must not pass as covered.
     # `go list` (not find) decides what is compiled: it skips testdata/ and _/.-prefixed dirs, nested
     # modules and files excluded by build constraints. If go list itself fails, assume production code.
-    prod_files="$(cd "$dir" && go list -f '{{len .GoFiles}} {{len .CgoFiles}}' ./... 2>/dev/null | awk '{n += $1 + $2} END {print n + 0}'; exit "${PIPESTATUS[0]}")" || prod_files=1
+    prod_files="$(cd "$dir" && go list -f '{{len .GoFiles}} {{len .CgoFiles}}' ./... 2>"$profile.list.err" | awk '{n += $1 + $2} END {print n + 0}'; exit "${PIPESTATUS[0]}")" || prod_files=1
     if [ "$(grep -vc '^mode:' "$profile")" -eq 0 ]; then
       if [ "$prod_files" -eq 0 ]; then
         echo "[ok]   $name: no statements"
       else
         echo "[fail] $name: empty coverage profile but the module compiles non-test .go files (nothing instrumented)"
+        sed 's/^/       go list: /' "$profile.list.err"
         failed+=("$name (no coverage data)")
       fi
       continue
