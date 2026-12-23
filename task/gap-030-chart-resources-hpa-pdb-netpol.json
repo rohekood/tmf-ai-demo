@@ -96,33 +96,18 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
     "pushed_at": "2026-12-23T01:44:57Z"
   },
-  "stage": "in_review",
+  "stage": "needs_work",
   "review": {
-    "reviewed_at": "2026-12-23T01:35:15Z",
+    "reviewed_at": "2026-12-23T01:48:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "bff/values.yaml autoscaling comment says 'Every outbox relay claims rows with FOR UPDATE SKIP LOCKED, so replicas are safe' and warns about dbPool.maxOpenConns, but the bff has no outbox and no Postgres pool. Worse, the bff consumes one shared durable queue q.bff.events (cmd/server/main.go:145; scripts/rabbitmq/definitions.json), so with several replicas each event reaches only one replica and /ws/events clients on the other replicas miss it: HPA on bff is not safe as implied. Reword the comment and docs/KUBERNETES.md section 4 to say SKIP LOCKED covers only the six outbox relays, and add the bff events-queue caveat (or fix the queue per replica).",
-        "file": "releases/charts/bff/values.yaml",
-        "line": 84
-      },
-      {
-        "summary": "demo-ui/values.yaml autoscaling comment repeats the outbox/dbPool sentence, which does not apply to nginx (no outbox, no database). Reword.",
-        "file": "releases/charts/demo-ui/values.yaml",
-        "line": 40
-      },
-      {
-        "summary": "docs/KUBERNETES.md HPA bullet implies multi-replica is safe once the relays use SKIP LOCKED; state which services this has been verified for (relays, pocv timeout monitor re-checks sagas under FOR UPDATE, consumers are competing consumers) and that bff is the exception (shared q.bff.events).",
+        "summary": "docs/KUBERNETES.md (HPA and PDB, consumer bullet): 'The CRUD handlers (customer, party, catalog) rely on unique keys: a repeated create comes back as a conflict error reply' is false for catalog and for customer/party when the caller sends no id. product-catalog-management create use cases (offering/specification/catalog/category) generate a fresh uuid.New() per delivery and no table has a unique constraint besides the PK, so a redelivered create inserts a duplicate; party generates an id when payload.ID is empty (handlers.go:299,352) and only the contact email has a unique index; only customer create with a caller-supplied id conflicts. Reword to what holds (create with a caller-supplied id conflicts; catalog creates and id-less creates are not idempotent, so a redelivery can duplicate the row, with any replica count) or make the handlers idempotent.",
         "file": "docs/KUBERNETES.md",
-        "line": 123
-      },
-      {
-        "summary": "check-helm-charts.sh claims to assert a memory limit, but grep -q 'memory:' is satisfied by the memory request. Verified by mutation: setting pocv resources.limits to {} still prints 'helm charts OK'. Assert limits.memory properly (e.g. yq/awk on the Deployment, or grep the limits block) and fix the header comment accordingly.",
-        "file": "scripts/check-helm-charts.sh",
-        "line": 56
+        "line": 137
       }
     ],
-    "notes": "Verified: all six relays use FOR UPDATE SKIP LOCKED; HPA omits replicas, HPA/PDB selectors and scaleTargetRef correct; NetworkPolicy egress matches every service's env (no HTTP between services, mocks use RabbitMQ only); e2e passed with peak RSS 8-29 MiB per Go process (256Mi limit gives >8x headroom); gitops sets no resources/replicas; no chart packaging in CI; check-helm-charts.sh fails on 2 of 3 mutations (not the memory-limit one); shellcheck clean; gofmt, golangci-lint all modules, coverage gate go (100%), check-modules-standalone, helm lint, CodeQL all green. Blocking items are comment/doc inaccuracies only."
+    "notes": "Round 2. All four round-1 blockers verified fixed: mutations (pocv limits {}, bff guard removed, HPA added to bff, PyYAML hidden) each make check-helm-charts.sh fail clearly; bff render with replicaCount=2 and autoscaling.enabled names q.bff.events; shellcheck clean; pocv FOR UPDATE, qualification UUIDv5 + CreateIfAbsent and shopping-cart UpsertPrice claims verified in code. shopping-cart Save is a real unlocked read-modify-write (Get, then Save upserts the cart and deletes/re-inserts all items): documenting the caveat with HPA off by default is acceptable (replicaCount > 1 is already possible by hand). One blocking doc inaccuracy remains (CRUD unique keys). Green: gofmt, golangci-lint all modules, helm lint, check-modules-standalone, CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN. Go coverage gate and e2e not rerun: the PR changes no Go or UI file since the round-1 green run."
   }
 }

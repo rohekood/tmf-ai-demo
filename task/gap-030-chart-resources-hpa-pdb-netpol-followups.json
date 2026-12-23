@@ -31,6 +31,18 @@
     {
       "step": "shopping-cart cart commands (manage_items.go AddItem/RemoveItem via postgresCartRepo.Save) are an unlocked read-modify-write with no version check on save, so two replicas handling concurrent commands for one cart can lose an update: add SELECT FOR UPDATE or optimistic version check before recommending HPA for shopping-cart",
       "done": false
+    },
+    {
+      "step": "releases/charts/shopping-cart/values.yaml autoscaling comment opens with 'Several replicas are safe for this service' and only then states the lost-update caveat: reword so the caveat leads (or cut the sentence) and/or guard HPA for shopping-cart until Save has a row lock or version check",
+      "done": false
+    },
+    {
+      "step": "Make catalog create (offering/specification/catalog/category) and id-less customer/party creates idempotent on redelivery (a caller-supplied or derived id, or a unique key); today a redelivered cmd creates a duplicate row",
+      "done": false
+    },
+    {
+      "step": "scripts/check-helm-charts.sh: document PyYAML as a prerequisite in releases/README.md or docs/KUBERNETES.md (it fails clearly when missing, verified) and add a CI install step when the script is wired in",
+      "done": false
     }
   ]
 }
