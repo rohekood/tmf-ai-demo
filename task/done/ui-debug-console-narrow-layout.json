@@ -1,7 +1,7 @@
 {
   "title": "Debug console is cramped at 390px: filter panel and message pane overlap or clip the feed",
   "description": "Found in review of ui-017-copy-and-number-formatting-followups (smoke screenshot debug-console-detail-narrow). The screenshot at 390px appeared to show the filter panel and message pane overlapping the feed. Investigation showed the at-rest layout is correct; the overlap was the 0.3s drawer slide captured mid-animation. Work: smoke asserts settled open/closed states and at-rest geometry at 390px, and the drawer transition honours prefers-reduced-motion.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css, services/demo-ui/ui/src/features/debug/components",
   "depends_on": [],
@@ -23,7 +23,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T10:33:19Z",
@@ -45,21 +44,10 @@
     "pushed_at": "2026-12-23T10:37:09Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T10:44:00Z",
+    "reviewed_at": "2026-12-23T10:59:53Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/556",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Removing the drawer slide at max-width 640px is a UX change to fit screenshot timing; at rest there is no overlap. Keep only prefers-reduced-motion and make smoke wait for the settled state instead.",
-        "file": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
-        "line": 125
-      },
-      {
-        "summary": "Mid-slide detection is a single synchronous bounding-box sample right after click/close, racy under load; assert the settled open/closed pane boxes after waiting instead.",
-        "file": "services/demo-ui/ui/smoke/run.mjs",
-        "line": 1137
-      }
-    ],
-    "notes": "All gates, coverage 100%, smoke, CodeQL green; contract test not vacuous and catches removal of prefers-reduced-motion. Blocking only on the design judgement and smoke race."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Head c532299f, CLEAN, no force-push in timeline (6 commits, 1 review). Media rule is reduced-motion only; phone slide kept. Settled waits use the end states (open: left<=0.5 and visible; closed: visibility hidden, which flips after the 0.3s delayed visibility transition), bounded 5s with a clear problem message, run only at <=1024px. Gates re-run after the main merge: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1620), coverage-gate ui 100%, yarn smoke all pass; CodeQL green, 0 open code-scanning alerts. Mutation: transition 3s and visibility delay 3s -> smoke still passes by waiting (opened left 0.42, closed hidden), no mid-slide false pass. Screenshots 390 drawer/closed and 1280 reviewed: no overlap or clipping. Two non-blocking findings in <id>-followups."
   }
 }

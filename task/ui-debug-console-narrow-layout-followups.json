@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-debug-console-narrow-layout review",
+  "description": "Non-blocking findings from the review of ui-debug-console-narrow-layout (PR 556, https://github.com/rohekood/tmf-ai-demo/pull/556).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css, services/demo-ui/ui/src/features/debug/components",
+  "depends_on": [
+    "ui-debug-console-narrow-layout"
+  ],
+  "checklist": [
+    {
+      "step": "smoke debug-console-layout: after a waitSettled timeout the later assertions still run and add cascading problem lines; return early after the first unsettled state so the failure message is the only one",
+      "done": false
+    },
+    {
+      "step": "smoke debug-console-layout: the open settle wait accepts left<=0.5px, i.e. the last sub-pixel of the slide; wait for left===0 (or two equal consecutive samples at 0) to make settled exact",
+      "done": false
+    }
+  ]
+}
