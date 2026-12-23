@@ -271,6 +271,24 @@ describe('PartyListPage deletion polling', () => {
         expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({ queryKey: ['parties'] })
     })
 
+    it('keeps the row disabled after leaving and reopening the list mid-poll, so no second DELETE is sent', async () => {
+        getMock.mockResolvedValueOnce({ data: { status: 'DeletionPending' } })
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        const { unmount } = await startDelete()
+        expect(del).toHaveBeenCalledTimes(1)
+        unmount()
+        renderPage()
+        const button = within(screen.getAllByRole('row')[1]).getByTitle('Delete')
+        expect(button).toBeDisabled()
+        fireEvent.click(button)
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(del).toHaveBeenCalledTimes(1)
+        expect(within(screen.getAllByRole('row')[2]).getByTitle('Delete')).not.toBeDisabled()
+        // once the poll settles the remounted row is enabled again
+        await advancePolling(1010)
+        expect(within(screen.getAllByRole('row')[1]).getByTitle('Delete')).not.toBeDisabled()
+    })
+
     it('declining the confirm starts no polling and leaves no timers', async () => {
         vi.useFakeTimers()
         renderPage()
