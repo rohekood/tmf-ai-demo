@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:40:12Z",
@@ -21,5 +21,11 @@
       "decision": "DateInput imports APP_LOCALE from lib/format directly; no other hardcoded en-IE literals in non-test src.",
       "rationale": "DateInput already imports from components/form, and no layering rule forbids design-system importing lib; a prop or context was rejected as heavier than needed. Remaining 'en-IE' strings in src are only test titles/comments (InteractionsList, PartyDetailPage.delete, CatalogListPage, TaxExemptionsSection) and the format.test assertion pinning APP_LOCALE itself; left as descriptive text. Added DateInput.locale.test.tsx, which mocks APP_LOCALE to et-EE to prove the component follows it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups-followups-followups",
+    "pr_number": 573,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/573",
+    "pushed_at": "2026-12-23T14:45:18Z"
+  }
 }
