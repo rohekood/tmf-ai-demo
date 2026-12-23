@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 572 (task gap-016-audit-current-user-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/572).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "pocv write guard exempts getDB by function name (ExemptFuncs), so a write added inside the getDB body itself is not reported; only call sites are caught. Pin getDB's body (a test asserting it is a single `return GetTx(ctx, r.db)`), or scan it with a narrower exemption",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:00:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Close the getDB gap with a pocv go/ast test pinning getDB's body to exactly `return GetTx(ctx, r.db)` (option b); pkg/writeguard unchanged.",
+      "rationale": "Rejected a narrower ExemptFuncs in pkg/writeguard (option a): pkg is a shared area with another PR in flight, and an API change would touch four other services. The pin is local, needs no pkg coverage work, and fails on any added statement, not only writes."
     }
   ]
 }

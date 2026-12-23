@@ -1,7 +1,12 @@
 package repository
 
 import (
+	"bytes"
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
 	"testing"
 
 	"tmf/pkg/writeguard"
@@ -112,4 +117,29 @@ func f(ctx context.Context) { writer(ctx).Create(m) }`
 	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
 	require.NoError(t, err)
 	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
+}
+
+// ExemptFuncs skips the whole body of getDB, so a write added inside it would not be reported
+// (only its call sites are). This pins the body to exactly `return GetTx(ctx, r.db)`: any other
+// statement, including a write, fails here.
+func TestGetDB_BodyIsExactlyTheGetTxReturn(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "postgres_repo.go", nil, 0)
+	require.NoError(t, err)
+
+	var bodies []*ast.BlockStmt
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "getDB" {
+			bodies = append(bodies, fn.Body)
+		}
+	}
+	require.Len(t, bodies, 1, "postgres_repo.go must declare getDB exactly once")
+	require.Len(t, bodies[0].List, 1, "getDB must hold a single statement")
+	ret, ok := bodies[0].List[0].(*ast.ReturnStmt)
+	require.True(t, ok, "getDB's statement must be a return")
+	require.Len(t, ret.Results, 1)
+
+	var buf bytes.Buffer
+	require.NoError(t, printer.Fprint(&buf, fset, ret.Results[0]))
+	assert.Equal(t, "GetTx(ctx, r.db)", buf.String(), "getDB is exempt from the write scan, so it may only return the GetTx handle")
 }
