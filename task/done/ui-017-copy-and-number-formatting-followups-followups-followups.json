@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All UI gates, coverage 100%, smoke, CodeQL green; mutation to hardcoded en-IE caught by DateInput.locale.test. Non-blocking: design-system -> lib import is undocumented (follow-up). PR is 1 commit behind main."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T14:58:17Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff; hardcoded-locale grep: only lib/format.ts and tests contain en-IE; mutation lang=\"en-IE\" fails DateInput.locale.test, restored; lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1641) pass; coverage gate 100%; yarn smoke passed; merged origin/main."
   }
 }
