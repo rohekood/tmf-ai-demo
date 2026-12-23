@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #562 (https://github.com/rohekood/tmf-ai-demo/pull/562) for task ui-011-ordering-feedback-states-followups-followups-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/smoke/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Scope the smoke console-error tolerance for `unauthorized` scenarios to the stubbed paths (e.g. match the 401 text with the URL), not any 'status of 401' message.",
+      "done": false
+    },
+    {
+      "step": "Give the 'Could not start sign in. Please try again.' paragraph in ErrorState an existing alert style/class (compare modal-error, alert alert-danger) instead of an unstyled <p role=alert>.",
+      "done": false
+    },
+    {
+      "step": "Consider moving focus to, or aria-describing the Sign in button with, the inline sign-in failure message, and check it with a real screen reader (not possible in the headless container so far).",
+      "done": false
+    }
+  ]
+}
