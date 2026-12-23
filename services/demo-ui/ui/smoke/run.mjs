@@ -271,7 +271,8 @@ async function checkDetailOutline(page, problems, sections) {
 // over (its own background, blended over each ancestor's until one is opaque; white if the chain never is). Waits
 // for the element's running transitions first, so a :hover state is measured after the colour has settled. Used where
 // a screenshot cannot show a state (hover) or where the exact colour pair is the point. Returns the pair as well, so
-// a failure names the colours.
+// a failure names the colours. Also returns the alpha of the element's own background: an ancestor can make a missing
+// fill look fine (white on the page is 18.83:1), so callers whose element must paint its own fill assert it is opaque.
 async function measureContrastInPage(el) {
     await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
     const parse = (c) => {
@@ -281,6 +282,7 @@ async function measureContrastInPage(el) {
     };
     const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
     const layers = [];
+    const layers0Alpha = parse(globalThis.getComputedStyle(el).backgroundColor).a;
     for (let a = el; a; a = a.parentElement) {
         const c = parse(globalThis.getComputedStyle(a).backgroundColor);
         layers.push(c);
@@ -292,14 +294,17 @@ async function measureContrastInPage(el) {
     const lum = ({ r, g, b }) => [r, g, b].map((v) => v / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0);
     const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
     const hex = (c) => `#${[c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
-    return { ratio: (hi + 0.05) / (lo + 0.05), text: hex(fg), background: hex(bg) };
+    return { ratio: (hi + 0.05) / (lo + 0.05), text: hex(fg), background: hex(bg), ownAlpha: layers0Alpha };
 }
 
 // Asserts `locator` reaches `min`:1 (4.5 for text, 3 for an icon) and logs the measured pair, so the run output is evidence.
-async function expectContrast(locator, problems, label, min = 4.5) {
+// `ownFill: true` also requires the element's own background to be opaque (a pill, chip or button that must paint its
+// own colour), so deleting that fill fails here by itself instead of passing on the ancestor's background.
+async function expectContrast(locator, problems, label, min = 4.5, { ownFill = false } = {}) {
     const m = await locator.evaluate(measureContrastInPage);
     console.log(`       contrast ${label}: ${m.text} on ${m.background} = ${m.ratio.toFixed(2)}:1 (needs ${min}:1)`);
     if (m.ratio < min) problems.push(`${label}: ${m.text} on ${m.background} is ${m.ratio.toFixed(2)}:1, needs ${min}:1`);
+    if (ownFill && m.ownAlpha !== 1) problems.push(`${label}: own background is not opaque (alpha ${m.ownAlpha}), contrast was measured on an ancestor`);
 }
 
 const qualifyRoutes = {
@@ -1019,7 +1024,7 @@ const scenarios = [
             await page.locator('.filter-chips .chip.active').first().waitFor({ timeout: 10_000 });
             await page.mouse.move(0, 0); // not hovered, so the resting active colour is measured
             await page.waitForTimeout(300); // .chip has a 0.15s transition
-            await expectContrast(chip, problems, 'chip.active');
+            await expectContrast(chip, problems, 'chip.active', 4.5, { ownFill: true });
             const bg = await chip.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
             if (bg !== 'rgb(90, 93, 238)') problems.push(`chip.active background is ${bg}, expected --primary-solid rgb(90, 93, 238)`);
             await page.locator('.filter-chips').first().screenshot({ path: join(outDir, 'debug-console-chip-active.png') });
@@ -1031,7 +1036,7 @@ const scenarios = [
             const skip = page.locator('.skip-link');
             await skip.focus();
             if (!(await skip.evaluate((el) => el === globalThis.document.activeElement))) problems.push('skip link did not take focus');
-            await expectContrast(skip, problems, 'skip-link:focus');
+            await expectContrast(skip, problems, 'skip-link:focus', 4.5, { ownFill: true });
             const bg = await skip.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
             if (bg !== 'rgb(90, 93, 238)') problems.push(`skip-link background is ${bg}, expected --primary-solid rgb(90, 93, 238)`);
             await shot('skip-link-focus');

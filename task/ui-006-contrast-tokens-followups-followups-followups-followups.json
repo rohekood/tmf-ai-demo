@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-006-contrast-tokens-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #539 (https://github.com/rohekood/tmf-ai-demo/pull/539) for task ui-006-contrast-tokens-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "Remove the unused .action-buttons rule (and its '/* Action Buttons */' comment) from services/demo-ui/ui/src/features/parties/PartyListPage.css: grep finds no use in src, stories, smoke, index.html or dynamic className building. The PR #539 decision left it as a 'separate follow-up' but no task tracked it.",
-      "done": false
+      "done": true
     },
     {
       "step": "smoke skip-link-contrast: the contrast assertion alone passes when the skip-link background is deleted (white on the page background is 18.83:1); only the extra backgroundColor equality catches it. Consider computing contrast against the element's actual painted background (or asserting it is opaque) in expectContrast so a transparent fill fails on its own.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:17:54Z",
+      "recorded_by": "task-worker",
+      "decision": "expectContrast takes an ownFill option that requires the element's own background to be opaque; used for skip-link:focus and chip.active only.",
+      "rationale": "Walking ancestors (already done) cannot catch a deleted fill: white on the page background is 18.83:1. Rejected applying it to every call: pills, badges, toasts and icon buttons use translucent soft fills or none by design."
     }
   ]
 }
