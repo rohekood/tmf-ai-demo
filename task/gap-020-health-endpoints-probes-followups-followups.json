@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-020-health-endpoints-probes-followups",
+  "description": "Items deferred from task gap-020-health-endpoints-probes-followups: they need pkg/ (in use by another PR) or the tmf-gitops enable task.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
+  "depends_on": [
+    "gap-020-health-endpoints-probes-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Hung consumer is not detected: /healthz only proves the HTTP server answers, so a deadlocked consumer goroutine still passes liveness (the task description names it). Add a consumer-progress signal (e.g. last-delivery/heartbeat age or a supervisor 'consumers running' flag) that liveness or readiness checks, with a test that a stalled consumer turns the probe red. Record the liveness-vs-restart decision Note: needs a consumer-progress signal in pkg/rabbitmq, so it was deferred while pkg/ is in use by another PR.",
+      "done": false
+    },
+    {
+      "step": "Four copies of internal/adapter/health (catalog, qualification, cart, pocv): once gap-045-testcontainers-cleanup closes, move to a shared pkg/health and delete the copies (customer-management/party-management could adopt it too) Note: edits pkg/, deferred for the same reason; the four copies now have identical unit tests (closed connection, ping timeout) to port into the shared package.",
+      "done": false
+    },
+    {
+      "step": "Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Once the tmf-gitops enable task (tmf-gitops board) has rolled the images and enabled them, decide whether to flip the default to true (or drop the flag) so all charts are consistent Note: depends on the tmf-gitops board.",
+      "done": false
+    },
+    {
+      "step": "The in-process fake AMQP handshake server (dialFakeBroker, serveHandshake, methodFrame, readFrame, longStr) is copied into all four health test files; move it into the shared pkg/health tests (or a shared test helper) with the pkg/health move and delete the copies",
+      "done": false
+    }
+  ]
+}
