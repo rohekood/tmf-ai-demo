@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:01:44Z",
@@ -29,5 +29,11 @@
       "decision": "Moved noteAuthState and the in-session-login hold from render into a useLayoutEffect in AuthTokenSync (deps isLoading, isAuthenticated, syncedFor).",
       "rationale": "Layout effects of the whole tree run in the commit before any passive effect, so requests fired from passive effects still cannot leave without the token, while discarded renders (StrictMode double render, suspended transitions) no longer touch module state or arm a gate. This resolves items 1 and 2 together: every hold now comes from a committed effect that the passive sync effect then settles. Rejected: useSyncExternalStore (needs a subscribable client store, larger change, same outcome) and documenting the caveat only (leaves the bug). Existing render-time tests were rewritten to observe the commit (a sibling's passive effect) instead of a sibling's render."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-014-auth-token-readiness-and-401-followups-followups-followups-followups-followups",
+    "pr_number": 569,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/569",
+    "pushed_at": "2026-12-23T14:02:13Z"
+  }
 }
