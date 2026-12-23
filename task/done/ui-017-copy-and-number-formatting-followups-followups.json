@@ -29,5 +29,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "DateInput lang test kills the et-EE mutation (restored). New task ui-debug-console-narrow-layout is accurate, area exists, no duplicate, M3 consistent. UI gates, coverage 100%, CodeQL green. Non-blocking nits filed in ui-017-copy-and-number-formatting-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T10:23:02Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 2 behind). Re-ran: mutation DateInput lang en-IE->en-GB fails the new lang test (restored); DateInput.test.tsx 7/7; lint, tsc -b, full vitest (1618) pass; coverage-gate ui 100%; board validator exit 0; no root yarn.lock. Fixed inaccuracies: widened area of ui-debug-console-narrow-layout to features/debug/components; removed that already-fixed item from the followups-followups-followups task, keeping the APP_LOCALE item."
   }
 }

@@ -3,7 +3,7 @@
   "description": "Found in review of ui-017-copy-and-number-formatting-followups (smoke screenshot debug-console-detail-narrow). At a 390px viewport the debug console's filter panel and message pane overlap or clip the message feed. Pre-existing (byte-identical to main), unrelated to number formatting. Needs a responsive layout fix in the debug console CSS.",
   "status": "open",
   "milestone": "M3",
-  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css, services/demo-ui/ui/src/features/debug/components",
   "depends_on": [],
   "checklist": [
     {
