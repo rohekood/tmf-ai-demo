@@ -91,6 +91,15 @@ WHERE status = 'DEAD';            -- add "AND id = '<uuid>'" to replay a single 
 
 Delete events that must not be sent: `DELETE FROM outbox_events WHERE status = 'DEAD' AND id = '<uuid>';`
 
+#### Create replies versus events
+
+A create command's reply and its `{evt}` event are not the same snapshot, so consumers must not diff one against the other:
+
+- The event is published from the entity the use case built, inside the transaction and before commit. It is not re-read from the database, so it carries the in-memory values: timestamps at nanosecond precision, a caller-supplied time with the offset the caller sent, and child-row timestamps that may be unset (the repository need not write them back to the entity).
+- The reply is the row as read back from Postgres after the commit: timestamps rounded to microseconds and returned in UTC, child rows as stored. A redelivery of the create replies with the same stored row, so the first reply and a redelivery's reply have one shape.
+- Decision (task `consumer-create-idempotency-followups-followups`): events keep the built entity. Publishing the stored row instead would need an extra read inside the transaction for every create, and the event shape that downstream consumers parse would change. The event is therefore not guaranteed to equal the stored row, and nothing should assume it does.
+- Cost of the reply: one extra indexed read by primary key per create, run after the commit on the service's regular database handle, which is the primary. It is deliberately outside the transaction: a read failure there cannot roll back a create that already succeeded. The handler logs a warning (`create committed but read-back failed`, with the entity id and the error) and replies with the built entity, so in that case the reply has the event's shape instead of the stored one. A caller that sees a different timestamp precision on one reply is seeing that fallback; watch for the warning.
+
 ## 3. Interface Definition (AsyncAPI)
 
 ### 3.1 Commands (Inputs)

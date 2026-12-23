@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-create-idempotency-followups review",
   "description": "Non-blocking findings from the review of task consumer-create-idempotency-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/550).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "The read-back fallback is silent: when GetCustomer/GetIndividual/GetOrganization/repo.Get fails after a committed create, the handler replies with the built entity (reintroducing the first-vs-redelivery shape mismatch) without logging. Add a slog.Warn with the entity id and error in all 7 create paths and a test that asserts the fallback is logged.",
-      "done": false
+      "done": true
     },
     {
       "step": "Document that outbox events (evt.*.created) carry the built entity (ns timestamps, caller offset, no child timestamps) while replies carry the stored row (us, UTC); state in docs/KUBERNETES.md or the relevant service doc that consumers must not diff events against replies, or decide to publish the stored row instead.",
-      "done": false
+      "done": true
     },
     {
       "step": "The read-back runs after the transaction commits (extra indexed read per create, on the primary). Note this cost in the service docs, and consider returning the stored row from inside the transaction so reply and commit are the same snapshot.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T09:36:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Events keep the built entity (option a); the difference from the reply is documented in docs/KUBERNETES.md section 4 and in the three services' ARCHITECTURE.md (Create replies versus events). Consumers must not diff an event against a reply.",
+      "rationale": "Publishing the stored row (b) is technically readable in the transaction (the repositories read through the ctx transaction) but needs an extra in-transaction read per create, can fail inside the transaction (aborting a create that would otherwise succeed) and changes the event payload downstream consumers parse. Documentation is small and safe. The docs hedge what the code does not guarantee (child timestamps 'may be unset') since the repositories write some generated fields back to the entity and not others."
+    },
+    {
+      "timestamp": "2026-12-23T09:36:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The read-back stays after the commit; the stored row is not returned from inside the transaction. The cost (one extra indexed read per create, after commit, on the primary) is documented, and a failed read-back now logs a slog.Warn (create committed but read-back failed, with the entity id and error) in all 7 create paths (customer, individual, organization, offering, specification, catalog, category), covered by tests that assert the warning.",
+      "rationale": "A read inside the transaction would make the reply and the commit one snapshot, but a failing read there would roll back a create whose row and outbox event were otherwise fine, and a duplicate-key redelivery cannot read in the aborted transaction anyway, so the two paths would still differ. After commit, a concurrent change between commit and read only makes the reply newer, which is harmless. Rejected: the in-transaction read (risk and shape change with no consumer need). Mutation checked: removing one Warn fails its test."
     }
   ]
 }

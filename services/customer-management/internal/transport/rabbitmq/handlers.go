@@ -282,7 +282,10 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 	// Reply with the stored row, the same shape a redelivery's reply has (Postgres rounds
 	// timestamps to microseconds). The create committed, so a failed read-back falls back to the
 	// entity that was built.
-	if stored, getErr := h.repo.GetCustomer(ctx, customer.ID); getErr == nil && stored != nil {
+	stored, getErr := h.repo.GetCustomer(ctx, customer.ID)
+	if getErr != nil {
+		slog.Warn("create committed but read-back failed, replying with the built entity", "customer_id", customer.ID, "error", getErr)
+	} else if stored != nil {
 		return h.replyTo(ctx, d, stored)
 	}
 	return h.replyTo(ctx, d, customer)
