@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from coverage-100-e2e-followups-followups-followups review",
-  "description": "Non-blocking findings from the review of coverage-100-e2e-followups-followups-followups (PR #521, https://github.com/rohekood/tmf-ai-demo/pull/521).",
+  "description": "Non-blocking findings from the review of coverage-100-e2e-followups-followups-followups (PR #521, https://github.com/rohekood/tmf-ai-demo/pull/521). Wiring scripts/coverage-gate.test.sh into CI is already tracked by task/ci-quality-gates.json (CI also runs the script self-tests), so it is not repeated here.",
   "status": "open",
   "milestone": "M2",
   "area": "tests/e2e",
@@ -10,10 +10,6 @@
   "checklist": [
     {
       "step": "scripts/coverage-gate.test.sh: the cgo-only-nontest-file skip prints one line and the run still ends 'all cases passed' with exit 0, so a permanently skipped case is easy to miss. Count skips and print them in the summary ('all cases passed (1 skipped)'), and honour an opt-in REQUIRE_CGO=1 that turns the skip into a failure for environments known to have a C compiler",
-      "done": false
-    },
-    {
-      "step": "Neither scripts/coverage-gate.sh nor scripts/coverage-gate.test.sh is run by any .github/workflows job (grep finds no reference), so the gate fixtures only guard local runs; add a CI step running scripts/coverage-gate.test.sh (humanMergePaths: needs a human-merged PR)",
       "done": false
     }
   ]
