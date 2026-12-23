@@ -1010,6 +1010,33 @@ const scenarios = [
             await shot('qualify-field-error');
         },
     },
+    {
+        // A selected filter chip (.chip.active, white on --primary-solid) and the focused skip link (same fill).
+        name: 'debug-console-chip-active', path: '/debug', expect: 'tmf.party.smoke_debug_event',
+        async check(page, problems) {
+            const chip = page.locator('.filter-chips .chip', { hasText: 'party' }).first();
+            await chip.click();
+            await page.locator('.filter-chips .chip.active').first().waitFor({ timeout: 10_000 });
+            await page.mouse.move(0, 0); // not hovered, so the resting active colour is measured
+            await page.waitForTimeout(300); // .chip has a 0.15s transition
+            await expectContrast(chip, problems, 'chip.active');
+            const bg = await chip.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+            if (bg !== 'rgb(90, 93, 238)') problems.push(`chip.active background is ${bg}, expected --primary-solid rgb(90, 93, 238)`);
+            await page.locator('.filter-chips').first().screenshot({ path: join(outDir, 'debug-console-chip-active.png') });
+        },
+    },
+    {
+        name: 'skip-link-contrast', path: '/parties', expect: 'Ada',
+        async check(page, problems, requests, shot) {
+            const skip = page.locator('.skip-link');
+            await skip.focus();
+            if (!(await skip.evaluate((el) => el === globalThis.document.activeElement))) problems.push('skip link did not take focus');
+            await expectContrast(skip, problems, 'skip-link:focus');
+            const bg = await skip.evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
+            if (bg !== 'rgb(90, 93, 238)') problems.push(`skip-link background is ${bg}, expected --primary-solid rgb(90, 93, 238)`);
+            await shot('skip-link-focus');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'debug-console-filters', { selector: 'input, select' }) },
 ];
