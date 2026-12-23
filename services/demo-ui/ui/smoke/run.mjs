@@ -928,7 +928,7 @@ const scenarios = [
         async check(page, problems) {
             await checkDetailOutline(page, problems, ['Overview', 'Pricing', 'Categories', 'Attachments']);
             const text = plainSpaces((await page.locator('main').textContent()) ?? '');
-            if (/1 Items/.test(text)) problems.push('a count badge still reads "1 Items"');
+            if (/1 (Items|Prices)/.test(text)) problems.push('a count badge still reads "1 Items" or "1 Prices"');
         },
     },
     { name: 'cart', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' }, check: checkCart },
