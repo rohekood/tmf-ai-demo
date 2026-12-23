@@ -59,15 +59,17 @@ function settledFrom(status: string, attempt: number, maxAttempts: number): Sett
 }
 
 /** Party ids with a poll in flight, so starting the same party twice does not poll it twice. */
-const activePolls = new Set<string>();
-let pollsVersion = 0;
+let activePolls: ReadonlySet<string> = new Set();
 const pollListeners = new Set<() => void>();
 
 /** Records that a party's poll started or ended and tells every mounted hook to re-render. */
 function setPolling(partyId: string, polling: boolean) {
-    if (polling) activePolls.add(partyId);
-    else activePolls.delete(partyId);
-    pollsVersion++;
+    if (activePolls.has(partyId) === polling) return;
+    // Immutable snapshot: a new Set per change, so useSyncExternalStore sees a new reference only then.
+    const next = new Set(activePolls);
+    if (polling) next.add(partyId);
+    else next.delete(partyId);
+    activePolls = next;
     pollListeners.forEach((listener) => listener());
 }
 
@@ -77,14 +79,14 @@ function setPolling(partyId: string, polling: boolean) {
  * Call it from `afterEach` in every test file that starts a deletion poll.
  */
 export function __resetDeletionPollsForTests() {
-    activePolls.clear();
+    activePolls = new Set();
 }
 
 function subscribePolls(listener: () => void) {
     pollListeners.add(listener);
     return () => { pollListeners.delete(listener); };
 }
-const pollsSnapshot = () => pollsVersion;
+const pollsSnapshot = () => activePolls;
 
 /** Whether a status check says the party is gone: the API answers 404 once it is deleted. */
 async function checkStatus(partyId: string): Promise<string> {
@@ -125,7 +127,7 @@ async function pollDeletion(partyId: string, maxAttempts: number, initialDelayMs
 export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome, onSettled }: DeletionPollingOptions) {
     const { showToast } = useNotification();
     // Re-renders when any party's poll starts or ends, so `isPolling` is current even after a remount.
-    const version = useSyncExternalStore(subscribePolls, pollsSnapshot);
+    const polls = useSyncExternalStore(subscribePolls, pollsSnapshot);
     const mounted = useRef(true);
     useEffect(() => {
         mounted.current = true;
@@ -152,10 +154,9 @@ export function useDeletionPolling({ maxAttempts, initialDelayMs = 0, onOutcome,
     }, [maxAttempts, initialDelayMs]);
 
     /** Whether a poll for this party is running anywhere in the app, including one started before this page mounted. */
-    // Keyed on the registry version: stable while no poll starts or ends, but a new identity when one
+    // Keyed on the immutable snapshot: stable while no poll starts or ends, but a new identity when one
     // does, so memoised consumers (e.g. table columns) that depend on it re-render their rows.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    const isPolling = useCallback((partyId: string) => activePolls.has(partyId), [version]);
+    const isPolling = useCallback((partyId: string) => polls.has(partyId), [polls]);
 
     return { start, isPolling };
 }

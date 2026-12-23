@@ -1,8 +1,8 @@
-import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { render, renderHook, screen, fireEvent, act, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import PartyListPage from './PartyListPage'
-import { __resetDeletionPollsForTests } from './useDeletionPolling'
+import { __resetDeletionPollsForTests, useDeletionPolling } from './useDeletionPolling'
 import * as api from './api'
 import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider'
 import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/confirmDialog'
@@ -243,6 +243,25 @@ describe('PartyListPage deletion polling', () => {
         expect(showToast).toHaveBeenLastCalledWith('Error checking deletion status', 'error')
         expect(invalidateQueries).not.toHaveBeenCalled()
         err.mockRestore()
+    })
+
+    it('refreshes a rendered row when a poll started elsewhere starts and ends', async () => {
+        vi.useFakeTimers()
+        getMock.mockResolvedValue({ data: { status: 'DeletionPending' } })
+        renderPage()
+        const rowDelete = () => within(screen.getAllByRole('row')[2]).getByTitle('Delete')
+        expect(rowDelete()).not.toBeDisabled()
+        expect(rowDelete().querySelector('.spin')).toBeNull()
+        // a poll started by another mounted hook (e.g. the detail page) while the list stays rendered
+        const other = renderHook(() => useDeletionPolling({ maxAttempts: 10 }))
+        await act(async () => { other.result.current.start('p2') })
+        expect(rowDelete()).toBeDisabled()
+        expect(rowDelete().querySelector('.spin')).not.toBeNull()
+        // its end re-enables the row
+        getMock.mockResolvedValue({ data: { status: 'Deleted' } })
+        await advancePolling(1010)
+        expect(rowDelete()).not.toBeDisabled()
+        expect(rowDelete().querySelector('.spin')).toBeNull()
     })
 
     it('disables the row while polling and keeps a toast coming in while another confirm dialog is open', async () => {

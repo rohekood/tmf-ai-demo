@@ -17,13 +17,13 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:45:03Z",
       "recorded_by": "task-worker",
-      "decision": "isPolling is a useCallback keyed on the activePolls registry version (the useSyncExternalStore snapshot), not on an empty dependency list.",
-      "rationale": "It is stable across rerenders while no poll starts or ends, which stops the PartyListPage columns useMemo recomputing every render. Its identity still changes when a poll starts or ends, which is what makes the memoised columns re-render rows (deleting spinner on, then off). A permanently stable accessor was rejected: the memoised cells would never refresh. Tests cover both (identity unchanged on rerender; changes on start and end); reverting to a fresh function per render fails the first."
+      "decision": "isPolling is a useCallback keyed on an immutable ReadonlySet<string> snapshot of the active polls (the useSyncExternalStore snapshot), with honest deps [polls] and no eslint-disable.",
+      "rationale": "It is stable across rerenders while no poll starts or ends, which stops the PartyListPage columns useMemo recomputing every render. Its identity still changes when a poll starts or ends, which is what makes the memoised columns re-render rows (deleting spinner on, then off). A permanently stable accessor was rejected: the memoised cells would never refresh. Tests cover both (identity unchanged on rerender; changes on start and end); reverting to a fresh function per render fails the first. Rework: the earlier version keyed on a version counter and needed an eslint-disable. setPolling now builds a new Set and reassigns it, notifying only when membership actually changed, so the snapshot reference is stable between changes. Rejected: an empty dependency list (rows would never refresh) and a version counter with a lint suppression."
     },
     {
       "timestamp": "2026-12-23T19:45:03Z",
