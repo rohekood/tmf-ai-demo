@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib review",
   "description": "Non-blocking findings from the review of PR #249 (https://github.com/rohekood/tmf-ai-demo/pull/249, task gap-006-rabbitmq-dlq-retry-lib).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -74,17 +74,10 @@
     "pushed_at": "2026-12-23T02:54:35Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T03:43:40Z",
+    "reviewed_at": "2026-12-23T03:56:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/528",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: a failed first Subscribe must not leave its handler registered, but no test pins it. Mutation: moving `c.handlers = append(...)` to before c.startConsuming() leaves TestConsumer_SubscribeRecoversAfterStartFailure green (both subtests pass), because the failed and retried handlers are interchangeable closures writing to the same channel and dispatch takes the first match. The checklist item explicitly requires the appended handler be removed on failure. Fix: in the recovery test use two distinguishable handlers (the first must never be called, or assert via an unexported handler count helper in export_test.go that a failed Subscribe leaves zero handlers), so the mutation fails the test.",
-        "file": "pkg/rabbitmq/consumer_retry_integration_test.go",
-        "line": 433
-      }
-    ],
-    "notes": "Re-review at 8a8589ac, mergeStateStatus CLEAN (0 behind), PR checks and CodeQL green, 0 open code-scanning alerts for refs/pull/528/merge. Prior blocker fixed: startConsuming runs Qos then Consume under c.mu, started set only after both succeed; mutation 'started=true before startConsuming' fails both subtests. Lock safety: Close() takes no c.mu (closeOnce, channel.Close, conn.Close), so a hung Consume cannot block Close, and closing the channel fails the pending RPC; the only other c.mu user is handlerForRoutingKey in the dispatch goroutine, which does not exist until start succeeds; no NotifyClose handler in consumer.go takes c.mu; concurrent Subscribe calls queue behind the first start (intended). consume seam: initialised to the real ch.Consume in newConsumer, only overridden by the test-only FailConsumeOnce in export_test.go (no production option sets it). Gates: gofmt, vet, golangci-lint clean on all modules; go test -race pkg/rabbitmq 3/3 ok; coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok; board validator exit 0. Diff scope vs dba8641c is main merge plus pkg/rabbitmq consumer.go, export_test.go, retry integration test, and task JSON. Only blocking item is the mutation gap above."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 at 58d95f88, mergeStateStatus CLEAN. Prior blocker fixed: the failed Subscribe now uses its own counting handler and export_test.go HandlerCount(c) (test-only, reads under c.mu) asserts 0 after the failed Subscribe and 1 after the retry, in both qos and consume subtests. My mutations both fail: handlers append before startConsuming (fails 'failed start must not register its handler', both subtests) and started=true before startConsuming (fails both subtests); consumer.go restored each time. The test passes -race -count=5. HandlerCount exists only in export_test.go. Diff 351afce3..HEAD is only consumer_retry_integration_test.go, export_test.go and the task JSON. Full PR diff re-skimmed, nothing new. Gates: gofmt, vet, golangci-lint clean on all modules; coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok. gh pr checks 528 green including CodeQL; 0 open code-scanning alerts for refs/pull/528/merge. No new non-blocking findings; existing follow-ups stay in gap-006-rabbitmq-dlq-retry-lib-followups-followups."
+  }
 }
