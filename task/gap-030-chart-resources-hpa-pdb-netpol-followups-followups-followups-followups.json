@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #543 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/543).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "services/shopping-cart/internal/adapter/worker/outbox_worker_test.go setupDB still leaks its migrate handle and gorm pool (same 53300 risk under -count=N as the repository package had); close both in t.Cleanup. Also dbBad at line ~128 is closed only on one path.",
-      "done": false
+      "done": true
     },
     {
       "step": "Document the ascending-cart-id rule and ErrLockOrder in docs/KUBERNETES.md shopping-cart paragraph (per-cart advisory lock), which mentions neither",
-      "done": false
+      "done": true
     },
     {
       "step": "WithCartLock: a ctx captured from a finished transaction and passed to a new WithCartLock joins the dead tx and inherits its stale held set (outermost is detected only by cartTxKey presence). Make the join fail clearly (or start fresh) and make the bare type assertion on cartLocksKey safe; add a test.",
-      "done": false
+      "done": true
     },
     {
       "step": "TestWithCartLock_NestedLocksMustAscend opposite-orders subtest: bothHold.Wait() ignores ctx, so if the first WithCartLock errors before the callback (infra failure) the other side hangs until the go test timeout; use a channel/select on ctx.Done().",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:39:13Z",
+      "recorded_by": "task-worker",
+      "decision": "A WithCartLock whose ctx carries a finished WithCartLock transaction fails with the new permanent ErrStaleCartTx; a ctx carrying a tx but no lock state fails the same way instead of panicking.",
+      "rationale": "Rejected starting a fresh transaction: a captured ctx is a caller bug, and silently opening a new transaction would hide it and take locks the caller believed were already held. Staleness is tracked by an ended flag on the per-transaction cartLocks, set when the outermost callback returns."
     }
   ]
 }

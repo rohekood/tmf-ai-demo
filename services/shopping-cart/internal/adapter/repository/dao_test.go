@@ -1,7 +1,10 @@
 package repository
 
 import (
+	"context"
+	"errors"
 	"github.com/stretchr/testify/assert"
+	"gorm.io/gorm"
 	"reflect"
 	"testing"
 	"tmf/services/shopping-cart/internal/core/domain"
@@ -31,4 +34,17 @@ func TestOutboxTable_StatusDefaultMatchesDomainPending(t *testing.T) {
 	f, ok := reflect.TypeOf(OutboxTable{}).FieldByName("Status")
 	assert.True(t, ok)
 	assert.Contains(t, f.Tag.Get("gorm"), "default:'"+domain.OutboxStatusPending+"'")
+}
+
+// A ctx that carries a transaction but no lock state is not a live WithCartLock transaction: the
+// call fails clearly instead of panicking on a bare type assertion.
+func TestWithCartLock_CtxWithoutLockStateFails(t *testing.T) {
+	ctx := context.WithValue(context.Background(), cartTxKey{}, &gorm.DB{})
+	err := (&postgresCartRepo{}).WithCartLock(ctx, "c", func(context.Context) error {
+		t.Fatal("callback must not run")
+		return nil
+	})
+	if !errors.Is(err, ErrStaleCartTx) {
+		t.Fatalf("got %v, want ErrStaleCartTx", err)
+	}
 }

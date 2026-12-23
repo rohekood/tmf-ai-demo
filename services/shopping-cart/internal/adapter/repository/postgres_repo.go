@@ -52,15 +52,26 @@ type cartLocksKey struct{}
 // never removed, so a sibling call after an earlier one has returned still sees it. It belongs
 // to one transaction and is never shared between transactions.
 type cartLocks struct {
-	mu  sync.Mutex
-	ids map[string]struct{}
+	mu    sync.Mutex
+	ids   map[string]struct{}
+	ended bool // the transaction has committed or rolled back; set by end
+}
+
+// end marks the transaction finished, so a ctx captured from it cannot join it later.
+func (l *cartLocks) end() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ended = true
 }
 
 // acquire records cartID as held, or returns ErrLockOrder when it is not held yet and is lower
-// than a held id.
+// than a held id. It returns ErrStaleCartTx once the transaction has ended.
 func (l *cartLocks) acquire(cartID string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.ended {
+		return ErrStaleCartTx
+	}
 	if _, ok := l.ids[cartID]; ok {
 		return nil
 	}
@@ -79,6 +90,15 @@ func (l *cartLocks) acquire(cartID string) error {
 // lock several carts in ascending cart id order. It is permanent: retrying the same code path
 // fails the same way.
 var ErrLockOrder = rabbitmq.Permanent(errors.New("cart locks must be taken in ascending cart id order"))
+
+// ErrStaleCartTx is returned by a WithCartLock whose ctx carries a WithCartLock transaction that
+// has already committed or rolled back (a ctx captured from a callback and used after it
+// returned), or that carries no lock state at all. Joining it would run on a dead transaction and
+// inherit its stale held set, so the call fails instead of silently starting a fresh transaction:
+// a captured ctx is a caller bug, and a fresh one would hide it (and take locks the caller did not
+// expect to be new). Use the ctx the caller of WithCartLock received, or a ctx that never carried
+// a transaction, to start a new one. It is permanent: retrying the same code path fails the same way.
+var ErrStaleCartTx = rabbitmq.Permanent(errors.New("ctx carries a finished WithCartLock transaction"))
 
 // conn returns the transaction WithCartLock put in ctx, else the plain connection.
 func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
@@ -116,12 +136,16 @@ func (r *postgresCartRepo) conn(ctx context.Context) *gorm.DB {
 // nested call for a cart not yet held whose id is lower than ANY cart the transaction holds
 // (including ones locked by earlier, already returned, nested calls) fails with ErrLockOrder
 // before touching the database. The held set is one per transaction, shared by all nested calls.
+// A ctx captured from a callback and used after the transaction ended fails with ErrStaleCartTx.
 func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn func(ctx context.Context) error) error {
 	lock := func(tx *gorm.DB) error {
 		return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", cartID).Error
 	}
 	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
-		held := ctx.Value(cartLocksKey{}).(*cartLocks)
+		held, ok := ctx.Value(cartLocksKey{}).(*cartLocks)
+		if !ok || held == nil {
+			return ErrStaleCartTx
+		}
 		if err := held.acquire(cartID); err != nil {
 			return err
 		}
@@ -134,8 +158,12 @@ func (r *postgresCartRepo) WithCartLock(ctx context.Context, cartID string, fn f
 		if err := lock(tx); err != nil {
 			return err
 		}
+		held := &cartLocks{ids: map[string]struct{}{cartID: {}}}
+		// Marked ended when fn returns, before the commit or rollback, so no later call can
+		// join this transaction through a captured ctx.
+		defer held.end()
 		txCtx := context.WithValue(ctx, cartTxKey{}, tx)
-		txCtx = context.WithValue(txCtx, cartLocksKey{}, &cartLocks{ids: map[string]struct{}{cartID: {}}})
+		txCtx = context.WithValue(txCtx, cartLocksKey{}, held)
 		return fn(txCtx)
 	})
 }

@@ -45,18 +45,36 @@ func (m *MockPublisher) Close() error {
 	return args.Error(0)
 }
 
-func setupDB(t *testing.T) *gorm.DB {
-	dbURL := os.Getenv("DB_URL")
-	if dbURL == "" {
-		dbURL = "postgres://backstage:backstage@localhost:5432/backstage?sslmode=disable"
+func testDBURL() string {
+	if dbURL := os.Getenv("DB_URL"); dbURL != "" {
+		return dbURL
 	}
+	return "postgres://backstage:backstage@localhost:5432/backstage?sslmode=disable"
+}
+
+// closePool closes db's connection pool; closing twice is harmless.
+func closePool(db *gorm.DB) {
+	if db == nil {
+		return
+	}
+	if sqlDB, err := db.DB(); err == nil && sqlDB != nil {
+		_ = sqlDB.Close()
+	}
+}
+
+func setupDB(t *testing.T) *gorm.DB {
+	dbURL := testDBURL()
 
 	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", dbURL)
 	require.NoError(t, err)
+	// migrate holds its own connection; leaking it exhausts max_connections under -count=N.
+	t.Cleanup(func() { _, _ = m.Close() })
 	_ = m.Up()
 
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
 	require.NoError(t, err)
+	// Every test opens its own pool; close it so repeated runs do not hit "too many clients" (53300).
+	t.Cleanup(func() { closePool(db) })
 	return db
 }
 
@@ -125,9 +143,11 @@ func TestOutboxWorker(t *testing.T) {
 	})
 
 	t.Run("Should handle DB error", func(t *testing.T) {
-		dbBad, _ := gorm.Open(gormPostgres.Open("postgres://backstage:backstage@localhost:5432/backstage?sslmode=disable"), &gorm.Config{})
-		dbSQL, _ := dbBad.DB()
-		_ = dbSQL.Close()
+		dbBad, err := gorm.Open(gormPostgres.Open(testDBURL()), &gorm.Config{})
+		// Close on every path, including a failed open that still returns a handle.
+		t.Cleanup(func() { closePool(dbBad) })
+		require.NoError(t, err)
+		closePool(dbBad)
 
 		wBad := worker.NewOutboxWorker(dbBad, new(MockPublisher), exchangeName)
 		ctx, cancel := context.WithCancel(context.Background())
