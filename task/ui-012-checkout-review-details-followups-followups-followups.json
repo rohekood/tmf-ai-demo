@@ -74,5 +74,5 @@
     "comments": [],
     "notes": "Full gates green at 1368306b: lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1599), coverage-gate ui 100%, smoke passed (a11y tree + screenshot checked), CodeQL pass, 0 open alerts, merge state CLEAN. Gate is complete (every cart read goes through useCartId; OrderStatusPage reads getCartId only to clear after completion). Render path only does the sanctioned derived-state reset setState, no refs/localStorage writes; StrictMode safe. Mutation ownerVerified=true fails 4 tests. Mutation keepCartWhenUnverifiable on the Auth0 provider survives (no test fails): non-blocking, auth0-spa-js needs crypto.subtle so unreachable in practice; tracked. Residue accepted as non-blocking: the add path requires a qualify network round trip plus a user click, far longer than a digest; hardening tracked. [Orchestrator override, rework round 1: a surviving mutant in new security-relevant code (Auth0 bridge setting keepCartWhenUnverifiable) is not acceptable; both tracked follow-up items are fixed in this PR and the follow-up task is removed.]"
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
