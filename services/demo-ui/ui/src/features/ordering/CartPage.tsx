@@ -20,6 +20,11 @@ const CART_GONE_MESSAGE =
 const isCartGone = (err: unknown): boolean =>
     (err as { response?: { status?: number } } | null)?.response?.status === 404;
 
+// The BFF ends its failure reason with "Reference: <correlation id>" for support; no other page shows a raw id
+// (load and action errors are friendly text only, see variants.ts), so the toast drops it. The id stays in the
+// response body's correlationId and in the Debug console.
+const withoutReference = (reason: string): string => reason.replace(/\s*Reference:\s*[0-9a-f-]{36}\s*$/i, '');
+
 export default function CartPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
@@ -46,7 +51,7 @@ export default function CartPage() {
                         queryClient.invalidateQueries({ queryKey: ['cart', id] });
                         return;
                     }
-                    showToast(saveErrorMessage(err, actionErrorMessage('remove the item', err)), 'error');
+                    showToast(withoutReference(saveErrorMessage(err, actionErrorMessage('remove the item', err))), 'error');
                 },
             }
         );
