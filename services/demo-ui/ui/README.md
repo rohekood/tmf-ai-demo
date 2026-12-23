@@ -36,19 +36,24 @@ may import from everything below it, and dependencies are one-way:
 
 `design-system/` sits below the app: it may import `lib/` and a few leaf `components/` files
 (today `components/dialogs/Modal`, `components/form/FormField`, `components/state/LoadingState`),
-and must not import app code. The lint rule forbids exactly `api/`, `auth/`, `features/`,
-`hooks/`, `config/`, `router` and `components/auth` (which itself imports the design system, so
-allowing it would create a cycle). Keeping `design-system/` away from other `components/` files
-(for example `components/layout`) is a convention that the rule does not enforce.
+and must not import app code (`api/`, `auth/`, `features/`, `hooks/`, `config/`, `router`,
+`components/auth`, which itself imports the design system, so allowing it would create a cycle).
+Any other `components/` file (for example `components/layout`) is off limits too.
 
-This is enforced by a `no-restricted-imports` rule on `src/design-system/**` in
-`eslint.config.js`, so `yarn lint` fails on a violation. The rule matches the import string, not
-the resolved path, so it is anchored by file depth: a file D folders below `design-system/` is
-checked for exactly D + 1 leading `../` before `api`, `auth`, `features`, `hooks`, `config`,
-`router` or `components/auth`. A design-system-local `hooks/` or `config/` folder is therefore not
-flagged. Limitation: only relative imports are checked (the project has no path aliases), and
-files nested more than 4 folders deep are not covered. If the design system needs app data, pass
-it in as props.
+This is enforced by `src/design-system/importDirection.test.ts`, part of `yarn test`. It walks
+every `.ts`/`.tsx` file (test files included, since they obey the same direction) under `src/design-system`, resolves each relative import (static,
+`export ... from` and dynamic `import()`) against the file's path, and fails unless the target is
+inside `design-system/`, `lib/` or one of the three leaf components above. It therefore holds at
+any folder depth and catches path re-entry such as `../../../../ui/src/auth/x`. Package imports are
+allowed; the project has no path aliases. To permit a new leaf component, add it to `ALLOWED` in
+the test and to the list above.
+
+A `no-restricted-imports` rule on `src/design-system/**` in `eslint.config.js` gives the same
+feedback in the editor and in `yarn lint`, but it is only a convenience: it matches the import
+string, anchored by file depth (a file D folders below `design-system/` is checked for exactly
+D + 1 leading `../` before `api`, `auth`, `features`, `hooks`, `config`, `router` or
+`components/auth`), and does not cover files nested more than 4 folders deep or path re-entry. If
+the design system needs app data, pass it in as props.
 
 ## Smoke test
 
