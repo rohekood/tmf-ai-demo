@@ -26,14 +26,14 @@
   /* ---- Text ---- */
   --text: #f1f5f9;            /* primary */
   --text-muted: #94a3b8;      /* secondary */
-  --text-faint: #74829a;      /* tertiary / placeholders — ~4.9:1 on --bg-app (WCAG AA) */
+  --text-faint: #74829a;      /* tertiary / placeholders — 4.84:1 on --bg-app, 4.59:1 on --bg-app-2 (WCAG AA) */
 
   /* ---- Brand / accents ---- */
   --primary: #6366f1;
   --primary-hover: #4f46e5;
   --primary-solid: #5a5dee;   /* filled-button background: white text is 4.96:1 (WCAG AA; --primary is 4.47:1) */
-  --primary-text: #818cf8;    /* brand colour as TEXT/links on dark surfaces: 5.5:1 on --surface, 4.4:1 on --surface-3 (--primary is 3.7:1) */
-  --primary-text-hover: #a5b4fc; /* link hover: 8.2:1 on --surface */
+  --primary-text: #818cf8;    /* brand colour as TEXT/links on dark surfaces: 5.51:1 on --surface, 4.42:1 on --surface-3 (--primary is 3.68:1 on --surface) */
+  --primary-text-hover: #a5b4fc; /* link hover: 8.24:1 on --surface */
   --primary-soft: rgba(99, 102, 241, 0.14);
   --primary-border: rgba(99, 102, 241, 0.3);
   --accent-grad: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
@@ -43,6 +43,7 @@
   --success-soft: rgba(16, 185, 129, 0.12);
   --danger: #f43f5e;
   --danger-solid: #e11d48;    /* filled-button background: white text is 4.70:1 (--danger is 3.67:1) */
+  --danger-text: #fb7185;     /* danger as TEXT on dark surfaces: 6.11:1 on --surface, 4.89:1 on --surface-3 (--danger itself is 4.48:1 on --surface, 3.7:1 under white text) */
   --danger-soft: rgba(244, 63, 94, 0.12);
   --danger-border: rgba(244, 63, 94, 0.3);
   --warning: #f59e0b;
@@ -432,8 +433,8 @@ button {
 
 /* A stored value that cannot change: shown as fixed, not as an editable field.
    Opt-in modifier (not `input[readonly]`) so a future read-only field is not restyled by accident.
-   The dashed outline must reach the 3:1 non-text guideline (1.4.11): --border is 1.4:1 and
-   --border-strong 1.8:1 on the card, so it uses --text-faint (4.2:1 on --surface). */
+   The dashed outline must reach the 3:1 non-text guideline (1.4.11): --border is 1.36:1 and
+   --border-strong 1.84:1 on the card, so it uses --text-faint (4.23:1 on --surface). */
 .form-field input.input--fixed {
   background: transparent;
   border-color: var(--text-faint);
@@ -487,7 +488,7 @@ textarea:focus {
 }
 
 /* Keyboard focus ring: a 2px outline like the buttons', in --primary-text because --primary is only 2.95:1 on
-   --surface-3 (below the 3:1 of WCAG 1.4.11) while --primary-text is 4.4:1 or more on every surface; the 2px
+   --surface-3 (below the 3:1 of WCAG 1.4.11) while --primary-text is 4.42:1 or more on every surface; the 2px
    offset keeps it clear of the 1px border. The soft glow above is decoration, never the only cue. */
 .input:focus-visible,
 .select:focus-visible,

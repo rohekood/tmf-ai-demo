@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens-followups review",
+  "description": "Non-blocking findings from the review of PR #522 (https://github.com/rohekood/tmf-ai-demo/pull/522) for task ui-006-contrast-tokens-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Contrast guard: make an unparsed colour form fail loudly instead of being skipped. The scan reads only #rgb/#rrggbb, white and black; rgb()/rgba()/hsl(), 8-digit hex (#rrggbbaa) and named colours (the test even asserts `color: gray` is ignored) pass silently. None is used today (verified by grep), but a future one is an invisible hole. Also scan var(--x, #fallback) text colours.",
+      "done": false
+    },
+    {
+      "step": "Unguarded token text: index.css uses color: var(--danger) for text (.field-error, danger button/link variants, CartPage.tsx inline) at 4.48:1 on --surface and 3.98:1 on --surface-2, below 4.5:1 and covered by no test. Switch to --danger-text where the text sits on a card, or add a token test for --danger/--success/--warning as text.",
+      "done": false
+    },
+    {
+      "step": "Smoke does not render the states whose colour changed: .consent-status--revoked (CustomerDetail), .connection-status.disconnected (DebugConsole) and .action-btn--danger:hover (PartyList). Add smoke scenarios (or a computed-style assertion) so the #fb7185 on its red tint (4.5-5.6:1 by calculation) is seen, not just reasoned.",
+      "done": false
+    },
+    {
+      "step": "Guard design: rules with rgba() backgrounds (tinted badges/status pills) are measured against the base surfaces only, ignoring the tint, and text on --surface-2/--surface-3 (table headers, row hover) is not measured at all (documented exclusion). Consider blending rgba over the surface set, and listing the surface-2/3 rules explicitly in a table, so the exclusion is not a blanket pass.",
+      "done": false
+    },
+    {
+      "step": "Contrast guard var() fallback: the regex `var(--x, fallback)` rejects nested/function fallbacks (`var(--a, var(--b, #777))`, `var(--a, rgba(...))`) so they are skipped silently, and `tokens` holds only hex-valued index.css tokens, so a defined non-hex token (e.g. --primary-soft) with a hex fallback is treated as undefined and the fallback is measured. No such usage today; handle recursively or fail loudly.",
+      "done": false
+    },
+    {
+      "step": "Smoke does not show the toast error/info/close hover states or a sidebar badge on a non-active item; only success/info toasts and the active Shopping Cart badge are captured. Consider asserting computed colours for .toast-close and .toast-icon.",
+      "done": false
+    }
+  ]
+}

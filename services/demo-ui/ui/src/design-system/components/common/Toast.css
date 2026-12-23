@@ -35,11 +35,11 @@
 }
 
 .toast--success {
-    border-left-color: var(--success-color, #10b981);
+    border-left-color: var(--success-color, #059669);
 }
 
 .toast--success .toast-icon {
-    color: var(--success-color, #10b981);
+    color: var(--success-color, #059669);
 }
 
 .toast--error {
@@ -71,7 +71,7 @@
     background: transparent;
     border: none;
     cursor: pointer;
-    color: #9ca3af;
+    color: #6b7280;
     padding: 4px;
     border-radius: 4px;
     display: flex;
