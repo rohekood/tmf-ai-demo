@@ -60,5 +60,5 @@
     "comments": [],
     "notes": "Accepted. All UI gates, coverage 100%, smoke, CodeQL green; mutations (drop aria-label, ignore canSignIn) are caught by tests. Non-blocking: reason-specific auth-disabled copy and a real-browser/screen-reader check of the busy group tracked in ui-011-ordering-feedback-states-followups-followups-followups-followups-followups. PR is 2 commits behind main (note only). [Orchestrator override 2026-12-23T09:47:29Z: merge decision overridden because ErrorState's canSignIn depended on onSignIn presence, so pages passing error without onSignIn (detail pages, cart, order status) showed false 'sign-in not available' copy to real users with auth enabled.]"
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
