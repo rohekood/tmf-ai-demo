@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-006-contrast-tokens-followups-followups review",
   "description": "Non-blocking findings from the review of PR #531 (https://github.com/rohekood/tmf-ai-demo/pull/531) for task ui-006-contrast-tokens-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T06:00:02Z",
@@ -41,5 +40,12 @@
     "pr_number": 539,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/539",
     "pushed_at": "2026-12-23T06:07:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T06:16:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/539",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest (1581 passed), coverage-gate ui 100%, yarn smoke passed (all scenarios), CodeQL and all PR checks green, 0 open code-scanning alerts, merge state CLEAN. Mutation: deleting the .skip-link background rule makes skip-link-contrast FAIL (background rgba(0,0,0,0) vs rgb(90,93,238)). smoke/run.mjs edits are additive only (+27/-0). The .action-btn family has no use in src, stories, smoke, index.html or dynamic className building; .action-buttons is equally unused, leaving it is acceptable scope-wise but is tracked as a follow-up. Test header comment is accurate."
   }
 }
