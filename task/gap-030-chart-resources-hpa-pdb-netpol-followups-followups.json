@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups review",
   "description": "Non-blocking findings from the review of PR #527 (task gap-030-chart-resources-hpa-pdb-netpol-followups, https://github.com/rohekood/tmf-ai-demo/pull/527).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -35,10 +35,10 @@
       "rationale": "Joining avoids the second connection that self-deadlocks; still locking the nested cart id supports a future multi-cart command (advisory xact locks are re-entrant within a session). Rejected: skipping the lock when nested (would leave another cart unlocked), and returning an error (would forbid legitimate nesting)."
     },
     {
-      "timestamp": "2026-12-23T04:37:51Z",
+      "timestamp": "2026-12-23T05:03:00Z",
       "recorded_by": "task-worker",
-      "decision": "Moved to the two-key advisory lock pg_advisory_xact_lock(cartLockNamespace=0x434152, hashtext(cartId)) and documented the namespace and harmless collisions in the WithCartLock comment.",
-      "rationale": "Two-key locks live in a separate key space from single-key ones, so any future advisory lock cannot collide with carts. Rejected: documenting only (leaves the collision possible). Trade-off: during a rolling deploy old and new pods use different locks, so lost-update protection lapses briefly between versions; acceptable for this demo."
+      "decision": "Kept the single-key advisory lock pg_advisory_xact_lock(hashtextextended(cartId,0)) that main uses; dropped the two-key namespace form. The key-space convention (future advisory locks use the two-key form with their own first key, never the single-key form) is documented in a comment in postgres_repo.go.",
+      "rationale": "Old and new pods lock the same key during a rolling deploy, so no update is lost and no follow-up is needed. Rejected: the two-key lock (old and new pods would lock different keys during a rollout and Save has no version check, a regression against main), and taking both locks for a transition release (needs a later task to drop the old one)."
     }
   ],
   "git": {
@@ -52,6 +52,7 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/534",
     "verdict": "accepted",
     "comments": [],
-    "notes": "All gates green (fmt, vet, lint x9, coverage-gate 100%, modules-standalone, E2E, CodeQL, 0 open alerts). Mutations: no lock -> 5 tests fail; nested join without lock caught only by the injected-failure subtest. Non-blocking findings are in the follow-up task (gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups). Rolling-deploy lapse accepted for the demo (recorded decision)."
-  }
+    "notes": "All gates green (fmt, vet, lint x9, coverage-gate 100%, modules-standalone, E2E, CodeQL, 0 open alerts). Mutations: no lock -> 5 tests fail; nested join without lock caught only by the injected-failure subtest. Non-blocking findings are in the follow-up task (gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups). Rolling-deploy lapse accepted for the demo (recorded decision). ORCHESTRATOR OVERRIDE: the verdict is overridden for two items that are defects in new code: (1) the rolling-deploy lock lapse (fixed by keeping the single-key lock), (2) the surviving nested-join mutant (fixed by a behavioural test)."
+  },
+  "stage": "needs_work"
 }
