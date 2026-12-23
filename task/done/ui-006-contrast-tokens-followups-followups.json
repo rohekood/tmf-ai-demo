@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-006-contrast-tokens-followups review",
   "description": "Non-blocking findings from the review of PR #522 (https://github.com/rohekood/tmf-ai-demo/pull/522) for task ui-006-contrast-tokens-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T03:43:24Z",
@@ -77,5 +76,12 @@
     "pr_number": 531,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/531",
     "pushed_at": "2026-12-23T03:45:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T03:51:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/531",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 6030b27f; CI (CodeQL x5) green, mergeStateStatus CLEAN, 0 open code-scanning alerts. Independently recomputed ratios (primary-solid/white 4.959, primary/white 4.467, danger-text 6.106 on surface and 4.895 on surface-3, danger 4.475/3.984, blended rgba(239,68,68,.1) over surface = #2c2335, 8393ab on surface-3 4.22), hsl(215,16%,47%) and 4/8-digit hex parsing all match; blend is sRGB-space source-over before luminance. All UI gates pass (lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1510, coverage gate 100%), smoke passed with all new scenarios and screenshots inspected. Mutations (rgba white text, hwb, .field-error var(--danger), removed RAISED_SURFACE_TEXT target colour) each failed as expected; restored. debugSocket only exists in smoke/run.mjs. Non-blocking findings tracked in ui-006-contrast-tokens-followups-followups-followups."
   }
 }

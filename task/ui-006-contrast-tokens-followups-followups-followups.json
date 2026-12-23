@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #531 (https://github.com/rohekood/tmf-ai-demo/pull/531) for task ui-006-contrast-tokens-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Remove the dead .action-btn family from services/demo-ui/ui/src/features/parties/PartyListPage.css (.action-btn, .action-btn:hover, .action-btn--danger:hover, .action-btn:disabled): no .tsx, story or smoke uses the class (the party list uses .btn-icon). The PR switched .action-btn--danger:hover to --danger-text, polishing a rule that never renders; delete it instead of scanning it.",
+      "done": false
+    },
+    {
+      "step": "Smoke shows no .chip.active (debug filters) screenshot or computed-colour assertion: the PR moved it to --primary-solid but only the unit-level guard covers it. Add a click on a filter chip and expectContrast for white on --primary-solid (4.96:1). The skip-link is covered by cart.png focus only visually; add a computed assertion too.",
+      "done": false
+    },
+    {
+      "step": "RAISED_SURFACE_TEXT entries are hand-listed per selector, so a new text rule on --surface-2/--surface-3 stays unmeasured until someone adds it. Consider deriving the list from rules whose background-bearing ancestor is --surface-2/3, or note the limitation in the test header.",
+      "done": false
+    }
+  ]
+}
