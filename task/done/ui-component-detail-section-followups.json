@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-detail-section review",
   "description": "Non-blocking findings from the review of PR #474 (https://github.com/rohekood/tmf-ai-demo/pull/474) of task ui-component-detail-section.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/DetailSection, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T23:29:52Z",
@@ -41,5 +40,12 @@
     "pr_number": 604,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/604",
     "pushed_at": "2026-12-23T23:34:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T23:42:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/604",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 0f48d36a. Reverting countLabel makes the new OfferingDetailPage test fail; the sparse Specification test still passes on revert (case-insensitive regex), tracked. Dropping the visible label keeps the count announced via DetailSection's sr-only ' items'. Pricing badge still reads '1 Prices': non-blocking, tracked in ui-component-detail-section-followups-followups. lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1703/1703, coverage gate 100%, yarn smoke passed; new smoke screenshots show populated pages. CodeQL green, 0 open code-scanning alerts. PR is one commit behind main (note)."
   }
 }
