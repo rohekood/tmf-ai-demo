@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups (PR #566, https://github.com/rohekood/tmf-ai-demo/pull/566).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pocv app.Run does not validate Config.HealthPort (validation lives only in cmd/server run). cmd is today the only non-test importer of internal/app, so no invalid port is reachable in production, but a second entry point would bypass it. Consider validating a non-empty HealthPort in app.Run, or document the invariant on app.Config.",
+      "done": false
+    },
+    {
+      "step": "HTTP_PORT parsing and validation (empty means default, 1-65535) is duplicated across six services with identical error text; consider one shared helper in pkg once the config shapes allow it.",
+      "done": false
+    }
+  ]
+}

@@ -101,12 +101,16 @@ func newRPCConsumer(conn *amqp.Connection) (rabbitmq.Consumer, error) {
 	return newConsumerFunc(conn, "customer.events", "customer_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
 }
 
-// httpPort returns the health server's port: HTTP_PORT, or 8081 when unset. It must be an
+// httpPort returns the health server's port: HTTP_PORT, or 8081 when unset or empty (a chart that
+// templates an empty value means "use the default", as in every service). It must be an
 // integer in 1-65535: 0 would let the kernel pick a port nothing can probe, and a non-numeric
 // value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
 // the listenHTTP seam; the configuration never admits 0.
 func httpPort(getEnvFn func(string, string) string) (string, error) {
 	p := getEnvFn("HTTP_PORT", "8081")
+	if p == "" {
+		p = "8081"
+	}
 	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
 		return "", fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", p)
 	}
