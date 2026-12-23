@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups review",
   "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups (PR #540).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T07:46:16Z",
@@ -65,16 +64,10 @@
     "pushed_at": "2026-12-23T08:05:02Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T08:14:30Z",
+    "reviewed_at": "2026-12-23T08:30:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/547",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: the 404 toast copy 'Could not remove the item. The item was not found.' is inaccurate. Since #540 removing an absent ITEM is an idempotent success (204); the BFF only answers 404 on DELETE /api/cart/{cartId}/items/{itemId} when the CART is unknown (shopping-cart NOT_FOUND envelope -> replyStatus 404). Add a CartPage-specific 404 message (do not change the shared actionErrorMessage), e.g. 'Could not remove the item: your cart no longer exists or has expired. Reload the page or check availability to start a new cart.', and update the unit tests, the smoke scenario text and its screenshot.",
-        "file": "services/demo-ui/ui/src/features/ordering/CartPage.tsx",
-        "line": 33
-      }
-    ],
-    "notes": "Everything else passed: gofmt, golangci-lint on 9 modules, coverage-gate go and ui 100%, check-modules-standalone, e2e TestE2ESuite, lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1586), yarn smoke (cart-remove-error ok), CodeQL green, 0 open code-scanning alerts. Mutations killed: toast removed -> 4 CartPage tests fail; NOT_FOUND publish failure made Permanent -> TestHandleRemoveItem_PermanentErrors fails. Consumer acks once on nil (consumer.go process), no double ack. deleteStatus and the 404/504 console tolerance are scoped to scenarios that set deleteStatus. Non-blocking findings are on cart-remove-item-idempotent-redelivery-followups-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review of head 05f6f380. Round-1 blocker fixed: CartPage has its own 404 text (cart no longer exists or has expired; Browse Services is the real empty-state button) regardless of body, and invalidates ['cart', id]; GET of an unknown cart is nil -> JSON null (shopping-cart postgres_repo Get returns nil,nil), so the refetch yields the empty state. 504 shows the BFF reason via saveErrorMessage with actionErrorMessage fallback, consistent with PartyListPage and CheckoutPage. settleToasts is bounded (50 x 100ms per toast). Gates on the merged head: gofmt, golangci-lint 9/9, coverage-gate go and ui 100%, check-modules-standalone, e2e TestE2ESuite, lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1587, yarn smoke (cart-remove-error ok), CodeQL pass, 0 open code-scanning alerts, no root yarn.lock, go.work.sum clean. Mutations killed: 404 using body text -> the 404 test fails; invalidate removed -> the refetch test fails. Non-blocking findings are on cart-remove-item-idempotent-redelivery-followups-followups-followups."
   }
 }
