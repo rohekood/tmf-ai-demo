@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib-followups review",
   "description": "Non-blocking findings from the review of PR #528 (https://github.com/rohekood/tmf-ai-demo/pull/528, task gap-006-rabbitmq-dlq-retry-lib-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq, services/shopping-cart",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "services/shopping-cart/cmd/server/main_test.go runTests discards the real error from postgres.Run / rabbitmq.Run and only logs 'DB or RabbitMQ URL is empty'; the worker saw this once under parallel container load (pre-existing, the PR does not touch cmd/server; 5 of 5 reruns passed in review). Log the underlying error and consider a longer Postgres startup timeout (30s) or one retry so a slow container start is diagnosable and not a flake",
-      "done": false
+      "done": true
     },
     {
       "step": "RABBITMQ_PREFETCH is documented only in pkg/rabbitmq/README.md; no Helm chart or gitops value sets or lists it. Expose it as an optional chart env value, or note in the chart docs that the default is 10",
-      "done": false
+      "done": true
     },
     {
       "step": "IsPermanent's SQLState detection is only tested with a stub type in pkg (retry_test.go); add a table test with real *pgconn.PgError and *pq.Error values (and a gorm-wrapped one) in a service that already depends on the drivers, so a driver change of SQLState() is caught",
-      "done": false
+      "done": true
     },
     {
       "step": "README/replay docs (gap-006-dlq-operability-and-topology): note that class 22 dead letters can come from a code bug (22001 value too long, 22003 out of range) as well as bad input, so the replay procedure must say to fix and deploy before replaying; and sequence that task's gitops item with raise-gitops-netpol-enablement-items so both reach the tmf-gitops board in one PR if convenient (they are separate scopes, not duplicates)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T17:15:06Z",
+      "recorded_by": "task-worker",
+      "decision": "RABBITMQ_PREFETCH is not exposed as a chart value; pkg/rabbitmq/README.md now says so and points to env.extra.",
+      "rationale": "Every service chart already has an env.extra list that renders arbitrary env entries, so an override needs no chart change. A dedicated optional value would touch all chart consumers of pkg/rabbitmq, including pocv and customer-management whose areas are off limits for this task, for a setting no service has needed to change. Rejected: adding the value to a subset of charts (inconsistent)."
+    },
+    {
+      "timestamp": "2026-12-23T17:15:06Z",
+      "recorded_by": "task-worker",
+      "decision": "The IsPermanent SQLState table test lives in services/shopping-cart/internal/adapter/repository/sqlstate_test.go, using real pgconn.PgError and pq.Error values; pgx/v5 and lib/pq moved from indirect to direct in shopping-cart go.mod by go mod tidy.",
+      "rationale": "pkg/go.mod has neither driver and must stay standalone; shopping-cart already depends on both (indirectly). Wrapping is covered with fmt.Errorf %w and errors.Join, since gorm returns the driver error unchanged."
+    },
+    {
+      "timestamp": "2026-12-23T17:15:06Z",
+      "recorded_by": "task-worker",
+      "decision": "The class 22 code-bug note went into pkg/rabbitmq/README.md; the main_test.go change logs the underlying error but adds no retry or longer timeout.",
+      "rationale": "The replay docs of gap-006-dlq-operability-and-topology do not exist yet. The Postgres wait already has a 30s startup timeout, and the real error is now logged, which is what the finding needed; a retry could hide real startup failures."
     }
   ]
 }
