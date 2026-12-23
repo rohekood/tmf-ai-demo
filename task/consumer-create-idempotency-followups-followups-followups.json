@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from consumer-create-idempotency-followups-followups review",
   "description": "Non-blocking findings from the review of task consumer-create-idempotency-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/554).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "PR #554 shows only CodeQL checks in gh pr checks; confirm the Go test/lint CI jobs actually run on PRs touching only services/ Go and docs, so the gates reviewed locally are also enforced in CI.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:28:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Go test and lint CI jobs do NOT run on PRs. Added a precise checklist item to the existing open task ci-quality-gates instead of creating a new task.",
+      "rationale": "Evidence: .github/workflows/ holds _service-ci-template.yml (workflow_call only; steps are checkout, buildx, GHCR login, semantic-release, docker build/push; no go test, vet or lint) and 7 service workflows (Customer Management, Demo UI, Party Management, POCV, Product Catalog Management, Qualification, Shopping Cart CI/CD) whose only trigger is push on branches main, feature/**, feat/**, fix/** with paths filters services/<svc>/** and pkg/**. grep finds no pull_request trigger in any workflow, and task/** branches match no push filter. gh pr checks on #597, #592, #587 and #554 each list only CodeQL checks: Analyze (actions), Analyze (go), Analyze (javascript-typescript), CodeQL; gh run list shows only CodeQL and CodeQL - Code Quality runs for PR #602. ci-quality-gates already covers the goal generically ('per module on PRs'), so a precise item (workflow, trigger, jobs) was appended there; ci-modules-standalone-guard and gap-032-drift-check-ci-wiring cover narrower scripts. .github/ was not edited (human merge path)."
     }
   ]
 }

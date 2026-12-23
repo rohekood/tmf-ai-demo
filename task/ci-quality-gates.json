@@ -41,6 +41,10 @@
     {
       "step": "Extend scripts/check-helm-charts.sh to assert the HPA/PDB counts for the umbrella, and that autoscaling enabled with both CPU and memory targets null is rejected or documented (it renders empty metrics) (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
       "done": false
+    },
+    {
+      "step": "Trigger and workflow (confirmed by consumer-create-idempotency-followups-followups-followups): none of the 8 workflows in .github/workflows/ has a pull_request trigger; the 7 *-ci.yml run only on push to main, feature/**, feat/**, fix/** (the task/** branches the harness uses are not matched). Add a new workflow, e.g. .github/workflows/go-ci.yml, with `on: pull_request` (branches: main, paths: services/**, pkg/**, go.work, go.mod/go.sum, scripts/coverage-gate*.sh) plus `push: branches: [main]`, with a matrix job per go.work module running gofmt, go vet, golangci-lint, go build and go test with coverage; do not rely on the reusable _service-ci-template.yml, which only builds and releases Docker images and has no test or lint step",
+      "done": false
     }
   ]
 }
