@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran scripts/check-helm-charts.sh (OK), helm lint bff, scripts/*.test.sh, shellcheck 0.12.0 on the changed script (clean). Mutations: hard-coded template, removed --set pass-through, removed values default all fail loudly; changing the default alone passes by design. Pre-existing SC2337 in check-dockerfile-go-version.sh and a PyYAML preflight tracked in bff-events-fanout-multi-replica-followups-followups-followups. No smoke run: no visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T19:38:04Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (check-helm-charts.sh, board files). Folded in the two follow-ups at 6e194cfb: SC2337 fixed in scripts/check-dockerfile-go-version.sh (unpinned FROM lines read into a variable) and a PyYAML preflight in scripts/check-helm-charts.sh (verified with a stub python3 that exits 1: single clear FAIL message); the follow-up task -followups-followups-followups was removed since both items are done. Re-ran on that head: check-helm-charts.sh OK, helm lint bff, scripts/*.test.sh pass, shellcheck 0.12.0 -x scripts/*.sh scripts/seed/*.sh clean. Mutation: hard-coding stabilizationWindowSeconds 999 in the bff hpa.yaml template makes check-helm-charts.sh fail ('renders 999, chart default is 300'); restored with git checkout. CI incl. CodeQL passed on 6e194cfb."
   }
 }
