@@ -3,6 +3,7 @@ import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
 import { AuthContext, fallbackAuthClient, type AuthClient, type AuthDisabledReason } from './context';
 import { getRuntimeConfig } from '../config/runtime';
 import { LocalAuthProvider } from './LocalAuthProvider';
+import { clearAllQualifiedServices } from '../features/ordering/storage';
 import { safeReturnTo } from './returnTo';
 
 const isSecureOrigin = () => {
@@ -31,7 +32,10 @@ function AuthBridge({ children }: { children: ReactNode }) {
     isLoading: auth0.isLoading,
     user: auth0.user,
     loginWithRedirect: auth0.loginWithRedirect,
-    logout: auth0.logout,
+    logout: (options) => {
+      clearAllQualifiedServices();
+      return auth0.logout(options);
+    },
     getAccessTokenSilently: auth0.getAccessTokenSilently,
   }), [auth0]);
 

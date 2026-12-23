@@ -8,7 +8,7 @@ import { OfferingCard } from './OfferingCard';
 import { PageLoader } from '../../design-system/components/common/PageLoader';
 import { useNotification } from '../../design-system/components/common/Toast';
 import { useAuth } from '../../auth/context';
-import { QUALIFY_RESUME_KEY, setCartId } from './storage';
+import { QUALIFY_RESUME_KEY, saveQualifiedService, setCartId } from './storage';
 import { safeSessionItem } from '../../lib/safeStorage';
 import { useCartId } from './useCartId';
 import './ordering.css';
@@ -21,7 +21,7 @@ export default function QualifyPage() {
     const navigate = useNavigate();
     const { showToast } = useNotification();
     const { isAuthenticated, loginWithRedirect } = useAuth();
-    const { mutate: checkQualify, isPending, data: result, error, reset } = useCheckQualification();
+    const { mutate: checkQualify, isPending, data: result, error, reset, variables } = useCheckQualification();
     const { mutate: addToCart, isPending: isAddingToCart } = useAddCartItem();
     const existingCartId = useCartId();
     const [sessionExpired, setSessionExpired] = useState(false);
@@ -70,7 +70,7 @@ export default function QualifyPage() {
         checkQualify({ address });
     };
 
-    const handleSelectOffering = (offeringId: string) => {
+    const handleSelectOffering = (offeringId: string, offeringName: string) => {
         if (!sessionId) return;
 
         // Adding to cart requires an authenticated user. Anonymous visitors are
@@ -96,6 +96,8 @@ export default function QualifyPage() {
                 onSuccess: (response) => {
                     if (response?.cartId) {
                         setCartId(response.cartId);
+                        // The address that was actually qualified (not later edits to the form).
+                        saveQualifiedService(response.cartId, variables?.address ?? address, offeringId, offeringName);
                     }
                     navigate('/order/cart');
                 },
@@ -161,7 +163,7 @@ export default function QualifyPage() {
                                 <OfferingCard
                                     key={off.offeringId}
                                     offering={off}
-                                    onAddToCart={handleSelectOffering}
+                                    onAddToCart={() => handleSelectOffering(off.offeringId, off.offeringName)}
                                     isAddingToCart={isAddingToCart}
                                     isAuthenticated={isAuthenticated}
                                 />
@@ -191,7 +193,7 @@ export default function QualifyPage() {
                                 <OfferingCard
                                     key={off.offeringId}
                                     offering={off}
-                                    onAddToCart={handleSelectOffering}
+                                    onAddToCart={() => handleSelectOffering(off.offeringId, off.offeringName)}
                                     isAddingToCart={isAddingToCart}
                                     isAuthenticated={isAuthenticated}
                                 />

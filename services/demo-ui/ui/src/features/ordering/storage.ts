@@ -1,3 +1,5 @@
+import { safeSessionItem, type SafeSessionItem } from '../../lib/safeStorage';
+
 /**
  * Centralized localStorage key for the active cart ID.
  * Import this constant in every component that reads or writes the cart ID
@@ -83,3 +85,111 @@ export function subscribeCartId(onChange: () => void): () => void {
  * pricing.
  */
 export const QUALIFY_RESUME_KEY = 'qualifyResumeAddress';
+
+export type QualifiedAddress = { street: string; number: string; city: string; zip: string };
+
+/** What was qualified for one cart line (keyed by offering id): the address and the service name. */
+export interface QualifiedLine {
+    address: QualifiedAddress;
+    service: string;
+    /** The same offering was added for two different addresses: we cannot say which one the line is for. */
+    ambiguous?: boolean;
+}
+
+/** One address and the services of the CURRENT cart lines that were qualified for it. */
+export interface QualifiedGroup {
+    address: QualifiedAddress;
+    services: string[];
+}
+
+const QUALIFIED_KEY_PREFIX = 'qualifiedService:';
+const qualifiedItems = new Map<string, SafeSessionItem>();
+
+function qualifiedItem(cartId: string): SafeSessionItem {
+    let item = qualifiedItems.get(cartId);
+    if (!item) {
+        item = safeSessionItem(QUALIFIED_KEY_PREFIX + cartId);
+        qualifiedItems.set(cartId, item);
+    }
+    return item;
+}
+
+function isAddress(a: unknown): a is QualifiedAddress {
+    const v = a as Partial<QualifiedAddress> | null;
+    return !!v && typeof v.street === 'string' && typeof v.number === 'string' && typeof v.city === 'string' && typeof v.zip === 'string';
+}
+
+/**
+ * Remember, per cart and per offering, in this tab only (sessionStorage), the address the user qualified
+ * when they added that offering, so checkout can show it. The BFF links no cart to a qualification
+ * session, so this is a frontend hint: checkout only ever shows it for lines that are still in the cart
+ * (see qualifiedGroups). Lines are merged on add, never overwritten: adding another offering for a
+ * different address keeps the earlier line's address. The same offering added again for a different
+ * address is marked ambiguous and not shown.
+ */
+export function saveQualifiedService(cartId: string, address: QualifiedAddress, offeringId: string, service: string): void {
+    const lines = getQualifiedLines(cartId);
+    const previous = lines[offeringId];
+    const conflict = !!previous && (previous.ambiguous || JSON.stringify(previous.address) !== JSON.stringify(address));
+    lines[offeringId] = conflict ? { address, service, ambiguous: true } : { address, service };
+    qualifiedItem(cartId).set(JSON.stringify({ lines }));
+}
+
+/** The remembered lines for a cart ({} when none, from another tab, or malformed). */
+export function getQualifiedLines(cartId: string): Record<string, QualifiedLine> {
+    const raw = qualifiedItem(cartId).get();
+    if (!raw) return {};
+    try {
+        const v = JSON.parse(raw) as { lines?: unknown } | null;
+        const entries = Object.entries((v?.lines ?? {}) as Record<string, Partial<QualifiedLine> | null>);
+        const out: Record<string, QualifiedLine> = {};
+        for (const [id, l] of entries) {
+            if (l && isAddress(l.address) && typeof l.service === 'string') {
+                out[id] = { address: l.address, service: l.service, ...(l.ambiguous === true ? { ambiguous: true } : {}) };
+            }
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * The address/service rows to show at checkout, derived from the CURRENT cart lines only: a line that
+ * was removed has no row, a line with no remembered qualification (e.g. an add-on) is not labelled, and
+ * lines for different addresses come back as separate groups (never one address for a mixed cart).
+ */
+export function qualifiedGroups(cartId: string, items: { offeringId: string }[]): QualifiedGroup[] {
+    const lines = getQualifiedLines(cartId);
+    const groups = new Map<string, QualifiedGroup>();
+    for (const item of items) {
+        const line = lines[item.offeringId];
+        if (!line || line.ambiguous) continue;
+        const key = JSON.stringify(line.address);
+        const group = groups.get(key) ?? { address: line.address, services: [] };
+        if (!group.services.includes(line.service)) group.services.push(line.service);
+        groups.set(key, group);
+    }
+    return [...groups.values()];
+}
+
+/** Forget the remembered qualification of one cart (its order completed). */
+export function removeQualifiedService(cartId: string): void {
+    qualifiedItem(cartId).remove();
+}
+
+/** Forget every remembered qualification (logout): a later user in this tab must never see an earlier user's address. */
+export function clearAllQualifiedServices(): void {
+    try {
+        const keys: string[] = [];
+        for (let i = 0; i < window.sessionStorage.length; i++) {
+            const k = window.sessionStorage.key(i);
+            if (k?.startsWith(QUALIFIED_KEY_PREFIX)) keys.push(k);
+        }
+        keys.forEach((k) => window.sessionStorage.removeItem(k));
+    } catch {
+        // sessionStorage unusable: only the in-memory copies exist.
+    }
+    qualifiedItems.forEach((item) => item.remove());
+    qualifiedItems.clear();
+}

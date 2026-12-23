@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CheckoutPage from './CheckoutPage';
 import * as api from './api';
-import { CART_ID_KEY } from './storage';
+import { CART_ID_KEY, clearAllQualifiedServices, saveQualifiedService } from './storage';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider'
 
 vi.mock('./api', () => ({
@@ -173,5 +173,89 @@ describe('CheckoutPage', () => {
         expect(screen.queryByRole('button', { name: /Place Order/i })).not.toBeInTheDocument();
         expect(api.useCart).toHaveBeenCalledWith(undefined);
         expect(api.useCart).not.toHaveBeenCalledWith('default-cart');
+    });
+});
+
+describe('CheckoutPage payment note and qualified details', () => {
+    const addr = { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' };
+    const other = { street: 'Side Rd', number: '2', city: 'Tartu', zip: '50050' };
+    const line = (offeringId: string, name: string) => ({ id: `i-${offeringId}`, offeringId, name, quantity: 1, price: 10, currency: 'EUR' });
+    const renderPage = (items: ReturnType<typeof line>[] = []) => {
+        vi.mocked(api.useCheckout).mockReturnValue({
+            mutate: vi.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { items, totalPrice: 0, currency: 'EUR' },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+        const view = render(
+            <MemoryRouter>
+                <NotificationProvider><CheckoutPage /></NotificationProvider>
+            </MemoryRouter>
+        );
+        return { view, summary: document.querySelector('.checkout-summary') as HTMLElement };
+    };
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        clearAllQualifiedServices();
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+    });
+
+    it('describes the payment group with the demo-payment note', () => {
+        renderPage();
+        const group = screen.getByRole('group', { name: 'Payment method' });
+        expect(group).toHaveAccessibleDescription(/nothing is charged/);
+    });
+
+    it('shows the qualified address and services of the lines in the cart', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-1', addr, 'o2', 'Static IP');
+        const { summary } = renderPage([line('o1', 'Fibre 500'), line('o2', 'Static IP')]);
+        expect(within(summary).getByText('Main St 10, 10001 Tallinn')).toBeInTheDocument();
+        expect(within(summary).getByText('Fibre 500, Static IP')).toBeInTheDocument();
+    });
+
+    it('shows no row for an item that was removed from the cart', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-1', other, 'o2', 'Fibre 1000');
+        const { summary } = renderPage([line('o2', 'Fibre 1000')]);
+        expect(within(summary).queryByText('Main St 10, 10001 Tallinn')).not.toBeInTheDocument();
+        expect(within(summary).queryByText('Fibre 500')).not.toBeInTheDocument();
+        expect(within(summary).getByText('Side Rd 2, 50050 Tartu')).toBeInTheDocument();
+    });
+
+    it('shows each address with its own service for a mixed cart, never one address for all', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-1', other, 'o2', 'Fibre 1000');
+        const { summary } = renderPage([line('o1', 'Fibre 500'), line('o2', 'Fibre 1000')]);
+        const groups = summary.querySelectorAll('dl.summary-qualified');
+        expect(groups).toHaveLength(2);
+        expect(groups[0]).toHaveTextContent('Service addressMain St 10, 10001 TallinnQualified serviceFibre 500');
+        expect(groups[1]).toHaveTextContent('Service addressSide Rd 2, 50050 TartuQualified serviceFibre 1000');
+    });
+
+    it('does not label an add-on that has no qualification data', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        const { summary } = renderPage([line('o1', 'Fibre 500'), line('addon', 'Static IP')]);
+        const dl = summary.querySelector('dl.summary-qualified') as HTMLElement;
+        expect(dl).toHaveTextContent('Fibre 500');
+        expect(dl).not.toHaveTextContent('Static IP');
+    });
+
+    it('omits the qualified block when nothing was remembered for this cart', () => {
+        saveQualifiedService('other-cart', other, 'o1', 'Nope');
+        renderPage([line('o1', 'Nope')]);
+        expect(screen.queryByText('Service address')).not.toBeInTheDocument();
+    });
+
+    it('shows no qualified block while the cart has not loaded', () => {
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        vi.mocked(api.useCheckout).mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
+        expect(screen.queryByText('Service address')).not.toBeInTheDocument();
     });
 });

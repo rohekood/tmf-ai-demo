@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CART_ID_KEY } from './storage';
+import { CART_ID_KEY, getQualifiedLines, saveQualifiedService } from './storage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OrderStatusPage from './OrderStatusPage';
 import * as api from './api';
@@ -211,6 +211,22 @@ describe('OrderStatusPage', () => {
         localStorage.setItem(CART_ID_KEY, 'cart-1');
         renderPage({ data: { status: 'COMPLETED', cartId: 'cart-1', orderId: 'o1' }, isLoading: false, error: null });
         expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+    });
+
+    it('removes the remembered qualified address once the order is COMPLETED, even if the cart id is no longer current', () => {
+        const addr = { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' };
+        saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+        saveQualifiedService('cart-2', addr, 'o1', 'Fibre 500');
+        localStorage.setItem(CART_ID_KEY, 'cart-2');
+        renderPage({ data: { status: 'COMPLETED', cartId: 'cart-1', orderId: 'o1' }, isLoading: false, error: null });
+        expect(getQualifiedLines('cart-1')).toEqual({});
+        expect(getQualifiedLines('cart-2')).not.toEqual({});
+    });
+
+    it('keeps the remembered qualified address while the saga has not completed', () => {
+        saveQualifiedService('cart-1', { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, 'o1', 'Fibre 500');
+        renderPage({ data: { status: 'FAILED', cartId: 'cart-1', currentStep: 'PAYMENT' }, isLoading: false, error: null });
+        expect(getQualifiedLines('cart-1')).not.toEqual({});
     });
 
     it('keeps a newer stored cart id when an older saga completes', () => {
