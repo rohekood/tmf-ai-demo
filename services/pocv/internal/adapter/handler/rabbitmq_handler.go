@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 
 	"tmf/pkg/rabbitmq"
@@ -48,17 +50,23 @@ func (h *RabbitMQHandler) HandleSagaEvent(ctx context.Context, payload []byte) e
 	return nil
 }
 
+// malformed marks an undecodable payload permanent: redelivery cannot fix it, so it is
+// dead-lettered at once (and kept for an operator) instead of being retried or silently dropped.
+func malformed(what string, err error) error {
+	return rabbitmq.Permanent(fmt.Errorf("unmarshal %s: %w", what, err))
+}
+
 func (h *RabbitMQHandler) HandleSubmitOrder(ctx context.Context, payload []byte) error {
 	var cmd domain.SubmitOrderCommand
 	if err := json.Unmarshal(payload, &cmd); err != nil {
 		slog.Error("POCV: error unmarshaling order command", "error", err)
-		return nil // Don't retry malformed
+		return rabbitmq.Permanent(fmt.Errorf("unmarshal order command: %w", err)) // dead-letter, never retry
 	}
 
 	if cmd.SagaID != "" {
 		if _, err := uuid.Parse(cmd.SagaID); err != nil {
-			slog.Warn("POCV: dropping order command with malformed sagaId", "saga_id", cmd.SagaID, "error", err)
-			return nil // Don't retry malformed
+			slog.Warn("POCV: dead-lettering order command with malformed sagaId", "saga_id", cmd.SagaID, "error", err)
+			return rabbitmq.Permanent(fmt.Errorf("malformed sagaId %q: %w", cmd.SagaID, err))
 		}
 	}
 
@@ -79,7 +87,7 @@ func (h *RabbitMQHandler) HandleInventoryReserved(ctx context.Context, payload [
 	var evt InventoryReservedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		slog.Error("POCV: error unmarshaling inventory event", "error", err)
-		return nil
+		return malformed("inventory reserved event", err)
 	}
 
 	if err := h.useCase.HandleInventoryReserved(ctx, evt.OrderID); err != nil {
@@ -98,7 +106,7 @@ func (h *RabbitMQHandler) HandleInventoryFailed(ctx context.Context, payload []b
 	}
 	var evt InventoryFailedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
-		return nil
+		return malformed("inventory failed event", err)
 	}
 
 	if err := h.useCase.HandleInventoryFailed(ctx, evt.OrderID); err != nil {
@@ -113,7 +121,7 @@ func (h *RabbitMQHandler) HandlePaymentAuthorized(ctx context.Context, payload [
 	}
 	var evt PaymentAuthorizedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
-		return nil
+		return malformed("payment authorized event", err)
 	}
 
 	if err := h.useCase.HandlePaymentAuthorized(ctx, evt.SagaID); err != nil {
@@ -128,7 +136,7 @@ func (h *RabbitMQHandler) HandlePaymentDeclined(ctx context.Context, payload []b
 	}
 	var evt PaymentDeclinedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
-		return nil
+		return malformed("payment declined event", err)
 	}
 
 	if err := h.useCase.HandlePaymentDeclined(ctx, evt.SagaID); err != nil {
@@ -143,7 +151,7 @@ func (h *RabbitMQHandler) HandleInventoryReleased(ctx context.Context, payload [
 	}
 	var evt InventoryReleasedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
-		return nil
+		return malformed("inventory released event", err)
 	}
 
 	return h.useCase.HandleInventoryReleased(ctx, evt.SagaID)
@@ -158,15 +166,15 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 	}
 	var evt OrderCreatedEvent
 	if err := json.Unmarshal(payload, &evt); err != nil {
-		return nil
+		return malformed("order created event", err)
 	}
 	if evt.SagaID == "" {
-		slog.Warn("POCV: dropping order created event without a sagaId")
-		return nil // Don't retry malformed
+		slog.Warn("POCV: dead-lettering order created event without a sagaId")
+		return rabbitmq.Permanent(errors.New("order created event has no sagaId"))
 	}
 	if _, err := uuid.Parse(evt.OrderID); err != nil {
-		slog.Warn("POCV: dropping order created event with malformed orderId", "saga_id", evt.SagaID, "order_id", evt.OrderID, "error", err)
-		return nil // Don't retry malformed
+		slog.Warn("POCV: dead-lettering order created event with malformed orderId", "saga_id", evt.SagaID, "order_id", evt.OrderID, "error", err)
+		return rabbitmq.Permanent(fmt.Errorf("malformed orderId %q: %w", evt.OrderID, err))
 	}
 
 	if err := h.useCase.HandleOrderCreated(ctx, evt.SagaID, evt.OrderID); err != nil {
