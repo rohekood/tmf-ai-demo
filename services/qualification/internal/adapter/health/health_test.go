@@ -2,12 +2,16 @@ package health
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -110,4 +114,140 @@ func TestServeLogsFailureOtherThanShutdown(t *testing.T) {
 	_ = ln.Close()
 	// Serve on a closed listener fails at once; serve logs it and returns.
 	(&Server{srv: &http.Server{Handler: http.NewServeMux()}, ln: ln}).serve()
+}
+
+func TestReadinessDownWhenBrokerConnectionClosed(t *testing.T) {
+	// A closed *amqp.Connection must read as disconnected even though the pointer is non-nil
+	// (the supervisor keeps handing out the old connection while it reconnects).
+	closed := dialFakeBroker(t)
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !closed.IsClosed() {
+		t.Fatal("test setup: connection should be closed")
+	}
+	h := New(okPing, func() *amqp.Connection { return closed }).Handler()
+	code, body := get(t, h, "/readyz")
+	details := body["details"].(map[string]any)
+	if code != http.StatusServiceUnavailable || body["status"] != "DOWN" || details["rabbitmq"] != "disconnected" {
+		t.Fatalf("got %d %v", code, body)
+	}
+}
+
+func TestPingTimeoutDefaultIsTwoSeconds(t *testing.T) {
+	if pingTimeout != 2*time.Second {
+		t.Fatalf("pingTimeout = %v, want 2s", pingTimeout)
+	}
+	var left time.Duration
+	c := New(func(ctx context.Context) error {
+		dl, ok := ctx.Deadline()
+		if !ok {
+			t.Error("the database ping runs without a deadline")
+		}
+		left = time.Until(dl)
+		return nil
+	}, noConn)
+	get(t, c.Handler(), "/readyz")
+	if left <= time.Second || left > pingTimeout {
+		t.Fatalf("ping deadline in %v, want within (1s, 2s]", left)
+	}
+}
+
+func TestReadinessBoundsAHungDatabasePing(t *testing.T) {
+	c := New(func(ctx context.Context) error {
+		<-ctx.Done() // a hung database: only the deadline releases the ping
+		return ctx.Err()
+	}, noConn)
+	c.timeout = 20 * time.Millisecond
+	// Safety net so a missing timeout fails the test instead of hanging it.
+	guard, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	c.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(guard, http.MethodGet, "/readyz", nil))
+	if took := time.Since(start); took > 250*time.Millisecond {
+		t.Fatalf("readiness took %v, the ping timeout did not bound it", took)
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "unreachable") {
+		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// dialFakeBroker returns a live *amqp.Connection to an in-process server that speaks just
+// the connection handshake and acknowledges connection.close, so a test can close it.
+func dialFakeBroker(t *testing.T) *amqp.Connection {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		serveHandshake(c)
+	}()
+	conn, err := amqp.Dial("amqp://" + ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+// methodFrame encodes a method frame on channel 0 for the given class, method and arguments.
+func methodFrame(class, method uint16, args []byte) []byte {
+	payload := binary.BigEndian.AppendUint16(nil, class)
+	payload = binary.BigEndian.AppendUint16(payload, method)
+	payload = append(payload, args...)
+	frame := []byte{1, 0, 0}
+	frame = binary.BigEndian.AppendUint32(frame, uint32(len(payload)))
+	frame = append(frame, payload...)
+	return append(frame, 0xCE)
+}
+
+func readFrame(r io.Reader) error {
+	hdr := make([]byte, 7)
+	if _, err := io.ReadFull(r, hdr); err != nil {
+		return err
+	}
+	_, err := io.ReadFull(r, make([]byte, binary.BigEndian.Uint32(hdr[3:])+1))
+	return err
+}
+
+func longStr(s string) []byte {
+	return append(binary.BigEndian.AppendUint32(nil, uint32(len(s))), s...)
+}
+
+func serveHandshake(c net.Conn) {
+	if _, err := io.ReadFull(c, make([]byte, 8)); err != nil { // protocol header
+		return
+	}
+	start := append([]byte{0, 9}, longStr("")...) // version 0-9, empty server properties
+	start = append(start, longStr("PLAIN")...)
+	start = append(start, longStr("en_US")...)
+	tune := binary.BigEndian.AppendUint16(nil, 0) // channel-max
+	tune = binary.BigEndian.AppendUint32(tune, 131072)
+	tune = binary.BigEndian.AppendUint16(tune, 0) // heartbeat
+	steps := []struct {
+		reply []byte
+		reads int
+	}{
+		{methodFrame(10, 10, start), 1},     // connection.start, read start-ok
+		{methodFrame(10, 30, tune), 2},      // connection.tune, read tune-ok and open
+		{methodFrame(10, 41, []byte{0}), 1}, // connection.open-ok, read connection.close
+		{methodFrame(10, 51, nil), 0},       // connection.close-ok
+	}
+	for _, st := range steps {
+		if _, err := c.Write(st.reply); err != nil {
+			return
+		}
+		for range st.reads {
+			if err := readFrame(c); err != nil {
+				return
+			}
+		}
+	}
 }
