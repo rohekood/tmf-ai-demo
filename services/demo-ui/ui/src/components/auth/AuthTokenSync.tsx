@@ -25,6 +25,12 @@ export const AuthTokenSync = () => {
     // transition) never changes the client's module state, and every hold has an effect
     // below that releases it. holdRequestsUntilAuthReady is idempotent.
     //
+    // The hold-before-request guarantee also relies on tree order: layout effects run in
+    // tree order, so AuthTokenSync must render before any subtree that fires requests
+    // (main.tsx mounts it first, before the providers and the router). StrictMode's
+    // dev-only layout-effect double invoke (mount, unmount, mount) is harmless: the hold
+    // is idempotent and the effect has no cleanup.
+    //
     // A change of the (settled) authentication state starts a new session: if the previous
     // one timed out waiting for the identity provider, forget that first (noteAuthState),
     // so the hold is a fresh one and not a no-op.
