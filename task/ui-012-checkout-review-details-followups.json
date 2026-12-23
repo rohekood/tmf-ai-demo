@@ -41,5 +41,11 @@
       "rationale": "Every DetailSection page already renders 700 consistently; the 600 .section-title is only used by the qualify results h2s at a larger 1.25rem size, a different role (page-level result headings), so aligning would restyle unrelated pages for no consistency gain."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups",
+    "pr_number": 532,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/532",
+    "pushed_at": "2026-12-23T04:11:21Z"
+  }
 }
