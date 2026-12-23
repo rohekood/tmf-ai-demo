@@ -25,7 +25,7 @@
     "branch": "task/cart-remove-item-idempotent-redelivery-followups-followups-followups",
     "pr_number": 561,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
-    "pushed_at": "2026-12-23T11:18:53Z"
+    "pushed_at": "2026-12-23T11:31:40Z"
   },
   "review": {
     "reviewed_at": "2026-12-23T11:25:50Z",
@@ -35,5 +35,5 @@
     "notes": "Coverage 100 percent, all UI gates, smoke, CodeQL green. Non-blocking findings tracked in cart-remove-item-idempotent-redelivery-followups-followups-followups-followups.",
     "override_note": "Reviewer accepted, but the orchestrator overrode: the decision rested on a false premise (about 14 other call sites show the Reference id). Reworked so stripping lives in saveErrorMessage; the follow-up task was resolved and removed. (2026-12-23T11:27:01Z)"
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
