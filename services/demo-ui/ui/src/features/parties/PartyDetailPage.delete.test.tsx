@@ -315,11 +315,12 @@ describe('PartyDetailPage deletion polling', () => {
         expect(screen.getByText('Cannot delete: party has linked customers.')).toBeInTheDocument();
     });
 
-    it('falls back to the error message for other failures without a body reason', async () => {
+    it('falls back to friendly text for other failures without a body reason', async () => {
         setup(individual, failWith(new Error('Network Error')));
         renderPage();
         fireEvent.click(screen.getByRole('button', { name: /delete/i }));
         await acceptConfirm();
-        expect(screen.getByText('Failed to delete: Network Error')).toBeInTheDocument();
+        expect(screen.getByText('Could not delete the party. Check your internet connection and try again.')).toBeInTheDocument();
+        expect(screen.queryByText(/Network Error/)).not.toBeInTheDocument();
     });
 });

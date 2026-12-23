@@ -133,7 +133,11 @@ describe('PartyListPage table', () => {
         expect(showToast).toHaveBeenCalledWith('Party permanently deleted', 'success')
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['parties'] })
         purge.mock.calls[0][1].onError(new Error('locked'))
-        expect(showToast).toHaveBeenCalledWith('Failed to permanently delete: locked', 'error')
+        expect(showToast).toHaveBeenLastCalledWith('Could not permanently delete the party. Please try again.', 'error')
+        purge.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' })
+        expect(showToast).toHaveBeenLastCalledWith('You are not allowed to permanently delete the party.', 'error')
+        purge.mock.calls[0][1].onError({ response: { status: 500, data: { message: 'Party is locked by billing' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Party is locked by billing', 'error')
     })
 })
 
@@ -162,11 +166,15 @@ describe('PartyListPage delete initiation errors', () => {
         expect(showToast).toHaveBeenLastCalledWith('Cannot delete: party has linked customers.', 'error')
     })
 
-    it('reports other failures with their message', async () => {
+    it('reports other failures with friendly text, not the raw message', async () => {
         renderPage()
         await clickDelete()
         del.mock.calls[0][1].onError(new Error('boom'))
-        expect(showToast).toHaveBeenLastCalledWith('Failed to initiate deletion: boom', 'error')
+        expect(showToast).toHaveBeenLastCalledWith('Could not delete the party. Please try again.', 'error')
+        del.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' })
+        expect(showToast).toHaveBeenLastCalledWith('You are not allowed to delete the party.', 'error')
+        del.mock.calls[0][1].onError({ response: { status: 500, data: { message: 'Party is under legal hold' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Party is under legal hold', 'error')
     })
 })
 
