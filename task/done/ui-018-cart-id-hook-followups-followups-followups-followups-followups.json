@@ -1,0 +1,33 @@
+{
+  "title": "Follow-ups from ui-018-cart-id-hook-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of ui-018-cart-id-hook-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/519).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/router.test.tsx",
+  "depends_on": [
+    "ui-018-cart-id-hook-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/demo-ui/ui/src/router.test.tsx: shared-graph lazy pages that resolve after a pending test's vi.resetModules() import their dependencies from a fresh module registry, so a context (e.g. NotificationProvider) from the beforeAll graph would not match. Harmless while every page is vi.mock'ed; add a guard (comment at the page mocks, or a test asserting the mocks cover every lazy page in router.tsx) so un-mocking a page cannot silently mix graphs",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups-followups-followups-followups",
+    "pr_number": 541,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/541",
+    "pushed_at": "2026-12-23T06:40:01Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T06:51:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/541",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Guard regex /lazy\\(\\(\\) => import\\('([^']+)'\\)\\)/ is blind to multi-line, double-quoted or lazy(async () => ...) imports: a reformatted lazy import silently drops out of the check (verified by mutation). Tracked in follow-up."
+      }
+    ],
+    "notes": "Checklist item asked for a comment at the page mocks or a test asserting mocks cover every lazy page: both delivered, and the item itself says harmless while every page is mocked, so the guard (a proxy that prevents un-mocking) matches the ask. Mutation: removing the PartyListPage vi.mock fails the guard plus 3 routing tests; converting one lazy import to multi-line keeps the guard green (blind spot, non-blocking; floor assertion >20 vs 26 lazy pages). router.test.tsx 10 runs + test:shuffle green (64 tests). lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), full vitest (161 files/1582 tests), coverage-gate ui 100%, yarn smoke passed, no root yarn.lock, board validator, gh checks incl CodeQL green, 0 open code-scanning alerts on refs/pull/541/merge, mergeStateStatus CLEAN."
+  }
+}
