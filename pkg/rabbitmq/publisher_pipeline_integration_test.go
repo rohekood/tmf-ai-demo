@@ -436,7 +436,8 @@ func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
 	t.Cleanup(func() { // runs first: closing the publisher frees A, then wait for it
 		_ = pub.Close()
 		select {
-		case <-aDone:
+		case err := <-aDone:
+			_ = err // A's result is irrelevant here
 		case <-time.After(30 * time.Second):
 		}
 	})
