@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-020-health-endpoints-probes review",
   "description": "Non-blocking findings from the review of PR 473 (task gap-020-health-endpoints-probes, https://github.com/rohekood/tmf-ai-demo/pull/473).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T13:44:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 570,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/570",
     "pushed_at": "2026-12-23T14:04:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:25:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/570",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: go test -race on the four health packages; mutations in shopping-cart (drop IsClosed, remove ping timeout, 3s default) each fail the new tests; fake AMQP server binds :0 and cleans up; qualification comment true (publisher precedes probe listen). gofmt, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator, go.work.sum unchanged, PR checks incl. CodeQL green, 0 code-scanning alerts. Two non-blocking findings added to gap-020-health-endpoints-probes-followups-followups (duplicated fake broker, timing margins). No visible surface, smoke n/a."
   }
 }
