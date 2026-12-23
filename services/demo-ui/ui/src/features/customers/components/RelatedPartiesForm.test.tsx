@@ -77,4 +77,18 @@ describe('RelatedPartiesForm', () => {
             role: 'New Role'
         }]);
     });
+
+    it('labels each Party picker as a named group', () => {
+        const items = [
+            { relatedPartyId: '', name: '', role: '' },
+            { relatedPartyId: '', name: '', role: '' },
+        ];
+        render(<RelatedPartiesForm items={items} onChange={vi.fn()} />);
+
+        const groups = screen.getAllByRole('group', { name: 'Party' });
+        expect(groups).toHaveLength(2);
+        groups.forEach((group) => {
+            expect(group.querySelector('input')).not.toBeNull();
+        });
+    });
 });

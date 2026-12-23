@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-form-field review",
   "description": "Non-blocking findings from the review of ui-component-form-field (PR #470, https://github.com/rohekood/tmf-ai-demo/pull/470).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/form, form pages in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "Fix duplicated 'a' in the DateInput.tsx doc comment ('wrapped in a / a `FormField`')",
-      "done": false
+      "done": true
     },
     {
       "step": "Give placeholder-only inputs an accessible name (aria-label) in CustomerOnboardPage privacy consents and customer accounts rows; pre-existing on main",
-      "done": false
+      "done": true
     },
     {
       "step": "Associate the 'Party' label with its PartyPicker in RelatedPartiesForm (PartyFormPage already uses role=group + aria-labelledby); pre-existing on main",
-      "done": false
+      "done": true
     },
     {
       "step": "Tighten smoke checkFormFields so a placeholder alone does not count as an accessible name, once the placeholder-only inputs are fixed",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T16:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Placeholder-only inputs in CustomerOnboardPage get an indexed aria-label (e.g. 'Consent type 1', 'Account name 2', 'Bill format 1', 'Billing cycle 1'), not a visible label.",
+      "rationale": "The consent/account rows are compact placeholder-headed grids; visible labels per row would repeat in every row and change the layout. aria-labelledby needs a visible element to point at. The index keeps names unique across rows, mirroring the existing 'Remove account N' buttons."
+    },
+    {
+      "timestamp": "2026-12-23T16:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "RelatedPartiesForm Party label gets id rp-party-label-<index> and the PartyPicker is wrapped in role=group aria-labelledby that id, as PartyFormPage does. The label has no htmlFor because the picker is not a single control.",
+      "rationale": "Same pattern as PartyFormPage; rejected htmlFor (no single labelable target) and an extra wrapper-less aria-label (loses the visible label link)."
+    },
+    {
+      "timestamp": "2026-12-23T16:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke checkFormFields now accepts only an associated label, aria-label or aria-labelledby. The customer-onboard smoke page also clicks Add Consent / Add Account / Add Party so the repeatable rows are checked. The full smoke then flagged one more placeholder-only input, the PartySelector search box ('Search by name...', used by both party pickers); fixed here with aria-label 'Search parties by name' plus a unit test, since it is a one-line change.",
+      "rationale": "Without adding rows the smoke would never see the fixed inputs. Fixing the selector in place was smaller than a separate follow-up."
     }
   ]
 }

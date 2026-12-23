@@ -43,27 +43,29 @@ export default function RelatedPartiesForm({ items, onChange }: RelatedPartiesFo
                         <div key={index} className="repeatable-item">
                             <div className="form-grid">
                                 <div className="form-field form-field--full">
-                                    <label>Party</label>
-                                    <PartyPicker
-                                        value={item.relatedPartyId ? {
-                                            id: item.relatedPartyId,
-                                            name: item.name
-                                        } : null}
-                                        onChange={(party) => {
-                                            const updated = [...items];
-                                            if (party) {
-                                                updated[index] = {
-                                                    ...updated[index],
-                                                    relatedPartyId: party.id,
-                                                    name: getPartyDisplayName(party)
-                                                };
-                                            } else {
-                                                updated[index] = { ...updated[index], relatedPartyId: '', name: '' };
-                                            }
-                                            onChange(updated);
-                                        }}
-                                        placeholder="Select related party..."
-                                    />
+                                    <label id={`rp-party-label-${index}`}>Party</label>
+                                    <div role="group" aria-labelledby={`rp-party-label-${index}`}>
+                                        <PartyPicker
+                                            value={item.relatedPartyId ? {
+                                                id: item.relatedPartyId,
+                                                name: item.name
+                                            } : null}
+                                            onChange={(party) => {
+                                                const updated = [...items];
+                                                if (party) {
+                                                    updated[index] = {
+                                                        ...updated[index],
+                                                        relatedPartyId: party.id,
+                                                        name: getPartyDisplayName(party)
+                                                    };
+                                                } else {
+                                                    updated[index] = { ...updated[index], relatedPartyId: '', name: '' };
+                                                }
+                                                onChange(updated);
+                                            }}
+                                            placeholder="Select related party..."
+                                        />
+                                    </div>
                                 </div>
 
                                 <FormField label="Role" htmlFor={`rp-role-${index}`}>

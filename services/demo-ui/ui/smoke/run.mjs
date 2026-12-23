@@ -135,10 +135,11 @@ async function checkCustomersTable(page, problems, { narrow }) {
     if (!(await page.getByRole('columnheader', { name: 'Actions' }).count())) problems.push('action header has no accessible name');
 }
 
-// Every visible text control on a form page has an accessible name (its label is associated).
+// Every visible text control on a form page has an accessible name (an associated label, aria-label or
+// aria-labelledby). A placeholder alone is not a name.
 async function checkFormFields(page, problems) {
     const unnamed = await page.evaluate(() => [...globalThis.document.querySelectorAll('main input:not([type=checkbox]):not([type=radio]), main select, main textarea')]
-        .filter((el) => el.offsetParent !== null && !el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('placeholder'))
+        .filter((el) => el.offsetParent !== null && !el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
         .map((el) => el.outerHTML.slice(0, 80)));
     for (const u of unnamed) problems.push(`form control without a label: ${u}`);
 }
@@ -628,6 +629,8 @@ const scenarios = [
     },
     { name: 'customer-onboard', path: '/customers/new', expect: 'Customer Details',
         async check(page, problems, requests, shot) {
+            // Add one row of each repeatable section so their inputs are checked too.
+            for (const name of ['Add Consent', 'Add Account', 'Add Party']) await page.getByRole('button', { name }).click();
             await checkFormFields(page, problems);
             await checkInputFocus(page, problems, shot, 'customer-onboard');
         } },
