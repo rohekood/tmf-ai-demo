@@ -10,7 +10,6 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
-	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -177,8 +176,11 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
 
-	if payload.ID == "" {
-		payload.ID = uuid.New().String()
+	// An id-less create derives its id from the message's correlation id, so a redelivery or
+	// retry of the same message maps to the same customer instead of inserting a duplicate.
+	derivedID := payload.ID == ""
+	if derivedID {
+		payload.ID = rabbitmq.DeriveCreateID("customer.customer", d.CorrelationId)
 	}
 
 	// Validate party exists and is not deleted.
@@ -268,6 +270,12 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		return nil
 	})
 	if err != nil {
+		if derivedID && isDuplicateKey(err) {
+			// The first delivery already committed this customer: reply with it, not a conflict.
+			if existing, getErr := h.repo.GetCustomer(ctx, payload.ID); getErr == nil {
+				return h.replyTo(ctx, d, existing)
+			}
+		}
 		return err
 	}
 
@@ -456,8 +464,9 @@ func (h *Handlers) HandleLogInteraction(ctx context.Context, d amqp.Delivery) er
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
 
-	if payload.ID == "" {
-		payload.ID = uuid.New().String()
+	derivedID := payload.ID == ""
+	if derivedID {
+		payload.ID = rabbitmq.DeriveCreateID("customer.interaction", d.CorrelationId)
 	}
 
 	var interactionDate time.Time
@@ -480,7 +489,10 @@ func (h *Handlers) HandleLogInteraction(ctx context.Context, d amqp.Delivery) er
 	if err := h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
 		return h.repo.AddInteraction(ctx, interaction)
 	}); err != nil {
-		return fmt.Errorf("failed to log interaction: %w", err)
+		// A duplicate derived id means the first delivery already logged it: reply as it did.
+		if !derivedID || !isDuplicateKey(err) {
+			return fmt.Errorf("failed to log interaction: %w", err)
+		}
 	}
 
 	return h.replyTo(ctx, d, map[string]string{"status": "logged", "id": interaction.ID})

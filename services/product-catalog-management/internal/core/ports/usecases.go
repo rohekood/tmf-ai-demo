@@ -10,6 +10,9 @@ type CreateCatalogUseCase interface {
 }
 
 type CreateCatalogInput struct {
+	// ID is the id for the new entity. The message handler derives it from the message's
+	// correlation id so a redelivery maps to the same row; empty means generate a random one.
+	ID              string
 	Name            string
 	Description     string
 	ValidFor        domain.TimePeriod
@@ -37,6 +40,9 @@ type CreateCategoryUseCase interface {
 }
 
 type CreateCategoryInput struct {
+	// ID is the id for the new entity. The message handler derives it from the message's
+	// correlation id so a redelivery maps to the same row; empty means generate a random one.
+	ID              string
 	Name            string
 	Description     string
 	ParentID        *string
@@ -67,6 +73,9 @@ type CreateProductSpecificationUseCase interface {
 }
 
 type CreateProductSpecificationInput struct {
+	// ID is the id for the new entity. The message handler derives it from the message's
+	// correlation id so a redelivery maps to the same row; empty means generate a random one.
+	ID              string
 	Name            string
 	ProductNumber   string
 	Description     string
@@ -97,6 +106,9 @@ type CreateProductOfferingUseCase interface {
 }
 
 type CreateProductOfferingInput struct {
+	// ID is the id for the new entity. The message handler derives it from the message's
+	// correlation id so a redelivery maps to the same row; empty means generate a random one.
+	ID              string
 	Name            string
 	Description     string
 	IsBundle        bool
