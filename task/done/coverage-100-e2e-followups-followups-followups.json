@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from coverage-100-e2e-followups-followups review",
+  "description": "Non-blocking findings from the review of coverage-100-e2e-followups-followups (PR #518, https://github.com/rohekood/tmf-ai-demo/pull/518).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "depends_on": [
+    "coverage-100-e2e-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/coverage-gate.sh runs `go list` for every module even when the profile has statements and the result is unused; compute prod_files only inside the mode-only-profile branch",
+      "done": true
+    },
+    {
+      "step": "Add a coverage-gate.test.sh fixture case with a module whose only non-test file is a cgo file (import \"C\") and a mode-only profile, asserting it is not treated as \"no statements\" (kills the CgoFiles-drop mutation)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:38:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The cgo fixture case runs with CGO_ENABLED=1 and is skipped with a printed message when cgo is unusable (CGO_ENABLED=0 or no C compiler).",
+      "rationale": "With cgo off, go list moves the file to IgnoredGoFiles so the case cannot be meaningful; failing there would make the test env-dependent. Rejected: asserting go list counts directly (would not exercise the gate) and an unconditional case (breaks on compiler-less machines)."
+    }
+  ],
+  "git": {
+    "branch": "task/coverage-100-e2e-followups-followups-followups",
+    "pr_number": 521,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/521",
+    "pushed_at": "2026-12-23T00:57:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T01:02:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/521",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Gate output identical to main on the real repo; all four mutations (drop CgoFiles, hoist prod_files, invert fail-safe) killed by the fixtures; shellcheck clean; fmt/vet/lint, coverage gate, standalone check, TestE2ESuite pass; PR checks and CodeQL green, 0 open alerts. Non-blocking: see coverage-100-e2e-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T01:07:16Z",
+    "verdict": "merge",
+    "notes": "Branch was not behind main. Re-ran: coverage-gate.test.sh (12 cases pass), shellcheck v0.10.0 on both scripts clean, gofmt clean, golangci-lint 0 issues in all modules, check-modules-standalone ok, coverage-gate.sh go 100% (git status clean), e2e TestE2ESuite ok, board validator rc 0. Mutations: dropping CgoFiles from the go list count fails cgo-only-nontest-file; always running go list -f fails covered-skips-go-list. Skimmed full diff. Removed the CI self-test item from the new follow-up task (duplicate of task/ci-quality-gates.json checklist, referenced instead). CodeQL and code-scanning alerts clean."
+  }
+}
