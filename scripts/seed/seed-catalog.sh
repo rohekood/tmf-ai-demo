@@ -37,7 +37,12 @@ timeout="${SEED_TIMEOUT:-120}"
 exchange="catalog_events"
 vhost="%2F"
 queue="seed.catalog.$$"
-seq_no=0
+# new_corr prints a fresh random correlation id. The catalog derives an entity id from it, so
+# two creates (in one run or across runs) must never share one. $$ and a counter are not
+# enough: $$ repeats across container starts (often the same low PID), and rpc runs in a
+# command substitution, so a counter incremented there never reaches the parent shell. The
+# kernel uuid is always there; the fallback mixes the clock and $RANDOM without /proc.
+new_corr() { echo "seed-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "$(date +%s%N)-$RANDOM-$RANDOM")"; }
 
 api() { curl -fsS -u "$auth" -H 'content-type: application/json' "$@"; }
 log() { echo "seed-catalog: $*"; }
@@ -60,8 +65,7 @@ done
 # Returns 1 when no reply arrives in time.
 rpc() {
   local key="$1" body="$2" wait="$3" corr got end
-  seq_no=$((seq_no + 1))
-  corr="seed-$$-$seq_no"
+  corr="$(new_corr)"
   jq -nc --arg k "$key" --arg p "$body" --arg q "$queue" --arg c "$corr" \
     '{properties:{content_type:"application/json",reply_to:$q,correlation_id:$c},routing_key:$k,payload:$p,payload_encoding:"string"}' |
     api -X POST "$mgmt/api/exchanges/$vhost/$exchange/publish" -d @- | jq -e '.routed == true' >/dev/null || return 1

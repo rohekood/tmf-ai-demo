@@ -6,6 +6,7 @@ import (
 	"testing"
 	"tmf/services/customer-management/internal/domain"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -185,6 +186,30 @@ func TestPartyEventHandler_DoesNotRequireABearerToken(t *testing.T) {
 		Headers:    amqp.Table{"user": "u-1"},
 		Body:       []byte(`{"id":"p-1"}`),
 	})
+
+	require.NoError(t, err)
+	pub.AssertExpectations(t)
+}
+
+func TestHandleOnboardCustomer_DuplicateDerivedIDWithoutStoredRowFailsTheCommand(t *testing.T) {
+	h, repo, _, _ := newFlowHandlers()
+	dup := &pgconn.PgError{Code: pgUniqueViolation}
+	repo.On("CreateCustomer", mock.Anything, mock.Anything).Return(dup)
+	repo.On("GetCustomer", mock.Anything, mock.Anything).Return(nil, domain.ErrNotFound)
+
+	err := h.HandleOnboardCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"name":"x"}`), CorrelationId: "corr"})
+
+	require.ErrorIs(t, err, dup, "a unique violation that is not a redelivery of this create stays a failure")
+}
+
+func TestHandleLogInteraction_DuplicateDerivedIDIsAcknowledged(t *testing.T) {
+	h, repo, pub, _ := newFlowHandlers()
+	repo.On("AddInteraction", mock.Anything, mock.Anything).Return(&pgconn.PgError{Code: pgUniqueViolation})
+	pub.On("Publish", mock.Anything, "", "reply", mock.MatchedBy(func(m map[string]string) bool {
+		return m["status"] == "logged" && m["id"] != ""
+	})).Return(nil)
+
+	err := h.HandleLogInteraction(context.Background(), amqp.Delivery{Body: []byte(`{"customerId":"c-1"}`), ReplyTo: "reply", CorrelationId: "corr"})
 
 	require.NoError(t, err)
 	pub.AssertExpectations(t)

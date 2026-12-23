@@ -88,9 +88,11 @@ resources:
 # More replicas do not make the outbox relay publish a row twice (it claims rows with FOR UPDATE SKIP
 # LOCKED) and its queues are shared durable queues (competing consumers: each message reaches one
 # replica, at-least-once, so a message can be redelivered).
-# Redelivery is not idempotent for creates: every create generates a new id (a caller-supplied id is
-# not used), so a redelivered create inserts a duplicate. That is true at any replica count, not only
-# when scaled. See docs/KUBERNETES.md (HPA and PDB).
+# Every create ignores a payload id and derives its id from the message's AMQP correlation id, so a
+# redelivery maps to the same row.
+# Limits (true at any replica count, not caused by scaling): a message without a correlation id gets a
+# random id, and a caller reusing one correlation id for two creates of a kind gets the first row.
+# See docs/KUBERNETES.md (HPA and PDB).
 # Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
 # (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
 autoscaling:

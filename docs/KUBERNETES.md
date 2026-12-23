@@ -134,18 +134,33 @@ conservative starting points chosen from the services' footprint (one process, a
     redelivered). Redelivery is safe where the handler is idempotent: pocv saga transitions
     re-check state under the row lock and ignore a repeated reply, qualification derives the
     session id from the correlation id so a redelivery maps to the same session, and the catalog
-    price sync into shopping-cart is an upsert. The CRUD creates are not idempotent in general:
-    - customer-management and party-management: a create that carries a caller-supplied id conflicts
-      on a redelivery (primary key, conflict error reply). A create without an id gets a fresh
-      `uuid.New()` per delivery, so a redelivery inserts a duplicate; party's only other unique key
-      is the contact email (`uq_party_contact_mediums_email`), which does not cover other creates.
-    - product-catalog-management: the offering, specification, catalog and category creates generate
-      a new id on every delivery whatever the payload says and have no unique key, so a redelivered
-      create inserts a duplicate.
+    price sync into shopping-cart is an upsert, and so are the CRUD creates:
+    - customer-management (customer, interaction), party-management (Individual, Organization) and
+      product-catalog-management (offering, specification, catalog, category) derive the id of an
+      id-less create as a UUIDv5 of the entity kind and the message's AMQP correlation id
+      (`rabbitmq.DeriveCreateID`; `RPCClient` sets a fresh one per request, unlike the
+      `X-Correlation-ID` header, which can span several commands). A redelivery or retry therefore
+      hits the primary key of the row the first delivery committed and the handler replies with that
+      row, the same success as the first time. Per service:
+      - customer-management and party-management: a payload that carries an id uses it as given,
+        and a repeat still conflicts on the primary key (`ALREADY_EXISTS`); only an id-less create
+        gets the derived id.
+      - product-catalog-management: the create handlers ignore any id in the payload and always
+        use the derived one, so there is no caller-supplied id path.
+    - Limits, the only remaining ways a redelivery can still duplicate or mis-answer a create:
+      - A message published without a correlation id (the RPC client's fire-and-forget publish
+        sets none) has nothing stable to derive from, so it gets a random id and a redelivery
+        inserts a duplicate. Every current publisher of these creates is an RPC request, so each
+        carries one. `Publisher.Publish` is different: it copies the flow-wide `X-Correlation-ID`
+        header into the AMQP correlation id, so a create sent that way would share one id across
+        a flow (the reuse limit below).
+      - A publisher that reuses one correlation id for two different creates of the same kind gets
+        the first row back for the second create (same derived id, so the second insert hits the
+        first row's primary key and the reply is that row). Every publisher must use a fresh
+        correlation id per create; the seed script (`scripts/seed/seed-catalog.sh`) does.
     - A redelivery can happen at any replica count (a consumer crash or a nack before the ack), so
-      this duplicate risk is not specific to scaling. More replicas do not create it. Making these
-      creates idempotent is a follow-up (see
-      `task/consumer-create-idempotency.json`).
+      this duplicate risk is not specific to scaling: one replica has it too and more replicas do
+      not create it. It now applies only to the limits above.
   - shopping-cart: cart commands (add item, remove item, price update) are a read-modify-write of
     the cart. Each runs in one transaction holding a per-cart Postgres advisory lock
     (`pg_advisory_xact_lock` on the cart id, taken before the cart is read), so concurrent commands

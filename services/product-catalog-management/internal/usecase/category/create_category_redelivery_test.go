@@ -1,0 +1,64 @@
+package category
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"tmf/services/product-catalog-management/internal/adapter/repository"
+	"tmf/services/product-catalog-management/internal/core/domain"
+	"tmf/services/product-catalog-management/internal/core/ports"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+)
+
+func newCreateCategoryRedelivery() (*CreateCategory, *MockCategoryRepo) {
+	repo := new(MockCategoryRepo)
+	pub := new(MockEventPublisher)
+	return NewCreateCategory(repo, pub, &repository.NoOpTransactionManager{}), repo
+}
+
+// A redelivered create (same derived id) hits the primary key; the use case replies with the
+// stored row instead of a conflict.
+func TestCreateCategory_RedeliveryReturnsExistingRow(t *testing.T) {
+	uc, repo := newCreateCategoryRedelivery()
+	input := ports.CreateCategoryInput{Name: "C", IsRoot: true}
+	input.ID = "derived-id"
+	existing := &domain.Category{ID: "derived-id"}
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+	repo.On("Get", mock.Anything, "derived-id").Return(existing, nil)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.NoError(t, err)
+	assert.Same(t, existing, got)
+}
+
+func TestCreateCategory_RedeliveryGetFailureReturnsOriginalError(t *testing.T) {
+	uc, repo := newCreateCategoryRedelivery()
+	input := ports.CreateCategoryInput{Name: "C", IsRoot: true}
+	input.ID = "derived-id"
+	getErr := errors.New("db down")
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+	repo.On("Get", mock.Anything, "derived-id").Return((*domain.Category)(nil), getErr)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.NotErrorIs(t, err, getErr)
+	assert.Nil(t, got)
+}
+
+// Without an id the id is random, so a primary key conflict is not a redelivery: it is returned.
+func TestCreateCategory_ConflictWithoutIDIsReturned(t *testing.T) {
+	uc, repo := newCreateCategoryRedelivery()
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+
+	got, err := uc.Execute(context.Background(), ports.CreateCategoryInput{Name: "C", IsRoot: true})
+
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.Nil(t, got)
+	repo.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+}
+
+var _ ports.CreateCategoryUseCase = (*CreateCategory)(nil)

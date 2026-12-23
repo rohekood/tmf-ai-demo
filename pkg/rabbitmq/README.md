@@ -74,6 +74,35 @@ as `failed to declare queue`). Consequences:
   change. The older customer/party queues use the shared `tmf.dlx`/`customer.dlq`/`party.dlq`; they are not
   pkg consumers and are unchanged.
 
+## Idempotent creates: `DeriveCreateID`
+
+A create command is redelivered when a consumer crashes or nacks before the ack, and
+retried by the consumer's retry path. `DeriveCreateID(scope, correlationID)` gives such a
+create a stable id, so the repeat maps onto the row the first delivery inserted instead of
+inserting a second one.
+
+- **What it derives:** a UUIDv5 (fixed namespace) of `scope + "|" + correlationID`. `scope`
+  is the entity kind, for example `catalog.offering` or `party.individual`, so two different
+  kinds created from one correlation id still get different ids.
+- **Which correlation id:** the AMQP correlation id of the delivery (`d.CorrelationId`, or
+  `ContextKeyAMQPCorrelationID` in a context), which `RPCClient` sets to a fresh UUID per
+  request and which is identical on a redelivery. Not the `X-Correlation-ID` header: it
+  is propagated across the commands of one flow and would give two creates in that flow
+  the same id.
+- **Scope of use:** consumers call it only where the payload carries no id
+  (customer-management, party-management) or ignores it (product-catalog-management). A
+  caller-supplied id is used as given. The consumer then treats a primary key violation on
+  the derived id as a redelivery and replies with the stored row; if no such row exists the
+  violation is something else and the original error is returned.
+- **Empty correlation id:** a message published without one (the RPC client's fire-and-forget
+  publish sets none) has nothing stable to derive from, so a random id is returned and a
+  redelivery still creates a duplicate. `Publisher.Publish` instead copies the flow-wide
+  `X-Correlation-ID` header into the AMQP correlation id, so a create sent that way would share
+  one id across a flow (see the reuse caveat).
+- **Reuse caveat:** the same correlation id and scope always give the same id. A publisher that
+  reuses one correlation id for two different creates of the same kind gets the first row back
+  for the second. Every publisher must use a fresh correlation id per create.
+
 ## Publisher guarantees
 
 `Publisher.Publish` and `PublishToQueue` use publisher confirms: they return only after the broker
