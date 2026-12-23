@@ -22,7 +22,14 @@ func NewUpdatePriceUseCase(repo ports.CartRepository) ports.UpdatePriceUseCase {
 	return &updatePriceUseCase{repo: repo}
 }
 
+// UpdatePrice runs under the cart lock so it cannot interleave with AddItem/RemoveItem.
 func (u *updatePriceUseCase) UpdatePrice(ctx context.Context, cmd ports.UpdateCartPriceCommand) error {
+	return u.repo.WithCartLock(ctx, cmd.CartID, func(ctx context.Context) error {
+		return u.updatePrice(ctx, cmd)
+	})
+}
+
+func (u *updatePriceUseCase) updatePrice(ctx context.Context, cmd ports.UpdateCartPriceCommand) error {
 	// 1. Load Cart
 	cart, err := u.repo.Get(ctx, cmd.CartID)
 	if err != nil {

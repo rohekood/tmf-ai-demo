@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -104,4 +105,39 @@ func TestManageItems_ConcurrentAddItem_NoLostUpdate(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, cart.Items)
 	})
+}
+
+func TestWithCartLock_LockFailureAbortsBeforeCallback(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "raw", "pg_advisory_xact_lock")
+	repo := repository.NewCartRepository(db)
+
+	called := false
+	err := repo.WithCartLock(context.Background(), uuid.New().String(), func(context.Context) error {
+		called = true
+		return nil
+	})
+	require.ErrorIs(t, err, errInjected)
+	assert.False(t, called, "the callback must not run without the lock")
+}
+
+func TestWithCartLock_CallbackErrorRollsBack(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	ctx := context.Background()
+	cartID := uuid.New().String()
+	boom := errors.New("boom")
+
+	err := repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {
+		require.NoError(t, repo.Save(ctx, &domain.Cart{
+			ID: cartID, Status: domain.CartStatusActive, Version: 1,
+			ValidForEnd: time.Now().UTC().Add(time.Hour),
+		}, nil))
+		return boom
+	})
+	require.ErrorIs(t, err, boom)
+
+	cart, err := repo.Get(ctx, cartID)
+	require.NoError(t, err)
+	assert.Nil(t, cart, "a save inside a failed WithCartLock must roll back")
 }
