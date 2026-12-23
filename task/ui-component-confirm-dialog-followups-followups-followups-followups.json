@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T15:55:57Z",
@@ -41,5 +41,11 @@
       "decision": "Smoke confirm-dialog flake fixed with expectDialogClosedFocusOn: wait for the dialog to detach, then waitForFunction until the trigger is the active element (5s bounds). Same pattern fixed in log-interaction Escape, checkConfirmFlow Cancel, debug drawer Escape and the list Retry focus read.",
       "rationale": "Radix restores focus a frame after the close; the old code read count() and activeElement immediately. Rejected: fixed sleeps."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog-followups-followups-followups-followups",
+    "pr_number": 578,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/578",
+    "pushed_at": "2026-12-23T15:59:34Z"
+  }
 }
