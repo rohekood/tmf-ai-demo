@@ -58,6 +58,16 @@ internal/
     - `core` depends on **NOTHING**.
 - **Isolation**: Domain logic must never import `gorm`, `amqp`, or `gin`.
 
+### 2.3 Repo-scanning guard tests in `pkg` need the full checkout
+Four tests in the `pkg` module walk the services' sources through relative paths (`../..` or `../../..`), so they need the whole monorepo checkout (`go.work` at the repository root) and fail when `pkg` is tested on its own (for example from a copy of `pkg` alone):
+
+- `TestProductionCodeNeverImportsWriteguard` (`pkg/writeguard`): also requires `go.work` at the root with `require.FileExists`.
+- `TestServicesOpenGormOnlyThroughGormpool` (`pkg/dbpool/gormpool`): also requires `go.work` at the root.
+- `TestTestOnlyPackagesAreImportedOnlyFromTests` (`pkg/rabbitmq`): fails its non-vacuity check when the services are not found.
+- `TestEveryServiceConsumerGoesThroughARecordedSeam` (`pkg/rabbitmq/topologytest`): fails when the services are not found.
+
+`scripts/check-modules-standalone.sh` only runs `go mod tidy` and `go build` per module with `GOWORK=off`, not tests, so it does not catch this. The guards deliberately do not skip when the checkout is incomplete: a skip would let a wrong root pass silently. Run them from the monorepo with `-count=1` (they read files outside their module, which Go's test cache does not track), as `scripts/coverage-gate.sh` and CI do.
+
 ## 3. Communication Standards (Event-Driven)
 
 ### 3.1 Asynchronous First

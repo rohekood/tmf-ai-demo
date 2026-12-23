@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-019-db-pool-settings-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/589).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "pkg/dbpool/gormpool",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "The guard (like pkg/writeguard's) fails when pkg is tested outside the monorepo, because it requires go.work at the repo root; scripts/check-modules-standalone.sh only runs go mod tidy and go build, not tests, so this is not caught and is accepted by precedent. Decide whether to document in docs/ARCHITECTURE.md or pkg README that pkg guard tests need the full checkout",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T20:36:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the requirement in docs/ARCHITECTURE.md (new section 2.3) listing all four repo-scanning pkg guard tests by name, plus a pointer in pkg/rabbitmq/README.md (the only pkg README). No t.Skip added.",
+      "rationale": "A grep of pkg tests found four that walk the repo root (writeguard, gormpool, rabbitmq import guard, topologytest seams). A skip when go.work is absent cannot tell a standalone pkg from a broken monorepo root, so it could hide real breakage and weaken the monorepo run; rejected. Documentation alone is acceptable per the item."
     }
   ]
 }
