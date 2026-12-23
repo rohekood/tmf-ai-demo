@@ -58,5 +58,10 @@
       }
     ],
     "notes": "Head 59b469ea. Lockfile-vs-range check of all 45 alerts: no match (vite 8.4.0, react-router 7.18.8, tar 8.1.12, @vitest/mocker 4.1.12, minimatch 11.0.19/11.0.22/3.1.5). install --immutable (also on a clean cache), lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1650), coverage gate 100%, yarn smoke (82 ok, 'smoke passed') all pass. Main bundle 624.88 -> 627.66 kB (+2.78 kB). CodeQL and Analyze checks green, no open code-scanning alerts on refs/pull/586/merge. Post-merge alert closure to be confirmed by the orchestrator."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T18:36:52Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no yarn.lock/package.json changes from main). Re-derived alert coverage with own semver script: all 45 open alerts (all in services/demo-ui/ui/yarn.lock) have no lock version in range (vite 8.4.0, react-router 7.18.8, tar 8.1.12, @vitest/mocker 4.1.12, minimatch 11.0.19/11.0.22/3.1.5); the same script flags 45/45 against main's lock. Engines: devcontainer and Dockerfile use Node 26 (26.15.1 running), node-gyp 13.2.0 needs ^22.22.2||^24.15||>=26 and tar 8.1.12 needs >=22: satisfied. node-gyp npm:latest float left to the follow-up task, no resolutions. Diff is package.json versions, yarn.lock and task files only. Re-ran install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1650), coverage gate 100%, yarn smoke (smoke passed)."
   }
 }
