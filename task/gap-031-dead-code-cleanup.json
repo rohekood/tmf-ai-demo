@@ -42,5 +42,11 @@
       "rationale": "Evidence: the handler still exists; it is not subscribed (cmd/server/main.go subscribes only cmd.cart.item.add/remove and the catalog/query handlers; scripts/rabbitmq/definitions.json has no cmd.cart.price.update binding) but it is tested (TestCartHandler_HandleUpdatePrice, rabbitmq_handler_test.go:241) and the handler and usecase packages measure 100.0% statement coverage. The Q2 answer (gap-023-pricing-scope-decision) is A: Pricing is its own service. gap-023-pricing-service describes that service answering cmd.cart.price.update with for_version and says the cart's existing update_price.go path becomes the real consumer, i.e. the same mechanism HandleUpdatePrice feeds (UpdatePriceUseCase, built in main.go:141). Removing it would force the Pricing task to recreate it. Rejected: removal (contradicts Q2 A). The only gap was that the pricing task's checklist did not name the subscription, so the handler could stay dead; added an explicit checklist item to task/gap-023-pricing-service.json (wire the subscription and binding, replace the misleading Deprecated/Internal doc comment). The comment itself is left untouched here to keep this PR board-only. Verification: go vet, golangci-lint, go build on all 9 modules and gofmt clean; helm lint on all charts clean. shellcheck is not installed in this environment and the ui-lint/ui-build checks were not run (no UI or script files touched); coverage-gate.sh was not run because no Go file changed (package coverage measured directly instead)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-031-dead-code-cleanup",
+    "pr_number": 596,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/596",
+    "pushed_at": "2026-12-23T20:44:23Z"
+  }
 }
