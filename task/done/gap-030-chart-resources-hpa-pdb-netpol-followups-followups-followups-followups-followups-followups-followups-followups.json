@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups (PR #559, https://github.com/rohekood/tmf-ai-demo/pull/559). Also carries the items still open on the parent (shared boundProbePort helper; qualification/pocv HTTP_PORT validation), plus customer-management adopting pkg/rabbitmq/rabbittest for its connection-name helper is already tracked in supervise-consumers-qualification-cart-pocv-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T12:29:12Z",
@@ -47,5 +46,12 @@
     "pr_number": 566,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/566",
     "pushed_at": "2026-12-23T12:44:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T13:15:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/566",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: gofmt, vet, build, golangci-lint on 9 modules, check-modules-standalone, coverage-gate go 100%, e2e TestE2ESuite, go test -race on pkg/porttest, pkg/rabbitmq and qualification/cmd, board validator exit 0, go.work.sum unchanged, CodeQL checks pass, 0 open code-scanning alerts on refs/pull/566/merge. Mutations failed the expected tests (customer empty-default removed, qualification 65536, non-test file importing porttest). Non-blocking findings tracked in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups-followups."
   }
 }
