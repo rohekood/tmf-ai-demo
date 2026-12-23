@@ -72,6 +72,10 @@ const categoryTree = [
     { id: 'cg-2', name: 'Fibre', description: 'FTTH plans', lifecycleStatus: 'Active', parentId: 'cg-1' },
     { id: 'cg-3', name: 'Mobile', lifecycleStatus: 'Active', isRoot: true },
 ];
+// One category name that cannot wrap at a space: at 390px the picker list is about 240px wide, so a row has to
+// shrink it (ellipsis) instead of pushing past the card.
+const LONG_CATEGORY = 'EnterpriseGradeMetropolitanEthernetConnectivityServicesUnbrokenLabel';
+const pickerCategories = [...categoryTree, { id: 'cg-4', name: LONG_CATEGORY, lifecycleStatus: 'Active', isRoot: true }];
 const saga = { id: 'saga-1', cartId: 'cart-1', status: 'PROCESSING', currentStep: 'PAYMENT' };
 
 // path (no query) -> JSON body
@@ -146,22 +150,24 @@ async function checkFormFields(page, problems) {
 // main is possible, then screenshots the first text-like control while it has focus.
 // Options: `selector` (default: the form controls of <main>), `anyColour` (buttons and links keep their own ring
 // colour; only its presence is asserted).
-// Runtime: the walk stops as soon as Tab wraps back to an element it has already visited (instead of a fixed 80
-// presses), and the 0.15s border-color / box-shadow transition is awaited as a condition (every running
+// Runtime: the walk stops as soon as Tab wraps back to the first element it visited (instead of a fixed 80
+// presses; it is logged with its press count, and hitting the cap is a failure), and the 0.15s border-color / box-shadow transition is awaited as a condition (every running
 // animation finished, in the same round trip as the measurement), not as a fixed 250 ms sleep.
+const MAX_TABS = 80;
 const FORM_CONTROLS = 'main input, main select, main textarea';
 
 // Runs in the page: waits for running transitions, then measures `document.activeElement` if it matches `sel`.
-// Returns null when it does not (or is disabled), `{ repeat: true }` when it was already visited in this walk.
+// Returns null when it does not (or is disabled), `{ repeat: true }` when focus is back on the FIRST element of this
+// walk (Tab wrapped round). Any other revisit is measured again: a widget may legitimately redirect focus to a control
+// that already had it, and that must not end the walk early.
 async function measureActiveInPage({ sel, track }) {
     const doc = globalThis.document;
     const el = doc.activeElement;
     if (track) {
-        globalThis.__smokeVisited ??= new WeakSet();
         // A date input holds several Tab stops (month, day, year): the same element again right away is not a wrap.
         if (el && el !== doc.body && el !== globalThis.__smokeLast) {
-            if (globalThis.__smokeVisited.has(el)) return { repeat: true };
-            globalThis.__smokeVisited.add(el);
+            if (!globalThis.__smokeFirst) globalThis.__smokeFirst = el;
+            else if (el === globalThis.__smokeFirst) return { repeat: true };
         }
         globalThis.__smokeLast = el;
     }
@@ -217,18 +223,23 @@ function assertFocusRing(m, ring, anyColour, problems) {
 
 async function checkInputFocus(page, problems, shot, name, { selector = FORM_CONTROLS, anyColour = false } = {}) {
     const ring = await ringColour(page);
-    await page.evaluate(() => { globalThis.__smokeVisited = new WeakSet(); globalThis.__smokeLast = null; });
+    await page.evaluate(() => { globalThis.__smokeFirst = null; globalThis.__smokeLast = null; });
     const seen = new Map();
     let shotTaken = false;
-    for (let i = 0; i < 80; i++) {
+    let presses = 0;
+    let ended = `the ${MAX_TABS}-press cap`;
+    for (let i = 0; i < MAX_TABS; i++) {
         await page.keyboard.press('Tab');
+        presses++;
         const m = await page.evaluate(measureActiveInPage, { sel: selector, track: true });
-        if (m?.repeat) break; // Tab wrapped back to a control already visited: the whole tab order has been walked
+        if (m?.repeat) { ended = 'wrap'; break; } // Tab is back on the first element of the walk: the whole tab order has been walked
         if (m && !seen.has(m.key)) {
             seen.set(m.key, m);
             if (!shotTaken && !['radio', 'checkbox'].includes(m.type)) { shotTaken = true; await shot(`${name}-focused`); }
         }
     }
+    console.log(`       tab walk ${name}: ${presses} Tab presses, ended by ${ended}`);
+    if (ended !== 'wrap') problems.push(`${name}: the Tab walk never wrapped back to its first element in ${MAX_TABS} presses`);
     if (!seen.size) problems.push('no form control received keyboard focus');
     for (const m of seen.values()) {
         console.log(`       focus ${name} ${m.type} ${m.key}: outline ${m.outline}; border ${m.border}; shadow ${m.shadow}; ${m.width}x${m.height}`);
@@ -341,6 +352,32 @@ async function checkCart(page, problems, requests, shot) {
 // Narrow layouts: nothing inside a card may stick out past the card's content box (a non-wrapping
 // price/button row once clipped "Proceed to Checkout"). Elements inside a horizontally scrolling
 // region (data tables) are exempt: they scroll on purpose.
+// Every row of the open category picker list (the long name included) must sit inside the list and its card
+// without being scrolled or clipped: a scrollbar or a cut-off row is an overflow too.
+async function checkPickerRowsFit(page, problems) {
+    const m = await page.evaluate((longName) => {
+        const doc = globalThis.document;
+        const items = [...doc.querySelectorAll('.picker-dropdown .picker-item')];
+        const list = doc.querySelector('.picker-dropdown .picker-list');
+        const card = list?.closest('.card');
+        const lr = list?.getBoundingClientRect();
+        const cr = card?.getBoundingClientRect();
+        return {
+            hasLong: items.some((i) => i.textContent.includes(longName)),
+            listWidth: lr && Math.round(lr.width),
+            bad: items.filter((i) => {
+                const r = i.getBoundingClientRect();
+                return i.scrollWidth > i.clientWidth + 0.5 || r.right > lr.right + 0.5 || r.left < lr.left - 0.5 || (cr && r.right > cr.right + 0.5);
+            }).map((i) => `${i.textContent.slice(0, 20)}: ${i.scrollWidth} > ${i.clientWidth}, right ${Math.round(i.getBoundingClientRect().right)} vs list ${Math.round(lr.right)} / card ${cr && Math.round(cr.right)}`),
+            listOverflow: list && list.scrollWidth > list.clientWidth + 0.5,
+        };
+    }, LONG_CATEGORY);
+    if (!m.hasLong) problems.push('category picker does not list the long category name');
+    for (const b of m.bad) problems.push(`category picker row overflows its list or card: ${b}`);
+    if (m.listOverflow) problems.push('category picker list scrolls horizontally');
+    console.log(`       category picker list ${m.listWidth}px wide, ${m.bad.length} overflowing row(s)`);
+}
+
 async function checkFitsCards(page, problems) {
     const bad = await page.evaluate(() => {
         const out = [];
@@ -559,7 +596,7 @@ const scenarios = [
     {
         // Category picker (CategoryPicker.css .form-control / .input-group input): open it, then Tab through it.
         name: 'category-picker', path: '/catalog/catalogs/cat-1/edit', expect: 'Lifecycle Status',
-        routes: { '/api/categories': categoryTree },
+        routes: { '/api/categories': pickerCategories },
         async check(page, problems, requests, shot) {
             await page.getByRole('button', { name: /Link Category/ }).click();
             const search = page.getByPlaceholder('Search categories...');
@@ -568,6 +605,11 @@ const scenarios = [
             // The search box must fit the viewport (at 390px it once sat at x=83 and 464px wide, off the right edge).
             const box = await search.boundingBox();
             if (!box || box.x < 0 || box.x + box.width > vp.width + 0.5) problems.push(`category picker search (${JSON.stringify(box)}) does not fit the ${vp.width}px viewport`);
+            await checkPickerRowsFit(page, problems);
+            await page.locator('.picker-dropdown').scrollIntoViewIfNeeded();
+            await page.locator('.picker-item', { hasText: LONG_CATEGORY }).scrollIntoViewIfNeeded();
+            await page.locator('.picker-dropdown').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await shot(`${vp.width <= 640 ? 'category-picker-narrow' : 'category-picker'}-rows`);
             await page.keyboard.press('Shift+Tab'); // from the autofocused search box back to the start of the tab order
             const seen = await checkInputFocus(page, problems, shot, vp.width <= 640 ? 'category-picker-narrow' : 'category-picker');
             if (![...seen.values()].some((m) => m.key === 'Search categories...' || m.type === 'text')) problems.push('category picker search did not receive keyboard focus');
