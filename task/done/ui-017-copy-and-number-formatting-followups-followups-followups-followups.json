@@ -34,26 +34,26 @@
     "pushed_at": "2026-12-23T21:20:04Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T21:28:05Z",
+    "reviewed_at": "2026-12-23T21:42:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/598",
     "verdict": "accepted",
     "comments": [
       {
-        "summary": "README says dependencies point downwards only with design-system ranked 1 and components 2, yet allows design-system -> components; contradictory wording. Directory-level cycle components <-> design-system; no module-level cycle today (the three imported components are leaves). Tracked as follow-up.",
-        "file": "services/demo-ui/ui/README.md",
-        "line": 30
+        "summary": "Depth-5+ gap is silent: a design-system file nested more than 4 folders deep is unchecked (probed: src/design-system/a/b/c/d/e/Deep.ts importing ../../../../../../auth/x passes lint). Tree max today is 2 folders, so non-blocking; add a vitest/node guard that fails if any design-system file is deeper than the generated depths, or derive depths from the tree.",
+        "file": "services/demo-ui/ui/eslint.config.js",
+        "line": 58
       },
       {
-        "summary": "no-restricted-imports globs match by folder name anywhere (**/auth/**, **/hooks/**, **/config/**), so they also catch components/auth and would false-positive on a future design-system/hooks or config subfolder. Tracked as follow-up.",
+        "summary": "Regex does not stop path re-entry, e.g. ../../../../ui/src/auth/x or .././../../auth/x from components/common (probed, not flagged). Contrived, but a resolving test (walk design-system imports, resolve against file path, assert target layer) would close it and the depth gap together.",
         "file": "services/demo-ui/ui/eslint.config.js",
-        "line": 59
+        "line": 62
+      },
+      {
+        "summary": "README says other components/ files must not be imported by design-system, but only components/auth is forbidden; ../../../components/layout/Shell from design-system is not flagged. Either forbid components/ except the three leaves (allow-list) or reword README.",
+        "file": "services/demo-ui/ui/README.md",
+        "line": 34
       }
     ],
-    "notes": "Gates run: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest (1665), coverage-gate ui 100%, yarn smoke exit 0, CI incl. CodeQL green, 0 open code-scanning alerts. Rule probed with relative, deep and router variants: all flagged; no path aliases exist in the project."
-  },
-  "pr_decision": {
-    "confirmed_at": "2026-12-23T21:34:54Z",
-    "verdict": "merge",
-    "notes": "Fixed the three review follow-ups in this PR (README reworded as shared lower layer, lint globs replaced by depth-anchored regex blocks incl. components/auth, pages/ dropped); follow-up task file removed. Probed with temp files: ../auth, ../../auth, ../../../auth, features deep path, components/auth, router, hooks flagged; design-system-local ../../hooks, ../../config, ./hooks and ../../../components/form/FormField not flagged; temp files deleted. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1665 pass, coverage-gate ui 100%, yarn smoke passed, board validator exit 0."
+    "notes": "Round 2 (rule rewritten by pr-decision, head b51c77ac). Per-depth regex verified: depth 0,2 relative imports of api/auth/features/hooks/config/router/components/auth (with /index, .tsx, bare) flagged; authx not flagged; design-system-local ../../hooks not flagged. All design-system ../ imports in tree are the allowed leaves. Probe files deleted. Gates: lint, lint:classes, tsc -b, build, build-storybook, test:stories 116, vitest 1665, coverage-gate ui 100%, yarn smoke passed, CI incl CodeQL green, 0 open code-scanning alerts. Judged gap non-blocking: documented, none exist, tracked as follow-up. Stale pr_decision (21:34:54Z) removed."
   }
 }
