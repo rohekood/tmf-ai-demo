@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import CartPage from './CartPage';
 import * as api from './api';
+import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
 
 vi.mock('./api', () => ({
     useCart: vi.fn(),
@@ -41,7 +42,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
         expect(screen.getByText('Loading cart...')).toBeInTheDocument();
@@ -55,7 +56,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -76,7 +77,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -117,7 +118,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -139,7 +140,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -158,7 +159,7 @@ describe('CartPage', () => {
 
         render(
             <MemoryRouter>
-                <CartPage />
+                <NotificationProvider><CartPage /></NotificationProvider>
             </MemoryRouter>
         );
 
@@ -166,5 +167,32 @@ describe('CartPage', () => {
         await user.click(screen.getByRole('button', { name: 'Retry' }));
         expect(refetch).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('link', { name: 'Check Availability' })).toHaveAttribute('href', '/order/qualify');
+    });
+
+    describe.each([
+        [404, 'Could not remove the item. The item was not found.'],
+        [504, 'Could not remove the item because of a server problem. Please try again in a moment.'],
+    ])('when removing an item fails with HTTP %i', (status, message) => {
+        const renderAndRemove = async (error: unknown) => {
+            const user = userEvent.setup();
+            const mutate = vi.fn().mockImplementation((_, options) => options.onError(error));
+            vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof api.useRemoveCartItem>);
+            vi.mocked(api.useCart).mockReturnValue({
+                data: { id: 'c1', items: [{ id: 'i1', name: 'Fiber Plan', quantity: 1, price: 50, currency: 'EUR' }], totalPrice: 50, currency: 'EUR' },
+                isLoading: false,
+            } as unknown as ReturnType<typeof api.useCart>);
+            render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+            await user.click(screen.getByRole('button', { name: 'Remove' }));
+        };
+
+        it('shows a friendly error toast instead of failing silently', async () => {
+            await renderAndRemove({ response: { status } });
+            expect(screen.getByText(message)).toBeInTheDocument();
+        });
+
+        it('prefers the reason in the response body', async () => {
+            await renderAndRemove({ response: { status, data: { error: 'cart not found' } } });
+            expect(screen.getByText('cart not found')).toBeInTheDocument();
+        });
     });
 });

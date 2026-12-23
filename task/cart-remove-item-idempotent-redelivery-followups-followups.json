@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups review",
   "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups (PR #540).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,19 +10,46 @@
   "checklist": [
     {
       "step": "Decide whether an unknown-cart cmd.cart.item.remove should still be dead-lettered after the NOT_FOUND reply (HandleRemoveItem returns the Permanent error), or just ack after replying: the caller already got the client error, so every stale UI click adds a DLQ entry (noise). If acking, align HandleRemoveItem, its tests, the ARCHITECTURE.md/ANALYSIS_ORDERING.md lines and the #540 decision.",
-      "done": false
+      "done": true
     },
     {
       "step": "HandleGetCart replies with the (nil) cart for an unknown cart rather than a NOT_FOUND envelope, unlike HandleRemoveItem; decide whether to make the two consistent.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/demo-ui/ui CartPage handleRemove (useRemoveCartItem) has no onError: a 404 or 504 from DELETE /api/cart/{cartId}/items/{itemId} is silently swallowed (pre-existing; the old behaviour was a silent failure after 15s). Show an error to the user and add a test.",
-      "done": false
+      "done": true
     },
     {
       "step": "Add one test (usecase+handler, or e2e) for the whole retry-after-failed-reply path: remove commits, reply publish fails, redelivery finds the item absent, success reply is sent, and exactly one cart-updated outbox event exists. Today the pieces are covered separately (handler failed-reply tests, usecase RemoveItem_Redelivery).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the #540 decision on the unknown-cart remove: HandleRemoveItem now acks (returns nil) after a successful NOT_FOUND reply instead of returning the Permanent error. Only a NOT_FOUND reply that fails to publish returns its (retryable) error. A request without replyTo is still dead-lettered before the DB is touched.",
+      "rationale": "The caller already received its client error (BFF 404), so a dead-letter entry per stale UI click is pure noise and cannot be acted on. Rejected: keep dead-lettering (noise); ack even when the reply fails (the caller would then time out after 15s with no answer and no retry). Handler doc comment, its tests (permanent_errors_test.go), shopping-cart ARCHITECTURE.md and ANALYSIS_ORDERING.md aligned; the #540 record is left unchanged."
+    },
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleGetCart keeps replying with a nil (null) cart for an unknown cart; it does not become a NOT_FOUND envelope. A test now pins this and documents why.",
+      "rationale": "Callers traced: (1) BFF GetCart passes the reply through (200 null); (2) UI CartPage, CartBadge and CheckoutPage use useCart(cartId) and read null/undefined items as an empty cart, and the UI stores the cartId as soon as the BFF accepts the fire-and-forget cmd.cart.item.add, i.e. before the cart row exists, so a NOT_FOUND (404) would put CartPage into its error state and make the badge/checkout fail on a normal first visit; (3) pocv cart_client.GetCart unmarshals the reply into a map and treats null as an empty cart (pocv is in flight and untouched; an error envelope would be a behaviour change there, with {\"error\":..} read as cart content). Remove differs because it is a mutation on a cart that must already exist. Rejected: NOT_FOUND for consistency, as it breaks the first-visit flow. No behaviour change, so no failing-first test; the pinning test passes before and after."
+    },
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "CartPage handleRemove gets an onError that shows an error toast through useNotification, with saveErrorMessage(err, actionErrorMessage('remove the item', err)) (the CheckoutPage/PartyListPage pattern): 404 reads 'Could not remove the item. The item was not found.', 504 (any 5xx) 'Could not remove the item because of a server problem. Please try again in a moment.', and a reason in the response body wins.",
+      "rationale": "Reuses the app's existing toast and friendly-message helpers rather than a new inline error. Rejected: an inline ErrorState (it replaces the whole cart on a transient failure) and a 504-specific string (actionErrorMessage has no 504 case; the 5xx text is accurate)."
+    },
+    {
+      "timestamp": "2026-12-23T07:46:16Z",
+      "recorded_by": "task-worker",
+      "decision": "The retry-after-failed-reply path is covered by one handler+use-case test (TestHandleRemoveItem_RetryAfterFailedReply) using the real handler and use case over an in-memory repo, not e2e.",
+      "rationale": "It exercises every step (commit, failed reply returns a retryable error, redelivery, success reply, exactly one outbox event) deterministically and fast; the broker cannot be made to fail a reply on demand in the e2e suite. The repository and worker packages are another PR's and are not touched."
     }
   ]
 }

@@ -8,6 +8,9 @@ import { EmptyState } from '../../components/state/EmptyState';
 import { ShoppingCart } from 'lucide-react';
 import { useCartId } from './useCartId';
 import { formatMoney } from '../../lib/format';
+import { useNotification } from '../../design-system/components/common/Toast';
+import { saveErrorMessage } from '../../lib/saveError';
+import { actionErrorMessage } from '../../components/state/variants';
 import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 
@@ -15,6 +18,7 @@ export default function CartPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const cartId = useCartId();
+    const { showToast } = useNotification();
 
     const { data: cart, isLoading, error, refetch } = useCart(cartId);
     const { mutate: removeItem, isPending: isRemoving } = useRemoveCartItem();
@@ -25,7 +29,12 @@ export default function CartPage() {
             {
                 onSuccess: () => {
                     queryClient.invalidateQueries({ queryKey: ['cart', id] });
-                }
+                },
+                // The BFF answers 404 for an unknown cart and 504 when the cart service does not
+                // reply; without this the click would fail silently.
+                onError: (err) => {
+                    showToast(saveErrorMessage(err, actionErrorMessage('remove the item', err)), 'error');
+                },
             }
         );
     };
