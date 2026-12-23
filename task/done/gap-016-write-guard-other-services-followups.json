@@ -1,0 +1,86 @@
+{
+  "title": "Follow-ups from gap-016-write-guard-other-services review",
+  "description": "Non-blocking findings from the review of gap-016-write-guard-other-services (PR #520, https://github.com/rohekood/tmf-ai-demo/pull/520).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
+  "depends_on": [
+    "gap-016-write-guard-other-services"
+  ],
+  "checklist": [
+    {
+      "step": "Customer-management: the TestE2ESuite does not exercise HandleLogInteraction or the party.updated/party.deleted per-customer patches (it only reaches evt.party.deletion_initiated, which does not write). Add e2e steps that log an interaction and update/delete a linked party, and assert the audit row carries the expected user (the caller's, or system.customer-management)",
+      "done": true
+    },
+    {
+      "step": "Move product-catalog-management's test-local write scan onto the shared pkg/writeguard (the PR left catalog untouched on purpose) so the five services share one set of taint rules, and mutation-check it",
+      "done": true
+    },
+    {
+      "step": "Add a test that fails if pkg/writeguard is imported from non-test code (go list -deps of each service binary, or a source scan of non-_test.go imports); the doc states it is a test aid no production code imports but nothing enforces it",
+      "done": true
+    },
+    {
+      "step": "Fix the hole in pkg/writeguard/production_import_test.go (introduced by this PR): the walk skips every directory NAMED writeguard at any depth (case \"node_modules\", \".git\", \".worktrees\", \"writeguard\"), so a production file in e.g. services/pocv/internal/writeguard/x.go importing tmf/pkg/writeguard is not reported (reproduced by pr-decision). Skip only the package's own directory, by path (compare the absolute path to the package dir, i.e. the test's working directory), not by name",
+      "done": true
+    },
+    {
+      "step": "Extend TestProductionImporters_FlagsOnlyNonTestImports with a fixture where a nested directory named writeguard (e.g. svc/internal/writeguard/x.go) holds a production import that must be flagged, while the package's own directory stays skipped",
+      "done": true
+    },
+    {
+      "step": "Assert the repo-root walk scanned at least N non-test Go files (a few hundred exist today; pick a conservative floor), so a wrong root or a broken skip rule cannot make the guard a silent no-op",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T01:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "The production-import guard is a source scan (go/parser ImportsOnly over every non-_test.go file under the repo root, skipping node_modules, .git, .worktrees and pkg/writeguard itself), placed in pkg/writeguard as production_import_test.go.",
+      "rationale": "A go list -deps check would need one invocation per module and the service main packages; the source scan also catches non-main packages and covers every module with no build. Rejected go list -deps for that reason. The test lives in the package itself so no other pkg/ file changes."
+    },
+    {
+      "timestamp": "2026-12-23T01:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog's scan config uses WriteMethods/BareCalls GetTx/BareFields db with FlagBareArguments off, scanning the repository and publisher directories; the fixtures for #512's alias, var and method-value taints already live in pkg/writeguard and were identical to catalog's local copy, so the local copy and its fixture test were deleted.",
+      "rationale": "Enabling FlagBareArguments would add a rule catalog never had and could flag read helpers; the goal is parity, not new rules. Mutation-checked all 13 WriteTx sites (12 repository, 1 publisher): each swapped for a GetTx handle was caught."
+    },
+    {
+      "timestamp": "2026-12-23T01:47:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer e2e steps Test14-16 each run twice, with a command/event user header and without, asserting the audit user is that user or system.customer-management.",
+      "rationale": "Both attributions are the behaviour the wrap guarantees; party.updated and party.deleted share patchCustomer, so each gets its own step. Mutation: removing the RunInTransaction in patchCustomer fails Test15 and Test16, removing it in HandleLogInteraction fails Test14."
+    },
+    {
+      "timestamp": "2026-12-23T02:11:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Own-directory skip is matched by the path relative to the repo root (pkg/writeguard), and the walk must scan at least 100 non-test Go files (about 192 today).",
+      "rationale": "Matching by name hid services/pocv/internal/writeguard (reproduced against the real repo, now caught). The floor sits roughly half the current count: far above the zero a wrong root would give, yet it does not trip when a few files are removed. Rejected an exact count (breaks on every added file) and a floor near 192 (brittle)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-016-write-guard-other-services-followups",
+    "pr_number": 525,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/525",
+    "pushed_at": "2026-12-23T02:00:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T02:17:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/525",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the own-dir skip returns SkipDir for pkg/writeguard, so a production file in a subdirectory such as pkg/writeguard/sub importing tmf/pkg/writeguard is not reported (reproduced, passes). No such subpackage exists and it is arguably part of the package itself. Tracked in the follow-ups task.",
+        "file": "pkg/writeguard/production_import_test.go",
+        "line": 38
+      }
+    ],
+    "notes": "Re-review after rework round 1 (head bc365da9, merge state CLEAN). Prior blockers fixed: own-dir skip now by repo-root-relative path (ToSlash(rel)==pkg/writeguard); original hole reproduced (services/pocv/internal/writeguard/x.go) and now FAILS the guard; pkg/writeguardx and pkg/other/writeguard also fail (caught); pkg/writeguard/sub passes (note). Path match uses filepath.Rel + ToSlash, exact equality, so no prefix/separator edge case. Scanned-file floor 100 (about 192); fixture asserts exactly 3 and flags nested.go. All temp files removed, tree clean. Only changes since d7f10e9f besides the main merge: production_import_test.go and the task JSON. Gates: gofmt ok, golangci-lint 9 modules 0 issues, coverage-gate go 100% all modules, check-modules-standalone exit 0, e2e TestE2ESuite ok, gh pr checks green incl. CodeQL, 0 open code-scanning alerts on refs/pull/525/merge. No visible surface: smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T02:23:05Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 07eb14af: original hole (services/pocv/internal/writeguard/x.go importing tmf/pkg/writeguard) fails the guard; base-name skip mutation fails the fixture test (scanned 2 not 3); unwrapping customer patchCustomer fails e2e Test15 and Test16; gofmt clean; golangci-lint 9 modules 0 issues; coverage-gate go 100% all modules; check-modules-standalone exit 0; e2e TestE2ESuite ok; board validator exit 0; skimmed full diff (e2e Test14-16, catalog write_guard_test on shared pkg/writeguard, production_import_test). Non-blocking pkg/writeguard/<subdir> note has follow-up task. CI incl. CodeQL green, 0 open code-scanning alerts, merge state CLEAN. No visible surface: smoke not applicable."
+  }
+}
