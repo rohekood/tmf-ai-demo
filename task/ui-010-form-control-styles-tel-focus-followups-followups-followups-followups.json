@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "CategoryPicker.css: `.picker-item { min-width: 0 }` is redundant with `.picker-item > * { min-width:0; overflow-wrap:anywhere }`; removing it alone leaves the smoke green. Drop it, or add an assertion that needs it",
-      "done": false
-    },
-    {
       "step": "focusRulesDroppingOutline (src/index.contrast.test.ts): a rule whose own body continues after a nested rule (`.a:focus { outline: none; .b { color: red } }`) is read as selector `.b` and missed (CSS nesting); `outline: calc(0px)` is collapsed to `()` and not seen as zero. Handle or document in the scanner comment; none occurs in the repo",
       "done": false
     }

@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "No blocking findings. Gates run: lint, lint:classes, build (tsc -b), build-storybook, test:stories, full vitest (1637 pass), coverage-gate ui 100%, smoke passed (24/24 tab walks ended by wrap), CodeQL green, 0 open code-scanning alerts. Mutations: dropping the :not exemption fails the :not(:focus) test; removing min-width:0 on .picker-item alone is NOT caught by the smoke (the '.picker-item > *' rule suffices), removing both rules is caught (438 > 274). Non-blocking findings in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T13:51:58Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Removed the redundant .picker-item {min-width:0} rule (and its follow-up item); smoke still shows 0 overflowing rows at 390px (list 274px). Mutation: removing overflow-wrap:anywhere makes the smoke fail (row 438 > 274). Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1637 pass, coverage-gate ui 100%, smoke passed, board validator; skimmed full diff; viewed category-picker-narrow-rows.png (long name wraps inside the card)."
   }
 }
