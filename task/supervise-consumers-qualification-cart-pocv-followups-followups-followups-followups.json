@@ -17,5 +17,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv-followups-followups-followups-followups",
+    "pr_number": 563,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/563",
+    "pushed_at": "2026-12-23T11:57:11Z"
+  }
 }
