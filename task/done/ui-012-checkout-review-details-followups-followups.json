@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Prior flaky-test blocker fixed. scripts/coverage-gate.sh ui passed 4 of 4 (100%). Mutations killed: skip clear on different owner (3 tests fail), drop cancel flag (discards-a-late-hash test fails). Test file: negative assertions are guarded by a digest spy (never-called asserts, or waitFor the expected digest count then await the resolved digests); spy restored by vi.restoreAllMocks in afterEach; waitFor timeouts 5000ms. Hook unchanged. Passed: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 161 files/1581 tests, yarn smoke, CodeQL + analyze green, 0 open code-scanning alerts on refs/pull/535/merge, mergeable (merge of origin/main in branch explains the larger diff vs 144f5547; vs main 16 files). See follow-up task for non-blocking items."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:51:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently at 2a81a651: mutations (skip owner-mismatch clear -> 3 useSessionCleanup tests fail; getSnapshot returns fresh object -> CheckoutPage/ordering tests fail 28+); scripts/coverage-gate.sh ui 3 of 3 passed at 100%; lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest 161 files/1581 tests, yarn smoke all pass; checkout-ambiguous.png shows the muted ambiguous-address hint above the rows with Fibre 500 and Static IP, total 79.90. Regression flows covered by useSessionCleanup tests: anonymous cart claimed on first login and kept, A -> reload -> A keeps cart id and snapshot, A -> logout -> A keeps cart id. Diff skimmed in full; decisions match code. CodeQL green, 0 open code-scanning alerts, merge state CLEAN, branch not behind main."
   }
 }
