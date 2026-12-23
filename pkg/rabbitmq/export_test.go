@@ -152,3 +152,8 @@ func PrefetchOf(_ testing.TB, opts ...ConsumerOption) int {
 	}
 	return c.prefetch
 }
+
+// SignalClose does the first half of Consumer.Close (marks it closing) and leaves the channel
+// open, reproducing the window in which Close has started but the broker has not yet closed the
+// channel, so deliveries the client already buffered are still handed to the dispatch loop.
+func SignalClose(c Consumer) { rc := c.(*rabbitConsumer); rc.closeOnce.Do(func() { close(rc.done) }) }

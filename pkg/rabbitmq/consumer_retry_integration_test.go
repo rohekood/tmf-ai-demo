@@ -309,13 +309,18 @@ func TestConsumer_CloseDoesNotRunHandlersForBufferedDeliveries(t *testing.T) {
 		return err == nil && info.Messages == 0
 	}, waitFor, 10*time.Millisecond)
 
-	require.NoError(t, c.Close())
+	// Close is in progress (marked closing) but the channel is still open: the window in which
+	// buffered deliveries used to keep being handled.
+	rabbitmq.SignalClose(c)
 	close(release)
 
 	// The handler that was already running finishes; the buffered two must not start.
 	// Absence check, so a fixed settle window is the only option.
 	time.Sleep(300 * time.Millisecond)
 	assert.Equal(t, 1, calls.count(), "buffered deliveries must not be handled after Close")
+	require.NoError(t, c.Close())
+	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 2 }, waitFor, 20*time.Millisecond,
+		"the unhandled buffered deliveries are requeued, not lost")
 }
 
 func TestConsumer_PrefetchBoundsUnackedDeliveries(t *testing.T) {
