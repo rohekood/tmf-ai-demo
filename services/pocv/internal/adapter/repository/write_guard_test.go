@@ -7,6 +7,8 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"os"
+	"strings"
 	"testing"
 
 	"tmf/pkg/writeguard"
@@ -119,23 +121,41 @@ func f(ctx context.Context) { writer(ctx).Create(m) }`
 	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
 }
 
-// ExemptFuncs skips the whole body of getDB, so a write added inside it would not be reported
-// (only its call sites are). This pins the body to exactly `return GetTx(ctx, r.db)`: any other
-// statement, including a write, fails here.
-func TestGetDB_BodyIsExactlyTheGetTxReturn(t *testing.T) {
+// ExemptFuncs skips the whole body of any function named getDB, in every file the scan reads, so
+// a write added inside one would not be reported (only call sites are). This parses every
+// non-test file of the scanned directories, requires exactly one getDB declaration among them, on
+// *SagaRepository, and pins its body to exactly `return GetTx(ctx, r.db)`: a second getDB (other
+// file or other type) or any other statement, including a write, fails here.
+func TestGetDB_IsDeclaredOnceAndItsBodyIsExactlyTheGetTxReturn(t *testing.T) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "postgres_repo.go", nil, 0)
-	require.NoError(t, err)
-
-	var bodies []*ast.BlockStmt
-	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "getDB" {
-			bodies = append(bodies, fn.Body)
+	var decls []*ast.FuncDecl
+	for _, dir := range []string{".", "../worker"} {
+		pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
+			return !strings.HasSuffix(fi.Name(), "_test.go")
+		}, 0)
+		require.NoError(t, err)
+		for _, pkg := range pkgs {
+			for _, file := range pkg.Files {
+				for _, decl := range file.Decls {
+					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "getDB" {
+						decls = append(decls, fn)
+					}
+				}
+			}
 		}
 	}
-	require.Len(t, bodies, 1, "postgres_repo.go must declare getDB exactly once")
-	require.Len(t, bodies[0].List, 1, "getDB must hold a single statement")
-	ret, ok := bodies[0].List[0].(*ast.ReturnStmt)
+	require.Len(t, decls, 1, "getDB is exempt from the write scan by name, so exactly one may be declared in the scanned packages")
+	fn := decls[0]
+
+	require.NotNil(t, fn.Recv, "getDB must be a method")
+	require.Len(t, fn.Recv.List, 1)
+	var recv bytes.Buffer
+	require.NoError(t, printer.Fprint(&recv, fset, fn.Recv.List[0].Type))
+	assert.Equal(t, "*SagaRepository", recv.String(), "getDB must be declared on *SagaRepository")
+
+	require.NotNil(t, fn.Body)
+	require.Len(t, fn.Body.List, 1, "getDB must hold a single statement")
+	ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
 	require.True(t, ok, "getDB's statement must be a return")
 	require.Len(t, ret.Results, 1)
 
