@@ -1,7 +1,7 @@
 {
   "title": "Add resources, HPA, PDB and NetworkPolicy to the charts",
   "description": "Minor (analyst recommendation, docs/KUBERNETES.md states nothing). resources: {} in releases/charts/{bff,customer-management,demo-ui,party-management,pocv}/values.yaml; no HPA/NetworkPolicy/PDB templates (CS s.7.3, carried). No requests/limits and no isolation of RabbitMQ/Postgres traffic. releases/charts/tmf-platform is a shared area. Source: docs/analysis/GAP_ANALYSIS.md GAP-030. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "releases/charts",
   "skill": "service-architecture-review",
@@ -19,7 +19,7 @@
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -77,5 +77,12 @@
       "decision": "tmf-gitops follow-ups, NOT done here (separate repo): (1) to turn the policies on in clusters/dev/release/apps/tmf-platform.yaml set <service>.networkPolicy.enabled=true with egress.rabbitmq.to / egress.postgres.to / egress.redis.to ipBlocks for the external broker/Postgres/Redis hosts (e.g. 192.168.10.254/32 for RabbitMQ and Redis), confirm the Postgres host/port from the per-service secrets, and confirm the ingress controller namespace label (ingress-nginx is deployed in namespace ingress-nginx); (2) optionally enable podDisruptionBudget/autoscaling per service once replicas are raised; (3) the RabbitMQ topology operator reaches the broker management API on 15672 from the operator namespace, which is outside these policies.",
       "rationale": "Charts must stay deployment-agnostic and the task forbids editing tmf-gitops; recorded here for the tmf-gitops board."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol",
+    "pr_number": 523,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
+    "pushed_at": "2026-12-23T01:29:59Z"
+  },
+  "stage": "in_review"
 }
