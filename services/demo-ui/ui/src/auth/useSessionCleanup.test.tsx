@@ -211,4 +211,54 @@ describe('useSessionCleanup', () => {
         await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
         expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
     });
+
+    describe('compare-and-clear while the digest is pending', () => {
+        const gateDigest = () => {
+            // the spy is installed on the instance; the prototype still has the real digest
+            const real = SubtleCrypto.prototype.digest.bind(crypto.subtle);
+            let release!: () => void;
+            const gate = new Promise<void>((r) => (release = r));
+            digest.mockImplementation(async (...a: Parameters<SubtleCrypto['digest']>) => {
+                await gate;
+                return real(...a);
+            });
+            return release;
+        };
+
+        it('keeps a cart id created during the window, and drops only the stale cart snapshot', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            const release = gateDigest();
+            const { result } = setup(B);
+            localStorage.setItem(CART_ID_KEY, 'cart-new'); // a cart created while the digest is pending
+            saveQualifiedService('cart-new', addr, 'o2', 'Fibre 1000');
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(1);
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashB);
+        });
+
+        it('still clears the cart id when it is unchanged during the window', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            const release = gateDigest();
+            const { result } = setup(B);
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+        });
+
+        it('keeps a cart created during the window when the owner is unverifiable', async () => {
+            let release!: () => void;
+            const gate = new Promise<void>((r) => (release = r));
+            vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('no subtle'); } } });
+            const { result } = setup(A);
+            localStorage.setItem(CART_ID_KEY, 'cart-new');
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+            expect(snapshotKept()).toBe(false);
+        });
+    });
 });

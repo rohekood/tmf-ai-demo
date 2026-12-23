@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
     clearAllQualifiedServices,
     clearCartId,
+    getCartId,
     getCartOwner,
+    removeQualifiedService,
     setCartOwner,
 } from '../features/ordering/storage';
 
@@ -31,6 +33,8 @@ async function hashUser(userId: string): Promise<string | undefined> {
  * - Without crypto.subtle (a non-secure context) the owner cannot be verified, so fail safe: clear the cart
  *   id and the qualified addresses and store no marker. `keepCartWhenUnverifiable` (the dev-only local login,
  *   which has one shared owner and no real users) keeps the cart instead; real auth never sets it.
+ * - The clear is compare-and-clear: it removes the cart id only if it still equals the id read when the check
+ *   started (otherwise only the stale cart's own snapshot goes), so a cart created inside the async window survives.
  * - An authenticated user without an id is not compared and does not claim the cart; it is never a user switch.
  * Nothing happens while Auth0 is still loading, nor for an anonymous visitor who never authenticated.
  *
@@ -60,19 +64,24 @@ export function useSessionCleanup(
         wasAuthenticated.current = true;
         if (userId === undefined) return;
         let cancelled = false;
+        // The cart id the check started with. The digest is async, so the clear is compare-and-clear: a cart
+        // created inside the window (a different id) is not the stale one and must survive.
+        const startCartId = getCartId();
+        const clearStale = () => {
+            if (getCartId() === startCartId) {
+                clearAllQualifiedServices();
+                clearCartId();
+            } else if (startCartId !== undefined) {
+                removeQualifiedService(startCartId);
+            }
+        };
         void hashUser(userId).then((owner) => {
             if (cancelled) return;
             if (owner === undefined) {
-                if (!keepCart) {
-                    clearAllQualifiedServices();
-                    clearCartId();
-                }
+                if (!keepCart) clearStale();
             } else {
                 const stored = getCartOwner();
-                if (stored !== undefined && stored !== owner) {
-                    clearAllQualifiedServices();
-                    clearCartId();
-                }
+                if (stored !== undefined && stored !== owner) clearStale();
                 if (stored !== owner) setCartOwner(owner);
             }
             setVerifiedId(userId);
