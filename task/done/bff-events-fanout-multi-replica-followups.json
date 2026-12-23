@@ -32,5 +32,10 @@
       }
     ],
     "notes": "check-helm-charts.sh passes (rc 0). Mutations: scaleDown->scaleUp, scaleDown 60 + scaleUp 300, with and without policies: all FAIL rc=1. HPA rendered in default/shared: FAIL rc=1. Template error with autoscaling on: FAIL rc=1 (|| true only guards the grep pipeline, not helm template). CI incl. CodeQL green, 0 open code-scanning alerts, no Go changed, mergeStateStatus CLEAN."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:20:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (rc 0). Mutation: bff scaleDown window 300->120 fails the script (rc 1), restored. Skimmed full diff (script, task files only; no Go). Removed the duplicate env.eventsQueueMode=shared render (shared+autoscaling rejection is already asserted by the template-error check) and dropped follow-up item 2."
   }
 }
