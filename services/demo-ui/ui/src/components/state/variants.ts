@@ -40,11 +40,16 @@ export function isUnauthorized(error?: LoadError | null): boolean {
  * User-facing text for a failed load, by class of failure. The technical reason (the raw Axios
  * message, status code or URL) is never part of the text.
  */
-function failureText(subject: string, error: LoadError): string {
+function failureText(subject: string, error: LoadError, canSignIn: boolean): string {
     const status = error.response?.status;
     if (error.code && TIMEOUT_CODES.has(error.code)) return `Loading ${subject} took too long. Please try again.`;
     if (isNetworkError(error)) return `Could not load ${subject}. Check your internet connection and try again.`;
-    if (status === 401) return `You are not signed in, or your session has expired. Please sign in again to view ${subject}.`;
+    if (status === 401) {
+        return canSignIn
+            ? `You are not signed in, or your session has expired. Please sign in again to view ${subject}.`
+            // No Sign in button is offered (e.g. auth is disabled): do not tell the user to do something they cannot.
+            : `You are not signed in, or your session has expired, so ${subject} could not be loaded. Reload the page or contact an administrator.`;
+    }
     if (status === 403) return `You are not allowed to view ${subject}.`;
     if (status === 404) return `Could not load ${subject}. The requested data was not found.`;
     if (status !== undefined && status >= 500) return `Could not load ${subject} because of a server problem. Please try again in a moment.`;
@@ -66,8 +71,12 @@ export function actionErrorMessage(action: string, error?: LoadError | null): st
     return `Could not ${action}. Please try again.`;
 }
 
-/** Friendly text for a failed load (see `failureText`); no error or an HTTP 404 reads "<Subject> not found". */
-export function errorMessage(subject: string, error?: LoadError | null, mapNotFound = true): string {
-    if (error && !isNotFound(error, mapNotFound)) return failureText(subject, error);
+/**
+ * Friendly text for a failed load (see `failureText`); no error or an HTTP 404 reads "<Subject> not found".
+ * `canSignIn` (default true) is whether a "Sign in" button accompanies a 401; when false the 401 text
+ * does not ask the user to sign in.
+ */
+export function errorMessage(subject: string, error?: LoadError | null, mapNotFound = true, canSignIn = true): string {
+    if (error && !isNotFound(error, mapNotFound)) return failureText(subject, error, canSignIn);
     return `${subject.charAt(0).toUpperCase()}${subject.slice(1)} not found`;
 }

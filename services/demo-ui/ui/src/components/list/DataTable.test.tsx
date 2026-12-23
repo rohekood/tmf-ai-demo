@@ -208,11 +208,31 @@ describe('DataTable', () => {
         it('offers no Sign in when auth is unavailable, nor for a 403', () => {
             const a = renderWith({ enabled: false });
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            expect(screen.getByRole('alert')).not.toHaveTextContent(/sign in/i);
+            expect(screen.getByRole('alert')).toHaveTextContent('Reload the page or contact an administrator.');
             a.unmount();
             renderWith({ enabled: true, loginWithRedirect: vi.fn() }, { message: 'x', response: { status: 403 } });
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
             expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to view things.');
         });
+    });
+
+    it('names the focusable wrapper as a busy group only while loading', () => {
+        const { rerender } = render(<Harness data={rows} isLoading />);
+        // Focusing the wrapper while loading must announce a name and the busy state; the status
+        // region inside carries the "Loading things..." text.
+        const group = screen.getByRole('group', { name: 'things list' });
+        expect(group).toHaveAttribute('tabindex', '-1');
+        expect(group).toHaveAttribute('aria-busy', 'true');
+        expect(within(group).getByRole('status')).toHaveTextContent('Loading things...');
+        group.focus();
+        expect(group).toHaveFocus();
+        rerender(<Harness data={rows} />);
+        expect(screen.queryByRole('group')).toBeNull();
+        expect(group).toHaveFocus();
+        expect(group).not.toHaveAttribute('aria-busy');
+        rerender(<Harness data={rows} error={new Error('down')} isLoading />);
+        expect(screen.queryByRole('group')).toBeNull();
     });
 
     it('shows the empty slot when there are no rows', () => {

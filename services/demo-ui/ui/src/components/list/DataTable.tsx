@@ -43,6 +43,9 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
     // A 401 reaching the UI may mean the client's refresh and one-time login redirect did not help, or
     // that the request was anonymous (no Authorization header), which the client rethrows as a plain 401.
     const { enabled, loginWithRedirect } = useAuth();
+    // Sign in is user-initiated, so it calls loginWithRedirect directly and deliberately bypasses the
+    // client's 30s automatic-redirect cooldown (which only guards against automatic redirect loops).
+    // With auth disabled no button is offered and ErrorState words the 401 without "sign in".
     const signIn = enabled
         ? () => {
             const { pathname, search, hash } = window.location;
@@ -57,7 +60,16 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
         onRetry();
     };
     return (
-        <div ref={anchor} tabIndex={-1} data-list-anchor="">
+        // While loading, the wrapper is a named, busy group: focusing it after Retry announces
+        // "<subject> list, group, busy" instead of nothing (LoadingState's status region is freshly
+        // mounted on reload, which screen readers do not reliably announce by itself). Once data is
+        // shown it is a plain div again, so it does not duplicate the "<subject> table" region.
+        <div
+            ref={anchor}
+            tabIndex={-1}
+            data-list-anchor=""
+            {...(isLoading && !error ? { role: 'group', 'aria-label': `${subject} list`, 'aria-busy': true } : {})}
+        >
             <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} onSignIn={signIn} empty={empty} />
         </div>
     );

@@ -12,6 +12,11 @@ interface ErrorStateBaseProps {
     /**
      * Optional "Sign in" button, shown (above `children`) only for an HTTP 401 load error. Kept a
      * callback, not `useAuth`, so the shell-less root error page does not depend on the auth provider.
+     * Without it (e.g. auth is disabled) a 401 reads without the "Please sign in again" instruction.
+     *
+     * A host that wires this to `loginWithRedirect` starts the login directly, deliberately bypassing
+     * the API client's 30s automatic-redirect cooldown: that cooldown only stops automatic redirect
+     * loops, while this is a user-initiated click, which must always act.
      */
     onSignIn?: () => void;
     /** Optional recovery action, e.g. a "Back to ..." link. Rendered outside the live region. */
@@ -46,7 +51,7 @@ export function ErrorState({ subject, error, message, mapNotFound = true, varian
     return (
         <div className={stateClassName('error', variant)}>
             {variant === 'page' && <AlertCircle size={48} className="state-error-icon" aria-hidden="true" />}
-            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound)}</p>
+            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound, canSignIn)}</p>
             {onRetry && (
                 <Button variant="primary" onClick={onRetry}>
                     Retry

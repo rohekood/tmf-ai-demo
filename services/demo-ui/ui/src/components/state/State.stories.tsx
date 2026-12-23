@@ -43,6 +43,19 @@ export const NotFoundPage: Story = {
         </ErrorState>
     ),
 };
+/** A 401 with a `onSignIn` handler: the instruction to sign in plus a "Sign in" button (outside the live region). */
+export const ErrorUnauthorizedWithSignIn: Story = {
+    render: () => <ErrorState subject="customers" variant="card" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} onSignIn={() => undefined} />,
+};
+/**
+ * A 401 without `onSignIn` (e.g. auth disabled): no "Please sign in again" instruction, since there is
+ * no way to do it. `onSignIn` is typically wired to `loginWithRedirect` directly: this is intentional and
+ * bypasses the API client's 30s automatic-redirect cooldown, which guards against automatic redirect
+ * loops only; the click is user-initiated, so it must always act.
+ */
+export const ErrorUnauthorizedNoSignIn: Story = {
+    render: () => <ErrorState subject="customers" variant="card" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} />,
+};
 export const ErrorCard: Story = {
     render: () => <ErrorState subject="customers" error={Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })} variant="card" />,
 };

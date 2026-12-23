@@ -118,6 +118,20 @@ describe('ErrorState', () => {
             expect(onSignIn).toHaveBeenCalledTimes(1);
         });
 
+        it('does not tell the user to sign in when no Sign in button is offered', () => {
+            render(<ErrorState subject="customers" variant="card" error={unauthorized} />);
+            const text = screen.getByRole('alert').textContent ?? '';
+            expect(text).toBe('You are not signed in, or your session has expired, so customers could not be loaded. Reload the page or contact an administrator.');
+            expect(text).not.toMatch(/please sign in/i);
+            expect(errorMessage('customers', unauthorized, false, false)).toBe(text);
+            expect(errorMessage('customers', unauthorized, false)).toContain('Please sign in again');
+        });
+
+        it('keeps the sign-in instruction when the button is offered', () => {
+            render(<ErrorState subject="customers" error={unauthorized} onSignIn={() => undefined} />);
+            expect(screen.getByRole('alert')).toHaveTextContent('Please sign in again to view customers.');
+        });
+
         it('offers no sign-in for a 403, other errors, explicit messages, or without onSignIn', () => {
             const onSignIn = vi.fn();
             const forbidden = { message: 'x', response: { status: 403 } };
