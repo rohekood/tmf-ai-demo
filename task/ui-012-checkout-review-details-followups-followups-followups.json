@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "LocalAuthProvider (dev local auth) never runs useSessionCleanup, so logout/expiry there does not clear qualifiedService:* or handle a user switch; decide whether the dev provider should share the cleanup.",
-      "done": false
-    },
-    {
-      "step": "useSessionCleanup treats a missing user.sub as the user 'unknown'; a later real sub would count as a user switch. Decide whether to ignore the unknown-to-known transition.",
-      "done": false
-    },
-    {
       "step": "The hint paragraph is plain text with no status role; fine for a static page, but confirm with a screen-reader pass that associating it (aria-describedby on the summary) is not wanted.",
       "done": false
     }

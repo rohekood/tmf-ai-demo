@@ -7,6 +7,12 @@ import { safeSessionItem, type SafeSessionItem } from '../../lib/safeStorage';
  */
 export const CART_ID_KEY = 'cartId';
 
+/**
+ * localStorage key of the cart's owner marker: a SHA-256 hash of the signed-in user's `sub` (never the raw
+ * sub), written next to the cart id. It survives logout on purpose, so the next different user is detected.
+ */
+export const CART_OWNER_KEY = 'cartOwner';
+
 const cartIdListeners = new Set<() => void>();
 
 /**
@@ -59,6 +65,24 @@ export function clearCartId(): void {
         memoryOnly = true;
     }
     cartIdListeners.forEach((notify) => notify());
+}
+
+/** The stored cart owner hash, or undefined when the cart has no owner yet (or storage is unusable). */
+export function getCartOwner(): string | undefined {
+    try {
+        return localStorage.getItem(CART_OWNER_KEY) || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** Record who owns the cart (a hash, see CART_OWNER_KEY). Best effort: unusable storage means a memory-only cart anyway. */
+export function setCartOwner(ownerHash: string): void {
+    try {
+        localStorage.setItem(CART_OWNER_KEY, ownerHash);
+    } catch {
+        // storage unusable: nothing persists, so there is no cart to mis-assign across reloads.
+    }
 }
 
 /**

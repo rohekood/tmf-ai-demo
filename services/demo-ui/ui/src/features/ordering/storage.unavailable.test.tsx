@@ -133,3 +133,15 @@ describe('cart id storage when localStorage is unavailable', () => {
         });
     });
 });
+
+describe('cart owner marker when localStorage is unavailable', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('reads as no owner and ignores writes instead of throwing', async () => {
+        const { s } = await load();
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom);
+        expect(s.getCartOwner()).toBeUndefined();
+        expect(() => s.setCartOwner('abc')).not.toThrow();
+    });
+});

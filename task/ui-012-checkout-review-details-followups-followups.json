@@ -52,13 +52,13 @@
     {
       "timestamp": "2026-12-23T04:54:59Z",
       "recorded_by": "task-worker",
-      "decision": "Session end without logout: useSessionCleanup (called from AuthBridge) clears all qualifiedService:* when an authenticated session becomes unauthenticated, and additionally clears the cart id when the authenticated user id changes to a different user. It ignores isLoading and the anonymous state before first authentication.",
+      "decision": "Session end without logout: useSessionCleanup (called from AuthBridge and LocalAuthProvider) clears all qualifiedService:* when an authenticated session becomes unauthenticated. On becoming authenticated with a user id (first login, re-login, reload) it compares a SHA-256 hash of the sub with a cartOwner marker in localStorage: different owner clears the cart id and snapshots and records the new owner; no owner (anonymous cart) is claimed without clearing; same owner does nothing. The marker survives logout. A missing sub is never compared or claimed. It ignores isLoading and anonymous visitors. Without crypto.subtle it fails safe by clearing the cart id and snapshots and storing no marker.",
       "rationale": "Covers token expiry, failed silent refresh and user switch, which never call logout. Rejected: clearing on any isAuthenticated false (would fire for an anonymous visitor / login redirect; guarded by requiring a previous authenticated state)."
     },
     {
       "timestamp": "2026-12-23T04:54:59Z",
       "recorded_by": "task-worker",
-      "decision": "The cart id in localStorage is NOT cleared on logout or plain session end, only on a switch to a different user. No split task.",
+      "decision": "The cart id in localStorage is NOT cleared on logout or plain session end, only when the next authenticated user's hash differs from the stored cart owner (including after a reload), or when owner verification is impossible.",
       "rationale": "The cart is the user's own basket, the BFF only serves it with their token, and the same user signing in again should find it; clearing would silently lose carts on transient auth failures. A different user must not be pointed at it, hence the user-change clear. Rejected: clear on every logout (loses basket), leave on user change (cross-user pointer)."
     },
     {
@@ -72,6 +72,12 @@
       "recorded_by": "task-worker",
       "decision": "Map growth: removeQualifiedService and clearAllQualifiedServices delete the cart entries; reads (getQualifiedRaw) never create an entry, only a save does.",
       "rationale": "Pinned by tests that make removeItem fail so a leftover cached item would ignore later storage. Failed/timed-out/cancelled orders keep the snapshot by design, pinned by an OrderStatusPage test and comment."
+    },
+    {
+      "timestamp": "2026-12-23T05:04:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Persist the cart owner as a SHA-256 hash of sub under localStorage key cartOwner and compare on authentication. When crypto.subtle is unavailable (non-secure context) clear the cart id and snapshots and store no marker.",
+      "rationale": "The in-memory previous-user ref was reset by logout and reload, so A -> logout -> B never cleared (review blocker). Failing safe (clear) favours not exposing A's cart over keeping B's basket; Auth0 already needs a secure context so only the http dev login hits it. Rejected: storing the raw sub (personal data in localStorage), a non-crypto hash (weak/guessable), and keeping the cart when unverifiable (leaks the cart)."
     }
   ],
   "git": {
