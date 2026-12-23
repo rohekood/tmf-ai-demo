@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-006-contrast-tokens-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #539 (https://github.com/rohekood/tmf-ai-demo/pull/539) for task ui-006-contrast-tokens-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T07:17:54Z",
@@ -31,5 +30,12 @@
     "pr_number": 544,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/544",
     "pushed_at": "2026-12-23T07:20:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T07:31:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/544",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted on a838c302 (merge state CLEAN). Checklist met: ownFill asserts the element's own background is opaque (the offered alternative); existing ancestor walk composites translucent layers top-down correctly (pre-existing, no bug found). Alpha parse handles rgb/rgba/transparent (computed rgba(0,0,0,0)); gradient fills would report alpha 0 but are not used by skip-link or chip.active. .action-buttons: re-grep of src, smoke, index.html, .storybook finds no use. Mutations (restored, tree clean): deleting .chip.active background -> smoke FAIL via 'own background is not opaque (alpha 0)'; skip-link background rgba(90,93,238,0.5) -> FAIL (alpha 0.5; contrast alone passed at 10.32:1). Skip-link screenshot viewed: indigo pill with white text top-left, focus ring. Gates: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1582), coverage-gate ui 100%, yarn smoke passed (chip.active and skip-link 4.96:1), no root yarn.lock, board validator, gh pr checks incl. CodeQL green, 0 open code-scanning alerts. 3 minor follow-ups filed in ...-followups-followups-followups-followups-followups."
   }
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-006-contrast-tokens-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #544 (https://github.com/rohekood/tmf-ai-demo/pull/544) for task ui-006-contrast-tokens-followups-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src",
+  "depends_on": [
+    "ui-006-contrast-tokens-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PartyListPage.css: removing .action-buttons left two consecutive blank lines between .text-muted and .show-deleted (around line 22-23); collapse to one.",
+      "done": false
+    },
+    {
+      "step": "smoke/run.mjs measureContrastInPage: rename the odd variable `layers0Alpha` to `ownAlpha` (it is returned as ownAlpha) and reuse the already computed own-background parse instead of a second getComputedStyle call.",
+      "done": false
+    },
+    {
+      "step": "smoke/run.mjs ownFill: a background-image/gradient fill reports background-color alpha 0 and would fail the ownFill assertion although it is painted. Not an issue for skip-link and chip.active (solid colours); note in the expectContrast comment, or also check backgroundImage, before ownFill is applied to a gradient element.",
+      "done": false
+    }
+  ]
+}
