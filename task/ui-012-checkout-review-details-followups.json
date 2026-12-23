@@ -47,7 +47,7 @@
       "rationale": "A later user in the same tab must never see an earlier user's address, even if the cart id is reused; the cart id is not tied to a user on the client, so wiping every record is the only safe scope. Rejected: clearing only the current cart's record (misses carts left behind)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/ui-012-checkout-review-details-followups",
     "pr_number": 532,
