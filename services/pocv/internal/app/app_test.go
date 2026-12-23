@@ -17,6 +17,7 @@ import (
 
 	"tmf/pkg/dbpool"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/pocv/internal/adapter/health"
 	"tmf/services/pocv/internal/adapter/worker"
 	"tmf/services/pocv/internal/app"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
@@ -193,15 +194,34 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
-func freePort(t *testing.T) string {
+// boundProbePort makes the next app.Run report the port its probe server bound. Tests start Run
+// with HealthPort "0", so the kernel assigns the port at the one bind the service performs: there
+// is no window between choosing a port and binding it for another process to take it (the former
+// freePort helper listened on :0, closed, and handed the number over, which could fail with
+// "address already in use"). The returned func waits for that port.
+func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	ports := make(chan string, 4)
+	t.Cleanup(app.SetListenProbes(func(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
+		return func(addr string, h http.Handler) (*health.Server, error) {
+			srv, err := listen(addr, h)
+			if err == nil {
+				_, port, _ := net.SplitHostPort(srv.Addr())
+				ports <- port
+			}
+			return srv, err
+		}
+	}))
+	return func() string {
+		t.Helper()
+		select {
+		case p := <-ports:
+			return p
+		case <-time.After(60 * time.Second):
+			t.Fatal("the probe server never bound a port")
+			return ""
+		}
 	}
-	defer func() { _ = ln.Close() }()
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	return port
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -581,10 +601,11 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	defer cancel()
 	cfg := app.DefaultConfig()
 	cfg.DatabaseURL, cfg.RabbitMQURL = pgConnStr, url
-	cfg.HealthPort = freePort(t)
-	port := cfg.HealthPort
+	cfg.HealthPort = "0"
+	probePort := boundProbePort(t)
 	done := make(chan error, 1)
 	go func() { done <- app.Run(runCtx, cfg) }()
+	port := probePort()
 
 	dial := func() *amqp.Connection {
 		deadline := time.Now().Add(30 * time.Second)

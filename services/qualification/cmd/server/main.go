@@ -57,7 +57,10 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
-	newRPCClient    = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
+	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
+	// HTTP_PORT=0, instead of probing for a free port and racing other processes for it.
+	listenProbes = health.Listen
+	newRPCClient = func(url string, opts ...rabbitmq.RPCClientOption) (rpcClient, error) {
 		c, err := rabbitmq.NewRPCClient(url, opts...)
 		if err != nil {
 			return nil, err
@@ -250,7 +253,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := health.Listen(":"+portOf(getEnv), health.New(db.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+portOf(getEnv), health.New(db.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}
