@@ -1,6 +1,6 @@
-// Package testsupport holds helpers shared by the qualification tests that run against a real
+// Package rabbittest holds helpers shared by the services' tests that run against a real
 // RabbitMQ broker. It is imported only from _test.go files.
-package testsupport
+package rabbittest
 
 import (
 	"encoding/json"
@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// requestTimeout bounds one management API request, so a hung broker fails the calling test
+// instead of stalling it until the go test timeout.
+var requestTimeout = 10 * time.Second
+
 // ConnectionNames lists the connection_name client property of every connection on the broker,
 // through its management API at base (for example http://host:15672, guest/guest).
 func ConnectionNames(base string) ([]string, error) {
@@ -18,7 +22,7 @@ func ConnectionNames(base string) ([]string, error) {
 		return nil, err
 	}
 	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Timeout: requestTimeout}).Do(req)
 	if err != nil {
 		return nil, err
 	}

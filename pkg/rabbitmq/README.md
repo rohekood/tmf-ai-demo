@@ -129,6 +129,14 @@ updating the test) and when a queue is missing from `scripts/rabbitmq/definition
 references `rabbitmq.NewConsumer(WithConnection)`, so a consumer cannot be built around the recorded seam. A new
 consuming service therefore needs a constructor seam, a topology test and an entry in that test's `recordedSeams`.
 
+### Broker connection names in a service test
+
+A service test that runs against a real broker and wants to see its named connections
+(`rabbitmq.DialNamed`, `WithConnectionName`) calls `rabbittest.ConnectionNames(base)` or
+`rabbittest.AwaitConnectionName(base, want, timeout, poll)` with the management API URL. They use a client with
+a 10s request timeout, so a hung management API fails the test instead of stalling it. `rabbittest` is
+stdlib-only and imported only from `_test.go` files.
+
 ### RPC replies during a reconnect
 
 A handler's reply is published through the service's `Publisher`. While the publisher is redialling
