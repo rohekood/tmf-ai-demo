@@ -85,8 +85,9 @@ resources:
 # Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
 # `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
 # reset it. Needs metrics-server and the CPU/memory requests under `resources`.
-# Several replicas are safe for this service: the outbox relay claims rows with FOR UPDATE SKIP LOCKED
-# and its queues are shared durable queues (competing consumers: each message reaches one replica).
+# More replicas do not make the outbox relay publish a row twice (it claims rows with FOR UPDATE SKIP
+# LOCKED) and its queues are shared durable queues (competing consumers: each message reaches one
+# replica, at-least-once, so a message can be redelivered).
 # The pocv timeout monitor re-checks each saga under FOR UPDATE, so replicas do not time one out twice.
 # Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
 # (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).

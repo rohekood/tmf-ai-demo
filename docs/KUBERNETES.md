@@ -134,8 +134,18 @@ conservative starting points chosen from the services' footprint (one process, a
     redelivered). Redelivery is safe where the handler is idempotent: pocv saga transitions
     re-check state under the row lock and ignore a repeated reply, qualification derives the
     session id from the correlation id so a redelivery maps to the same session, and the catalog
-    price sync into shopping-cart is an upsert. The CRUD handlers (customer, party, catalog) rely
-    on unique keys: a repeated create comes back as a conflict error reply.
+    price sync into shopping-cart is an upsert. The CRUD creates are not idempotent in general:
+    - customer-management and party-management: a create that carries a caller-supplied id conflicts
+      on a redelivery (primary key, conflict error reply). A create without an id gets a fresh
+      `uuid.New()` per delivery, so a redelivery inserts a duplicate; party's only other unique key
+      is the contact email (`uq_party_contact_mediums_email`), which does not cover other creates.
+    - product-catalog-management: the offering, specification, catalog and category creates generate
+      a new id on every delivery whatever the payload says and have no unique key, so a redelivered
+      create inserts a duplicate.
+    - A redelivery can happen at any replica count (a consumer crash or a nack before the ack), so
+      this duplicate risk is not specific to scaling. More replicas do not create it. Making these
+      creates idempotent is a follow-up (see
+      `task/gap-030-chart-resources-hpa-pdb-netpol-followups.json`).
   - Caveat, shopping-cart: cart commands (add/remove item) load the cart and save it back without
     a row lock or version check, so two replicas handling concurrent commands for the same cart
     can lose an update. Scale it only if that is acceptable.

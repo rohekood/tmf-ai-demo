@@ -44,8 +44,12 @@ resources:
 # Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
 # `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
 # reset it. Needs metrics-server and the CPU/memory requests under `resources`.
-# Several replicas are safe for this service: the outbox relay claims rows with FOR UPDATE SKIP LOCKED
-# and its queues are shared durable queues (competing consumers: each message reaches one replica).
+# More replicas do not make the outbox relay publish a row twice (it claims rows with FOR UPDATE SKIP
+# LOCKED) and its queues are shared durable queues (competing consumers: each message reaches one
+# replica, at-least-once, so a message can be redelivered).
+# Redelivery is not idempotent for creates without a caller-supplied id: a redelivered id-less
+# create inserts a duplicate (only the contact email has a unique index). That is true at any
+# replica count, not only when scaled. See docs/KUBERNETES.md (HPA and PDB).
 # Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
 # (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
 autoscaling:

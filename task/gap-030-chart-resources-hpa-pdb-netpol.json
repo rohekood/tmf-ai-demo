@@ -88,6 +88,12 @@
       "recorded_by": "task-worker",
       "decision": "Review round 1: the bff chart has no HPA template or autoscaling values, and the Deployment template fails with a message naming the q.bff.events fan-out issue when autoscaling.enabled is set or replicaCount > 1. Its PDB keeps maxUnavailable 1 so it never blocks a drain. demo-ui (nginx, stateless) keeps the HPA with a comment saying so. The docs and all chart comments now say SKIP LOCKED covers only the six outbox relays, the pocv timeout monitor re-checks under FOR UPDATE, queue consumers are competing consumers, and the bff is the exception. check-helm-charts.sh now parses the rendered YAML (PyYAML) and requires requests.cpu, requests.memory and limits.memory on every container.",
       "rationale": "Chose fail over merely omitting the HPA so a values override (replicaCount: 2 or autoscaling.enabled) cannot scale the bff silently; omitting alone would let replicaCount: 2 through. Reading the code while verifying the docs showed shopping-cart cart commands are an unlocked read-modify-write (no row lock or version check on save), so the docs carry that caveat instead of calling multi-replica safe, and it is a follow-up. Rejected grep with a regex for the memory limit (fragile against YAML layout) in favour of parsing."
+    },
+    {
+      "timestamp": "2026-12-23T01:50:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 2: docs/KUBERNETES.md now states per service what holds for redelivered creates (caller-supplied id conflicts on the primary key; id-less customer/party creates and all catalog creates insert a duplicate; party's only extra unique key is the contact email) and that this risk exists at any replica count. The per-chart autoscaling comments no longer say 'Several replicas are safe' (customer, party, catalog, qualification, pocv reworded to 'do not make the outbox relay publish twice' plus queue semantics; shopping-cart leads with the lost-update risk). The matching follow-up item was removed from the followups task.",
+      "rationale": "Verified against code: catalog usecases (create_offering/specification/catalog/category) call uuid.New() per delivery; customer handlers.go:180,459 and party handlers.go:298,351 generate an id only when payload.ID is empty; pkg/rabbitmq/consumer.go declares durable, non-exclusive, fixed-name queues; every service has an outbox_worker using SKIP LOCKED. Rejected making the handlers idempotent here (Go changes are out of scope for this PR; tracked as a follow-up) and rejected softening to 'usually safe' (still an overclaim)."
     }
   ],
   "git": {
@@ -96,7 +102,7 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
     "pushed_at": "2026-12-23T01:44:57Z"
   },
-  "stage": "needs_work",
+  "stage": "in_review",
   "review": {
     "reviewed_at": "2026-12-23T01:48:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/523",
