@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from ui-component-deletion-polling-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #593 (task ui-component-deletion-polling-followups-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-component-deletion-polling-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "__resetDeletionPollsForTests reassigns activePolls without notifying subscribers, so a hook still mounted keeps its stale snapshot until the next change. Harmless today (test-only, called from afterEach after unmount) but notify listeners in the helper, or document that it must run after unmount.",
+      "done": false
+    }
+  ]
+}

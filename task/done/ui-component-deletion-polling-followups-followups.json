@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-deletion-polling-followups review",
   "description": "Non-blocking findings from the review of PR #585 (task ui-component-deletion-polling-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:45:03Z",
@@ -39,21 +38,10 @@
     "pushed_at": "2026-12-23T19:50:09Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T19:59:09Z",
+    "reviewed_at": "2026-12-23T20:14:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/593",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Remove the eslint-disable react-hooks/exhaustive-deps on isPolling. Use an immutable Set snapshot as the useSyncExternalStore snapshot and key useCallback on it ([polls]); verified locally: lint, tsc and all 162 parties tests pass without the disable.",
-        "file": "services/demo-ui/ui/src/features/parties/useDeletionPolling.ts",
-        "line": 151
-      },
-      {
-        "summary": "No page-level test pins that PartyListPage rows refresh when a poll starts/ends: with isPolling deps changed to [] only the hook identity test fails and all PartyListPage tests pass. Add a page-level test that fails in that case.",
-        "file": "services/demo-ui/ui/src/features/parties/PartyListPage.actions.test.tsx",
-        "line": 217
-      }
-    ],
-    "notes": "All gates green (lint, lint:classes, tsc, build, storybook, test:stories, vitest 1655, coverage 100%, smoke passed, CodeQL pass, 0 alerts). Blocking only on the lint suppression and the missing page-level test."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 at eb43126b. Both round-1 findings fixed: no eslint-disable (immutable Set snapshot, early return on no change, isPolling keyed on [polls]); new page test 'refreshes a rendered row when a poll started elsewhere starts and ends'. Mutations: deps [] fails the new page test (and 9 others); in-place Set mutation fails 4 tests including the new page test. Gates on final head: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest 1657, coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open alerts, mergeStateStatus CLEAN. One non-blocking follow-up filed."
   }
 }
