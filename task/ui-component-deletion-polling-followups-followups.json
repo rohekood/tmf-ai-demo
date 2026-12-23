@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-component-deletion-polling-followups review",
+  "description": "Non-blocking findings from the review of PR #585 (task ui-component-deletion-polling-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-component-deletion-polling-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PartyListPage: isPolling is a fresh function every render, so the columns useMemo (deps include isPolling) recomputes every render. Make isPolling stable (useCallback) or read activePolls through a stable accessor.",
+      "done": false
+    },
+    {
+      "step": "useDeletionPolling still returns deletingId, but no page uses it any more (only useDeletionPolling.test.tsx asserts it). Drop it or note why it stays.",
+      "done": false
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DELETION_POLL_INTERVAL_MS, useDeletionPolling } from './useDeletionPolling'
+import { DELETION_POLL_INTERVAL_MS, __resetDeletionPollsForTests, useDeletionPolling } from './useDeletionPolling'
 import { advancePolling } from '../../test/advancePolling'
 
 const getMock = vi.fn()
@@ -24,7 +24,10 @@ beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+    vi.useRealTimers()
+    __resetDeletionPollsForTests()
+})
 
 describe('useDeletionPolling outcomes', () => {
     it('reports Deleted with a success toast and stops polling', async () => {

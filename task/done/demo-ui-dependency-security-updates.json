@@ -1,0 +1,67 @@
+{
+  "title": "Fix the open Dependabot security alerts in the demo-ui dependencies",
+  "description": "GitHub reports 45 open Dependabot security alerts, all in services/demo-ui/ui/yarn.lock, and Dependabot has opened no PRs for them. Packages and alerts: vite (transitive 8.0.16 copy pulled in by vitest 4.1.11, critical; alerts 660, 576, 575, 564, 563, 562); react-router 7.17.0 (high/medium; alerts 668, 667, 627, 626, 617, 612, 360, 345, 344, 341, 337); tar 7.5.16 via node-gyp (critical/high/medium; alerts 658, 657, 644, 643, 642, 641, 640, 639, 638, 637, 636, 635, 634, 623, 622, 621, 620, 619, 618, 347, 334, 333, 332, 331); minimatch 10.2.5 (medium; alerts 633, 610); @vitest/mocker 4.1.11 (medium; alerts 674, 580). Update each to a patched release, preferring a direct bump within the current major, then a parent bump, and a resolutions entry only as a last resort. Only services/demo-ui/ui is in scope (yarn only, configured yarn version); no Go code and no pkg/ changes.",
+  "status": "closed",
+  "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
+  "skill": null,
+  "checklist": [
+    {
+      "step": "Every vulnerable package (vite, react-router, tar, minimatch, @vitest/mocker) resolves only to patched versions: yarn why shows no vulnerable copy, and the before/after versions are in the PR body",
+      "done": true
+    },
+    {
+      "step": "Pre-merge lockfile-vs-range check: every version of vite, react-router, tar, minimatch and @vitest/mocker in the new yarn.lock falls outside the vulnerable_version_range of all 45 open Dependabot alerts (gh api repos/rohekood/tmf-ai-demo/dependabot/alerts?state=open). The post-merge closure of the alerts is confirmed by the orchestrator, not by this PR.",
+      "done": true
+    },
+    {
+      "step": "UI gates pass on the final head: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest, scripts/coverage-gate.sh ui at 100%",
+      "done": true
+    },
+    {
+      "step": "Smoke run (yarn smoke, full app) passes on the final head, and the main bundle size is compared with main",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:20:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No resolutions entries: every package fixed by a direct bump or a re-resolve inside its current major (react-router-dom ^7.18.8, vitest/@vitest/browser-playwright/@vitest/coverage-v8 4.1.12, eslint ^10.17.0, typescript-eslint ^8.77.0), plus yarn dedupe vite and yarn up -R node-gyp.",
+      "rationale": "vite 8.0.16 was a transitive copy requested by vitest's own range (^6||^7||^8) and locked at an old resolution; bumping vitest and running yarn dedupe vite merged it into the direct 8.4.0. minimatch 10.2.5 came from eslint and typescript-estree; eslint 10.17.0 and typescript-eslint 8.77.0 use minimatch 11.x (3.1.5 via jsx-a11y is outside the affected ranges). Rejected resolutions: they would hide the real parent range."
+    },
+    {
+      "timestamp": "2026-12-23T18:20:41Z",
+      "recorded_by": "task-worker",
+      "decision": "tar moves 7.5.16 -> 8.1.12 (a major bump) via node-gyp 12.3.0 -> 13.2.0, accepted without a question.",
+      "rationale": "All 21 tar alerts with a first patched version of 8.0.0 or higher cannot be fixed within 7.x. tar's only consumer is node-gyp, which is only an optional install-time fallback of fsevents (macOS); node-gyp 13.2.0 itself declares tar ^8.0.2, so the pairing is the upstream-tested one. Engines: node-gyp 13 needs node ^22.22.2||^24.15||>=26 and tar 8 needs >=22; the repo uses Node 26 everywhere (Dockerfile node:26-slim, devcontainer 26.15). node-gyp was locked from the 'latest' tag, so re-resolving it (yarn up -R node-gyp) is the parent bump."
+    },
+    {
+      "timestamp": "2026-12-23T18:20:41Z",
+      "recorded_by": "task-worker",
+      "decision": "react-router-dom 7.17.0 -> 7.18.8 judged safe from the changelog.",
+      "rationale": "The v7 changelog for 7.18.0-7.18.8 has only patch changes (security fixes, route matching speedups). The one removal (undocumented custom error serialization in Data Mode SSR hydration) is SSR-only; the app is a client-side SPA. Verified by full vitest, stories tests and the full smoke run. Rejected going to react-router 8.x: a major, not needed for the fix."
+    }
+  ],
+  "git": {
+    "branch": "task/demo-ui-dependency-security-updates",
+    "pr_number": 586,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/586",
+    "pushed_at": "2026-12-23T18:21:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:29:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/586",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: node-gyp is locked via the floating 'node-gyp@npm:latest' range that fsevents declares, so tar 8 only stays in place while the lockfile is not re-resolved. Tracked in demo-ui-dependency-security-updates-followups."
+      }
+    ],
+    "notes": "Head 59b469ea. Lockfile-vs-range check of all 45 alerts: no match (vite 8.4.0, react-router 7.18.8, tar 8.1.12, @vitest/mocker 4.1.12, minimatch 11.0.19/11.0.22/3.1.5). install --immutable (also on a clean cache), lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1650), coverage gate 100%, yarn smoke (82 ok, 'smoke passed') all pass. Main bundle 624.88 -> 627.66 kB (+2.78 kB). CodeQL and Analyze checks green, no open code-scanning alerts on refs/pull/586/merge. Post-merge alert closure to be confirmed by the orchestrator."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T18:36:52Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no yarn.lock/package.json changes from main). Re-derived alert coverage with own semver script: all 45 open alerts (all in services/demo-ui/ui/yarn.lock) have no lock version in range (vite 8.4.0, react-router 7.18.8, tar 8.1.12, @vitest/mocker 4.1.12, minimatch 11.0.19/11.0.22/3.1.5); the same script flags 45/45 against main's lock. Engines: devcontainer and Dockerfile use Node 26 (26.15.1 running), node-gyp 13.2.0 needs ^22.22.2||^24.15||>=26 and tar 8.1.12 needs >=22: satisfied. node-gyp npm:latest float left to the follow-up task, no resolutions. Diff is package.json versions, yarn.lock and task files only. Re-ran install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1650), coverage gate 100%, yarn smoke (smoke passed)."
+  }
+}

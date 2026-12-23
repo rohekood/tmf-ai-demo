@@ -29,7 +29,18 @@ constraint violations (class 23, which callers such as the saga's active-cart ra
 transient. Services should still validate what they can before the database does, and mark an undecodable
 payload or a request that can never be answered (no `replyTo`) permanent.
 
+Class 22 dead letters do not always mean bad input. A code bug can raise them too: `22001` (value too long for
+the column) and `22003` (numeric value out of range) are often a service writing a value its own schema cannot
+hold. Before replaying such a dead letter, look at the SQLSTATE and the payload; if the cause is a code bug,
+fix and deploy the service first, because replaying into the unfixed code only dead-letters the message again.
+(The DLQ replay procedure belongs to task gap-006-dlq-operability-and-topology, which has no replay docs yet,
+so this note lives here until that task writes them.)
+
 ### Prefetch and head-of-line blocking
+
+`RABBITMQ_PREFETCH` is deliberately not exposed in the Helm charts: no service has needed a value other than
+the default (10), and an unset chart value would add an env entry to every chart for nothing. To change it for
+one service, set it through that chart's `env.extra` list (for example `- {name: RABBITMQ_PREFETCH, value: "5"}`); the library reads it at start-up.
 
 The consumer sets a QoS prefetch of `DefaultPrefetch` (10) unacknowledged deliveries (`WithPrefetch(n)`, or the
 `RABBITMQ_PREFETCH` environment variable for every consumer that does not set the option; `0` means unbounded).

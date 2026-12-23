@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from the useDeletionPolling review: smoke focus flake and party list double-DELETE",
+  "description": "Non-blocking findings from the review of PR #466 (task ui-component-deletion-polling).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
+  "depends_on": [
+    "ui-component-deletion-polling"
+  ],
+  "checklist": [
+    {
+      "step": "Investigate the intermittent smoke confirm-dialog failure 'focus did not return to the Delete button after Escape' (seen once by the worker on #466; not reproduced in 4 PR runs and 6 main runs by the reviewer, so likely load-related and pre-existing: change touches no dialog/focus code). Make the scenario wait for focus restoration or fix the focus return.",
+      "done": true
+    },
+    {
+      "step": "PartyListPage only disables a row's Delete via local deletingId, so after leaving and reopening the list mid-poll the row is enabled and a second DELETE can be sent (same gap as main; the hook's isPolling(id) already exists). Use isPolling(party.id) for the row's disabled/spinner state and add a test.",
+      "done": true
+    },
+    {
+      "step": "Task title still says 'TanStack Query hook' although the hook is an app-owned imperative poll loop; retitle in the board when convenient.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T17:46:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The intermittent smoke failure 'focus did not return to the Delete button after Escape' needs no further change: PR #578 already added expectDialogClosedFocusOn (bounded 5 s waits for the dialog to detach and for the trigger to become the active element) to the confirm-dialog Escape, Enter and Cancel paths.",
+      "rationale": "The failure was a race: Radix returns focus a frame or two after the key press and the scenario read activeElement immediately. The helper removes that race. Verified by running SMOKE_ONLY=confirm-dialog 6 times in the foreground on this branch: 6 of 6 'smoke passed'. Rejected adding another wait or retry: it would only mask a real focus bug."
+    },
+    {
+      "timestamp": "2026-12-23T17:46:13Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyListPage now disables the row's Delete and shows its spinner from the hook's isPolling(party.id) instead of the local deletingId. PartyDetailPage already used isPolling, and no other page uses useDeletionPolling, so no other list page has the gap.",
+      "rationale": "deletingId is component state, lost on unmount, so reopening the list mid-poll enabled the row again. isPolling reads the app-level activePolls set. The new unit test (unmount, remount mid-poll: Delete disabled, click opens no dialog, DELETE count stays 1, row enabled once the poll settles) fails when isPolling is swapped back for deletingId (mutation checked)."
+    },
+    {
+      "timestamp": "2026-12-23T17:46:13Z",
+      "recorded_by": "task-worker",
+      "decision": "No smoke assertion was added for the remount case.",
+      "rationale": "party-delete-list serves sequenced mock responses for /api/parties and /api/parties/p-1 and counts status checks exactly; leaving and reopening the list mid-poll adds a list fetch that consumes the sequence and shifts those counts, so the scenario would need a separate mock set for little gain over the unit test, which already covers the remount."
+    },
+    {
+      "timestamp": "2026-12-23T17:46:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Retitled this task to name its real content. The parent task's title (done/ui-component-deletion-polling.json) already reads 'shared useDeletionPolling hook' with no TanStack Query wording, so only this follow-up's title was changed.",
+      "rationale": "Done tasks are a closed record and the parent title no longer mentions TanStack Query; the new title no longer implies a query-library hook."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-deletion-polling-followups",
+    "pr_number": 585,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/585",
+    "pushed_at": "2026-12-23T17:51:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:00:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/585",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 8fc43443, CLEAN, 3 commits ahead of main. lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (164 files, 1650 tests), coverage-gate ui 100%, yarn smoke ('smoke passed') all pass; CodeQL and all PR checks green, 0 open code-scanning alerts on refs/pull/585/merge. Mutation: restoring deletingId makes the new test fail (plus 3 later tests cascade, via module-level activePolls leaking: tracked in follow-ups). Test file passes with 6 shuffle seeds. Real app: poll is bounded (maxAttempts) and clears activePolls on every outcome, so no leak; remounted row shows spinner and is disabled until settle, re-enabled on any outcome including error/timeout. No smoke assertion is reasonable (decision recorded); unit test covers remount. Non-blocking findings in ui-component-deletion-polling-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T18:09:57Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (1 commit behind). Fixed the test-isolation exposure: exported test-only __resetDeletionPollsForTests (useDeletionPolling.ts), called in afterEach of PartyListPage.actions, useDeletionPolling and PartyDetailPage.delete tests; removed item 1 from the follow-ups task. Mutation (restore deletingId) now fails only the remount test (1 failed, 24 passed). Shuffle seeds 1,7,42,99 pass. Skimmed full diff. On head e68b8a20: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), full vitest (1650), coverage-gate ui 100%, yarn smoke 'smoke passed', board validator; CodeQL checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
+  }
+}
