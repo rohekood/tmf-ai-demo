@@ -24,3 +24,13 @@ func (w *OutboxWorker) SetPublishTimeout(d time.Duration) { w.publishTimeout = d
 func VerifySameRequest(ctx context.Context, db *sql.DB, s *domain.QualificationSession) error {
 	return verifySameRequest(ctx, db, s)
 }
+
+// ClaimOn and ExecOn run the worker's statements on ctx as they are, to show they refuse a
+// context without a transaction (production always reaches them through RunAs).
+func (w *OutboxWorker) ClaimOn(ctx context.Context) ([]domain.OutboxEvent, error) {
+	return w.claimOn(ctx)
+}
+
+func (w *OutboxWorker) ExecOn(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return w.execOn(ctx, query, args...)
+}

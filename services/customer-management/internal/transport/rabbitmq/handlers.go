@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"tmf/pkg/audituser"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
 
@@ -476,7 +477,9 @@ func (h *Handlers) HandleLogInteraction(ctx context.Context, d amqp.Delivery) er
 		AgentID:         payload.AgentID,
 	}
 
-	if err := h.repo.AddInteraction(ctx, interaction); err != nil {
+	if err := h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+		return h.repo.AddInteraction(ctx, interaction)
+	}); err != nil {
 		return fmt.Errorf("failed to log interaction: %w", err)
 	}
 
@@ -497,7 +500,7 @@ func (h *Handlers) HandlePartyEvent(ctx context.Context, d amqp.Delivery) error 
 	// For events, we might have a user or use system user
 	ctx = h.extractUser(ctx, d)
 	if ctx.Value(domain.UserContextKey) == nil {
-		ctx = context.WithValue(ctx, domain.UserContextKey, "system.customer-management")
+		ctx = context.WithValue(ctx, domain.UserContextKey, audituser.SystemUser("customer-management"))
 	}
 
 	var payload PartyEventPayload
@@ -534,7 +537,7 @@ func (h *Handlers) handlePartyUpdated(ctx context.Context, p PartyEventPayload) 
 
 		if cust.Name != newName {
 			updates := map[string]any{"name": newName}
-			if err := h.repo.PatchCustomer(ctx, cust.ID, updates); err != nil {
+			if err := h.patchCustomer(ctx, cust.ID, updates); err != nil {
 				slog.Error("failed to sync party update to customer", "customer_id", cust.ID, "error", err)
 			}
 		}
@@ -553,7 +556,7 @@ func (h *Handlers) handlePartyDeleted(ctx context.Context, p PartyEventPayload) 
 			"status":        domain.CustomerStatusClosed,
 			"status_reason": "Linked party was deleted",
 		}
-		if err := h.repo.PatchCustomer(ctx, cust.ID, updates); err != nil {
+		if err := h.patchCustomer(ctx, cust.ID, updates); err != nil {
 			slog.Error("failed to close customer on party deletion", "customer_id", cust.ID, "error", err)
 		}
 	}
@@ -599,6 +602,15 @@ func (h *Handlers) handlePartyDeletionInitiated(ctx context.Context, p PartyEven
 }
 
 // Helpers
+
+// patchCustomer patches one customer in its own transaction, so the audit user of the context is
+// set on it. A party event syncs each linked customer independently: one failing patch is logged
+// by the caller and does not roll back the others.
+func (h *Handlers) patchCustomer(ctx context.Context, id string, updates map[string]any) error {
+	return h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+		return h.repo.PatchCustomer(ctx, id, updates)
+	})
+}
 
 func (h *Handlers) extractUser(ctx context.Context, d amqp.Delivery) context.Context {
 	if user, ok := d.Headers["user"].(string); ok && user != "" {

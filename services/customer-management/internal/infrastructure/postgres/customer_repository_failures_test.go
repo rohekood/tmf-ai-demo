@@ -29,7 +29,7 @@ func TestPatchCustomer_SubResourceFailures(t *testing.T) {
 		for _, op := range []string{"delete", "create"} {
 			t.Run(tc.key+"/"+op, func(t *testing.T) {
 				repo := NewCustomerRepository(failingDB(t, op, tc.table))
-				err := repo.PatchCustomer(context.Background(), "cust-x", map[string]any{tc.key: tc.payload})
+				err := repo.PatchCustomer(asTx(context.Background(), repo.db), "cust-x", map[string]any{tc.key: tc.payload})
 				require.ErrorIs(t, err, errInjected)
 				if op == "delete" {
 					assert.Contains(t, err.Error(), "failed to delete old")
@@ -43,7 +43,7 @@ func TestPatchCustomer_SubResourceFailures(t *testing.T) {
 
 func TestPatchCustomer_ScalarUpdateFailure(t *testing.T) {
 	repo := NewCustomerRepository(failingDB(t, "update", "customers"))
-	err := repo.PatchCustomer(context.Background(), "cust-x", map[string]any{"name": "n"})
+	err := repo.PatchCustomer(asTx(context.Background(), repo.db), "cust-x", map[string]any{"name": "n"})
 	require.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "failed to patch customer")
 }
@@ -57,7 +57,7 @@ func TestGetCustomer_QueryFailure(t *testing.T) {
 
 func TestDeleteCustomer_DeleteFailure(t *testing.T) {
 	repo := NewCustomerRepository(failingDB(t, "delete", "customers"))
-	err := repo.DeleteCustomer(context.Background(), "cust-x")
+	err := repo.DeleteCustomer(asTx(context.Background(), repo.db), "cust-x")
 	require.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "failed to delete customer")
 }
@@ -66,8 +66,8 @@ func TestSearchCustomers_Criteria(t *testing.T) {
 	db, _ := setupTestDB(t)
 	repo := NewCustomerRepository(db)
 	ctx := context.Background()
-	require.NoError(t, repo.CreateCustomer(ctx, &domain.Customer{ID: "s-1", Name: "Alpha", Status: domain.CustomerStatusActive, PartyID: "p-1"}))
-	require.NoError(t, repo.CreateCustomer(ctx, &domain.Customer{ID: "s-2", Name: "Beta", Status: domain.CustomerStatusActive, PartyID: "p-2"}))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), &domain.Customer{ID: "s-1", Name: "Alpha", Status: domain.CustomerStatusActive, PartyID: "p-1"}))
+	require.NoError(t, repo.CreateCustomer(asTx(ctx, repo.db), &domain.Customer{ID: "s-2", Name: "Beta", Status: domain.CustomerStatusActive, PartyID: "p-2"}))
 
 	got, err := repo.SearchCustomers(ctx, map[string]any{"id": "s-1"})
 	require.NoError(t, err)

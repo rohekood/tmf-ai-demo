@@ -146,17 +146,17 @@ func TestSagaRepository_Create_ActiveCartSlotTaken(t *testing.T) {
 	ctx := context.Background()
 	cart := uuid.New().String()
 	first := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
-	if err := repo.Create(ctx, first, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, first, nil) }); err != nil {
 		t.Fatal(err)
 	}
 
 	second := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
-	if err := repo.Create(ctx, second, nil); !errors.Is(err, domain.ErrActiveSagaExists) {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, second, nil) }); !errors.Is(err, domain.ErrActiveSagaExists) {
 		t.Errorf("second active saga for the cart: err = %v, want ErrActiveSagaExists", err)
 	}
 
 	samePK := &domain.SagaInstance{ID: first.ID, CartID: uuid.New().String(), Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
-	err := repo.Create(ctx, samePK, nil)
+	err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, samePK, nil) })
 	if err == nil || errors.Is(err, domain.ErrActiveSagaExists) {
 		t.Errorf("duplicate primary key: err = %v, want a plain error", err)
 	}
@@ -185,7 +185,7 @@ func TestStartSaga_RedeliveredAliasAfterTerminal(t *testing.T) {
 	ctx := context.Background()
 	cart := uuid.New().String()
 	running := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
-	if err := repo.Create(ctx, running, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, running, nil) }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -280,7 +280,7 @@ func TestTimeoutMonitor_TwoReplicas_CompensateOnce(t *testing.T) {
 
 		// The cart is free for a new checkout.
 		fresh := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
-		if err := repo.Create(ctx, fresh, nil); err != nil {
+		if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, fresh, nil) }); err != nil {
 			t.Errorf("cart %s still blocked by the timed-out saga: %v", cart, err)
 		}
 	}
@@ -387,7 +387,7 @@ func TestTimeoutMonitor_TwoReplicas_CompensatingResendOncePerTick(t *testing.T) 
 			t.Errorf("saga %s: late reply produced a status event (%d total)", id, n)
 		}
 		fresh := &domain.SagaInstance{ID: uuid.New().String(), CartID: cart, Status: domain.SagaStatusInProgress, CurrentStep: domain.StepInventory, Payload: []byte(`{}`)}
-		if err := repo.Create(ctx, fresh, nil); err != nil {
+		if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, fresh, nil) }); err != nil {
 			t.Errorf("cart %s still blocked by the failed saga: %v", cart, err)
 		}
 	}

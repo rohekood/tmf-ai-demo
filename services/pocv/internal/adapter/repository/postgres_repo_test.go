@@ -107,7 +107,7 @@ func TestSagaRepository_Create(t *testing.T) {
 		},
 	}
 
-	err := repo.Create(ctx, saga, events)
+	err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, events) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestSagaRepository_Update(t *testing.T) {
 		},
 	}
 
-	err := repo.Update(ctx, saga, events)
+	err := inRun(db, ctx, func(ctx context.Context) error { return repo.Update(ctx, saga, events) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestSagaRepository_CreateAndUpdate_WithoutOutbox(t *testing.T) {
 		UpdatedAt:   time.Now(),
 	}
 
-	if err := repo.Create(ctx, saga, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Create(ctx, saga, nil) }); err != nil {
 		t.Fatalf("unexpected create error without outbox: %v", err)
 	}
 
@@ -286,7 +286,7 @@ func TestSagaRepository_CreateAndUpdate_WithoutOutbox(t *testing.T) {
 	saga.Status = domain.SagaStatusCompleted
 	saga.UpdatedAt = time.Now()
 
-	if err := repo.Update(ctx, saga, nil); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.Update(ctx, saga, nil) }); err != nil {
 		t.Fatalf("unexpected update error without outbox: %v", err)
 	}
 
@@ -334,10 +334,10 @@ func TestSagaRepository_Aliases(t *testing.T) {
 	ctx := context.Background()
 	db.Create(&SagaTable{ID: "real-saga", CartID: "cart-alias", CurrentStep: "INVENTORY", Status: "IN_PROGRESS", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 
-	if err := repo.CreateAlias(ctx, "alias-1", "real-saga"); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.CreateAlias(ctx, "alias-1", "real-saga") }); err != nil {
 		t.Fatalf("CreateAlias: %v", err)
 	}
-	if err := repo.CreateAlias(ctx, "alias-1", "real-saga"); err != nil {
+	if err := inRun(db, ctx, func(ctx context.Context) error { return repo.CreateAlias(ctx, "alias-1", "real-saga") }); err != nil {
 		t.Fatalf("CreateAlias must be idempotent: %v", err)
 	}
 	got, err := repo.GetByAlias(ctx, "alias-1")
@@ -368,8 +368,11 @@ func TestSagaRepository_GetByAlias_DBError(t *testing.T) {
 }
 
 func TestSagaRepository_Update_SaveError(t *testing.T) {
-	repo := NewSagaRepository(setupPrivateTestDB(t)) // no tables at all
-	err := repo.Update(context.Background(), &domain.SagaInstance{ID: "x", CartID: "c"}, nil)
+	db := setupPrivateTestDB(t) // no tables at all
+	repo := NewSagaRepository(db)
+	err := inRun(db, context.Background(), func(ctx context.Context) error {
+		return repo.Update(ctx, &domain.SagaInstance{ID: "x", CartID: "c"}, nil)
+	})
 	if err == nil {
 		t.Error("expected save error when table is missing")
 	}
@@ -442,4 +445,11 @@ func TestSagaRepository_ListStalePendingIDs(t *testing.T) {
 	if _, err := repo.ListStalePendingIDs(ctx, pending, now, 1); err == nil {
 		t.Error("expected an error on a closed database")
 	}
+}
+
+// inRun runs fn the way every production write path does: in one TransactionManager.Run
+// transaction, which is also what sets the audit user. A repository write on a bare context is
+// refused (see write_guard_test.go).
+func inRun(db *gorm.DB, ctx context.Context, fn func(ctx context.Context) error) error {
+	return NewTransactionManager(db).Run(ctx, fn)
 }

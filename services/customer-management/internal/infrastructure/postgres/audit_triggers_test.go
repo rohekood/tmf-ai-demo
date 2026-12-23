@@ -54,10 +54,10 @@ func TestAuditTriggers_ChildTablesRecordTheContextUser(t *testing.T) {
 			// Insert through the repository.
 			c := fullCustomer()
 			require.NoError(t, tm.RunInTransaction(ctx, func(ctx context.Context) error {
-				if err := repo.CreateCustomer(ctx, c); err != nil {
+				if err := repo.CreateCustomer(asTx(ctx, repo.db), c); err != nil {
 					return err
 				}
-				return repo.AddInteraction(ctx, &domain.CustomerInteraction{
+				return repo.AddInteraction(asTx(ctx, repo.db), &domain.CustomerInteraction{
 					CustomerID: c.ID, InteractionDate: time.Now(), Channel: "Web", Type: "Call",
 				})
 			}))
@@ -73,9 +73,9 @@ func TestAuditTriggers_ChildTablesRecordTheContextUser(t *testing.T) {
 			// Delete through the repository: a patch replacement, or the cascade of a customer delete.
 			require.NoError(t, tm.RunInTransaction(ctx, func(ctx context.Context) error {
 				if p, ok := patchKeys[table]; ok {
-					return repo.PatchCustomer(ctx, c.ID, map[string]any{p.key: p.empty})
+					return repo.PatchCustomer(asTx(ctx, repo.db), c.ID, map[string]any{p.key: p.empty})
 				}
-				return repo.DeleteCustomer(ctx, c.ID)
+				return repo.DeleteCustomer(asTx(ctx, repo.db), c.ID)
 			}))
 			assert.Equal(t, []string{user}, distinct(auditUsers(t, db, table, "D")), "delete")
 		})
