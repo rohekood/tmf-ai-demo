@@ -8,11 +8,27 @@ The BFF holds two AMQP connections, named in the RabbitMQ management UI
 | `connection_name` | Owner | What runs on it |
 | --- | --- | --- |
 | `tmf-bff-rpc` | RPC client (`pkg/rabbitmq` `RPCClient`, `WithConnectionName`) | RPC requests and replies, the publish channel pool, **and the debug consumer's channel** (`/ws/debug`; opened only while a debug client is connected) |
-| `tmf-bff-events` | Events consumer (`cmd/server/main.go`, `dialNamed`) | the `q.bff.events` consumer feeding `/ws/events` |
+| `tmf-bff-events` | Events consumer (`cmd/server/main.go`, `dialNamed`) | the events consumer feeding `/ws/events`: by default (`EVENTS_QUEUE_MODE=shared`) the provisioned durable queue `q.bff.events` (one replica only); with the opt-in `EVENTS_QUEUE_MODE=exclusive` this replica's own exclusive, auto-delete, server-named queue (`amq.gen-...`, so every replica receives every event) |
 
 Per BFF replica that is two connections, plus the channels on them. Neither docker-compose nor
 the bff or RabbitMQ charts configure a connection limit, so none is enforced; size the broker's
 `max_connections`/file descriptors for `2 x replicas` plus the other services if you add one.
+
+### Exclusive events queue (opt-in `EVENTS_QUEUE_MODE=exclusive`)
+
+The default is `shared` (one replica; the chart refuses `replicaCount` above 1 and the HPA). Only
+switch to `exclusive` to scale the bff, and check two things first:
+
+- **Configure rights.** The events consumer always declares its server-named queue actively, so the
+  broker user needs configure/write/read on the vhost. `RABBITMQ_PASSIVE_DECLARE=true` covers only
+  the exchanges (declared passively), never this queue. Without the rights the bff logs
+  `failed to create event consumer` with `ACCESS_REFUSED`, `run()` returns the error and the pod
+  crash-loops. Roll back by setting `env.eventsQueueMode` (chart) or `EVENTS_QUEUE_MODE` to `shared`.
+- **Orphan queue.** The provisioned durable `q.bff.events` (tmf-gitops `rabbitmq/bff` Queue and
+  Binding, locally `scripts/rabbitmq/definitions.json`) has no consumer in exclusive mode but keeps
+  its `catalog_events` binding and grows without bound. Remove that Queue and Binding in the same
+  change, or set `x-max-length` / `x-message-ttl` on it. If you roll back to `shared`, it must exist
+  again.
 
 ## Debug feed (`/ws/debug`): no replay, failed start, observability
 
