@@ -514,7 +514,7 @@ const scenarios = [
         // A failing list load: friendly text (no raw Axios message), Retry, and Retry refetches the list.
         name: 'customers-list-error', path: '/customers', expect: 'Could not load customers',
         failing: ['/api/customers'],
-        async check(page, problems, requests) {
+        async check(page, problems) {
             const alert = page.getByRole('alert');
             const text = (await alert.textContent()) ?? '';
             if (/status code|Request failed|AxiosError/.test(text)) problems.push(`list error leaks the technical message: ${text}`);

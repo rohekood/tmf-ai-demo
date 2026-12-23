@@ -6,6 +6,7 @@ import { createColumnHelper, getCoreRowModel, getSortedRowModel } from '@tanstac
 import { useReactTable } from '../../hooks/useReactTable';
 import { DataTable } from './DataTable';
 import { AuthContext, fallbackAuthClient } from '../../auth/context';
+import type { LoadError } from '../state/variants';
 
 interface Row { id: string; name: string }
 const helper = createColumnHelper<Row>();
@@ -180,10 +181,10 @@ describe('DataTable', () => {
 
     describe('a 401 load error', () => {
         const unauthorized = { message: 'Request failed with status code 401', response: { status: 401 } };
-        const renderWith = (auth: Partial<typeof fallbackAuthClient>, error: object = unauthorized) => {
-            const table = () => useReactTable({ data: [] as Row[], columns, getCoreRowModel: getCoreRowModel() });
+        const renderWith = (auth: Partial<typeof fallbackAuthClient>, error: LoadError = unauthorized) => {
             function H() {
-                return <DataTable table={table()} isLoading={false} error={error} subject="things" onRetry={() => {}} empty={null} />;
+                const table = useReactTable({ data: [] as Row[], columns, getCoreRowModel: getCoreRowModel() });
+                return <DataTable table={table} isLoading={false} error={error} subject="things" onRetry={() => {}} empty={null} />;
             }
             return render(<AuthContext.Provider value={{ ...fallbackAuthClient, ...auth }}><H /></AuthContext.Provider>);
         };

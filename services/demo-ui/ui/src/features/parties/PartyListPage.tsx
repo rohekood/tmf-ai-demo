@@ -20,7 +20,7 @@ import { IconButton } from '../../design-system/components/common/IconButton';
 import { IconButtonArea } from '../../design-system/components/common/IconButtonArea';
 import { useQueryClient } from '@tanstack/react-query';
 import { saveErrorMessage } from '../../lib/saveError';
-import { actionErrorMessage } from '../../components/state/variants';
+import { actionErrorMessage, type LoadError } from '../../components/state/variants';
 import './PartyListPage.css';
 import { StatusBadge } from '../../components/StatusBadge/StatusBadge';
 import { SearchBar } from '../../components/list/SearchBar';
@@ -78,7 +78,7 @@ export default function PartyListPage() {
                     if (axiosErr.response?.status === 409) {
                         showToast(saveErrorMessage(err, 'Cannot delete: party has linked customers.'), 'error');
                     } else {
-                        showToast(saveErrorMessage(err, actionErrorMessage('delete the party', err)), 'error');
+                        showToast(saveErrorMessage(err, actionErrorMessage('delete the party', err as LoadError)), 'error');
                     }
                 }
             });
