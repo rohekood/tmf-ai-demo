@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:54:59Z",
@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "Persist the cart owner as a SHA-256 hash of sub under localStorage key cartOwner and compare on authentication. When crypto.subtle is unavailable (non-secure context) clear the cart id and snapshots and store no marker.",
       "rationale": "The in-memory previous-user ref was reset by logout and reload, so A -> logout -> B never cleared (review blocker). Failing safe (clear) favours not exposing A's cart over keeping B's basket; Auth0 already needs a secure context so only the http dev login hits it. Rejected: storing the raw sub (personal data in localStorage), a non-crypto hash (weak/guessable), and keeping the cart when unverifiable (leaks the cart)."
+    },
+    {
+      "timestamp": "2026-12-23T05:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the flaky useSessionCleanup tests by waiting on observable outcomes (owner marker equals sha256(user), cart id cleared) instead of one setTimeout(0), and use a spy on crypto.subtle.digest to wait until the hash has fully settled before negative \"cart kept\" assertions.",
+      "rationale": "The digest resolves later under CPU load, so a single-tick flush raced the owner record and B claimed the cart. Rejected: a longer fixed sleep (still racy and slower) and changing the hook (it is correct). Tests where no digest is expected assert the spy was never called, so they cannot pass vacuously."
     }
   ],
   "git": {
