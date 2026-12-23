@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states review",
   "description": "Non-blocking findings from the review of PR #459 (https://github.com/rohekood/tmf-ai-demo/pull/459) for task ui-011-ordering-feedback-states.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStatusPage.tsx, services/demo-ui/ui/src/features/ordering/OrderStepTracker.tsx, services/demo-ui/ui/src/components/state/ErrorState.tsx",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "CartBadge keeps showing the old count after OrderStatusPage clears CART_ID_KEY on COMPLETED until something re-renders it; covered by ui-018 useCartId (storage event/same-tab notify): verify it in ui-018 with a test for the clear in OrderStatusPage",
-      "done": false
+      "done": true
     },
     {
       "step": "Mark UI-011 as resolved in docs/analysis/UI_ISSUES.md (status table) once merged",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T01:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Verified the clear goes through useCartId/clearCartId (no code change); added OrderStatusPage.cartBadge.test.tsx. Marked UI-011 resolved in the Fixed-on-main table, noting that list pages still show the raw axios message.",
+      "rationale": "Failing-first confirmed: removing the listener notify in clearCartId makes the test fail. The UI-011 claim about list-page raw text (variants.ts) is still true on main, so declaring it fully resolved would be wrong; rejected rewriting variants.ts here as out of scope for a follow-up."
     }
   ]
 }
