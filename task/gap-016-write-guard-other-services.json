@@ -53,11 +53,24 @@
       "rationale": "Rejected: wrapping every test write in a real transaction (breaks the cancelled-context and failing-db tests that exist to reach the repository's error branches)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-016-write-guard-other-services",
     "pr_number": 520,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/520",
     "pushed_at": "2026-12-23T00:51:57Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T01:09:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/520",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/architecture/POSTGRES_STANDARDS.md s.5 'Application Logic' bullet still says customer sets app.current_user 'only when domain.UserContextKey is on the context'. This PR changed customer's RunInTransaction to always set it (system.customer-management fallback), and rewrote the s.2 sentence accordingly, so s.5 now contradicts s.2 and the code. Update it to list customer with catalog, POCV and qualification (system user when the context has none), and optionally add system.customer-management to the examples in the 'Which user' bullet.",
+        "file": "docs/architecture/POSTGRES_STANDARDS.md",
+        "line": 51
+      }
+    ],
+    "notes": "Production write-path enumeration for pocv, qualification, customer-management and party-management found no path that would now return ErrNoTransaction. Gates all green: gofmt, vet, golangci-lint (all modules), scripts/coverage-gate.sh go (100%), check-modules-standalone, tests/e2e TestE2ESuite, CodeQL, 0 open code-scanning alerts. Only blocker is the stale s.5 doc sentence; follow-ups in gap-016-write-guard-other-services-followups."
   }
 }
