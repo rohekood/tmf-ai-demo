@@ -1,0 +1,26 @@
+{
+  "title": "Debug console is cramped at 390px: filter panel and message pane overlap or clip the feed",
+  "description": "Found in review of ui-017-copy-and-number-formatting-followups (smoke screenshot debug-console-detail-narrow). At a 390px viewport the debug console's filter panel and message pane overlap or clip the message feed. Pre-existing (byte-identical to main), unrelated to number formatting. Needs a responsive layout fix in the debug console CSS.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reproduce with a smoke screenshot at 390px (debug-console-detail-narrow) and record what overlaps or clips",
+      "done": false
+    },
+    {
+      "step": "Fix the layout in DebugConsolePage.css (and components under features/debug/components if needed) so filter panel, feed and message pane stack without overlap or clipping at 390px",
+      "done": false
+    },
+    {
+      "step": "Add or extend a smoke step and unit/story tests covering the narrow layout; the new 390px screenshot shows no overlap or clipping",
+      "done": false
+    },
+    {
+      "step": "Lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest, coverage-gate ui and yarn smoke pass",
+      "done": false
+    }
+  ]
+}

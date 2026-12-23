@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups (PR #490, https://github.com/rohekood/tmf-ai-demo/pull/490).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/lib/format.ts, services/demo-ui/ui/src/components/layout/Layout.tsx, services/demo-ui/ui/src/features/ordering/OfferingCard.tsx, services/demo-ui/ui/src/features/ordering/CartPage.tsx, services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/OrderConfirmationPage.tsx",
   "depends_on": [
@@ -10,11 +10,12 @@
   "checklist": [
     {
       "step": "Pin DateInput's lang attribute with a test (mutating lang=\"en-IE\" to et-EE currently survives; DateInput.test.tsx never asserts it)",
-      "done": false
+      "done": true
     },
     {
       "step": "Debug console at 390px (debug-console-detail-narrow) is cramped: filter panel and message pane overlap/clip the feed. Pre-existing (byte-identical to main), so file a separate responsive-layout task",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
