@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -285,7 +286,12 @@ func TestRun_Success(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 
-	envFn := func(k, f string) string { return "0" } // port 0 for random HTTP port
+	envFn := func(k, f string) string { // the test port is bound to a kernel-assigned one by TestMain's wrapper
+		if k == "HTTP_PORT" {
+			return testHTTPPort
+		}
+		return "0"
+	}
 	dbDialFn := func(string) (*gorm.DB, error) {
 		return sharedDB, nil
 	}
@@ -324,3 +330,57 @@ func TestMain_Func(t *testing.T) {
 }
 
 var sharedDB *gorm.DB = &gorm.DB{}
+
+func TestHTTPPort(t *testing.T) {
+	get := func(v string) func(string, string) string {
+		return func(k, def string) string {
+			if v == "" {
+				return def
+			}
+			return v
+		}
+	}
+	p, err := httpPort(get(""))
+	if err != nil || p != "8081" {
+		t.Fatalf("default: got %q, %v", p, err)
+	}
+	for _, ok := range []string{"1", "9090", "65535"} {
+		if p, err := httpPort(get(ok)); err != nil || p != ok {
+			t.Errorf("HTTP_PORT=%q: got %q, %v", ok, p, err)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "65536", "99999", "http", "80.5", " 80"} {
+		if _, err := httpPort(get(bad)); err == nil || !strings.Contains(err.Error(), "invalid HTTP_PORT") {
+			t.Errorf("HTTP_PORT=%q: expected an invalid port error, got %v", bad, err)
+		}
+	}
+}
+
+func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
+	migrated, dialed := false, false
+	// Every dependency is a stub that fails cleanly, so a broken validation surfaces as an
+	// assertion failure below instead of a nil-pointer panic.
+	err := run(context.Background(),
+		func(k, f string) string {
+			if k == "HTTP_PORT" {
+				return "0"
+			}
+			return f
+		},
+		func(string) (*gorm.DB, error) { dialed = true; return nil, errors.New("db dialed") },
+		func(string) (*amqp.Connection, error) { dialed = true; return nil, errors.New("rabbit dialed") },
+		func(string) error { migrated = true; return nil },
+		nil, nil, nil, slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	if err == nil {
+		t.Fatal("expected an invalid port error, got nil")
+	}
+	if !strings.Contains(err.Error(), `invalid HTTP_PORT "0"`) {
+		t.Fatalf("expected an invalid port error, got %v", err)
+	}
+	if dialed {
+		t.Fatal("a dependency was dialed before the port was validated")
+	}
+	if migrated {
+		t.Fatal("migrations ran before the port was validated")
+	}
+}

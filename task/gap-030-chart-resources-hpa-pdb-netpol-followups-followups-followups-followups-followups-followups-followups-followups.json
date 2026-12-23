@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups (PR #559, https://github.com/rohekood/tmf-ai-demo/pull/559). Also carries the items still open on the parent (shared boundProbePort helper; qualification/pocv HTTP_PORT validation), plus customer-management adopting pkg/rabbitmq/rabbittest for its connection-name helper is already tracked in supervise-consumers-qualification-cart-pocv-followups-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "HTTP_PORT set-but-empty is a startup error in customer-management and party-management (getEnv uses LookupEnv; on main before PR #559 it bound ':' i.e. an accidental ephemeral port, so the new error is an improvement, not a regression) but means 'unset, use the default' in product-catalog-management and shopping-cart. Pick one behaviour for all four (empty means default is the likely choice), test it, and state it in docs/ARCHITECTURE.md.",
+      "done": false
+    },
+    {
+      "step": "The boundProbePort test helper is copy-pasted in qualification, shopping-cart and pocv (and the seam var in three main files); consider one shared helper once the remaining services adopt it.",
+      "done": false
+    },
+    {
+      "step": "Validate HTTP_PORT / pocv HealthPort as 1-65535 at config parse time in qualification and pocv too (needs their tests, which another PR was editing).",
+      "done": false
+    }
+  ]
+}

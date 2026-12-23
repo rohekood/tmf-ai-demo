@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -36,6 +37,9 @@ var (
 	initTracerFn  = telemetry.InitTracer
 	migrationsURL = "file://internal/infrastructure/postgres/migrations"
 	newRPCClient  = rabbitmq.NewRPCClient
+	// listenHTTP binds the health and metrics server; tests wrap it to learn the port the kernel
+	// assigned, instead of probing for a free port and racing other processes for it.
+	listenHTTP = net.Listen
 )
 
 // outboxStopTimeout bounds how long shutdown waits for the outbox worker goroutine.
@@ -204,7 +208,10 @@ func run(
 	newListenerFn func(rmqConnManager, bool) (*rabbitTransport.Listener, error),
 	logger *slog.Logger,
 ) error {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
 
 	db, err := dbDialFn(cfg.PostgresURL)
 	if err != nil {
@@ -304,7 +311,11 @@ func run(
 	httpErr := make(chan error, 1)
 	go func() {
 		logger.Info("starting health check server", "addr", ":"+cfg.HTTPPort)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		ln, err := listenHTTP("tcp", srv.Addr)
+		if err == nil {
+			err = srv.Serve(ln)
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("health check server failed", "error", err)
 			httpErr <- err
 		}
