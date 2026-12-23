@@ -162,7 +162,7 @@ describe('CartPage', () => {
             </MemoryRouter>
         );
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load cart');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load cart');
         await user.click(screen.getByRole('button', { name: 'Retry' }));
         expect(refetch).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('link', { name: 'Check Availability' })).toHaveAttribute('href', '/order/qualify');

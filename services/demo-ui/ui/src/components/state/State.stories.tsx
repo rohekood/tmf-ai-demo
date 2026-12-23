@@ -6,6 +6,8 @@ import { EmptyState } from './EmptyState';
 import { Package } from 'lucide-react';
 import { ButtonLink } from '../button/Button';
 
+const serverError = Object.assign(new Error('Request failed with status code 500'), { response: { status: 500 } });
+
 const meta = {
     title: 'Components/State',
     tags: ['autodocs'],
@@ -22,14 +24,14 @@ export const LoadingBare: Story = { render: () => <LoadingState variant="bare" /
 
 export const ErrorPage: Story = {
     render: () => (
-        <ErrorState subject="catalog" error={new Error('Request failed with status code 500')}>
+        <ErrorState subject="catalog" error={serverError}>
             <ButtonLink variant="primary" to="/catalog/catalogs">Back to Catalogs</ButtonLink>
         </ErrorState>
     ),
 };
 export const ErrorWithRetry: Story = {
     render: () => (
-        <ErrorState subject="cart" error={new Error('Request failed with status code 500')} onRetry={() => undefined}>
+        <ErrorState subject="cart" error={serverError} onRetry={() => undefined}>
             <ButtonLink variant="link" to="/order/qualify">Check Availability</ButtonLink>
         </ErrorState>
     ),
@@ -42,7 +44,7 @@ export const NotFoundPage: Story = {
     ),
 };
 export const ErrorCard: Story = {
-    render: () => <ErrorState subject="customers" error={new Error('Network Error')} variant="card" />,
+    render: () => <ErrorState subject="customers" error={Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })} variant="card" />,
 };
 export const CustomMessageCard: Story = {
     render: () => <ErrorState message="Name is required" variant="card" />,

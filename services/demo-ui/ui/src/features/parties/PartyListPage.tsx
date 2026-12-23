@@ -41,7 +41,7 @@ export default function PartyListPage() {
         ...(!showDeleted ? { status: 'Active' } : {}),
     };
 
-    const { data: parties = [], isLoading, error } = useParties(
+    const { data: parties = [], isLoading, error, refetch } = useParties(
         Object.keys(queryParams).length > 0 ? queryParams : undefined
     );
 
@@ -242,6 +242,7 @@ export default function PartyListPage() {
                 table={table}
                 isLoading={isLoading}
                 error={error}
+                onRetry={() => void refetch()}
                 subject="parties"
                 empty={
                     <EmptyState

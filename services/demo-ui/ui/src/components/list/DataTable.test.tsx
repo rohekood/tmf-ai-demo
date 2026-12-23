@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel } from '@tanstack/react-table';
 import { useReactTable } from '../../hooks/useReactTable';
 import { DataTable } from './DataTable';
@@ -13,9 +14,9 @@ const columns = [
 ];
 const rows: Row[] = [{ id: '1', name: 'Bravo' }, { id: '2', name: 'Alpha' }];
 
-function Harness({ data, isLoading = false, error = null }: { data: Row[]; isLoading?: boolean; error?: Error | null }) {
+function Harness({ data, isLoading = false, error = null, onRetry = () => undefined }: { data: Row[]; isLoading?: boolean; error?: Error | null; onRetry?: () => void }) {
     const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel() });
-    return <DataTable table={table} isLoading={isLoading} error={error} subject="things" empty={<p>Nothing here</p>} />;
+    return <DataTable table={table} isLoading={isLoading} error={error} subject="things" onRetry={onRetry} empty={<p>Nothing here</p>} />;
 }
 
 const names = () => screen.getAllByRole('row').slice(1).map((r) => r.firstElementChild?.textContent);
@@ -98,15 +99,37 @@ describe('DataTable', () => {
 
     it('shows the error state first, even while loading', () => {
         render(<Harness data={rows} isLoading error={new Error('down')} />);
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load things: down');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load things');
         expect(screen.queryByRole('table')).toBeNull();
     });
 
-    it('keeps "Failed to load" as an alert for a 404 on a list endpoint', () => {
+    it('keeps a load failure as an alert for a 404 on a list endpoint', () => {
         const notFound = Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } });
         render(<Harness data={rows} error={notFound} />);
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load things: Request failed with status code 404');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load things');
         expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('offers Retry on the error state', async () => {
+        const onRetry = vi.fn();
+        render(<Harness data={rows} error={new Error('down')} onRetry={onRetry} />);
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it('refetches on Retry and shows the data once the query succeeds', async () => {
+        const fetcher = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(rows);
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        function QueryHarness() {
+            const { data = [], isLoading, error, refetch } = useQuery({ queryKey: ['things'], queryFn: fetcher });
+            const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel() });
+            return <DataTable table={table} isLoading={isLoading} error={error} subject="things" onRetry={() => void refetch()} empty={<p>Nothing here</p>} />;
+        }
+        render(<QueryClientProvider client={client}><QueryHarness /></QueryClientProvider>);
+        await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText('Bravo')).toBeInTheDocument();
+        expect(fetcher).toHaveBeenCalledTimes(2);
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('shows the empty slot when there are no rows', () => {

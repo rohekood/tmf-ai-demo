@@ -8,6 +8,7 @@ import { acceptConfirm, cancelConfirm, findConfirmDialog } from '../../test/conf
 
 vi.mock('./api')
 const mutate = vi.fn()
+const refetch = vi.fn()
 
 const customers = [
     { id: '1', name: 'Zed Corp', status: 'active', partyId: 'abcdefghijkl' },
@@ -20,7 +21,7 @@ function renderPage(entry = '/customers') {
 
 beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(api.useCustomers).mockReturnValue({ data: customers, isLoading: false, error: null } as never)
+    vi.mocked(api.useCustomers).mockReturnValue({ data: customers, isLoading: false, error: null, refetch } as never)
     vi.mocked(api.useDeleteCustomer).mockReturnValue({ mutate, isPending: false } as never)
 })
 
@@ -47,10 +48,22 @@ describe('CustomerListPage behaviours', () => {
         expect(api.useCustomers).toHaveBeenCalledWith({ search: 'acme' })
     })
 
-    it('shows an error alert', () => {
-        vi.mocked(api.useCustomers).mockReturnValue({ data: undefined, isLoading: false, error: new Error('nope') } as never)
+    it('shows a friendly error alert, not the raw message', () => {
+        vi.mocked(api.useCustomers).mockReturnValue({ data: undefined, isLoading: false, error: new Error('nope'), refetch } as never)
         renderPage()
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load customers: nope')
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load customers')
+        expect(screen.getByRole('alert')).not.toHaveTextContent('nope')
+    })
+
+    it('retries through refetch, then shows the data once it loads', () => {
+        vi.mocked(api.useCustomers).mockReturnValue({ data: undefined, isLoading: false, error: new Error('nope'), refetch } as never)
+        const { rerender } = renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        expect(refetch).toHaveBeenCalledTimes(1)
+        vi.mocked(api.useCustomers).mockReturnValue({ data: customers, isLoading: false, error: null, refetch } as never)
+        rerender(<MemoryRouter><ConfirmProvider><CustomerListPage /></ConfirmProvider></MemoryRouter>)
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByText('Zed Corp')).toBeInTheDocument()
     })
 
     it('deletes only after confirmation', async () => {

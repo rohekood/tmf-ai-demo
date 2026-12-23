@@ -31,7 +31,7 @@ const searchText = (item: Catalog) => [item.name, item.description];
 export default function CatalogListPage() {
     const [sorting, setSorting] = useState<SortingState>([]);
 
-    const { data: catalogs = [], isLoading, error } = useCatalogs();
+    const { data: catalogs = [], isLoading, error, refetch } = useCatalogs();
     const deleteMutation = useCatalogDelete();
     const confirmAction = useConfirm();
     const search = useListSearch({ items: catalogs, getSearchText: searchText });
@@ -127,6 +127,7 @@ export default function CatalogListPage() {
                 table={table}
                 isLoading={isLoading}
                 error={error}
+                onRetry={() => void refetch()}
                 subject="catalogs"
                 empty={
                     <EmptyState
