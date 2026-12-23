@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T07:46:16Z",
@@ -51,5 +51,11 @@
       "decision": "The retry-after-failed-reply path is covered by one handler+use-case test (TestHandleRemoveItem_RetryAfterFailedReply) using the real handler and use case over an in-memory repo, not e2e.",
       "rationale": "It exercises every step (commit, failed reply returns a retryable error, redelivery, success reply, exactly one outbox event) deterministically and fast; the broker cannot be made to fail a reply on demand in the e2e suite. The repository and worker packages are another PR's and are not touched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery-followups-followups",
+    "pr_number": 547,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/547",
+    "pushed_at": "2026-12-23T08:05:02Z"
+  }
 }
