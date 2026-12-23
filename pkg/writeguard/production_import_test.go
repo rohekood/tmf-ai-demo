@@ -17,8 +17,9 @@ import (
 const (
 	writeguardPath = "tmf/pkg/writeguard"
 	// ownDir is the package's own directory relative to the repo root: the only place allowed to
-	// mention the package's import path. Matched by path, never by directory name, so a nested
-	// directory that merely shares the name is still scanned.
+	// mention the package's import path. Only files directly in it are exempt: its subdirectories
+	// are separate packages and are scanned like any other production code. Matched by path, never
+	// by directory name, so a nested directory that merely shares the name is still scanned.
 	ownDir = "pkg/writeguard"
 	// minScannedFiles is a floor on the non-test Go files the repo-root walk must read (about 190
 	// today). It keeps a wrong root or a broken skip rule from turning the guard into a no-op.
@@ -39,16 +40,16 @@ func productionImporters(t *testing.T, root string) (found []string, scanned int
 			case "node_modules", ".git", ".worktrees":
 				return filepath.SkipDir
 			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			if filepath.ToSlash(rel) == ownDir {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		if filepath.ToSlash(rel) == ownDir {
 			return nil
 		}
 		scanned++
@@ -91,11 +92,14 @@ func TestProductionImporters_FlagsOnlyNonTestImports(t *testing.T) {
 	write("svc/node_modules/x.go", imp)
 	write("pkg/writeguard/own.go", imp)
 	write("svc/internal/writeguard/nested.go", imp)
+	write("pkg/writeguard/sub/sub.go", imp)
+	write("pkg/writeguard/sub/sub_test.go", imp)
 
 	found, scanned := productionImporters(t, root)
 	assert.Equal(t, []string{
+		filepath.Join(root, "pkg", "writeguard", "sub", "sub.go"),
 		filepath.Join(root, "svc", "internal", "writeguard", "nested.go"),
 		filepath.Join(root, "svc", "prod.go"),
 	}, found)
-	assert.Equal(t, 3, scanned, "prod.go, other.go and nested.go are read; the test file, node_modules and the package dir are not")
+	assert.Equal(t, 4, scanned, "prod.go, other.go, nested.go and sub.go are read; test files, node_modules and the package's own files are not")
 }
