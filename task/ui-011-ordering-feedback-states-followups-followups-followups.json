@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T03:07:08Z",
@@ -67,5 +67,23 @@
     "pr_number": 529,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/529",
     "pushed_at": "2026-12-23T03:07:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T03:14:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/529",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Inaccurate comment/decision: 'A 401 reaching the UI means the client's refresh and one-time login redirect did not help' is false. api/client.ts only refreshes/redirects when the request carried an Authorization header (and a bridge exists); an anonymous request (gate timeout, auth not settled, no token) is rethrown as a plain 401 with no refresh or redirect. Reword the comment (and the matching task decision text) to 'a 401 reaching the UI may mean ...'.",
+        "file": "services/demo-ui/ui/src/components/list/DataTable.tsx",
+        "line": 43
+      },
+      {
+        "summary": "Inaccurate test title: 'shows the server reason, or friendly text for a 403, on checkout failure' never exercises a server reason (only the 403). Either add the server-reason case (see mutation finding) or fix the title.",
+        "file": "services/demo-ui/ui/src/features/ordering/ordering.extra.test.tsx",
+        "line": 114
+      }
+    ],
+    "notes": "All gates green on 23c8ccdf: lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1502), coverage-gate ui 100%, smoke passed (customers-list-error shows friendly 500 copy + Retry), PR checks incl. CodeQL pass, 0 open code-scanning alerts, merge state CLEAN. Blocking only for the two comment/test-title inaccuracies. Server-reason path: BFF bodies are curated ({error, correlationId}; 500/504 carry 'Failed to <op>. Reference: <uuid>'; raw errors are logged not sent; no handler echoes err.Error() except WebSocket auth), and saveErrorMessage drops HTML and >200 chars, so no raw leak found today. Mutations: dropping saveErrorMessage was caught only for PartyDetail; PartyList delete, PartyList purge and Checkout precedence mutations survive (follow-up). 403 Sign-in mutation and focus-flag-clear mutation were both caught. useAuth has a safe default context; returnTo is passed through safeReturnTo by both Auth0 and local providers (no open redirect)."
   }
 }
