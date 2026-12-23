@@ -1,0 +1,64 @@
+{
+  "title": "Follow-ups from gap-006-saga-retry-dlq-integration-test review",
+  "description": "Non-blocking findings from the review of PR #537 (https://github.com/rohekood/tmf-ai-demo/pull/537, task gap-006-saga-retry-dlq-integration-test).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pocv, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-saga-retry-dlq-integration-test"
+  ],
+  "checklist": [
+    {
+      "step": "The test relies on Consumer declaring q.pocv.saga, q.pocv.saga.dlx/.dlq itself (same code path and names as production, app.go and scripts/rabbitmq/definitions.json). Add a check that the declared queue arguments and bindings (x-dead-letter-exchange, fanout DLX, '#' binding) match definitions.json so a drift between the two is caught",
+      "done": true
+    },
+    {
+      "step": "Each test starts its own Postgres and RabbitMQ (about 20s per test, 6 containers; terminated in t.Cleanup). Consider one shared container pair per package via TestMain with a per-test queue prefix or truncation, to cut CI time and load",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T07:32:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared Postgres+RabbitMQ per package via TestMain (lazy start, terminated at end of TestMain); isolation by one Postgres database and one RabbitMQ virtual host per test. Topology drift check compares the broker's management-API view of ex.domain.order, q.pocv.saga(.dlx/.dlq) and their bindings with scripts/rabbitmq/definitions.json read from disk.",
+      "rationale": "A per-test vhost keeps the production queue names (needed for the definitions.json comparison) while the management API's per-queue ack/redeliver counters stay per test, so every existing assertion is unchanged. Rejected: per-test queue name prefixes (queue names would no longer match definitions.json) and truncation (does not isolate broker counters). Drift detection is proven by mutating a scratch copy of definitions.json (unit cases in TestSagaTopologyDiff_DetectsDrift and a live failing run with a mutated x-dead-letter-exchange); the original file is untouched. Runtime of TestSagaRetryDLQ on this loaded host: about 94s before, about 35s after (including the new drift test)."
+    },
+    {
+      "timestamp": "2026-12-23T08:01:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Exported SagaExchange, SagaQueue and SagaBindingKey constants from services/pocv/internal/app; DefaultConfig and Run use them and the saga integration tests build their Consumer from them.",
+      "rationale": "Same values production uses, so a production change reaches the drift test (verified by mutating the queue name and the binding key: TestSagaTopology_MatchesDefinitionsJSON fails for both; restored). Rejected: a topology struct (more surface for three strings) and keeping test constants (the reported defect)."
+    },
+    {
+      "timestamp": "2026-12-23T08:01:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Container cleanup on abnormal exit: terminateShared is idempotent and called from TestMain (normal end, recover-and-repanic, SIGINT/SIGTERM via signal.NotifyContext) and from a deferred terminateOnPanic in each integration test; containers are labelled tmf.test.owner and tmf.test.pid.",
+      "rationale": "A test panic re-panics on the test goroutine and never returns to TestMain, so TestMain recover alone does not work (shown in a scratch run: containers survived; a stack-based cleanup check also failed because the testing package recovers before running cleanups). With the deferred recover, a forced panic and a SIGTERM both left none of the containers (ids recorded from the scratch run, checked gone). A panic in a handler goroutine or SIGKILL cannot be caught; Ryuk is the backstop when enabled (commented)."
+    },
+    {
+      "timestamp": "2026-12-23T08:01:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Per-test cleanup errors (DROP DATABASE, vhost delete) are reported with t.Errorf; vhost delete now checks the HTTP status too.",
+      "rationale": "A failed drop or delete leaves state on the shared server and must not be invisible; t.Logf only shows with -v on a passing run. Rejected t.Logf for that reason. Cleanups run after the consumer and connections close, so no flakiness was seen in repeated runs."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-006-saga-retry-dlq-integration-test-followups",
+    "pr_number": 545,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/545",
+    "pushed_at": "2026-12-23T08:21:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T08:28:57Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/545",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 15db64f8). All three override points verified: (1) app.SagaExchange/SagaQueue/SagaBindingKey carry the same literals as before (ex.domain.order, q.pocv.saga, #), used by DefaultConfig and Run, no other non-test code or doc used them as Go literals; mutating SagaBindingKey made TestSagaTopology_MatchesDefinitionsJSON fail with a both-ways diff; restored. (2) Real SIGINT to the built test binary mid-run: exit 130 within 2s, both labelled containers terminated; a forced test panic re-panicked (exit 1, panic reported, containers terminated); goroutine ends via stop() on the normal path; terminateShared is idempotent under a mutex. Containers labelled tmf.test.owner/pid; none remain. The stated limit is parity with the old per-test t.Cleanup, which also could not run on a non-test goroutine panic. (3) Cleanup errors use t.Errorf and the vhost delete checks status; two separate runs of TestSagaRetryDLQ + drift test passed with no cleanup errors. Gates: gofmt, go vet and golangci-lint x9, coverage-gate go 100% (full), check-modules-standalone, e2e TestE2ESuite, CI incl. CodeQL green, 0 open code-scanning alerts on refs/pull/545/merge, mergeStateStatus CLEAN. Non-blocking findings tracked in gap-006-saga-retry-dlq-integration-test-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T08:38:41Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts). Fixed both follow-ups: stop() before terminateShared on the signal path in TestMain; app.go constants comment now names the drift test as what ties them to definitions.json (follow-up file deleted, nothing depended on it). Real SIGINT on a built test binary: exit 130, both containers labelled with my pid terminated, none remain, no other containers touched. Mutated SagaQueue in app.go: TestSagaTopology_MatchesDefinitionsJSON failed; restored. Skimmed full diff. Re-ran gofmt, vet and golangci-lint x9, coverage-gate go (100%, full), check-modules-standalone, e2e TestE2ESuite, TestSagaRetryDLQ + drift test: all pass."
+  }
+}
