@@ -263,6 +263,6 @@ today.
   ```
 
 `scripts/check-helm-charts.sh` needs `python3` with PyYAML (`pip install pyyaml`; it stops with a
-clear message when the module is missing) besides `helm`. It lints and renders every chart and the umbrella with defaults and with
-all three flags on, asserts the defaults render no HPA/PDB/NetworkPolicy, and runs `kubeconform`
-when it is on `PATH`.
+clear message when the module is missing) besides `helm`. It lints and renders every chart and the
+umbrella with defaults and with all three flags on, asserts the defaults render no
+HPA/PDB/NetworkPolicy, and runs `kubeconform` when it is on `PATH`.
