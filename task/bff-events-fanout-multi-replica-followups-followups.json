@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from bff-events-fanout-multi-replica-followups review",
+  "description": "Non-blocking findings from the review of PR #551 (task bff-events-fanout-multi-replica-followups, https://github.com/rohekood/tmf-ai-demo/pull/551).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/bff",
+  "depends_on": [
+    "bff-events-fanout-multi-replica-followups"
+  ],
+  "checklist": [
+    {
+      "step": "In scripts/check-helm-charts.sh, assert the bff HPA scaleDown stabilizationWindowSeconds by parsing the rendered YAML with the PyYAML helper (spec.behavior.scaleDown.stabilizationWindowSeconds) instead of grep -A context, and compare against the default in releases/charts/bff/values.yaml rather than a hard-coded 300",
+      "done": false
+    },
+    {
+      "step": "Fix the pre-existing shellcheck SC2337 warnings at lines 90 and 99 of scripts/check-helm-charts.sh",
+      "done": false
+    }
+  ]
+}
