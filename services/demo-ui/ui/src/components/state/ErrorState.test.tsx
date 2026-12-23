@@ -93,7 +93,7 @@ describe('ErrorState', () => {
     });
 
     it.each([
-        ['a timeout', { message: 't', code: 'ECONNABORTED' }, 'Could not delete the party: the request took too long. Please try again.'],
+        ['a timeout', { message: 'RAW-TECH', code: 'ECONNABORTED' }, 'Could not delete the party: the request took too long. Please try again.'],
         ['a network error', { message: 'Network Error', code: 'ERR_NETWORK' }, 'Could not delete the party. Check your internet connection and try again.'],
         ['a 401', { message: 'RAW-TECH', response: { status: 401 } }, 'Could not delete the party: you are not signed in, or your session has expired. Sign in and try again.'],
         ['a 403', { message: 'RAW-TECH', response: { status: 403 } }, 'You are not allowed to delete the party.'],
