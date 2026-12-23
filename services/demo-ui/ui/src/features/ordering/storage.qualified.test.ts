@@ -84,6 +84,12 @@ describe('qualified service snapshot', () => {
         expect(sessionStorage.length).toBe(1);
     });
 
+    it('clearAllQualifiedServices also removes records this page load never touched (e.g. kept from before a reload)', () => {
+        sessionStorage.setItem('qualifiedService:old-cart', JSON.stringify({ lines: {} }));
+        clearAllQualifiedServices();
+        expect(sessionStorage.getItem('qualifiedService:old-cart')).toBeNull();
+    });
+
     it('clearAllQualifiedServices survives an unusable sessionStorage', () => {
         saveQualifiedService('c12', addr, 'o1', 'Fibre 500');
         const spy = vi.spyOn(Storage.prototype, 'key').mockImplementation(() => { throw new Error('denied'); });
