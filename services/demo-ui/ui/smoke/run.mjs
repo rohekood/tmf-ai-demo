@@ -422,6 +422,35 @@ async function checkCheckout(page, problems, shot, name, kind = 'single') {
     if (![...seen.values()].some((m) => m.type === 'radio')) problems.push('no payment radio received keyboard focus');
 }
 
+// A delete confirm on a list/detail page: opening it shows a modal dialog named `title` that mentions `mention`,
+// Cancel closes it without a DELETE, and confirming sends exactly the DELETE to `deletePath`.
+async function checkConfirmFlow(page, problems, requests, shot, { open, title, mention, deletePath, shotName }) {
+    const dialog = page.getByRole('dialog', { name: title });
+    await open().click();
+    await dialog.waitFor({ timeout: 5_000 });
+    if (mention && !(await dialog.textContent())?.includes(mention)) problems.push(`${title} dialog does not mention ${mention}`);
+    if (await dialog.getAttribute('aria-modal') === 'false') problems.push(`${title} dialog is not modal`);
+    await shot(shotName);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    if (await dialog.count()) problems.push(`Cancel did not close the ${title} dialog`);
+    if (requests.some((r) => r.startsWith('DELETE '))) problems.push(`a cancelled ${title} still sent DELETE`);
+    await open().click();
+    await dialog.waitFor({ timeout: 5_000 });
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.waitForFunction(() => !globalThis.document.querySelector('[role=dialog]'), null, { timeout: 5_000 });
+    if (!requests.includes(`DELETE ${deletePath}`)) problems.push(`confirming ${title} did not send DELETE ${deletePath}`);
+}
+
+// A toast is an alert (role=alert does the announcing; its container is aria-live=off) and stays exposed to
+// assistive technology: it is not inside an aria-hidden subtree.
+async function expectToast(page, problems, text, kind) {
+    const toast = page.getByRole('alert').filter({ hasText: text });
+    await toast.waitFor({ timeout: 10_000 });
+    if (!(await toast.getAttribute('class'))?.includes(`toast--${kind}`)) problems.push(`toast "${text}" is not a ${kind} toast`);
+    if (await toast.evaluate((el) => !!el.closest('[aria-hidden=true]'))) problems.push(`toast "${text}" is inside an aria-hidden subtree`);
+    return toast;
+}
+
 // ---- Scenarios -------------------------------------------------------------
 // `expect` is text that must be visible (`alsoExpect`: a second one, waited for too); the shot is written to smoke/screenshots/<name>.png.
 // Toasts slide in; wait until each box stops moving (and is inside the viewport) before a screenshot.
@@ -749,6 +778,43 @@ const scenarios = [
             if (await dialog.count()) problems.push('Cancel did not close the dialog');
             if (!(await del.evaluate((el) => el === globalThis.document.activeElement))) problems.push('focus did not return to the Delete button after Cancel');
             if (requests.some((r) => r.startsWith('DELETE '))) problems.push('a cancelled confirmation still sent DELETE');
+        },
+    },
+    {
+        // The other delete confirms share ConfirmDialog: catalog list (row icon button), category tree and customer detail.
+        name: 'confirm-catalog-delete', path: '/catalog/catalogs', expect: 'Broadband Catalog',
+        deletes: ['/api/catalogs/cat-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('row', { name: /Broadband Catalog/ }).getByTitle('Delete'),
+            title: 'Delete catalog', mention: 'Broadband Catalog', deletePath: '/api/catalogs/cat-1', shotName: 'confirm-catalog-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-category-delete', path: '/catalog/categories', expect: 'Broadband',
+        routes: { '/api/categories': categoryTree }, deletes: ['/api/categories/cg-3'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.locator('.category-item').filter({ hasText: 'Mobile' }).getByRole('button', { name: 'Delete category' }),
+            title: 'Delete category', mention: 'delete this category', deletePath: '/api/categories/cg-3', shotName: 'confirm-category-delete-open',
+        }),
+    },
+    {
+        name: 'confirm-customer-detail-delete', path: '/customers/c-1', expect: 'Main account',
+        deletes: ['/api/customers/c-1'],
+        check: (page, problems, requests, shot) => checkConfirmFlow(page, problems, requests, shot, {
+            open: () => page.getByRole('button', { name: 'Delete', exact: true }),
+            title: 'Delete customer', mention: 'Zed Communications', deletePath: '/api/customers/c-1', shotName: 'confirm-customer-detail-delete-open',
+        }),
+    },
+    {
+        // Checkout failure: the refused order shows an error toast (role=alert) and the page stays on checkout.
+        name: 'checkout-error-toast', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        failing: ['/api/orders/checkout'],
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Place Order' }).click();
+            const toast = await expectToast(page, problems, /complete checkout|forced failure/i, 'error');
+            await settleToasts(toast);
+            if (!/\/order\/checkout$/.test(page.url())) problems.push(`left the checkout page: ${page.url()}`);
+            await shot('checkout-error-toast');
         },
     },
     {
