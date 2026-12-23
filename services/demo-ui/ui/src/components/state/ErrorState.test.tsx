@@ -1,7 +1,9 @@
+import type { ReactElement } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ErrorState } from './ErrorState';
+import { AuthContext, fallbackAuthClient } from '../../auth/context';
 import { actionErrorMessage, errorMessage } from './variants';
 
 describe('ErrorState', () => {
@@ -108,48 +110,64 @@ describe('ErrorState', () => {
 
     describe('sign-in action on a 401', () => {
         const unauthorized = { message: 'Request failed with status code 401', response: { status: 401 } };
+        const withAuth = (auth: Partial<typeof fallbackAuthClient>, ui: ReactElement) =>
+            render(<AuthContext.Provider value={{ ...fallbackAuthClient, ...auth }}>{ui}</AuthContext.Provider>);
 
-        it('offers a Sign in button outside the live region that calls onSignIn', async () => {
-            const onSignIn = vi.fn();
-            render(<ErrorState subject="customers" variant="card" error={unauthorized} onSignIn={onSignIn} />);
+        it('with auth enabled, offers a Sign in button outside the live region that restarts login on the current page', async () => {
+            const loginWithRedirect = vi.fn().mockResolvedValue(undefined);
+            window.history.pushState({}, '', '/things?x=1#h');
+            withAuth({ enabled: true, loginWithRedirect }, <ErrorState subject="customers" variant="card" error={unauthorized} />);
             const button = screen.getByRole('button', { name: 'Sign in' });
             expect(screen.getByRole('alert')).not.toContainElement(button);
             await userEvent.click(button);
-            expect(onSignIn).toHaveBeenCalledTimes(1);
+            expect(loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/things?x=1#h' } });
         });
 
-        it('does not tell the user to sign in when no Sign in button is offered', () => {
-            render(<ErrorState subject="customers" variant="card" error={unauthorized} />);
+        it('logs, rather than throws, when sign-in cannot start', async () => {
+            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            withAuth({ enabled: true, loginWithRedirect: vi.fn().mockRejectedValue(new Error('nope')) }, <ErrorState subject="customers" error={unauthorized} />);
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(spy).toHaveBeenCalledWith('Error starting sign in', expect.any(Error));
+            spy.mockRestore();
+        });
+
+        it.each(['offering', 'category', 'catalog', 'specification', 'customer', 'party', 'cart', 'order status'])(
+            'a %s detail page (no handler passed) with auth enabled says to sign in again',
+            (subject) => {
+                withAuth({ enabled: true }, <ErrorState subject={subject} error={unauthorized} mapNotFound={false} onRetry={() => undefined} />);
+                expect(screen.getByRole('alert')).toHaveTextContent(`You are not signed in, or your session has expired. Please sign in again to view ${subject}.`);
+                expect(screen.getByRole('alert')).not.toHaveTextContent(/not available|administrator/i);
+                expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+            },
+        );
+
+        it('with auth disabled (not configured, or no provider), words the 401 as sign-in unavailable and offers no button', () => {
+            const a = withAuth({ enabled: false, disabledReason: 'not-configured' }, <ErrorState subject="customers" variant="card" error={unauthorized} />);
             const text = screen.getByRole('alert').textContent ?? '';
             expect(text).toBe('You are not signed in, so customers could not be loaded. Sign-in is not available on this page; contact an administrator.');
             expect(text).not.toMatch(/session|expired|reload|please sign in/i);
-            expect(errorMessage('customers', unauthorized, false, false)).toBe(text);
-            expect(errorMessage('customers', unauthorized, false, false, 'not-configured')).toBe(text);
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            a.unmount();
+            render(<ErrorState subject="customers" variant="card" error={unauthorized} />);
+            expect(screen.getByRole('alert')).toHaveTextContent('Sign-in is not available on this page');
+            expect(errorMessage('customers', unauthorized, false, false)).toContain('Sign-in is not available');
             expect(errorMessage('customers', unauthorized, false)).toContain('Please sign in again');
         });
 
-        it('says sign-in needs a secure address when auth is disabled on an insecure origin', () => {
-            render(<ErrorState subject="customers" variant="card" error={unauthorized} signInUnavailableReason="insecure-origin" />);
+        it('with auth disabled on an insecure origin, says sign-in needs a secure address', () => {
+            withAuth({ enabled: false, disabledReason: 'insecure-origin' }, <ErrorState subject="customers" variant="card" error={unauthorized} />);
             const text = screen.getByRole('alert').textContent ?? '';
             expect(text).toBe('You are not signed in, so customers could not be loaded. Sign-in needs a secure (HTTPS) address; open this app over HTTPS or contact an administrator.');
             expect(text).not.toMatch(/session|expired|reload/i);
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
         });
 
-        it('keeps the sign-in instruction when the button is offered', () => {
-            render(<ErrorState subject="customers" error={unauthorized} onSignIn={() => undefined} />);
-            expect(screen.getByRole('alert')).toHaveTextContent('Please sign in again to view customers.');
-        });
-
-        it('offers no sign-in for a 403, other errors, explicit messages, or without onSignIn', () => {
-            const onSignIn = vi.fn();
+        it('offers no sign-in for a 403, other errors or explicit messages, even with auth enabled', () => {
             const forbidden = { message: 'x', response: { status: 403 } };
-            const a = render(<ErrorState subject="things" error={forbidden} onSignIn={onSignIn} />);
+            const a = withAuth({ enabled: true }, <ErrorState subject="things" error={forbidden} />);
             expect(a.container).not.toHaveTextContent('Sign in');
             a.unmount();
-            const b = render(<ErrorState message="Could not save" onSignIn={onSignIn} />);
-            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
-            b.unmount();
-            render(<ErrorState subject="things" error={unauthorized} />);
+            withAuth({ enabled: true }, <ErrorState message="Could not save" />);
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
         });
     });

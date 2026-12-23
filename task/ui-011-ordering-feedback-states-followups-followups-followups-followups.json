@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #529 (https://github.com/rohekood/tmf-ai-demo/pull/529) for task ui-011-ordering-feedback-states-followups-followups-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
   "depends_on": [
@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "Documented the Sign in cooldown bypass as intentional (user-initiated) in the ErrorState prop doc, a DataTable code comment and the State/DataTable story docs, with new 401 stories.",
       "rationale": "Component docs and stories are the project's docs for these components; no README exists for them."
+    },
+    {
+      "timestamp": "2026-12-23T09:47:29Z",
+      "recorded_by": "task-worker",
+      "decision": "ErrorState reads useAuth itself, but only for a 401 load error (inner UnauthorizedState component). With auth enabled it shows 'Please sign in again to view X' plus a Sign in button (loginWithRedirect, returnTo current page) on every page; the 'sign-in unavailable' copy (reason-specific from disabledReason) is shown only when auth is disabled. The onSignIn and signInUnavailableReason props and DataTable's own wiring were removed.",
+      "rationale": "Smallest correct design: one place owns the behaviour, so no caller can get it wrong. Rejected: caller-passed enabled/disabledReason (every one of eight callers would need edits and could regress again); calling useAuth unconditionally in ErrorState (breaks the shell-less root/route error pages whose message-only states must not depend on the auth provider; router test caught a throwing useAuth)."
     }
   ],
   "git": {
@@ -52,11 +58,7 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/552",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Accepted. All UI gates, coverage 100%, smoke, CodeQL green; mutations (drop aria-label, ignore canSignIn) are caught by tests. Non-blocking: reason-specific auth-disabled copy and a real-browser/screen-reader check of the busy group tracked in ui-011-ordering-feedback-states-followups-followups-followups-followups-followups. PR is 2 commits behind main (note only)."
+    "notes": "Accepted. All UI gates, coverage 100%, smoke, CodeQL green; mutations (drop aria-label, ignore canSignIn) are caught by tests. Non-blocking: reason-specific auth-disabled copy and a real-browser/screen-reader check of the busy group tracked in ui-011-ordering-feedback-states-followups-followups-followups-followups-followups. PR is 2 commits behind main (note only). [Orchestrator override 2026-12-23T09:47:29Z: merge decision overridden because ErrorState's canSignIn depended on onSignIn presence, so pages passing error without onSignIn (detail pages, cart, order status) showed false 'sign-in not available' copy to real users with auth enabled.]"
   },
-  "pr_decision": {
-    "confirmed_at": "2026-12-23T09:41:04Z",
-    "verdict": "merge",
-    "notes": "Independently re-checked after fixing the auth-disabled 401 copy myself (no 'session expired'/'reload' claim; reason-specific insecure-origin text via signInUnavailableReason from useAuth disabledReason; tests and stories updated; follow-up item 1 removed). Merged origin/main. Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1609 passed), coverage-gate ui 100%, yarn smoke passed, board validator exit 0. Mutation: keeping role/aria-busy group after loading ended failed 2 DataTable tests; restored. Skimmed the full diff."
-  }
+  "stage": "needs_work"
 }

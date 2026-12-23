@@ -5,6 +5,7 @@ import { ErrorState } from './ErrorState';
 import { EmptyState } from './EmptyState';
 import { Package } from 'lucide-react';
 import { ButtonLink } from '../button/Button';
+import { AuthContext, fallbackAuthClient } from '../../auth/context';
 
 const serverError = Object.assign(new Error('Request failed with status code 500'), { response: { status: 500 } });
 
@@ -43,22 +44,26 @@ export const NotFoundPage: Story = {
         </ErrorState>
     ),
 };
-/** A 401 with a `onSignIn` handler: the instruction to sign in plus a "Sign in" button (outside the live region). */
+const unauthorized = Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } });
+/** A 401 with auth enabled: the instruction to sign in plus a "Sign in" button (outside the live region). */
 export const ErrorUnauthorizedWithSignIn: Story = {
-    render: () => <ErrorState subject="customers" variant="card" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} onSignIn={() => undefined} />,
+    render: () => (
+        <AuthContext.Provider value={{ ...fallbackAuthClient, enabled: true }}>
+            <ErrorState subject="customers" variant="card" error={unauthorized} />
+        </AuthContext.Provider>
+    ),
 };
-/**
- * A 401 without `onSignIn` (e.g. auth disabled): no "Please sign in again" instruction and no "session
- * expired" claim, since there is no session and no way to sign in. `onSignIn` is typically wired to `loginWithRedirect` directly: this is intentional and
- * bypasses the API client's 30s automatic-redirect cooldown, which guards against automatic redirect
- * loops only; the click is user-initiated, so it must always act.
- */
+/** A 401 with auth disabled (not configured): no "Please sign in again" instruction and no "session expired" claim, since there is no session and no way to sign in. */
 export const ErrorUnauthorizedNoSignIn: Story = {
-    render: () => <ErrorState subject="customers" variant="card" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} />,
+    render: () => <ErrorState subject="customers" variant="card" error={unauthorized} />,
 };
 /** A 401 with auth disabled on an insecure origin: sign-in needs a secure (HTTPS) address. */
 export const ErrorUnauthorizedInsecureOrigin: Story = {
-    render: () => <ErrorState subject="customers" variant="card" signInUnavailableReason="insecure-origin" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} />,
+    render: () => (
+        <AuthContext.Provider value={{ ...fallbackAuthClient, disabledReason: 'insecure-origin' }}>
+            <ErrorState subject="customers" variant="card" error={unauthorized} />
+        </AuthContext.Provider>
+    ),
 };
 export const ErrorCard: Story = {
     render: () => <ErrorState subject="customers" error={Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })} variant="card" />,
