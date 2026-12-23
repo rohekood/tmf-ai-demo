@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from kubernetes-md-reflow-pyyaml review",
   "description": "Non-blocking findings from the review of PR #538 (https://github.com/rohekood/tmf-ai-demo/pull/538), parent task kubernetes-md-reflow-pyyaml.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/KUBERNETES.md",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/kubernetes-md-reflow-pyyaml-followups",
     "pr_number": 560,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/560",
     "pushed_at": "2026-12-23T11:13:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T11:16:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/560",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Whitespace-normalised text (blockquote markers ignored) identical to origin/main; every hunk inspected: NOTE blockquote keeps '>' on continuation, wrapped bullets keep 6-space indent inside the list item, no break inside code spans or links, no paragraph break. Remaining over-100 lines (110, 233, 235, 236) are all table rows. Diff limited to docs/KUBERNETES.md and the task JSON. CI checks green, no open code-scanning alerts for refs/pull/560/merge. Branch is BEHIND main but merges cleanly (mergeStateStatus CLEAN). No non-blocking findings, so no follow-up task."
   }
 }
