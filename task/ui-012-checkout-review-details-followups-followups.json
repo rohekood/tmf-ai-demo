@@ -1,0 +1,44 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups review",
+  "description": "Non-blocking findings from the review of PR #532 (https://github.com/rohekood/tmf-ai-demo/pull/532), parent task ui-012-checkout-review-details-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CheckoutPage test with malformed/wrong-shape stored data to prove the block is hidden at page level (only storage unit tests cover it now).",
+      "done": false
+    },
+    {
+      "step": "Order Summary reads sessionStorage on every render and is not reactive; consider useSyncExternalStore or reading once so a second tab or a save during the page does not drift.",
+      "done": false
+    },
+    {
+      "step": "qualifiedItems Map in storage.ts grows per cartId for the life of the page; drop entries on remove.",
+      "done": false
+    },
+    {
+      "step": "Smoke: add a checkout scenario with malformed snapshot data and one with no snapshot, to look at the hidden-block layout.",
+      "done": false
+    },
+    {
+      "step": "Auth0 session expiry/redirect does not call logout, so qualifiedService:* survives it in that tab (only LogoutButton clears). Same-tab scope and the cart id (localStorage) is not cleared on logout either; decide whether to clear on isAuthenticated false.",
+      "done": false
+    },
+    {
+      "step": "Ambiguous lines (same offering added for two addresses) are silently hidden at checkout, and mixed-cart blocks do not say which cart row belongs to which block beyond the service name; consider a visible hint or per-row address when an offering is ambiguous.",
+      "done": false
+    },
+    {
+      "step": "Failed/timed-out/cancelled orders keep the snapshot by design (Modify Cart); add a test or comment pinning that so a later change does not drop it.",
+      "done": false
+    },
+    {
+      "step": "removeQualifiedService leaves its entry in the qualifiedItems Map (same as the earlier map-growth item); delete it on remove.",
+      "done": false
+    }
+  ]
+}
