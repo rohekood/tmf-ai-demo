@@ -104,6 +104,11 @@ var writeGuardConfig = writeguard.Config{
 	WriteMethods: []string{"Create", "CreateInBatches", "Save", "Update", "Updates", "UpdateColumn", "UpdateColumns", "Delete", "Exec"},
 	BareCalls:    []string{"GetTx"},
 	BareFields:   []string{"db"},
+	// A helper that returns a handle from GetTx or db would hide a bad write behind its own
+	// result (helper(ctx).Create), which the scan cannot follow, so no function may return one.
+	FlagBareReturns: true,
+	// Run returns the error of db.Transaction, not a handle.
+	ResultMethods: []string{"Transaction"},
 }
 
 func TestRepositoriesAndPublisherNeverWriteOnTheBareConnection(t *testing.T) {

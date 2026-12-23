@@ -36,6 +36,11 @@ type Config struct {
 	// not tracked, so the write it makes would go unseen. Turn it on for code that hands handles
 	// to helpers; read helpers go in ExemptFuncs.
 	FlagBareArguments bool
+	// FlagBareReturns reports a function that returns a bare handle (func w(ctx) *gorm.DB {
+	// return GetTx(ctx, r.db) }): the commonest way to hide a bypass from the scan is to wrap the
+	// handle in a helper and write on the helper's result, which the scan cannot follow. Turn it on
+	// for code that has no reason to hand out a bare handle; a read helper goes in ExemptFuncs.
+	FlagBareReturns bool
 	// ExemptFuncs are function or method names in which writes on a bare handle are accepted
 	// without further ado: the documented non-audited exceptions (for example a relay that owns
 	// its transaction over a table the audit trigger skips). Keep it empty when possible.
@@ -56,12 +61,15 @@ func set(names []string) map[string]bool {
 // write would not be forced under TransactionManager.Run.
 //
 // It is a per-function, name-based scan, not dataflow. False negatives (a bad write it cannot
-// see): a bare handle passed as an argument or returned from a helper (func w(ctx) *gorm.DB {
-// return GetTx(...) } then w(ctx).Create), a handle stored in a struct field, slice, map or
-// channel, a handle assigned through a multi-value call (a, b := f(r.db)), a handle held in an
-// interface-typed variable that does not originate from a bare call or field in the same
-// function (var w Writer = r.db; w.Create(m) is flagged), and a write reached through
-// reflection (a handle passed as an argument is reported when cfg.FlagBareArguments is set). The service's runtime test (every write method refuses a context without a
+// see): a bare handle passed as an argument or returned from a helper that the scan is not told
+// to flag (cfg.FlagBareArguments and cfg.FlagBareReturns report them where they happen: with
+// FlagBareReturns on, func w(ctx) *gorm.DB { return GetTx(...) } is reported at its return, so
+// w(ctx).Create never gets the chance to hide; a helper that builds its handle from a parameter
+// rather than from a bare call or field is still missed), a handle stored in a struct field,
+// slice, map or channel, a handle assigned through a multi-value call (a, b := f(r.db)), a
+// handle held in an interface-typed variable that does not originate from a bare call or field
+// in the same function (var w Writer = r.db; w.Create(m) is flagged), and a write reached
+// through reflection. The service's runtime test (every write method refuses a context without a
 // transaction) is the backstop for all of these.
 //
 // False positives (a good write it flags): a name, once tainted, stays tainted for the whole
@@ -185,6 +193,15 @@ func BareWrites(filename, src string, cfg Config) ([]string, error) {
 			case *ast.SelectorExpr:
 				if writeMethods[x.Sel.Name] && isBare(x.X) {
 					found = append(found, fset.Position(x.Pos()).String()+": "+x.Sel.Name)
+				}
+			case *ast.ReturnStmt:
+				if !cfg.FlagBareReturns {
+					return true
+				}
+				for _, r := range x.Results {
+					if isBare(r) {
+						found = append(found, fset.Position(r.Pos()).String()+": bare handle returned from a helper")
+					}
 				}
 			case *ast.CallExpr:
 				if !cfg.FlagBareArguments || isBareCall(x) {
