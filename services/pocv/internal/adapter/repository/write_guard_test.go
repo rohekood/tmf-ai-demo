@@ -85,7 +85,15 @@ var writeGuardConfig = writeguard.Config{
 	// ListStalePendingIDs hands its (read-only) handle to the query builder it shares with the
 	// EXPLAIN test.
 	FlagBareArguments: true,
-	ExemptFuncs:       []string{"ListStalePendingIDs"},
+	// A helper that returns a handle from GetTx or db would hide a bad write behind its own result
+	// (helper(ctx).Create), which the scan cannot follow, so no function may return one.
+	FlagBareReturns: true,
+	// RunAs returns the error of db.Transaction, not a handle.
+	ResultMethods: []string{"Transaction"},
+	// getDB is the one legitimate handle-returning helper: it is documented as reads only
+	// (writes take WriteTx), and BareCalls makes every use of it (getDB(ctx).Create) a finding, so
+	// a write through it is still caught at the call site. ListStalePendingIDs: see above.
+	ExemptFuncs: []string{"ListStalePendingIDs", "getDB"},
 }
 
 func TestRepositoryAndWorkerNeverWriteOnTheBareConnection(t *testing.T) {
@@ -93,4 +101,15 @@ func TestRepositoryAndWorkerNeverWriteOnTheBareConnection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, found,
 		"these files write on a handle from GetTx/getDB or on db directly: use WriteTx so the write only happens under TransactionManager.Run")
+}
+
+// Pins that this service's scan configuration reports a helper returning a GetTx handle
+// (FlagBareReturns): turning the option off would leave the guard silently weaker.
+func TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper(t *testing.T) {
+	const helper = `package p
+func writer(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func f(ctx context.Context) { writer(ctx).Create(m) }`
+	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
 }

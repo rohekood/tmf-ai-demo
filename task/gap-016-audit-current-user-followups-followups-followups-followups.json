@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 565 (task gap-016-audit-current-user-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/565).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "scripts/coverage-gate.sh runs go test without -count=1, so a stale test cache can report wrong coverage (party-management was seen at 96% from cached results). Force -count=1 (or GOFLAGS=-count=1) in the gate and extend coverage-gate.test.sh",
-      "done": false
+      "done": true
     },
     {
       "step": "Evaluate enabling Config.FlagBareReturns in the other services' write guards (customer-management, party-management, pocv, qualification; shopping-cart is out of the WriteTx follow-up). pocv's getDB(ctx) read helper (postgres_repo.go) would need ExemptFuncs; customer-management was left out of PR 565 only because another PR touched it. Enable where no helper returns a bare handle",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T14:11:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Enabled FlagBareReturns in all four evaluated write guards: customer-management, party-management, pocv and qualification. None skipped. pkg/writeguard was not changed. shopping-cart stays out of scope.",
+      "rationale": "Enabling it and running each scan found no helper that legitimately returns a bare handle except pocv getDB. party-management and qualification needed nothing else. customer-management and pocv reported db.Transaction returns (RunInTransaction, Relay, RunAs), which return an error, so ResultMethods: Transaction was added (as catalog and party-management already do) rather than exempting those functions. pocv getDB(ctx) is exempted via ExemptFuncs: it is documented reads-only, and since it is also in BareCalls any getDB(ctx).Create is still a finding at the call site. Rejected: renaming getDB or routing reads through another type, which is churn for no safety gain. Each service got a TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper pinning test."
+    },
+    {
+      "timestamp": "2026-12-23T14:11:15Z",
+      "recorded_by": "task-worker",
+      "decision": "coverage-gate.sh runs go test -count=1; the shell test asserts it with a go stub that logs go test arguments (case tests-run-fresh), and the selftest runs a copy of the suite against a gate with -count=1 stripped and requires the tests-run-fresh failure.",
+      "rationale": "Rejected GOFLAGS=-count=1 because an inherited GOFLAGS would be overridden or merged unpredictably and the flag would be invisible in the script's command line. The selftest uses an isolated env (-u CC, CGO_ENABLED=1, REQUIRE_CGO empty) like the existing cgo case."
     }
   ]
 }
