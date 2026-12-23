@@ -127,6 +127,7 @@ func TestRPCHandler_HandleGetCustomer_BadRequests(t *testing.T) {
 		h := NewRPCHandler(new(MockRepository), new(MockPublisher), logger)
 		err := h.HandleGetCustomer(replyCtx, []byte(`{nope`))
 		assert.ErrorContains(t, err, "failed to unmarshal request")
+		assert.True(t, rabbitmq.IsPermanent(err), "malformed JSON is dead-lettered, not retried")
 	})
 	t.Run("found customer but no reply destination in context", func(t *testing.T) {
 		repo := new(MockRepository)
@@ -134,6 +135,7 @@ func TestRPCHandler_HandleGetCustomer_BadRequests(t *testing.T) {
 		h := NewRPCHandler(repo, new(MockPublisher), logger)
 		err := h.HandleGetCustomer(context.Background(), []byte(`{"customerId":"c-1"}`))
 		assert.ErrorContains(t, err, "missing replyTo or correlationId")
+		assert.True(t, rabbitmq.IsPermanent(err), "an unanswerable request is dead-lettered, not retried")
 	})
 	t.Run("lookup error but no reply destination in context", func(t *testing.T) {
 		repo := new(MockRepository)
@@ -141,5 +143,21 @@ func TestRPCHandler_HandleGetCustomer_BadRequests(t *testing.T) {
 		h := NewRPCHandler(repo, new(MockPublisher), logger)
 		err := h.HandleGetCustomer(context.Background(), []byte(`{"customerId":"c-1"}`))
 		assert.ErrorContains(t, err, "missing replyTo or correlationId")
+		assert.True(t, rabbitmq.IsPermanent(err), "an unanswerable request is dead-lettered, not retried")
 	})
+}
+
+func TestRPCHandler_HandleGetCustomer_PublishFailureStaysRetryable(t *testing.T) {
+	repo := new(MockRepository)
+	repo.On("GetCustomer", mock.Anything, "c-1").Return(&domain.Customer{ID: "c-1"}, nil)
+	pub := new(MockPublisher)
+	pub.On("PublishToQueue", mock.Anything, "q", "corr", mock.Anything).Return(errors.New("publisher reconnecting"))
+	h := NewRPCHandler(repo, pub, slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	ctx := context.WithValue(context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "q"),
+		rabbitmq.ContextKeyAMQPCorrelationID, "corr")
+
+	err := h.HandleGetCustomer(ctx, []byte(`{"customerId":"c-1"}`))
+
+	assert.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a failed reply publish is transient")
 }
