@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
   "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/547).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "CartPage 504/5xx toast: the BFF reason ends in 'Reference: <correlation id>' (a UUID); consider showing the friendly text without the raw id, or confirm with the ui-011 owner that exposing the id is intended (services/demo-ui/ui/src/features/ordering/CartPage.tsx).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T11:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "CartPage 5xx toast drops the trailing 'Reference: <correlation id>' from the BFF reason (withoutReference in CartPage.tsx); Go BFF unchanged.",
+      "rationale": "No page shows a raw correlation id: ErrorState/failureText/actionErrorMessage (variants.ts) are friendly text only, and ui-011 set that error-copy rule; the id only appears in the Debug console and stays in the response body's correlationId. Rejected: keeping it as a labelled 'Reference' line (would be the only such UI in the app, with no support-flow to use it) and changing the BFF reason format (the id in the reason is useful in logs/other clients). Covered by a CartPage unit test and the cart-remove-error smoke assertion."
     }
   ]
 }
