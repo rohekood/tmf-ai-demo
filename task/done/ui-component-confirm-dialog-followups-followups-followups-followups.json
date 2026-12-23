@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-confirm-dialog-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #576 (https://github.com/rohekood/tmf-ai-demo/pull/576), parent task ui-component-confirm-dialog-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T15:55:57Z",
@@ -47,5 +46,12 @@
     "pr_number": 578,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/578",
     "pushed_at": "2026-12-23T15:59:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T16:10:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/578",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, classes, tsc, build, storybook, stories, vitest 1646, coverage gate 100%, full smoke, board validator, CI and CodeQL all green. Ring mutation caught by the contrast test; removing the wait in expectDialogClosedFocusOn stayed green (non-blocking). 3 non-blocking findings in the -followups task."
   }
 }
