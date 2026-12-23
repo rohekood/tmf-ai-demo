@@ -94,12 +94,14 @@ func TestProductionImporters_FlagsOnlyNonTestImports(t *testing.T) {
 	write("svc/internal/writeguard/nested.go", imp)
 	write("pkg/writeguard/sub/sub.go", imp)
 	write("pkg/writeguard/sub/sub_test.go", imp)
+	write("pkg/writeguardx/x.go", imp)
 
 	found, scanned := productionImporters(t, root)
 	assert.Equal(t, []string{
 		filepath.Join(root, "pkg", "writeguard", "sub", "sub.go"),
+		filepath.Join(root, "pkg", "writeguardx", "x.go"),
 		filepath.Join(root, "svc", "internal", "writeguard", "nested.go"),
 		filepath.Join(root, "svc", "prod.go"),
 	}, found)
-	assert.Equal(t, 4, scanned, "prod.go, other.go, nested.go and sub.go are read; test files, node_modules and the package's own files are not")
+	assert.Equal(t, 5, scanned, "prod.go, other.go, nested.go, sub.go and the sibling x.go are read; test files, node_modules and the package's own files are not")
 }
