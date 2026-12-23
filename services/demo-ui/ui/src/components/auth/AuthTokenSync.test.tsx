@@ -1,3 +1,4 @@
+import { StrictMode, Suspense, startTransition, useEffect, useState } from 'react';
 import { render, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AuthTokenSync } from './AuthTokenSync';
@@ -25,6 +26,7 @@ const auth = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('AuthTokenSync', () => {
+    afterEach(() => vi.useRealTimers());
     beforeEach(() => {
         vi.clearAllMocks();
         clientApi.markAuthReady();
@@ -77,21 +79,86 @@ describe('AuthTokenSync', () => {
         expect(markReadySpy).toHaveBeenCalled();
     });
 
-    it('holds requests during the render that turns authenticated, before any effect runs', async () => {
+    it('holds requests in the commit that turns authenticated, before any passive effect runs', async () => {
         mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
         mockUseAuth.mockReturnValue(auth({ isAuthenticated: false }));
-        let heldAtSiblingRender = -1;
+        let heldAtSiblingEffect = -1;
         const Sibling = () => {
-            heldAtSiblingRender = holdSpy.mock.calls.length;
+            // A passive effect of a component rendered before AuthTokenSync runs before
+            // AuthTokenSync's own passive effects: where a component fires its request.
+            useEffect(() => {
+                heldAtSiblingEffect = holdSpy.mock.calls.length;
+            });
             return null;
         };
-        const { rerender } = render(<><AuthTokenSync /><Sibling /></>);
+        const tree = () => (
+            <>
+                <Sibling />
+                <AuthTokenSync />
+            </>
+        );
+        const { rerender } = render(tree());
         await act(async () => {});
         holdSpy.mockClear();
         mockUseAuth.mockReturnValue(auth({ isAuthenticated: true }));
-        rerender(<><AuthTokenSync /><Sibling /></>);
-        // The sibling renders after AuthTokenSync but before passive effects.
-        expect(heldAtSiblingRender).toBe(1);
+        rerender(tree());
+        expect(heldAtSiblingEffect).toBe(1);
+    });
+
+    it('does not change client state in a render that is discarded (suspended transition)', async () => {
+        vi.useFakeTimers();
+        const noteSpy = vi.spyOn(clientApi, 'noteAuthState');
+        mockUseAuth.mockReturnValue(auth({ isAuthenticated: false }));
+        mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
+        const blocker = new Promise<void>(() => {});
+        const Suspender = ({ n }: { n: number }) => {
+            if (n === 1) throw blocker;
+            return null;
+        };
+        let setN!: (n: number) => void;
+        const App = () => {
+            const [n, set] = useState(0);
+            setN = set;
+            return (
+                <Suspense fallback={null}>
+                    <AuthTokenSync />
+                    <Suspender n={n} />
+                </Suspense>
+            );
+        };
+        render(<App />);
+        await act(async () => {});
+        holdSpy.mockClear();
+        noteSpy.mockClear();
+        // This render reads an authenticated session but suspends inside a transition,
+        // so React discards it: nothing may leak into the client (no gate, no state).
+        mockUseAuth.mockReturnValue(auth({ isAuthenticated: true }));
+        await act(async () => startTransition(() => setN(1)));
+        expect(holdSpy).not.toHaveBeenCalled();
+        expect(noteSpy).not.toHaveBeenCalled();
+        // A discarded hold would have armed the gate's timeout timer.
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('does not write client state while rendering: StrictMode double render commits once', async () => {
+        const noteSpy = vi.spyOn(clientApi, 'noteAuthState');
+        mockUseAuth.mockReturnValue(auth());
+        mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
+        let notedDuringRender = -1;
+        const Probe = () => {
+            notedDuringRender = noteSpy.mock.calls.length;
+            return null;
+        };
+        // Probe renders after AuthTokenSync in the same pass but before any effect.
+        render(
+            <StrictMode>
+                <AuthTokenSync />
+                <Probe />
+            </StrictMode>,
+        );
+        expect(notedDuringRender).toBe(0);
+        await act(async () => {});
+        expect(noteSpy).toHaveBeenCalledWith(true);
     });
 
     it('does not re-hold once the token is synced for the authenticated session', async () => {
@@ -178,7 +245,7 @@ describe('AuthTokenSync', () => {
             err.mockRestore();
         });
 
-        it('holds a request made in the render where a login follows a gate timeout', async () => {
+        it('holds a request made in the commit where a login follows a gate timeout', async () => {
             const err = vi.spyOn(console, 'error').mockImplementation(() => {});
             mockGetAccessTokenSilently.mockReturnValue(new Promise<string>(() => {}));
             mockUseAuth.mockReturnValue(auth({ isAuthenticated: false, isLoading: true }));
@@ -194,23 +261,25 @@ describe('AuthTokenSync', () => {
                 seen.push(config.headers.Authorization as string | undefined);
                 return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
             };
-            // The login render. A request made now (a sibling's render or layout effect)
-            // runs before AuthTokenSync's passive effect, so the gate must already exist
-            // when AuthTokenSync has rendered: observed as the gate's timeout timer.
+            // The login commit. A request made now (a component's passive effect) runs
+            // before AuthTokenSync's passive effect, so the gate must already exist from
+            // its layout effect: observed as the gate's timeout timer.
             expect(vi.getTimerCount()).toBe(0);
-            let timersDuringRender = -1;
+            let timersAtPassiveEffect = -1;
             const Probe = () => {
-                timersDuringRender = vi.getTimerCount();
+                useEffect(() => {
+                    timersAtPassiveEffect = vi.getTimerCount();
+                });
                 return null;
             };
             mockUseAuth.mockReturnValue(auth());
             rerender(
                 <>
-                    <AuthTokenSync />
                     <Probe />
+                    <AuthTokenSync />
                 </>,
             );
-            expect(timersDuringRender).toBe(1);
+            expect(timersAtPassiveEffect).toBe(1);
             const held = clientApi.apiClient.get('/api/login-render');
             await vi.advanceTimersByTimeAsync(10);
             expect(seen).toEqual([]);

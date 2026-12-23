@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
     configureAuthBridge,
     holdRequestsUntilAuthReady,
@@ -17,20 +17,23 @@ export const AuthTokenSync = () => {
     const { getAccessTokenSilently, isAuthenticated, isLoading, loginWithRedirect } = useAuth();
 
     // The authentication state the token was last synced for. When the session turns
-    // authenticated (in-page login) we hold requests during render, synchronously with
-    // the state change, instead of waiting for the effect below: passive effects can run
-    // after a request already left without the token. holdRequestsUntilAuthReady is
-    // idempotent, so repeated or discarded renders are harmless.
+    // authenticated (in-page login) we hold requests in a layout effect, not in the
+    // passive effect below: layout effects of the whole tree run in the commit, before
+    // any passive effect (where components fire their requests), so no request can leave
+    // without the token. It is an effect, not render code, on purpose: it only runs for
+    // a committed render, so a discarded one (StrictMode double render, a suspended
+    // transition) never changes the client's module state, and every hold has an effect
+    // below that releases it. holdRequestsUntilAuthReady is idempotent.
     //
     // A change of the (settled) authentication state starts a new session: if the previous
-    // one timed out waiting for the identity provider, forget that first, so the hold
-    // below is a fresh one and not a no-op. Keyed on the state the client last saw
-    // (not setState, which re-renders and doubled the holds, and not a ref, which
-    // react-hooks/refs forbids writing in render), so a repeated or discarded
-    // render sees the same state and does nothing more.
+    // one timed out waiting for the identity provider, forget that first (noteAuthState),
+    // so the hold is a fresh one and not a no-op.
     const [syncedFor, setSyncedFor] = useState<boolean | null>(null);
-    if (!isLoading) noteAuthState(isAuthenticated);
-    if (!isLoading && isAuthenticated && syncedFor !== true) holdRequestsUntilAuthReady();
+    useLayoutEffect(() => {
+        if (isLoading) return;
+        noteAuthState(isAuthenticated);
+        if (isAuthenticated && syncedFor !== true) holdRequestsUntilAuthReady();
+    }, [isLoading, isAuthenticated, syncedFor]);
 
     useEffect(() => {
         configureAuthBridge({
