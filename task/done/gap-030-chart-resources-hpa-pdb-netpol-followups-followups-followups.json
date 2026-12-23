@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups review (PR #534)",
   "description": "Non-blocking findings from the review of PR #534 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/534).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T06:42:56Z",
@@ -33,16 +32,17 @@
     "pushed_at": "2026-12-23T07:01:31Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T07:07:30Z",
+    "reviewed_at": "2026-12-23T07:17:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/543",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Lock-order guard is bypassed by sequential sibling nested locks. The held set is carried in ctx (copy-on-write), so after a nested WithCartLock(ctx, hi) returns, the outer ctx still holds only [lo] although the session keeps hi's advisory lock until commit. A following sibling WithCartLock(ctx, mid) with lo<mid<hi passes the guard and takes mid after hi; another command doing mid->hi then deadlocks (40P01). Verified with a scratch test (lo, then hi, then mid): no ErrLockOrder. Track held ids per transaction (shared mutable set/slice stored with the tx in cartTxKey, created in the outer WithCartLock) instead of per ctx, and add a subtest for the sibling sequence.",
-        "file": "services/shopping-cart/internal/adapter/repository/postgres_repo.go",
-        "line": 99
+        "summary": "Round-1 blocker fixed: one mutex-guarded, never-shrinking cartLocks per transaction, created by the outermost WithCartLock and stored in ctx beside the tx. Scratch lo,hi,mid test now yields ErrLockOrder; mutations (per-call copy, guard disabled) are caught (sibling subtest fails; 40P01 reported)."
+      },
+      {
+        "summary": "Non-blocking: a ctx from a finished WithCartLock passed to a new WithCartLock inherits both the dead tx and its stale held set (no fresh set); pre-existing misuse, now surfaces as ErrLockOrder instead of a tx-done error. Tracked in follow-ups."
       }
     ],
-    "notes": "Pool fix verified (-race -count=5 passes; removing Close reproduces 53300). Mutations: relock-lower-held and dropped Permanent are caught; gofmt, lint x9, coverage 100%, modules, e2e, CI/CodeQL green, 0 code-scanning alerts. Only blocker is the sibling bypass."
+    "notes": "gofmt, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, CI+CodeQL green, 0 open code-scanning alerts. NestedLocksMustAscend -count=5 x3 stable. Barrier subtest deterministic (errs indexed by i; rejection never touches DB)."
   }
 }

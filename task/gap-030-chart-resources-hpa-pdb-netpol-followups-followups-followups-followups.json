@@ -15,6 +15,14 @@
     {
       "step": "Document the ascending-cart-id rule and ErrLockOrder in docs/KUBERNETES.md shopping-cart paragraph (per-cart advisory lock), which mentions neither",
       "done": false
+    },
+    {
+      "step": "WithCartLock: a ctx captured from a finished transaction and passed to a new WithCartLock joins the dead tx and inherits its stale held set (outermost is detected only by cartTxKey presence). Make the join fail clearly (or start fresh) and make the bare type assertion on cartLocksKey safe; add a test.",
+      "done": false
+    },
+    {
+      "step": "TestWithCartLock_NestedLocksMustAscend opposite-orders subtest: bothHold.Wait() ignores ctx, so if the first WithCartLock errors before the callback (infra failure) the other side hangs until the go test timeout; use a channel/select on ctx.Done().",
+      "done": false
     }
   ]
 }
