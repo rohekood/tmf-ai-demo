@@ -1,7 +1,7 @@
 {
   "title": "Exercise retry/DLQ against the real POCV saga handlers",
   "description": "Split out of gap-006-rabbitmq-dlq-retry-lib-followups. Only a cart handler was smoke-tested against retry/DLQ. Add an integration test (RabbitMQ and PostgreSQL containers, the real pocv RabbitMQHandler, use case and repository wired through the real pkg/rabbitmq Consumer on q.pocv.saga) where a failing saga step is retried with backoff, then lands in q.pocv.saga.dlq with the saga row and its outbox unchanged, and a transient failure that recovers on retry completes the step exactly once. Not folded into gap-043 (contract tests) because it needs the full pocv wiring rather than payload shapes.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pocv, pkg/rabbitmq",
   "depends_on": [
@@ -22,7 +22,15 @@
     },
     {
       "step": "Checks and the coverage gate pass on the final head",
-      "done": true
+      "done": false
+    },
+    {
+      "step": "Post-write failure variant: saga update and outbox insert happen, then the tx fails before commit; rollback leaves no partial state and the retried delivery applies exactly once (full outbox rows compared); mutation-checked",
+      "done": false
+    },
+    {
+      "step": "Replace the vacuous no-redelivery check with queue ready+unacked==0 (passive declare) plus an unchanged attempts counter over a bounded window after a positive signal",
+      "done": false
     }
   ],
   "git": {
@@ -36,6 +44,7 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/537",
     "verdict": "accepted",
     "comments": [],
-    "notes": "Real handler/usecase/Postgres repo/pkg/rabbitmq Consumer on q.pocv.saga; topology is declared by the production Consumer code with names matching definitions.json. 3 separate runs of the 3 tests pass (-race); mutations (retry off-by-one, permanent error made retryable) fail the exhausted and permanent tests. Gates: gofmt, vet, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, TestE2ESuite, CodeQL all pass; 0 open code-scanning alerts. Non-blocking findings in gap-006-saga-retry-dlq-integration-test-followups."
-  }
+    "notes": "Real handler/usecase/Postgres repo/pkg/rabbitmq Consumer on q.pocv.saga; topology is declared by the production Consumer code with names matching definitions.json. 3 separate runs of the 3 tests pass (-race); mutations (retry off-by-one, permanent error made retryable) fail the exhausted and permanent tests. Gates: gofmt, vet, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, TestE2ESuite, CodeQL all pass; 0 open code-scanning alerts. Non-blocking findings in gap-006-saga-retry-dlq-integration-test-followups. ORCHESTRATOR OVERRIDE (2026-12-23T06:01:22Z): accepted verdict overridden for two items: (1) 'applied exactly once' is unobservable because the failure is injected before any write; (2) the 'no redelivery' check is vacuous."
+  },
+  "stage": "needs_work"
 }
