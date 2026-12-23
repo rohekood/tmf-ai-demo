@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-party-attachment-form-followups-followups review",
   "description": "Non-blocking findings from the review of PR #454 (https://github.com/rohekood/tmf-ai-demo/pull/454), parent task ui-party-attachment-form-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/features/parties/ + services/party-management/internal/transport/rabbitmq/",
   "depends_on": [
@@ -18,7 +18,8 @@
     },
     {
       "step": "integration_attachment_url_stored_test.go: the uuid-suffixed party is never deleted; add a t.Cleanup deleting it so the shared DB does not accumulate rows across -count runs.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
