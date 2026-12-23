@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T07:39:13Z",
@@ -33,5 +33,11 @@
       "decision": "A WithCartLock whose ctx carries a finished WithCartLock transaction fails with the new permanent ErrStaleCartTx; a ctx carrying a tx but no lock state fails the same way instead of panicking.",
       "rationale": "Rejected starting a fresh transaction: a captured ctx is a caller bug, and silently opening a new transaction would hide it and take locks the caller believed were already held. Staleness is tracked by an ended flag on the per-transaction cartLocks, set when the outermost callback returns."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups",
+    "pr_number": 546,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/546",
+    "pushed_at": "2026-12-23T07:56:56Z"
+  }
 }
