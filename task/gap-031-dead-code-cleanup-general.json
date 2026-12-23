@@ -17,11 +17,11 @@
     },
     {
       "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go, per the coverage ratchet in .claude/harness.json)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -56,5 +56,11 @@
       "rationale": "It is an AI-tool context dump; the skill listed it as a source, which would point at a missing file."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-031-dead-code-cleanup-general",
+    "pr_number": 580,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/580",
+    "pushed_at": "2026-12-23T16:47:33Z"
+  }
 }
