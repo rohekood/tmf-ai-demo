@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Head c532299f, CLEAN, no force-push in timeline (6 commits, 1 review). Media rule is reduced-motion only; phone slide kept. Settled waits use the end states (open: left<=0.5 and visible; closed: visibility hidden, which flips after the 0.3s delayed visibility transition), bounded 5s with a clear problem message, run only at <=1024px. Gates re-run after the main merge: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1620), coverage-gate ui 100%, yarn smoke all pass; CodeQL green, 0 open code-scanning alerts. Mutation: transition 3s and visibility delay 3s -> smoke still passes by waiting (opened left 0.42, closed hidden), no mid-slide false pass. Screenshots 390 drawer/closed and 1280 reviewed: no overlap or clipping. Two non-blocking findings in <id>-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T11:10:31Z",
+    "verdict": "merge",
+    "notes": "Round 2 confirm. Merged origin/main. Fixed smoke leftovers myself: waitSettled now returns a boolean and the debug-console-layout scenario returns early on timeout; open wait is exact (left === 0, observed left 0 in the run). Removed both items (file git rm'd). Mutations: transition 3s -> smoke passes by waiting; open wait removed -> FAIL (mid-slide left 375). Reduced-motion contract test in DebugConsolePage.css.test.ts checked. lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1620, coverage-gate ui 100%, yarn smoke pass."
   }
 }

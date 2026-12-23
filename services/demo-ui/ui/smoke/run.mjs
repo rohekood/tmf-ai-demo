@@ -1135,7 +1135,9 @@ const scenarios = [
             // Settled = the transition has reached its end state: open means the box rests at the viewport edge, closed
             // means the delayed visibility flip (0s 0.3s, after the slide) has happened.
             const waitSettled = async (what, isSettled) => {
-                await page.waitForFunction(isSettled, null, { timeout: 5_000 }).catch(() => problems.push(`message pane did not settle after ${what}`));
+                const settled = await page.waitForFunction(isSettled, null, { timeout: 5_000 }).then(() => true, () => false);
+                if (!settled) problems.push(`message pane did not settle after ${what}`);
+                return settled;
             };
             // Elements that must stay uncovered once the pane is closed: the point at each one's centre is not inside the pane.
             const coveredByPane = () => page.evaluate(() => {
@@ -1148,13 +1150,14 @@ const scenarios = [
                 return covered;
             });
             await page.getByRole('option', { name: /smoke_debug_event/ }).click();
-            await waitSettled('opening', () => { const el = globalThis.document.querySelector('.console-details'); return el.getBoundingClientRect().left <= 0.5 && globalThis.getComputedStyle(el).visibility === 'visible'; });
+            // Opened = the slide has ended exactly at the viewport edge (left === 0, no sub-pixel tolerance).
+            if (!(await waitSettled('opening', () => { const el = globalThis.document.querySelector('.console-details'); return el.getBoundingClientRect().left === 0 && globalThis.getComputedStyle(el).visibility === 'visible'; }))) return;
             const open = await paneBox();
             console.log(`       drawer opened ${JSON.stringify(open)}`);
             if (open.left < -0.5 || open.right > vp.width + 0.5 || open.visibility !== 'visible' || open.right - open.left <= 0) problems.push(`opened drawer is not fully on screen once settled: ${JSON.stringify(open)}`);
             await shot(`debug-console-layout-${vp.width}-drawer`);
             await page.getByRole('button', { name: 'Close' }).click();
-            await waitSettled('closing', () => globalThis.getComputedStyle(globalThis.document.querySelector('.console-details')).visibility === 'hidden');
+            if (!(await waitSettled('closing', () => globalThis.getComputedStyle(globalThis.document.querySelector('.console-details')).visibility === 'hidden'))) return;
             const closed = await paneBox();
             console.log(`       drawer closed ${JSON.stringify(closed)}`);
             if (closed.visibility !== 'hidden' && closed.left < vp.width - 0.5) problems.push(`closed drawer is still on screen once settled: ${JSON.stringify(closed)}`);
