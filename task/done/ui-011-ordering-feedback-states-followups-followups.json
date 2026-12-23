@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1 on f15c9d4e. yarn smoke passed twice (customers-list-error ok both times; its screenshot now shows the 'server problem' error card with Retry). Mutations caught: no-op onRetry on CustomerListPage fails smoke ('Retry did not refetch the list'); removing the focus call or blurring instead fails both the new DataTable vitest and the smoke focus assertion. lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (1486), coverage-gate ui 100%, gh pr checks green incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus UNSTABLE/MERGEABLE (not DIRTY) at review time. Wrapper is a block flex item of .page (flex column, gap), so list-page layout and screenshots are unchanged. Non-blocking findings are in ui-011-ordering-feedback-states-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T02:52:50Z",
+    "verdict": "merge",
+    "notes": "On head 2d45e0a2 (merged origin/main, branch was 1 behind, clean merge, plain push): lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (159 files, 1486 tests) all exit 0; coverage-gate ui 100%; no root yarn.lock; yarn smoke passed with customers-list-error ok (screenshot: Customers page, 'Could not load customers because of a server problem. Please try again in a moment.' in a card with a Retry button, no Axios text); board validator exit 0 (365 files). Own mutations caught and restored: 5xx mapped to generic text fails 3 ErrorState tests; dropping anchor.current?.focus() fails the DataTable focus-after-Retry test. Diff skimmed in full (variants.ts, DataTable, 5 list pages, tests, smoke scenario, UI_ISSUES.md). Earlier UNSTABLE was CodeQL Analyze jobs still in progress; now all checks pass, mergeStateStatus CLEAN, 0 open code-scanning alerts. Non-blocking findings already tracked in ui-011-ordering-feedback-states-followups-followups-followups."
   }
 }
