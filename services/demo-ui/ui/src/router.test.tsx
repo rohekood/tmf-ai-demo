@@ -239,8 +239,14 @@ describe('router page mocks', () => {
         // Read from disk: this file's own vi.mock calls are hoisted but remain in the source text.
         const routerSrc = readFileSync(join(srcDir, 'router.tsx'), 'utf8')
         const testSrc = readFileSync(join(srcDir, 'router.test.tsx'), 'utf8')
-        const lazyPaths = [...routerSrc.matchAll(/lazy\(\(\) => import\('([^']+)'\)\)/g)].map((m) => m[1])
-        const mocked = new Set([...testSrc.matchAll(/^vi\.mock\('([^']+)'/gm)].map((m) => m[1]))
+        // Tolerant of whitespace/newlines, single or double quotes, async arrows and trailing commas.
+        const lazyImport = /\blazy\(\s*(?:async\s*)?\(\s*\)\s*=>\s*import\(\s*(['"])([^'"]+)\1\s*,?\s*\)\s*,?\s*\)/g
+        const lazyPaths = [...routerSrc.matchAll(lazyImport)].map((m) => m[2])
+        const mocked = new Set([...testSrc.matchAll(/^vi\.mock\(\s*(['"])([^'"]+)\1/gm)].map((m) => m[2]))
+        // Any lazy( form the parser cannot read (e.g. lazy(loadPage)) must fail loudly, not drop out.
+        const lazyCalls = routerSrc.match(/\blazy\(/g) ?? []
+        // The import statement itself ('import { lazy } from') has no call paren, so it is not counted.
+        expect(lazyPaths).toHaveLength(lazyCalls.length)
         expect(lazyPaths.length).toBeGreaterThan(20)
         expect(lazyPaths.filter((p) => !mocked.has(p))).toEqual([])
     })
