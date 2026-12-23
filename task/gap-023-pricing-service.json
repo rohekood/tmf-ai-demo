@@ -26,7 +26,7 @@
       "done": false
     },
     {
-      "step": "Wire HandleUpdatePrice: subscribe services/shopping-cart cmd/server/main.go to cmd.cart.price.update (rabbitmq.CmdCartPriceUpdate, queue and binding in scripts/rabbitmq/definitions.json and the chart) so the handler is no longer dead, replace its \"(Deprecated/Internal)\" doc comment, and keep it at 100% coverage with a consumer test",
+      "step": "Wire HandleUpdatePrice: subscribe services/shopping-cart cmd/server/main.go to cmd.cart.price.update (rabbitmq.CmdCartPriceUpdate, binding to q.cart.commands in scripts/rabbitmq/definitions.json; the live-cluster binding lives in tmf-gitops clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml and is tasked on the tmf-gitops board, not in releases/charts) so the handler is no longer dead, replace its \"(Deprecated/Internal)\" doc comment, and keep it at 100% coverage with a consumer test",
       "done": false
     },
     {

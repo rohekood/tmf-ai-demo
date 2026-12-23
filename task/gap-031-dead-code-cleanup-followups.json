@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-031-dead-code-cleanup review",
+  "description": "Non-blocking findings from the review of PR #596 (https://github.com/rohekood/tmf-ai-demo/pull/596) for gap-031-dead-code-cleanup.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-031-dead-code-cleanup"
+  ],
+  "checklist": [
+    {
+      "step": "Add a tmf-gitops board task (tmf-gitops/task/) for the cmd.cart.price.update binding to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, depending on gap-023-pricing-service",
+      "done": false
+    },
+    {
+      "step": "HandleUpdatePrice doc comment '(Deprecated/Internal)' stays misleading until gap-023-pricing-service wires it; confirm that task's item replaces it (Go change, needs the Go gates)",
+      "done": false
+    }
+  ]
+}
