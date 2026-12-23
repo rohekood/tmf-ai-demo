@@ -1,0 +1,18 @@
+{
+  "title": "shopping-cart: idempotent RemoveItem redelivery and expired-session edge case",
+  "description": "After PR #533, a RemoveItem redelivered after a lost ack finds the item already gone, hits the permanent 'item not found' error and is dead-lettered. The cart is correct but the DLQ entry is spurious. Separately, in the qualification RPC client a non-envelope reply decodes with a zero ExpiresAt and is therefore reported as an expired session. Raised in the follow-ups of gap-030-chart-resources-hpa-pdb-netpol-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Decide whether RemoveItem of an item absent from an existing cart is an idempotent success (no save, no outbox event, no DLQ entry), keeping 'cart not found' permanent; record the decision and implement it with a test for the redelivery",
+      "done": false
+    },
+    {
+      "step": "internal/adapter/rpc/qualification_client.go: a non-envelope reply with a zero ExpiresAt counts as expired; decide whether a zero ExpiresAt should be treated as malformed (a distinct error) rather than expired, and implement it with a test",
+      "done": false
+    }
+  ]
+}

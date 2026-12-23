@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/core/domain"
+	"tmf/services/shopping-cart/internal/core/ports"
 	"tmf/services/shopping-cart/internal/usecase"
 
 	"github.com/google/uuid"
@@ -206,4 +208,231 @@ func TestWithCartLock_DifferentCartsDoNotBlock(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("WithCartLock on cart B blocked while cart A's lock was held")
 	}
+}
+
+func seedCart(t *testing.T, repo interface {
+	Save(context.Context, *domain.Cart, []domain.OutboxEvent) error
+}, items ...domain.CartItem) *domain.Cart {
+	t.Helper()
+	id := uuid.New().String()
+	for i := range items {
+		items[i].CartID = id
+	}
+	cart := &domain.Cart{ID: id, Status: domain.CartStatusActive, Version: 1,
+		ValidForEnd: time.Now().UTC().Add(time.Hour), Items: items}
+	require.NoError(t, repo.Save(context.Background(), cart, nil))
+	return cart
+}
+
+func seedItem() domain.CartItem {
+	return domain.CartItem{ID: uuid.New().String(), OfferingID: uuid.New().String(),
+		Quantity: 1, UnitAmount: 1, Currency: "EUR"}
+}
+
+// UpdatePrice racing AddItem: whichever runs first, the other must see its result. Added item
+// is never lost, and the price is applied exactly when the update ran before AddItem bumped the
+// version (otherwise it is discarded as stale).
+func TestUpdatePrice_ConcurrentWithAddItem_NoLostUpdate(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	add := usecase.NewManageItemsUseCase(repo, nil)
+	price := usecase.NewUpdatePriceUseCase(repo)
+	ctx := context.Background()
+
+	for round := 0; round < 10; round++ {
+		priced := seedItem()
+		cart := seedCart(t, repo, priced)
+
+		errs := runConcurrently(2, func(i int) error {
+			if i == 0 {
+				return add.AddItem(ctx, cart.ID, uuid.New().String(), "", 1)
+			}
+			return price.UpdatePrice(ctx, ports.UpdateCartPriceCommand{
+				CartID: cart.ID, ForVersion: 1, Total: 5, Currency: "EUR",
+				Items: []ports.ItemPriceDTO{{ItemID: priced.ID, UnitAmount: 5, Currency: "EUR"}},
+			})
+		})
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+
+		got, err := repo.Get(ctx, cart.ID)
+		require.NoError(t, err)
+		require.Len(t, got.Items, 2, "the added item must survive the price update")
+		assert.Equal(t, 2, got.Version)
+
+		var pricedEvents int64
+		require.NoError(t, db.Table("outbox_events").
+			Where("payload->>'id' = ? AND topic = ?", cart.ID, rabbitmq.EvtCartSessionPriced).
+			Count(&pricedEvents).Error)
+		var sum float64
+		for _, it := range got.Items {
+			sum += it.UnitAmount * float64(it.Quantity)
+			if it.ID == priced.ID && pricedEvents == 1 {
+				assert.EqualValues(t, 5, it.UnitAmount, "an applied price update must persist")
+			}
+			if it.ID == priced.ID && pricedEvents == 0 {
+				assert.EqualValues(t, 1, it.UnitAmount, "a stale price update must not be applied")
+			}
+		}
+		assert.EqualValues(t, sum, got.TotalPriceAmount, "total must match the persisted items")
+	}
+}
+
+// A mix of AddItem and RemoveItem on one cart: every add persists, every remove applies.
+func TestManageItems_ConcurrentAddAndRemove_NoLostUpdate(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	uc := usecase.NewManageItemsUseCase(repo, nil)
+	ctx := context.Background()
+
+	const n = 8
+	existing := make([]domain.CartItem, 2*n)
+	for i := range existing {
+		existing[i] = seedItem()
+	}
+	cart := seedCart(t, repo, existing...)
+	removed := existing[:n]
+
+	for _, err := range runConcurrently(2*n, func(i int) error {
+		if i < n {
+			return uc.RemoveItem(ctx, cart.ID, removed[i].ID)
+		}
+		return uc.AddItem(ctx, cart.ID, uuid.New().String(), "", 1)
+	}) {
+		require.NoError(t, err)
+	}
+
+	got, err := repo.Get(ctx, cart.ID)
+	require.NoError(t, err)
+	assert.Len(t, got.Items, 2*n, "n items removed and n added")
+	assert.Equal(t, 1+2*n, got.Version)
+	ids := map[string]bool{}
+	for _, it := range got.Items {
+		ids[it.ID] = true
+	}
+	for _, it := range removed {
+		assert.False(t, ids[it.ID], "removed item %s must stay removed", it.ID)
+	}
+	for _, it := range existing[n:] {
+		assert.True(t, ids[it.ID], "untouched item %s must survive", it.ID)
+	}
+}
+
+// A nested WithCartLock joins the outer transaction (same cart or another) instead of opening
+// a second one, which would wait on the lock the outer call holds. The timeout turns that
+// self-deadlock into a failure.
+func TestWithCartLock_Reentrant(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	cartA, cartB := uuid.New().String(), uuid.New().String()
+
+	t.Run("nested call for the same cart joins the transaction", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := repo.WithCartLock(ctx, cartA, func(outer context.Context) error {
+			return repo.WithCartLock(outer, cartA, func(inner context.Context) error {
+				return repo.Save(inner, &domain.Cart{ID: cartA, Status: domain.CartStatusActive,
+					Version: 1, ValidForEnd: time.Now().UTC().Add(time.Hour)}, nil)
+			})
+		})
+		require.NoError(t, err)
+		cart, err := repo.Get(context.Background(), cartA)
+		require.NoError(t, err)
+		assert.NotNil(t, cart, "the nested save commits with the outer transaction")
+	})
+
+	t.Run("nested call for another cart joins and its writes roll back with the outer", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		boom := errors.New("boom")
+		err := repo.WithCartLock(ctx, cartA, func(outer context.Context) error {
+			require.NoError(t, repo.WithCartLock(outer, cartB, func(inner context.Context) error {
+				return repo.Save(inner, &domain.Cart{ID: cartB, Status: domain.CartStatusActive,
+					Version: 1, ValidForEnd: time.Now().UTC().Add(time.Hour)}, nil)
+			}))
+			return boom
+		})
+		require.ErrorIs(t, err, boom)
+		cart, err := repo.Get(context.Background(), cartB)
+		require.NoError(t, err)
+		assert.Nil(t, cart, "the nested write belongs to the outer transaction")
+	})
+
+	t.Run("nested lock failure is returned", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		db2 := setupDB(t)
+		repo2 := repository.NewCartRepository(db2)
+		err := repo2.WithCartLock(ctx, cartA, func(outer context.Context) error {
+			failWhen(t, db2, "raw", "pg_advisory_xact_lock")
+			return repo2.WithCartLock(outer, cartB, func(context.Context) error {
+				t.Fatal("callback must not run without the lock")
+				return nil
+			})
+		})
+		require.ErrorIs(t, err, errInjected)
+	})
+}
+
+// A nested WithCartLock must really take its own cart's lock: while another connection holds
+// cart B's lock, the nested call for B blocks until it is released.
+func TestWithCartLock_NestedBlocksOnHeldLock(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewCartRepository(db)
+	cartA, cartB := uuid.New().String(), uuid.New().String()
+
+	held := make(chan struct{})
+	release := make(chan struct{})
+	holderDone := make(chan error, 1)
+	go func() {
+		holderDone <- repo.WithCartLock(context.Background(), cartB, func(context.Context) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	released := false
+	releaseB := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	defer func() {
+		releaseB()
+		require.NoError(t, <-holderDone)
+	}()
+	select {
+	case <-held:
+	case err := <-holderDone:
+		t.Fatalf("holder ended before holding the lock: %v", err)
+	}
+
+	nest := func(ctx context.Context, ran *bool) error {
+		return repo.WithCartLock(ctx, cartA, func(outer context.Context) error {
+			return repo.WithCartLock(outer, cartB, func(context.Context) error {
+				*ran = true
+				return nil
+			})
+		})
+	}
+
+	// While B is held the nested call cannot get past the lock: the context deadline ends it.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var ranBlocked bool
+	err := nest(ctx, &ranBlocked)
+	require.Error(t, err, "the nested call must wait for cart B's lock")
+	assert.False(t, ranBlocked, "the nested callback must not run while B is locked elsewhere")
+
+	// Once B is released the same nesting succeeds.
+	releaseB()
+	require.NoError(t, <-holderDone)
+	holderDone <- nil
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	var ran bool
+	require.NoError(t, nest(ctx2, &ran))
+	assert.True(t, ran)
 }

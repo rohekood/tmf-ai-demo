@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups review",
+  "description": "Non-blocking findings from the review of PR #527 (task gap-030-chart-resources-hpa-pdb-netpol-followups, https://github.com/rohekood/tmf-ai-demo/pull/527).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups"
+  ],
+  "checklist": [
+    {
+      "step": "WithCartLock is not re-entrant: it opens its transaction through WithUser (r.db.Transaction), ignoring a cartTxKey already in ctx, so a nested call (for example a future merge-carts command) would take the same advisory lock on a second connection and self-deadlock. Reuse the ctx transaction when present (or document and guard it); lock several carts in sorted id order if a multi-cart command is added",
+      "done": true
+    },
+    {
+      "step": "Test strength: add a concurrency test for UpdatePrice racing AddItem, and a mixed AddItem/RemoveItem case",
+      "done": true
+    },
+    {
+      "step": "Lock namespace: the key is hashtextextended(cartId, 0) in the single-key form and no other advisory lock exists in the repo today; if another advisory lock is ever added to the shopping-cart database, use the two-key form or a distinct seed. Hash collisions between carts only cause harmless extra serialisation; note this in the WithCartLock comment",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T04:37:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the docs/KUBERNETES.md PyYAML reflow checklist item to the new task kubernetes-md-reflow-pyyaml and removed it from this task.",
+      "rationale": "PR #530 is editing docs/KUBERNETES.md; touching it here would conflict. Rejected: doing the reflow here."
+    },
+    {
+      "timestamp": "2026-12-23T04:37:51Z",
+      "recorded_by": "task-worker",
+      "decision": "WithCartLock is re-entrant: with a cartTxKey transaction in ctx it joins it, takes its own cart's lock on that transaction and calls fn(ctx).",
+      "rationale": "Joining avoids the second connection that self-deadlocks; still locking the nested cart id supports a future multi-cart command (advisory xact locks are re-entrant within a session). Rejected: skipping the lock when nested (would leave another cart unlocked), and returning an error (would forbid legitimate nesting)."
+    },
+    {
+      "timestamp": "2026-12-23T05:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the single-key advisory lock pg_advisory_xact_lock(hashtextextended(cartId,0)) that main uses; dropped the two-key namespace form. The key-space convention (future advisory locks use the two-key form with their own first key, never the single-key form) is documented in a comment in postgres_repo.go.",
+      "rationale": "Old and new pods lock the same key during a rolling deploy, so no update is lost and no follow-up is needed. Rejected: the two-key lock (old and new pods would lock different keys during a rollout and Save has no version check, a regression against main), and taking both locks for a transition release (needs a later task to drop the old one)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups",
+    "pr_number": 534,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/534",
+    "pushed_at": "2026-12-23T04:54:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:10:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/534",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head dff4084c). Lock line byte-identical to origin/main (single-key hashtextextended(cartId,0)); re-entrancy tests pass; mutation (nested join without lock) fails TestWithCartLock_NestedBlocksOnHeldLock and the Reentrant lock-failure subtest; new test passed 3x separately with -race -count=1 (deadline only bounds a call that must block, deterministic). Gates: gofmt, vet, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, E2E TestE2ESuite, CodeQL green, 0 open alerts, mergeStateStatus CLEAN. Non-blocking findings in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T05:16:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 3b62f298: gofmt, vet, golangci-lint x9 clean; coverage-gate go 100% (full); check-modules-standalone ok; e2e TestE2ESuite ok; board validator exit 0; new concurrency/re-entrancy tests -race -count=1 twice, pass; mutation (nested call always opens new tx) fails TestWithCartLock_Reentrant, restored. Skimmed full diff. Fixed the false closed item myself: added the hash-collision sentence to the WithCartLock comment and removed that item from the followups task. Checked items 1 and 2 are satisfied by code and tests. CodeQL green, 0 open alerts."
+  }
+}
