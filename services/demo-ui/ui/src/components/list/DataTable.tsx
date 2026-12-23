@@ -4,7 +4,6 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
 import { ErrorState } from '../state/ErrorState';
 import type { LoadError } from '../state/variants';
-import { useAuth } from '../../auth/context';
 import './DataTable.css';
 
 const ARIA_SORT = { none: 'none', asc: 'ascending', desc: 'descending' } as const;
@@ -40,31 +39,29 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
             retried.current = false;
         }
     }, [error, isLoading]);
-    // A 401 reaching the UI may mean the client's refresh and one-time login redirect did not help, or
-    // that the request was anonymous (no Authorization header), which the client rethrows as a plain 401.
-    const { enabled, loginWithRedirect } = useAuth();
-    const signIn = enabled
-        ? () => {
-            const { pathname, search, hash } = window.location;
-            loginWithRedirect({ appState: { returnTo: pathname + search + hash } }).catch((err: unknown) => {
-                console.error('Error starting sign in', err);
-            });
-        }
-        : undefined;
     const retry = () => {
         retried.current = true;
         anchor.current?.focus();
         onRetry();
     };
     return (
-        <div ref={anchor} tabIndex={-1} data-list-anchor="">
-            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} onSignIn={signIn} empty={empty} />
+        // While loading, the wrapper is a named, busy group: focusing it after Retry announces
+        // "<subject> list, group, busy" instead of nothing (LoadingState's status region is freshly
+        // mounted on reload, which screen readers do not reliably announce by itself). Once data is
+        // shown it is a plain div again, so it does not duplicate the "<subject> table" region.
+        <div
+            ref={anchor}
+            tabIndex={-1}
+            data-list-anchor=""
+            {...(isLoading && !error ? { role: 'group', 'aria-label': `${subject} list`, 'aria-busy': true } : {})}
+        >
+            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} empty={empty} />
         </div>
     );
 }
 
-function DataTableBody<T>({ table, isLoading, error, subject, onRetry, onSignIn, empty }: DataTableProps<T> & { onSignIn?: () => void }) {
-    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} onSignIn={onSignIn} />;
+function DataTableBody<T>({ table, isLoading, error, subject, onRetry, empty }: DataTableProps<T>) {
+    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;
     if (rows.length === 0) return <>{empty}</>;

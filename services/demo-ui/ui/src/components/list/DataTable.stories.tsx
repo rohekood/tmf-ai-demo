@@ -73,5 +73,14 @@ export const ErrorState: Story = {
     args: { data: [], error: Object.assign(new Error('Request failed with status code 500'), { response: { status: 500 } }) },
 };
 export const OfflineErrorState: Story = { args: { data: [], error: Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }) } };
+/**
+ * A 401 with auth disabled (as in Storybook): no Sign in button, and the text does not ask the user to
+ * sign in. With auth enabled the 401 state shows a "Sign in" button that calls `loginWithRedirect`
+ * directly. That is intentional: it bypasses the API client's 30s automatic-redirect cooldown, which
+ * only guards against automatic redirect loops, because the click is user-initiated.
+ */
+export const UnauthorizedAuthDisabled: Story = {
+    args: { data: [], error: Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } }) },
+};
 export const Empty: Story = { args: { data: [] } };
 export const SearchedEmpty: Story = { args: { data: [], searched: true } };
