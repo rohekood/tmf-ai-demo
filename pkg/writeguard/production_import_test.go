@@ -71,7 +71,11 @@ func TestProductionImporters_FlagsOnlyNonTestImports(t *testing.T) {
 	write("svc/prod_test.go", imp)
 	write("svc/other.go", "package p\nimport \"fmt\"\nvar _ = fmt.Sprint\n")
 	write("svc/node_modules/x.go", imp)
-	write("writeguard/own.go", imp)
+	write("pkg/writeguard/own.go", imp)
+	write("svc/internal/writeguard/nested.go", imp)
 
-	assert.Equal(t, []string{filepath.Join(root, "svc", "prod.go")}, productionImporters(t, root))
+	assert.Equal(t, []string{
+		filepath.Join(root, "svc", "internal", "writeguard", "nested.go"),
+		filepath.Join(root, "svc", "prod.go"),
+	}, productionImporters(t, root))
 }
