@@ -17,6 +17,7 @@ import (
 	"time"
 
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/services/shopping-cart/internal/adapter/health"
 	"tmf/services/shopping-cart/internal/adapter/worker"
 
 	"github.com/google/uuid"
@@ -99,14 +100,34 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-func freePort(t *testing.T) string {
+// boundProbePort makes the next run report the port its probe server bound. Tests start run with
+// HTTP_PORT=0, so the kernel assigns the port at the one bind the service performs: there is no
+// window between choosing a port and binding it for another process to take it (the former
+// freePort helper listened on :0, closed, and handed the number over, which could fail with
+// "address already in use"). The returned func waits for that port.
+func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = ln.Close() }()
-	_, port, err := net.SplitHostPort(ln.Addr().String())
-	require.NoError(t, err)
-	return port
+	ports := make(chan string, 4)
+	old := listenProbes
+	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
+		srv, err := old(addr, h)
+		if err == nil {
+			_, port, _ := net.SplitHostPort(srv.Addr())
+			ports <- port
+		}
+		return srv, err
+	}
+	t.Cleanup(func() { listenProbes = old })
+	return func() string {
+		t.Helper()
+		select {
+		case p := <-ports:
+			return p
+		case <-time.After(60 * time.Second):
+			t.Fatal("the probe server never bound a port")
+			return ""
+		}
+	}
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -560,7 +581,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	// Long enough that the readiness check can observe the reconnect window.
 	rabbitRetryDelay = 750 * time.Millisecond
 	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
-	port := freePort(t)
+	probePort := boundProbePort(t)
 
 	dbURL := newDatabase(t, "reconnect_e2e")
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
@@ -580,11 +601,12 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 			case "RABBITMQ_URL":
 				return url
 			case "HTTP_PORT":
-				return port
+				return "0"
 			}
 			return ""
 		})
 	}()
+	port := probePort()
 
 	dial := func() *amqp.Connection {
 		var conn *amqp.Connection

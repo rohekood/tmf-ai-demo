@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #549 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/549).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/qualification/cmd/server/main_test.go freePort (and sibling helpers) listen on :0, close, then hand the port to a service: a TOCTOU race that can yield 'address already in use' under parallel runs. Not fixed host ports, but pass the listener / retry on bind failure.",
+      "done": true
+    },
+    {
+      "step": "outbox_worker_test.go 'Should handle DB error' exercises processEvents via ProcessEvents only; Begin fails first so it cannot prove errors inside the tx callback. Keep it as the Begin-failure case and make sure TestOutboxWorker_ProcessEvents_DBFailures covers each in-callback path with a log assertion.",
+      "done": true
+    },
+    {
+      "step": "outbox_worker_test.go captureLogs swaps the global slog default; safe today (no t.Parallel in the package) but add a comment or inject a logger if parallel tests are introduced.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T09:28:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the freePort race with a tiny production seam: a package var listenProbes (= health.Listen) in qualification, shopping-cart and pocv. Tests start the service with HTTP_PORT/HealthPort 0 and wrap listenProbes to read the port the kernel assigned at the service's single bind.",
+      "rationale": "The probe server already binds itself inside run, so passing a pre-made listener would need a signature change in health.Listen and run; a wrapper var matches the existing seams (newRPCClient, dialRabbit) and removes the choose-then-bind window entirely. Rejected: retry on bind failure, which narrows but does not remove the race and would need run to be restartable. The 'rabbitmq port' seen earlier is not from freePort: broker ports come from testcontainers mapped ports (AmqpURL), which the container runtime assigns; freePort only ever fed the HTTP probe port. customer-management and party-management carry the same helper but are out of scope for this task and left untouched."
+    },
+    {
+      "timestamp": "2026-12-23T09:28:19Z",
+      "recorded_by": "task-worker",
+      "decision": "captureLogs gets a comment that it is unsafe with t.Parallel (global slog default swap) rather than injecting a logger.",
+      "rationale": "Injecting a logger would change the worker's constructor and every caller; the comment is the smaller change the task allows."
+    },
+    {
+      "timestamp": "2026-12-23T09:28:19Z",
+      "recorded_by": "task-worker",
+      "decision": "DBFailures now asserts a log per in-callback path using distinct injected errors (query, update) plus a publish-failure case; Begin failure stays in 'Should handle DB error'.",
+      "rationale": "Both query and update errors share the 'Outbox worker error' log line, so distinct error text in the assertion proves which path ran."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups",
+    "pr_number": 553,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/553",
+    "pushed_at": "2026-12-23T09:46:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T09:52:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/553",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Seam is consistent with existing package-var seams (dialRabbit, newRPCClient, runOutbox); production bind address and taken-port error unchanged (health.Listen same call, no validation changed). Tests restore via t.Cleanup, none parallel. Port is read only after bind. gofmt, vet, golangci-lint (9 modules), coverage gate 100%, standalone modules, e2e, CodeQL green. Mutations: dropping the publish log fails DBFailures; a wrapper not recording the port fails with 'never bound a port' after 60s, no hang. Follow-ups: remaining freePort users, helper dedup, port validation."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T10:07:52Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (2 commits) into the branch. Skimmed full diff: listenProbes=health.Listen seam in qualification, shopping-cart, pocv; production run() still binds \":\"+portOf(getEnv)/\":\"+cfg.HealthPort, only tests pass 0 and read the bound port. Own mutation (qualification helper returns a port before run binds): TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss failed (/readyz never answered 200); restored. Re-ran cmd tests for the 3 packages, gofmt clean, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator exit 0. Follow-up task lists freePort in customer-management, party-management, product-catalog-management."
+  }
+}

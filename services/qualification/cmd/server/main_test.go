@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/qualification/internal/adapter/health"
 
 	"github.com/alicebob/miniredis/v2"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -135,15 +136,34 @@ func env(m map[string]string) func(string) string {
 	}
 }
 
-func freePort(t *testing.T) string {
+// boundProbePort makes the next run report the port its probe server bound. Tests start run with
+// HTTP_PORT=0, so the kernel assigns the port at the one bind the service performs: there is no
+// window between choosing a port and binding it for another process to take it (the former
+// freePort helper listened on :0, closed, and handed the number over, which could fail with
+// "address already in use"). The returned func waits for that port.
+func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	ports := make(chan string, 4)
+	old := listenProbes
+	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
+		srv, err := old(addr, h)
+		if err == nil {
+			_, port, _ := net.SplitHostPort(srv.Addr())
+			ports <- port
+		}
+		return srv, err
 	}
-	defer func() { _ = ln.Close() }()
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	return port
+	t.Cleanup(func() { listenProbes = old })
+	return func() string {
+		t.Helper()
+		select {
+		case p := <-ports:
+			return p
+		case <-time.After(60 * time.Second):
+			t.Fatal("the probe server never bound a port")
+			return ""
+		}
+	}
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -709,10 +729,11 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	port := freePort(t)
-	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1", "HTTP_PORT": port})
+	probePort := boundProbePort(t)
+	getEnv := env(map[string]string{"POSTGRES_URL": newDB(t), "RABBITMQ_URL": url, "REDIS_ADDR": "127.0.0.1:1", "HTTP_PORT": "0"})
 	done := make(chan error, 1)
 	go func() { done <- run(runCtx, getEnv) }()
+	port := probePort()
 
 	probe, err := amqp.Dial(url)
 	if err != nil {
