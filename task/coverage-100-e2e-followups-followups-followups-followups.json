@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T10:56:18Z",
@@ -21,5 +21,11 @@
       "decision": "Documented REQUIRE_CGO only in the script header; only a skip-vs-fail switch, no new docs files.",
       "rationale": "grep of docs/ and READMEs found no description of coverage-gate.test.sh, so the header is the only place. Rejected adding a docs section: nothing there covers the script's self-tests."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/coverage-100-e2e-followups-followups-followups-followups",
+    "pr_number": 558,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/558",
+    "pushed_at": "2026-12-23T10:56:41Z"
+  }
 }
