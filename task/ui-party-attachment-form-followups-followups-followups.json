@@ -21,5 +21,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-party-attachment-form-followups-followups-followups",
+    "pr_number": 577,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/577",
+    "pushed_at": "2026-12-23T15:39:42Z"
+  }
 }
