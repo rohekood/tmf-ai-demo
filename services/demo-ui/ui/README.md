@@ -41,7 +41,7 @@ and must not import app code (`api/`, `auth/`, `features/`, `hooks/`, `config/`,
 Any other `components/` file (for example `components/layout`) is off limits too.
 
 This is enforced by `src/design-system/importDirection.test.ts`, part of `yarn test`. It walks
-every non-test source file under `src/design-system`, resolves each relative import (static,
+every `.ts`/`.tsx` file (test files included, since they obey the same direction) under `src/design-system`, resolves each relative import (static,
 `export ... from` and dynamic `import()`) against the file's path, and fails unless the target is
 inside `design-system/`, `lib/` or one of the three leaf components above. It therefore holds at
 any folder depth and catches path re-entry such as `../../../../ui/src/auth/x`. Package imports are

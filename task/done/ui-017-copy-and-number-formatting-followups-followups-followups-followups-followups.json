@@ -35,6 +35,12 @@
       "recorded_by": "task-worker",
       "decision": "Non-relative specifiers (packages) are allowed. Confirmed there are no path aliases (no paths/alias in tsconfig*.json, vite.config.ts or vitest.config.ts). Specifiers are extracted with ts.preProcessFile from the typescript dependency (static, export-from and dynamic import).",
       "rationale": "Without aliases every app-code import must be relative; a regex was rejected since the TypeScript API is already a devDependency and handles comments and strings correctly."
+    },
+    {
+      "timestamp": "2026-12-23T22:09:30Z",
+      "recorded_by": "pr-decision",
+      "decision": "Walk test files too and keep Modal in ALLOWED and the README. Added a temp-directory fixture test proving the walker catches a real violating file (and a violating test file).",
+      "rationale": "Mutation: removing the test-file exclusion keeps the guard green (Toast.test.tsx imports Modal, which is allowed), so tests obeying the same direction costs nothing and exercises the Modal entry. Rejected dropping Modal: Toast.test would then fail the guard or need a workaround, and test files in the design system should not reach app code either."
     }
   ],
   "git": {
