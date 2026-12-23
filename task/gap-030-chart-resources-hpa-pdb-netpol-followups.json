@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:09:06Z",
@@ -55,5 +55,18 @@
     "pr_number": 527,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/527",
     "pushed_at": "2026-12-23T02:24:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T02:29:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/527",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/KUBERNETES.md Prometheus/OTLP subsection says customer-management and party-management serve /metrics on `service.port` 8081, but party-management's chart default service.port (and HTTP_PORT) is 8080; only customer-management is 8081. Fix to 'customer-management 8081, party-management 8080' (or just say service.port).",
+        "file": "docs/KUBERNETES.md",
+        "line": 194
+      }
+    ],
+    "notes": "Everything else verified: lock on every cart writer (AddItem, RemoveItem, UpdatePrice; sync_catalog only upserts product_prices, GetCart is read-only, outbox relay only touches outbox rows; no checkout/delete/expiry cart writer exists), lock and audit set_config and outbox in one transaction, released on rollback. Concurrency test passes 5/5; mutations: no lock FAIL, lock in separate committed tx FAIL, constant key passes (correct, but per-cart independence untested), lock tx without ctx join passes (still serialised). gofmt, vet, golangci-lint, coverage-gate go 100%, check-modules-standalone, check-helm-charts, e2e TestE2ESuite all green; CodeQL green, 0 open alerts. Non-blocking findings in task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups.json."
   }
 }
