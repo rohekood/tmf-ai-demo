@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:18:40Z",
@@ -21,5 +21,11 @@
       "decision": "Fail closed: with an unverifiable owner on real auth (no crypto.subtle) and keepCartWhenUnverifiable unset, useSessionCleanup clears the cart id and all qualified snapshots unconditionally, including a cart created inside the digest window.",
       "rationale": "No owner marker can be stored for that cart, so a later verifiable user could claim it. The change is two lines and real users never reach it (auth0-spa-js needs crypto.subtle). Rejected: documenting the gap only, which leaves a cross-user leak path; and storing a placeholder marker, which would add a new marker semantic. The dev-only local login (keepCartWhenUnverifiable) still keeps the cart."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups-followups-followups",
+    "pr_number": 571,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/571",
+    "pushed_at": "2026-12-23T14:24:19Z"
+  }
 }
