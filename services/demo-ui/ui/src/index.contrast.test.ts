@@ -236,6 +236,11 @@ describe('no text colour that fails contrast', () => {
     // selected row, a raised panel, a table header over a card), on top of the base surfaces. Listed one by one so
     // the raised surfaces are not a blanket exclusion: a text rule that sits there and is not listed is a gap in this
     // table, one that is listed is measured on the surfaces named.
+    // Known limitation, not derived: which surface a text rule sits on depends on the DOM ancestry (a .tsx decides
+    // which element is nested in which card), and a stylesheet scan only sees selectors. Deriving it from the CSS
+    // alone would guess (a descendant selector is not the ancestry) and either flag false positives or silently
+    // miss real ones. So a NEW text rule that sits on --surface-2/--surface-3 stays measured on the base surfaces only
+    // until someone lists it here; the rendered pixels are covered per scenario by the smoke run's expectContrast.
     const RAISED_SURFACE_TEXT: Record<string, string[]> = {
         // The party icon circles sit in .party-picker-card, `background: var(--surface-2)`; their tint is blended over it.
         'features/parties/components/PartyPicker.css|.party-icon-circle': ['--surface-2'],
