@@ -28,6 +28,11 @@ type Config struct {
 	BareCalls []string
 	// BareFields are the struct field names that hold the connection (db).
 	BareFields []string
+	// FlagBareArguments also reports a bare handle passed as an argument to a call other than one
+	// of BareCalls (helper(ctx, tx) where tx came from GetTx or db): the callee's parameter is
+	// not tracked, so the write it makes would go unseen. Turn it on for code that hands handles
+	// to helpers; read helpers go in ExemptFuncs.
+	FlagBareArguments bool
 	// ExemptFuncs are function or method names in which writes on a bare handle are accepted
 	// without further ado: the documented non-audited exceptions (for example a relay that owns
 	// its transaction over a table the audit trigger skips). Keep it empty when possible.
@@ -53,7 +58,7 @@ func set(names []string) map[string]bool {
 // channel, a handle assigned through a multi-value call (a, b := f(r.db)), a handle held in an
 // interface-typed variable that does not originate from a bare call or field in the same
 // function (var w Writer = r.db; w.Create(m) is flagged), and a write reached through
-// reflection. The service's runtime test (every write method refuses a context without a
+// reflection (a handle passed as an argument is reported when cfg.FlagBareArguments is set). The service's runtime test (every write method refuses a context without a
 // transaction) is the backstop for all of these.
 //
 // False positives (a good write it flags): a name, once tainted, stays tainted for the whole
@@ -116,6 +121,11 @@ func BareWrites(filename, src string, cfg Config) ([]string, error) {
 		// aliases (h := r.db; h2 := h) are followed.
 		tainted := map[string]bool{}
 		isBare := func(e ast.Expr) bool {
+			// A field read off a chain (q.First(&m).Error, res.RowsAffected) is a result, not a
+			// handle; only the configured bare fields are.
+			if s, ok := e.(*ast.SelectorExpr); ok && !bareFields[s.Sel.Name] {
+				return false
+			}
 			r := root(e)
 			if isBareCall(r) {
 				return true
@@ -162,9 +172,20 @@ func BareWrites(filename, src string, cfg Config) ([]string, error) {
 		// Any selector of a write method on a bare handle counts, called or not, so a method value
 		// (w := r.db.Create) is caught where it is taken.
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if ok && writeMethods[sel.Sel.Name] && isBare(sel.X) {
-				found = append(found, fset.Position(sel.Pos()).String()+": "+sel.Sel.Name)
+			switch x := n.(type) {
+			case *ast.SelectorExpr:
+				if writeMethods[x.Sel.Name] && isBare(x.X) {
+					found = append(found, fset.Position(x.Pos()).String()+": "+x.Sel.Name)
+				}
+			case *ast.CallExpr:
+				if !cfg.FlagBareArguments || isBareCall(x) {
+					return true
+				}
+				for _, a := range x.Args {
+					if isBare(a) {
+						found = append(found, fset.Position(a.Pos()).String()+": bare handle passed as an argument")
+					}
+				}
 			}
 			return true
 		})

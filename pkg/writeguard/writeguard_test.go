@@ -132,6 +132,33 @@ func (r *R) Other() { r.db.Save(m) }`
 	assert.Len(t, scan(t, gormCfg, src), 2)
 }
 
+func TestBareWrites_FlagBareArguments(t *testing.T) {
+	cfg := gormCfg
+	cfg.FlagBareArguments = true
+	const src = `package p
+func f(ctx context.Context) {
+	tx := GetTx(ctx, r.db)
+	helper(ctx, tx)
+	helper(ctx, r.db)
+	helper(ctx, 1)
+	GetTx(ctx, r.db)
+	w, _ := WriteTx(ctx)
+	helper(ctx, w)
+}`
+	assert.Len(t, scan(t, cfg, src), 2, "the two bare handles passed to helper; GetTx's own arguments and WriteTx handles are fine")
+	assert.Empty(t, scan(t, gormCfg, src), "off by default")
+
+	// A result read off a chain (.Error, .RowsAffected) is no handle, so it is no argument finding.
+	const results = `package p
+func f(ctx context.Context) {
+	err := r.db.WithContext(ctx).First(&m).Error
+	log(err)
+	res := GetTx(ctx, r.db).First(&m)
+	log(res.RowsAffected, res.Error)
+}`
+	assert.Empty(t, scan(t, cfg, results))
+}
+
 func TestBareWrites_ReportsASyntaxError(t *testing.T) {
 	_, err := writeguard.BareWrites("bad.go", "package", gormCfg)
 	assert.Error(t, err)

@@ -79,6 +79,10 @@ var writeGuardConfig = writeguard.Config{
 	WriteMethods: []string{"Create", "CreateInBatches", "Save", "Update", "Updates", "UpdateColumn", "UpdateColumns", "Delete", "Exec"},
 	BareCalls:    []string{"GetTx", "getDB"},
 	BareFields:   []string{"db"},
+	// ListStalePendingIDs hands its (read-only) handle to the query builder it shares with the
+	// EXPLAIN test.
+	FlagBareArguments: true,
+	ExemptFuncs:       []string{"ListStalePendingIDs"},
 }
 
 func TestRepositoryAndWorkerNeverWriteOnTheBareConnection(t *testing.T) {
