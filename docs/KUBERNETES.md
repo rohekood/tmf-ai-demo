@@ -191,7 +191,8 @@ for the node CIDR.
 #### Prometheus scraping and OTLP traces
 
 Only `customer-management` and `party-management` expose Prometheus metrics (`/metrics`, served on
-the same HTTP port as `/health`, `service.port` 8081) and only they export OpenTelemetry traces
+the same HTTP port as `/health`, which is `service.port`: 8081 for customer-management, 8080 for
+party-management) and only they export OpenTelemetry traces
 (`otlptracegrpc`, endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT`, default port 4317). The other
 services (bff, qualification, pocv, product-catalog-management, shopping-cart) expose neither
 today.
