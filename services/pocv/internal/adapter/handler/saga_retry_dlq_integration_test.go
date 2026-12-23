@@ -229,13 +229,6 @@ func (e *sagaEnv) awaitDLQ(t *testing.T) {
 	}, awaitTimeout, 20*time.Millisecond, "message never reached "+sagaDLQ)
 }
 
-func (e *sagaEnv) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	var n int
-	require.NoError(t, e.sqlDB.QueryRow(query, args...).Scan(&n))
-	return n
-}
-
 // outboxRow is an outbox_events row without its generated id and timestamps.
 type outboxRow struct {
 	Topic, Status, Payload, Headers string
