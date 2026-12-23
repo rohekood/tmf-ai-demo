@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib-followups review",
+  "description": "Non-blocking findings from the review of PR #528 (https://github.com/rohekood/tmf-ai-demo/pull/528, task gap-006-rabbitmq-dlq-retry-lib-followups).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq, services/shopping-cart",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/shopping-cart/cmd/server/main_test.go runTests discards the real error from postgres.Run / rabbitmq.Run and only logs 'DB or RabbitMQ URL is empty'; the worker saw this once under parallel container load (pre-existing, the PR does not touch cmd/server; 5 of 5 reruns passed in review). Log the underlying error and consider a longer Postgres startup timeout (30s) or one retry so a slow container start is diagnosable and not a flake",
+      "done": true
+    },
+    {
+      "step": "RABBITMQ_PREFETCH is documented only in pkg/rabbitmq/README.md; no Helm chart or gitops value sets or lists it. Expose it as an optional chart env value, or note in the chart docs that the default is 10",
+      "done": true
+    },
+    {
+      "step": "IsPermanent's SQLState detection is only tested with a stub type in pkg (retry_test.go); add a table test with real *pgconn.PgError and *pq.Error values (and a gorm-wrapped one) in a service that already depends on the drivers, so a driver change of SQLState() is caught",
+      "done": true
+    },
+    {
+      "step": "README/replay docs (gap-006-dlq-operability-and-topology): note that class 22 dead letters can come from a code bug (22001 value too long, 22003 out of range) as well as bad input, so the replay procedure must say to fix and deploy before replaying; and sequence that task's gitops item with raise-gitops-netpol-enablement-items so both reach the tmf-gitops board in one PR if convenient (they are separate scopes, not duplicates)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T17:15:06Z",
+      "recorded_by": "task-worker",
+      "decision": "RABBITMQ_PREFETCH is not exposed as a chart value; pkg/rabbitmq/README.md now says so and points to env.extra.",
+      "rationale": "Every service chart already has an env.extra list that renders arbitrary env entries, so an override needs no chart change. A dedicated optional value would touch all chart consumers of pkg/rabbitmq, including pocv and customer-management whose areas are off limits for this task, for a setting no service has needed to change. Rejected: adding the value to a subset of charts (inconsistent)."
+    },
+    {
+      "timestamp": "2026-12-23T17:15:06Z",
+      "recorded_by": "task-worker",
+      "decision": "The IsPermanent SQLState table test lives in services/shopping-cart/internal/adapter/repository/sqlstate_test.go, using real pgconn.PgError and pq.Error values; pgx/v5 and lib/pq moved from indirect to direct in shopping-cart go.mod by go mod tidy.",
+      "rationale": "pkg/go.mod has neither driver and must stay standalone; shopping-cart already depends on both (indirectly). Wrapping is covered with fmt.Errorf %w and errors.Join, since gorm returns the driver error unchanged."
+    },
+    {
+      "timestamp": "2026-12-23T17:15:06Z",
+      "recorded_by": "task-worker",
+      "decision": "The class 22 code-bug note went into pkg/rabbitmq/README.md; the main_test.go change logs the underlying error but adds no retry or longer timeout.",
+      "rationale": "The replay docs of gap-006-dlq-operability-and-topology do not exist yet. The Postgres wait already has a 30s startup timeout, and the real error is now logged, which is what the finding needed; a retry could hide real startup failures."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-006-rabbitmq-dlq-retry-lib-followups-followups",
+    "pr_number": 584,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/584",
+    "pushed_at": "2026-12-23T17:39:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:03:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/584",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed at 5d99de20, mergeStateStatus CLEAN, 0 commits behind main. IsPermanent lives in pkg/rabbitmq/consumer.go; the new shopping-cart test calls it with real *pgconn.PgError and *pq.Error (plain, fmt.Errorf %w, errors.Join), so the pkg contract is exercised through the real driver types; pkg coverage does not depend on it (pkg stays standalone and 100% from its own tests). Mutation: dataExceptionClass changed from 22 to 99 failed 9 subtests (all class 22 cases); restored with git checkout, tree clean. go.mod indirect->direct for pgx/v5 and lib/pq is what go mod tidy produces and is harmless; check-modules-standalone passes; go.work.sum not in the diff. README: every chart consuming pkg/rabbitmq (customer-management, bff, party-management, pocv, product-catalog-management, qualification, shopping-cart) renders .Values.env.extra into the container env, a list of name/value entries as the README example shows; class 22 wording is accurate (22001, 22003). main_test.go keeps the original semantics: errors only get logged, and the existing empty-URL check still returns 1. Gates run: gofmt clean; golangci-lint rc=0 on all 9 modules; scripts/coverage-gate.sh go passed at 100% (one foreground copy); e2e TestE2ESuite ok; gh pr checks green incl. CodeQL, 0 open code-scanning alerts for refs/pull/584/merge. No user-visible surface, so no smoke run. Non-blocking: see followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T18:25:19Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (2 commits behind). Closed the checklist gap the review left as a follow-up: added TestIsPermanent_ThroughGormRealDatabase (real failing statements through gorm against the testcontainers Postgres: 22P02, 22001, 22003, 22012 permanent; 23505, 42P01 not; also fmt.Errorf-wrapped) and a comment saying sqlstate_test.go is a pkg contract test placed here for the driver dependency; the existing permanent_error_test.go already exercises repository UpsertPrice. Removed the covered follow-up task file. Mutation dataExceptionClass 22->99 failed the real-DB, driver and repository tests, restored with git checkout. Full diff skimmed. On the final code: gofmt clean, golangci-lint rc=0 on all 9 modules, scripts/coverage-gate.sh go passed 100% (one foreground run), check-modules-standalone ok, e2e TestE2ESuite ok, validate_tasks.py rc=0, go.work.sum unchanged. No user-visible surface, no smoke."
+  }
+}
