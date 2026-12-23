@@ -93,5 +93,5 @@
     ],
     "notes": "Full gates green (gofmt, vet, golangci-lint 9 modules, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite incl. Test14-16, CodeQL, 0 open code-scanning alerts). Mutations caught: unwrapped patchCustomer fails Test15/16; dropping SystemUser fallback fails Test14; catalog alias/var and method-value mutations caught by the shared scanner. Catalog fixtures were identical to pkg/writeguard's (12/allowed/2). No visible surface: smoke not applicable. Branch is 1 commit behind main, merge state CLEAN. OVERRIDE by pr-decision: the two findings reviewer called non-blocking are defects in new code this PR introduces; the accept does not hold. Both items moved from the follow-ups task into this task's checklist. pr-decision (more_work, 2026-12-23T02:10:25Z): Reproduced the hole: added services/pocv/internal/writeguard/tmp_hole.go importing tmf/pkg/writeguard; TestProductionCodeNeverImportsWriteguard still passed (file removed afterwards). Required fix: skip only the package's own directory by path; add a fixture with a nested writeguard dir that must be flagged; assert the walk scanned at least N files."
   },
-  "stage": "implementing"
+  "stage": "in_review"
 }
