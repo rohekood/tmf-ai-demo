@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-012-checkout-review-details-followups review",
   "description": "Non-blocking findings from the review of PR #532 (https://github.com/rohekood/tmf-ai-demo/pull/532), parent task ui-012-checkout-review-details-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
   "depends_on": [
@@ -10,35 +10,68 @@
   "checklist": [
     {
       "step": "CheckoutPage test with malformed/wrong-shape stored data to prove the block is hidden at page level (only storage unit tests cover it now).",
-      "done": false
+      "done": true
     },
     {
       "step": "Order Summary reads sessionStorage on every render and is not reactive; consider useSyncExternalStore or reading once so a second tab or a save during the page does not drift.",
-      "done": false
+      "done": true
     },
     {
       "step": "qualifiedItems Map in storage.ts grows per cartId for the life of the page; drop entries on remove.",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke: add a checkout scenario with malformed snapshot data and one with no snapshot, to look at the hidden-block layout.",
-      "done": false
+      "done": true
     },
     {
       "step": "Auth0 session expiry/redirect does not call logout, so qualifiedService:* survives it in that tab (only LogoutButton clears). Same-tab scope and the cart id (localStorage) is not cleared on logout either; decide whether to clear on isAuthenticated false.",
-      "done": false
+      "done": true
     },
     {
       "step": "Ambiguous lines (same offering added for two addresses) are silently hidden at checkout, and mixed-cart blocks do not say which cart row belongs to which block beyond the service name; consider a visible hint or per-row address when an offering is ambiguous.",
-      "done": false
+      "done": true
     },
     {
       "step": "Failed/timed-out/cancelled orders keep the snapshot by design (Modify Cart); add a test or comment pinning that so a later change does not drop it.",
-      "done": false
+      "done": true
     },
     {
       "step": "removeQualifiedService leaves its entry in the qualifiedItems Map (same as the earlier map-growth item); delete it on remove.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Summary is reactive: CheckoutPage uses useQualifiedSummary (useSyncExternalStore over storage.ts subscribeQualified, notified by save/remove/clear and by storage events for qualifiedService:* keys or null).",
+      "rationale": "A save during the page or a clear now updates the summary instead of drifting. Rejected: read once (a late save or logout-in-same-tab would leave stale or private data visible). sessionStorage is per tab so the storage event rarely fires; kept because it is free and was asked for."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Session end without logout: useSessionCleanup (called from AuthBridge) clears all qualifiedService:* when an authenticated session becomes unauthenticated, and additionally clears the cart id when the authenticated user id changes to a different user. It ignores isLoading and the anonymous state before first authentication.",
+      "rationale": "Covers token expiry, failed silent refresh and user switch, which never call logout. Rejected: clearing on any isAuthenticated false (would fire for an anonymous visitor / login redirect; guarded by requiring a previous authenticated state)."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The cart id in localStorage is NOT cleared on logout or plain session end, only on a switch to a different user. No split task.",
+      "rationale": "The cart is the user's own basket, the BFF only serves it with their token, and the same user signing in again should find it; clearing would silently lose carts on transient auth failures. A different user must not be pointed at it, hence the user-change clear. Rejected: clear on every logout (loses basket), leave on user change (cross-user pointer)."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Ambiguous lines get a quiet field-hint in the Order Summary naming the services ('Added for more than one address: X. No address is shown for these.'), shown only for ambiguous lines still in the cart. No per-row address labels.",
+      "rationale": "Seen in smoke screenshot checkout-ambiguous: muted small text above the rows, no layout change. Rejected: per-row labels (cannot know which address a line is for, that is the ambiguity) and showing both addresses (guessing)."
+    },
+    {
+      "timestamp": "2026-12-23T04:54:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Map growth: removeQualifiedService and clearAllQualifiedServices delete the cart entries; reads (getQualifiedRaw) never create an entry, only a save does.",
+      "rationale": "Pinned by tests that make removeItem fail so a leftover cached item would ignore later storage. Failed/timed-out/cancelled orders keep the snapshot by design, pinned by an OrderStatusPage test and comment."
     }
   ]
 }
