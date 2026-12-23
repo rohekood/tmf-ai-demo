@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T06:42:56Z",
@@ -31,5 +31,18 @@
     "pr_number": 543,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/543",
     "pushed_at": "2026-12-23T07:01:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T07:07:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/543",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Lock-order guard is bypassed by sequential sibling nested locks. The held set is carried in ctx (copy-on-write), so after a nested WithCartLock(ctx, hi) returns, the outer ctx still holds only [lo] although the session keeps hi's advisory lock until commit. A following sibling WithCartLock(ctx, mid) with lo<mid<hi passes the guard and takes mid after hi; another command doing mid->hi then deadlocks (40P01). Verified with a scratch test (lo, then hi, then mid): no ErrLockOrder. Track held ids per transaction (shared mutable set/slice stored with the tx in cartTxKey, created in the outer WithCartLock) instead of per ctx, and add a subtest for the sibling sequence.",
+        "file": "services/shopping-cart/internal/adapter/repository/postgres_repo.go",
+        "line": 99
+      }
+    ],
+    "notes": "Pool fix verified (-race -count=5 passes; removing Close reproduces 53300). Mutations: relock-lower-held and dropped Permanent are caught; gofmt, lint x9, coverage 100%, modules, e2e, CI/CodeQL green, 0 code-scanning alerts. Only blocker is the sibling bypass."
   }
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #543 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/543).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/shopping-cart/internal/adapter/worker/outbox_worker_test.go setupDB still leaks its migrate handle and gorm pool (same 53300 risk under -count=N as the repository package had); close both in t.Cleanup. Also dbBad at line ~128 is closed only on one path.",
+      "done": false
+    },
+    {
+      "step": "TestWithCartLock_NestedLocksMustAscend 'opposite orders' subtest uses time.Sleep(50ms) as sync and only proves the guard rejects the descending side (it rejects regardless of timing); drop the sleep or replace with a channel handshake so it does not imply it proved deadlock avoidance",
+      "done": false
+    },
+    {
+      "step": "Document the ascending-cart-id rule and ErrLockOrder on ports.CartRepository.WithCartLock (services/shopping-cart/internal/core/ports/ports.go) and in docs/KUBERNETES.md shopping-cart paragraph (per-cart advisory lock), which mention neither",
+      "done": false
+    }
+  ]
+}
