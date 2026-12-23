@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:14:00Z",
@@ -57,5 +57,18 @@
     "pr_number": 526,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/526",
     "pushed_at": "2026-12-23T02:18:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T02:30:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/526",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "yarn smoke fails deterministically (3 of 3 runs) on the PR's own new scenario customers-list-error: 'Retry did not refetch the list'. The check counts requests synchronously right after retry.click(), but `requests` is filled asynchronously inside the Playwright route handler, so the count has not moved yet. Await the request (page.waitForRequest / expect.poll on the count) before asserting. The saved customers-list-error.png also shows 'Loading customers...' rather than the error state, so the screenshot does not show what the scenario claims (after Retry a query without data is pending, the alert disappears, and the waitFor for the alert should be what gates the shot).",
+        "file": "services/demo-ui/ui/smoke/run.mjs",
+        "line": 525
+      }
+    ],
+    "notes": "All other gates pass on ec6c17cf: lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), full vitest (1485), coverage-gate ui 100%, gh pr checks all green incl. CodeQL, 0 open code-scanning alerts for refs/pull/526/merge, mergeStateStatus CLEAN. Mutations (5xx to generic, dropped onRetry on PartyListPage, polling disabled in useSagaStatus) were each caught by a test. Saga test runs 1.12-1.25s in 5 runs, passes every time, and goes through real polling. Smoke screenshots cart-error and order-status-error look right. Non-blocking findings are in ui-011-ordering-feedback-states-followups-followups-followups."
   }
 }

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #526 (https://github.com/rohekood/tmf-ai-demo/pull/526) for task ui-011-ordering-feedback-states-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Mutation-failure toasts still show raw technical text: PartyListPage.tsx:80 and :101 (`Failed to ... : ${err.message}`), PartyDetailPage.tsx:54, CheckoutPage.tsx:70 ('Checkout failed: ' + err.message). Route them through a shared friendly-text helper (reuse the status classification in components/state/variants.ts) and update tests",
+      "done": false
+    },
+    {
+      "step": "Focus after Retry: on a list error, clicking Retry unmounts the focused button (the list shows the loading state, then data or error), so keyboard focus drops to body. Move focus to the state/heading or keep the button mounted and disabled while refetching; add a test",
+      "done": false
+    },
+    {
+      "step": "401 copy ('You are not signed in ... Try signing in again.') appears only after the client's one-time login redirect was suppressed or for 403; add a sign-in action or reword for 403 ('not allowed') separately, and cover it in ErrorState tests",
+      "done": false
+    }
+  ]
+}
