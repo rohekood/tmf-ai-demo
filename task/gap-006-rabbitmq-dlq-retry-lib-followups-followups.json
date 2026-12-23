@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T17:15:06Z",
@@ -45,5 +45,11 @@
       "decision": "The class 22 code-bug note went into pkg/rabbitmq/README.md; the main_test.go change logs the underlying error but adds no retry or longer timeout.",
       "rationale": "The replay docs of gap-006-dlq-operability-and-topology do not exist yet. The Postgres wait already has a 30s startup timeout, and the real error is now logged, which is what the finding needed; a retry could hide real startup failures."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-006-rabbitmq-dlq-retry-lib-followups-followups",
+    "pr_number": 584,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/584",
+    "pushed_at": "2026-12-23T17:39:27Z"
+  }
 }
