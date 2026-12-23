@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-016-audit-current-user-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 587 (task gap-016-audit-current-user-followups-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/587).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "gap-016-audit-current-user-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestGetDB_BodyIsExactlyTheGetTxReturn parses only postgres_repo.go and matches getDB by name alone (not receiver type, not other files). ExemptFuncs exempts any function named getDB package-wide, so a second getDB added on another type or in another file is exempt from the write scan and unpinned (reviewer mutation: a zz_other.go with 'func (r *Other) getDB ... { r.db.Create(1); ... }' left the test green). Parse every non-_test.go file of the package (parser.ParseDir or go/packages), require exactly one getDB, on receiver *SagaRepository, and pin that one",
+      "done": false
+    }
+  ]
+}

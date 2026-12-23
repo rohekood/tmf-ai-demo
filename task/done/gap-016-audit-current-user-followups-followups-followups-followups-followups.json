@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-audit-current-user-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 572 (task gap-016-audit-current-user-followups-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/572).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/product-catalog-management",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:00:32Z",
@@ -27,5 +26,12 @@
     "pr_number": 587,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/587",
     "pushed_at": "2026-12-23T18:21:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:41:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/587",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations (write added, rename, changed arg) all fail the test; gofmt, vet, golangci-lint (9 modules), full scripts/coverage-gate.sh go (100%), check-modules-standalone, board validator, PR checks incl. CodeQL green, 0 code-scanning alerts. One non-blocking finding (test pins only postgres_repo.go, name-only match) tracked in gap-016-audit-current-user-followups-followups-followups-followups-followups-followups."
   }
 }
