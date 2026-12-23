@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from the useDeletionPolling review: smoke focus flake and party list double-DELETE",
   "description": "Non-blocking findings from the review of PR #466 (task ui-component-deletion-polling).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/hooks or services/demo-ui/ui/src/features/parties",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T17:46:13Z",
@@ -53,5 +52,12 @@
     "pr_number": 585,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/585",
     "pushed_at": "2026-12-23T17:51:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:00:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/585",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head 8fc43443, CLEAN, 3 commits ahead of main. lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (164 files, 1650 tests), coverage-gate ui 100%, yarn smoke ('smoke passed') all pass; CodeQL and all PR checks green, 0 open code-scanning alerts on refs/pull/585/merge. Mutation: restoring deletingId makes the new test fail (plus 3 later tests cascade, via module-level activePolls leaking: tracked in follow-ups). Test file passes with 6 shuffle seeds. Real app: poll is bounded (maxAttempts) and clears activePolls on every outcome, so no leak; remounted row shows spinner and is disabled until settle, re-enabled on any outcome including error/timeout. No smoke assertion is reasonable (decision recorded); unit test covers remount. Non-blocking findings in ui-component-deletion-polling-followups-followups."
   }
 }
