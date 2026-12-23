@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol review",
   "description": "Non-blocking findings from the review of PR #523 (task gap-030-chart-resources-hpa-pdb-netpol, https://github.com/rohekood/tmf-ai-demo/pull/523). Remaining work was split into bff-events-fanout-multi-replica, measure-bff-nginx-memory, raise-gitops-netpol-enablement-items and ci-quality-gates.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "releases/charts",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T02:09:06Z",
@@ -57,16 +56,10 @@
     "pushed_at": "2026-12-23T02:24:41Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T02:29:53Z",
+    "reviewed_at": "2026-12-23T02:39:36Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/527",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/KUBERNETES.md Prometheus/OTLP subsection says customer-management and party-management serve /metrics on `service.port` 8081, but party-management's chart default service.port (and HTTP_PORT) is 8080; only customer-management is 8081. Fix to 'customer-management 8081, party-management 8080' (or just say service.port).",
-        "file": "docs/KUBERNETES.md",
-        "line": 194
-      }
-    ],
-    "notes": "Everything else verified: lock on every cart writer (AddItem, RemoveItem, UpdatePrice; sync_catalog only upserts product_prices, GetCart is read-only, outbox relay only touches outbox rows; no checkout/delete/expiry cart writer exists), lock and audit set_config and outbox in one transaction, released on rollback. Concurrency test passes 5/5; mutations: no lock FAIL, lock in separate committed tx FAIL, constant key passes (correct, but per-cart independence untested), lock tx without ctx join passes (still serialised). gofmt, vet, golangci-lint, coverage-gate go 100%, check-modules-standalone, check-helm-charts, e2e TestE2ESuite all green; CodeQL green, 0 open alerts. Non-blocking findings in task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups.json."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Prior blocker fixed: KUBERNETES.md now says 8081 customer-management, 8080 party-management (matches releases/charts values.yaml service.port and HTTP_PORT in both services); OTLP claim verified (otlptracegrpc.New with WithInsecure and no explicit endpoint, so the SDK honours OTEL_EXPORTER_OTLP_ENDPOINT and defaults to localhost:4317). New tests: Get-not-joining mutation FAILS GetAndSaveJoin; Save-not-joining FAILS GetAndSaveJoin and CallbackErrorRollsBack; constant lock key FAILS DifferentCartsDoNotBlock (10s bound only hit when broken). Both new tests 5/5 pass, 0.03-0.10s each; A's lock released by a defer, even on failure. Scope vs 83965faa: only main merge plus the doc and test changes. gofmt, golangci-lint all 9 modules, coverage-gate go 100%, check-modules-standalone, check-helm-charts, e2e TestE2ESuite green; CodeQL pass, 0 open alerts; merge state CLEAN. Non-blocking findings stay in task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups.json."
   }
 }
