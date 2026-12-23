@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups review",
   "description": "Non-blocking findings from the review of PR #502 (https://github.com/rohekood/tmf-ai-demo/pull/502) for task ui-010-form-control-styles-tel-focus-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T13:23:48Z",
@@ -47,5 +46,12 @@
     "pr_number": 568,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/568",
     "pushed_at": "2026-12-23T13:28:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T13:40:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/568",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "No blocking findings. Gates run: lint, lint:classes, build (tsc -b), build-storybook, test:stories, full vitest (1637 pass), coverage-gate ui 100%, smoke passed (24/24 tab walks ended by wrap), CodeQL green, 0 open code-scanning alerts. Mutations: dropping the :not exemption fails the :not(:focus) test; removing min-width:0 on .picker-item alone is NOT caught by the smoke (the '.picker-item > *' rule suffices), removing both rules is caught (438 > 274). Non-blocking findings in the -followups task."
   }
 }
