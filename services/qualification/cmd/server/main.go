@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/adapter/cache"
 	"tmf/services/qualification/internal/adapter/handler"
@@ -78,12 +78,9 @@ const defaultHealthPort = "8080"
 // non-numeric value only fails at bind time. Tests that need a kernel-assigned port rewrite the
 // address in the listenProbes seam; the configuration never admits 0.
 func portOf(getEnv func(string) string) (string, error) {
-	p := defaultHealthPort
-	if v := getEnv("HTTP_PORT"); v != "" {
-		p = v
-	}
-	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("invalid HTTP_PORT %q: must be an integer from 1 to 65535", p)
+	p, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
+	if err != nil {
+		return "", err
 	}
 	return p, nil
 }

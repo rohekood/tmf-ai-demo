@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups (PR #566, https://github.com/rohekood/tmf-ai-demo/pull/566).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "pocv app.Run does not validate Config.HealthPort (validation lives only in cmd/server run). cmd is today the only non-test importer of internal/app, so no invalid port is reachable in production, but a second entry point would bypass it. Consider validating a non-empty HealthPort in app.Run, or document the invariant on app.Config.",
-      "done": false
+      "done": true
     },
     {
       "step": "HTTP_PORT parsing and validation (empty means default, 1-65535) is duplicated across six services with identical error text; consider one shared helper in pkg once the config shapes allow it.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T14:54:05Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv app.Run validates a non-empty Config.HealthPort with pkg/httpport.Validate; an empty HealthPort is still accepted and left to the kernel (':' bind), documented on app.Config.",
+      "rationale": "Many app tests pass a zero Config and rely on an ephemeral probe port. Rejected: treating empty as the default 8080 (zero-config tests would bind a fixed port and collide) and treating empty as 'no probe server' (changes behaviour and probe coverage). Tests that used HealthPort \"0\" now use porttest.Sentinel with porttest.Rewrite at the listen seam; TestRun_RejectsAnInvalidHealthPort covers the check."
+    },
+    {
+      "timestamp": "2026-12-23T14:54:05Z",
+      "recorded_by": "task-worker",
+      "decision": "New stdlib-only pkg/httpport with Resolve(value, def) and Validate(port), adopted in all six services; each keeps its own default (8081 customer, 8080 others) and existing tests.",
+      "rationale": "Resolve checks the default too, so an invalid default cannot ship. The error text is generated in one place. All services already require and replace tmf/pkg, so no go.mod or go.work.sum change was needed. Rejected: a pkg/config package (too broad a name for one function)."
     }
   ]
 }
