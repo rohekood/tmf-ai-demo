@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-component-confirm-dialog-followups-followups review",
   "description": "Non-blocking findings from the review of PR #567 (https://github.com/rohekood/tmf-ai-demo/pull/567), parent task ui-component-confirm-dialog-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Error toast vs .alert-danger consistency: .alert-danger uses text #fecdd3 on --danger-soft, the error toast keeps --text on --danger-surface. Decide whether they should share one treatment (and whether the toast hover close button, --surface-3 slate on a red tint, should be tinted too).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T15:24:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The error toast and .alert-danger share one treatment: message text --danger-text-strong (new token, #fecdd3, replacing the hex in .alert-danger). The toast's close button is tinted too: red --danger-text at rest, and on hover --danger-text-strong on the new opaque --danger-surface-hover (--danger-soft over --danger-surface) instead of --text on slate --surface-3. Fills stay separate: .alert-danger keeps the translucent --danger-soft (it sits on varying cards), the toast the opaque --danger-surface (it floats over arbitrary content).",
+      "rationale": "Both are the same semantic (an error message on a red tint) so they should read alike; the pink text also says 'error' without relying on the icon. Contrast measured: #fecdd3 is 12.06:1 on the alert over --bg-app, 9.30:1 on --danger-surface, 8.25:1 on --danger-surface-hover; --danger-text close at rest is 4.88:1 (needs 4.5). Rejected: leaving the toast on --text (two error looks, hex stays), and reusing --danger-text for the message (6.1:1 but weaker, and it is already the icon colour so icon and message would merge). Rejected: keeping the slate hover (a grey square on a red toast looks like a different component); a translucent hover cannot be measured by the contrast test, hence an opaque token the test keeps in step with its blend."
     }
   ]
 }
