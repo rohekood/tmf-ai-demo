@@ -34,12 +34,17 @@ var errMissingAuthorization = errors.New("missing Authorization header")
 // pgUniqueViolation is the PostgreSQL SQLSTATE for a unique constraint violation.
 const pgUniqueViolation = "23505"
 
+// isDuplicateKey reports whether err is a unique or primary key violation.
+func isDuplicateKey(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.Is(err, gorm.ErrDuplicatedKey) || errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation
+}
+
 // classifyError maps an error to its code and a caller-safe message: domain
 // errors keep their sentinel text (never wrapped detail), a unique violation
 // becomes ALREADY_EXISTS without the constraint name, malformed JSON is an
 // invalid payload and everything else is INTERNAL with a generic message.
 func classifyError(err error) (code, message string) {
-	var pgErr *pgconn.PgError
 	var syntaxErr *json.SyntaxError
 	var typeErr *json.UnmarshalTypeError
 	switch {
@@ -57,7 +62,7 @@ func classifyError(err error) (code, message string) {
 		return CodeInvalidInput, domain.ErrPartyDeletionPending.Error()
 	case errors.Is(err, domain.ErrInvalidPayload), errors.As(err, &syntaxErr), errors.As(err, &typeErr):
 		return CodeInvalidInput, msgInvalidPayload
-	case errors.Is(err, gorm.ErrDuplicatedKey), errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation:
+	case isDuplicateKey(err):
 		return CodeAlreadyExists, msgAlreadyExists
 	case errors.Is(err, errMissingAuthorization):
 		return "", errMissingAuthorization.Error()

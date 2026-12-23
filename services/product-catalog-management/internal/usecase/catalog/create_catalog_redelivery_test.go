@@ -1,0 +1,63 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"tmf/services/product-catalog-management/internal/adapter/repository"
+	"tmf/services/product-catalog-management/internal/core/domain"
+	"tmf/services/product-catalog-management/internal/core/ports"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+)
+
+func newCreateCatalogRedelivery() (*CreateCatalog, *MockCatalogRepo) {
+	repo := new(MockCatalogRepo)
+	pub := new(MockEventPublisher)
+	return NewCreateCatalog(repo, pub, &repository.NoOpTransactionManager{}), repo
+}
+
+// A redelivered create (same derived id) hits the primary key; the use case replies with the
+// stored row instead of a conflict.
+func TestCreateCatalog_RedeliveryReturnsExistingRow(t *testing.T) {
+	uc, repo := newCreateCatalogRedelivery()
+	input := ports.CreateCatalogInput{Name: "C"}
+	input.ID = "derived-id"
+	existing := &domain.Catalog{ID: "derived-id"}
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+	repo.On("Get", mock.Anything, "derived-id").Return(existing, nil)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.NoError(t, err)
+	assert.Same(t, existing, got)
+}
+
+func TestCreateCatalog_RedeliveryGetFailureIsReturned(t *testing.T) {
+	uc, repo := newCreateCatalogRedelivery()
+	input := ports.CreateCatalogInput{Name: "C"}
+	input.ID = "derived-id"
+	getErr := errors.New("db down")
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+	repo.On("Get", mock.Anything, "derived-id").Return((*domain.Catalog)(nil), getErr)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.ErrorIs(t, err, getErr)
+	assert.Nil(t, got)
+}
+
+// Without an id the id is random, so a primary key conflict is not a redelivery: it is returned.
+func TestCreateCatalog_ConflictWithoutIDIsReturned(t *testing.T) {
+	uc, repo := newCreateCatalogRedelivery()
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+
+	got, err := uc.Execute(context.Background(), ports.CreateCatalogInput{Name: "C"})
+
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.Nil(t, got)
+	repo.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+}
+
+var _ ports.CreateCatalogUseCase = (*CreateCatalog)(nil)

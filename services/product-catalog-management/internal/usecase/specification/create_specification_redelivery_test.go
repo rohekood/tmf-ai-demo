@@ -1,0 +1,63 @@
+package specification
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"tmf/services/product-catalog-management/internal/adapter/repository"
+	"tmf/services/product-catalog-management/internal/core/domain"
+	"tmf/services/product-catalog-management/internal/core/ports"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+)
+
+func newCreateProductSpecificationRedelivery() (*CreateProductSpecification, *MockSpecificationRepo) {
+	repo := new(MockSpecificationRepo)
+	pub := new(MockEventPublisher)
+	return NewCreateProductSpecification(repo, pub, &repository.NoOpTransactionManager{}), repo
+}
+
+// A redelivered create (same derived id) hits the primary key; the use case replies with the
+// stored row instead of a conflict.
+func TestCreateProductSpecification_RedeliveryReturnsExistingRow(t *testing.T) {
+	uc, repo := newCreateProductSpecificationRedelivery()
+	input := ports.CreateProductSpecificationInput{Name: "S", ProductNumber: "P"}
+	input.ID = "derived-id"
+	existing := &domain.ProductSpecification{ID: "derived-id"}
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+	repo.On("Get", mock.Anything, "derived-id").Return(existing, nil)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.NoError(t, err)
+	assert.Same(t, existing, got)
+}
+
+func TestCreateProductSpecification_RedeliveryGetFailureIsReturned(t *testing.T) {
+	uc, repo := newCreateProductSpecificationRedelivery()
+	input := ports.CreateProductSpecificationInput{Name: "S", ProductNumber: "P"}
+	input.ID = "derived-id"
+	getErr := errors.New("db down")
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+	repo.On("Get", mock.Anything, "derived-id").Return((*domain.ProductSpecification)(nil), getErr)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.ErrorIs(t, err, getErr)
+	assert.Nil(t, got)
+}
+
+// Without an id the id is random, so a primary key conflict is not a redelivery: it is returned.
+func TestCreateProductSpecification_ConflictWithoutIDIsReturned(t *testing.T) {
+	uc, repo := newCreateProductSpecificationRedelivery()
+	repo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrAlreadyExists)
+
+	got, err := uc.Execute(context.Background(), ports.CreateProductSpecificationInput{Name: "S", ProductNumber: "P"})
+
+	assert.ErrorIs(t, err, domain.ErrAlreadyExists)
+	assert.Nil(t, got)
+	repo.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+}
+
+var _ ports.CreateProductSpecificationUseCase = (*CreateProductSpecification)(nil)

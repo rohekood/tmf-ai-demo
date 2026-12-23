@@ -295,8 +295,11 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 			return fmt.Errorf("failed to unmarshal Individual payload: %w", err)
 		}
 
-		if payload.ID == "" {
-			payload.ID = uuid.New().String()
+		// An id-less create derives its id from the message's correlation id, so a redelivery
+		// or retry of the same message maps to the same party instead of inserting a duplicate.
+		derivedID := payload.ID == ""
+		if derivedID {
+			payload.ID = rabbitmq.DeriveCreateID("party.individual", d.CorrelationId)
 		}
 
 		ind := &domain.Individual{
@@ -336,6 +339,12 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 			}
 			return nil
 		}); err != nil {
+			if derivedID && isDuplicateKey(err) {
+				// The first delivery already committed this party: reply with it, not a conflict.
+				if existing, getErr := h.repo.GetIndividual(ctx, ind.ID); getErr == nil {
+					return h.replyTo(ctx, d, existing)
+				}
+			}
 			return err
 		}
 
@@ -348,8 +357,11 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 			return fmt.Errorf("failed to unmarshal Organization payload: %w", err)
 		}
 
-		if payload.ID == "" {
-			payload.ID = uuid.New().String()
+		// An id-less create derives its id from the message's correlation id, so a redelivery
+		// or retry of the same message maps to the same party instead of inserting a duplicate.
+		derivedID := payload.ID == ""
+		if derivedID {
+			payload.ID = rabbitmq.DeriveCreateID("party.organization", d.CorrelationId)
 		}
 
 		org := &domain.Organization{
@@ -387,6 +399,12 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 			}
 			return nil
 		}); err != nil {
+			if derivedID && isDuplicateKey(err) {
+				// The first delivery already committed this party: reply with it, not a conflict.
+				if existing, getErr := h.repo.GetOrganization(ctx, org.ID); getErr == nil {
+					return h.replyTo(ctx, d, existing)
+				}
+			}
 			return err
 		}
 

@@ -2,6 +2,7 @@ package offering
 
 import (
 	"context"
+	"errors"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -33,7 +34,7 @@ func NewCreateProductOffering(
 
 func (uc *CreateProductOffering) Execute(ctx context.Context, input ports.CreateProductOfferingInput) (*domain.ProductOffering, error) {
 	offering := &domain.ProductOffering{
-		ID:                     uuid.New().String(),
+		ID:                     domain.NewID(input.ID),
 		Name:                   input.Name,
 		Description:            input.Description,
 		IsBundle:               input.IsBundle,
@@ -83,6 +84,10 @@ func (uc *CreateProductOffering) Execute(ctx context.Context, input ports.Create
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, domain.ErrAlreadyExists) && input.ID != "" {
+			// Redelivery of a create that already committed: reply with the stored row.
+			return uc.repo.Get(ctx, input.ID)
+		}
 		return nil, err
 	}
 

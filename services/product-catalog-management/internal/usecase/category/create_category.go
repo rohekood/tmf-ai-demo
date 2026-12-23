@@ -2,12 +2,11 @@ package category
 
 import (
 	"context"
+	"errors"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
-
-	"github.com/google/uuid"
 )
 
 type CreateCategory struct {
@@ -31,7 +30,7 @@ func (uc *CreateCategory) Execute(ctx context.Context, input ports.CreateCategor
 	}
 
 	category := &domain.Category{
-		ID:              uuid.New().String(),
+		ID:              domain.NewID(input.ID),
 		Name:            input.Name,
 		Description:     input.Description,
 		ParentID:        input.ParentID,
@@ -56,6 +55,10 @@ func (uc *CreateCategory) Execute(ctx context.Context, input ports.CreateCategor
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, domain.ErrAlreadyExists) && input.ID != "" {
+			// Redelivery of a create that already committed: reply with the stored row.
+			return uc.repo.Get(ctx, input.ID)
+		}
 		return nil, err
 	}
 

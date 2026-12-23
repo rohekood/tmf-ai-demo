@@ -2,12 +2,11 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"time"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
 	"tmf/services/product-catalog-management/internal/core/ports"
-
-	"github.com/google/uuid"
 )
 
 type CreateCatalog struct {
@@ -32,7 +31,7 @@ func (uc *CreateCatalog) Execute(ctx context.Context, input ports.CreateCatalogI
 
 	// 1. Create Domain Entity
 	catalog := &domain.Catalog{
-		ID:              uuid.New().String(),
+		ID:              domain.NewID(input.ID),
 		Name:            input.Name,
 		Description:     input.Description,
 		ValidFor:        input.ValidFor,
@@ -55,6 +54,10 @@ func (uc *CreateCatalog) Execute(ctx context.Context, input ports.CreateCatalogI
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, domain.ErrAlreadyExists) && input.ID != "" {
+			// Redelivery of a create that already committed: reply with the stored row.
+			return uc.repo.Get(ctx, input.ID)
+		}
 		return nil, err
 	}
 

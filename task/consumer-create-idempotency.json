@@ -1,30 +1,51 @@
 {
   "title": "Make create commands idempotent on message redelivery",
   "description": "Found while reviewing PR #523 (gap-030-chart-resources-hpa-pdb-netpol, https://github.com/rohekood/tmf-ai-demo/pull/523). Command consumers read from durable queues with at-least-once delivery, so a create command can be redelivered (consumer crash or nack before the ack) at any replica count. Today a redelivery inserts a duplicate row in these cases: product-catalog-management create offering/specification/catalog/category (usecase/*/create_*.go call uuid.New() on every delivery and ignore any payload id, and no table has a unique key besides the primary key), and customer-management (internal/transport/rabbitmq/handlers.go ~180 customer, ~459 interaction) and party-management (handlers.go ~298 Individual, ~351 Organization) creates that carry no id (handlers generate uuid.New() only when payload.ID is empty). A create with a caller-supplied id already conflicts on the primary key, which is acceptable. Fix by deriving a deterministic id (for example UUIDv5 from the correlation id, as qualification does) or by honouring a payload id plus a unique key, so a redelivery maps to the same row or a clean ALREADY_EXISTS reply. docs/KUBERNETES.md section 4 points here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/",
   "depends_on": [],
   "checklist": [
     {
       "step": "product-catalog-management: write a failing-first redelivery test for each of create offering, specification, catalog and category (same delivery handled twice yields one row), then make each idempotent (derived or caller-supplied id, repository insert that tolerates the repeat)",
-      "done": false
+      "done": true
     },
     {
       "step": "customer-management: failing-first redelivery test for an id-less customer create and an id-less interaction create (handlers.go ~180, ~459), then make them idempotent",
-      "done": false
+      "done": true
     },
     {
       "step": "party-management: failing-first redelivery test for an id-less Individual and Organization create (handlers.go ~298, ~351), then make them idempotent",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide how the id is derived or honoured (for example UUIDv5 of the correlation id) and record it as a decision; keep a redelivery with a caller-supplied id returning the existing conflict reply",
-      "done": false
+      "done": true
     },
     {
       "step": "Update docs/KUBERNETES.md section 4 and the autoscaling comments in the customer-management, party-management and product-catalog-management values.yaml to drop the not-idempotent caveat once fixed",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The id of an id-less create is a UUIDv5 of (entity kind, AMQP correlation id of the message), via the new rabbitmq.DeriveCreateID in pkg/rabbitmq. The consumer handlers derive it and pass it in (catalog: new ID field on the Create*Input; customer and party: where payload.ID was generated).",
+      "rationale": "Every publisher of these creates (the BFF: catalog_handlers handleCommand, customer_handlers, party_handlers, me_handlers) uses RPCClient.RequestWithHeaders, which sets a fresh uuid.New() AMQP CorrelationId per request; it is part of the message, so it is identical on a broker redelivery and on the in-process retry. Rejected: the X-Correlation-ID header (injected from the request context, can be shared by several commands of one flow, which would give two distinct creates one id); a payload id plus unique key (no publisher sends ids, needs migrations on live tables, and would not cover customer/interaction); a content hash (two legitimately identical creates would merge). Limit, documented in docs/KUBERNETES.md: a fire-and-forget publish carries no correlation id, so it gets a random id and a redelivery still duplicates; no current publisher of these creates does that."
+    },
+    {
+      "timestamp": "2026-12-23T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A redelivery of a derived-id create replies with the same success as the first delivery (the stored row), not a conflict; a redelivery with a caller-supplied id keeps its existing conflict reply (ALREADY_EXISTS).",
+      "rationale": "The caller that retries after a lost ack or reply wants the result of its create, and a conflict reply would make a retrying client treat a successful create as failed. Implemented by catching the primary key violation (23505 / gorm.ErrDuplicatedKey) only when the id was derived and then reading the row back (catalog use cases: repo.Get; customer/party: GetCustomer/GetIndividual/GetOrganization); if no row exists under the derived id the violation is something else (party email index) and the original error is returned. No second event is published: the duplicate insert rolls the whole transaction (row + outbox event) back. A caller-supplied id is untouched. Rejected: a pre-insert existence check alone (racy between replicas), ON CONFLICT DO NOTHING (would need raw upserts across the child tables)."
+    },
+    {
+      "timestamp": "2026-12-23T06:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "product-catalog-management handler test DB now opens with gorm TranslateError: true, like cmd/server/main.go.",
+      "rationale": "The handler test harness used a bare gorm.Config{}, so a duplicate key came back as a raw pg error instead of domain.ErrAlreadyExists, unlike production; the redelivery test needs the production behaviour. Not a weakened test: no assertion changed."
     }
   ]
 }

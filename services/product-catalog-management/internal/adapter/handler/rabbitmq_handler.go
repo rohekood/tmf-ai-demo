@@ -163,6 +163,7 @@ func (h *RabbitMQHandler) handleCreateCatalog(ctx context.Context, payload []byt
 	defer cancel()
 
 	result, err := h.createCatalogUC.Execute(ctx, ports.CreateCatalogInput{
+		ID:              rabbitmq.DeriveCreateID("catalog.catalog", correlationIDFrom(ctx)),
 		Name:            event.Name,
 		Description:     event.Description,
 		ValidFor:        event.ValidFor,
@@ -239,6 +240,7 @@ func (h *RabbitMQHandler) handleCreateCategory(ctx context.Context, payload []by
 	defer cancel()
 
 	result, err := h.createCategoryUC.Execute(ctx, ports.CreateCategoryInput{
+		ID:              rabbitmq.DeriveCreateID("catalog.category", correlationIDFrom(ctx)),
 		Name:            event.Name,
 		Description:     event.Description,
 		ParentID:        event.ParentID,
@@ -324,6 +326,7 @@ func (h *RabbitMQHandler) handleCreateProductSpecification(ctx context.Context, 
 	defer cancel()
 
 	result, err := h.createProductSpecificationUC.Execute(ctx, ports.CreateProductSpecificationInput{
+		ID:              rabbitmq.DeriveCreateID("catalog.specification", correlationIDFrom(ctx)),
 		Name:            event.Name,
 		ProductNumber:   event.ProductNumber,
 		Description:     event.Description,
@@ -409,6 +412,7 @@ func (h *RabbitMQHandler) handleCreateProductOffering(ctx context.Context, paylo
 	defer cancel()
 
 	result, err := h.createProductOfferingUC.Execute(ctx, ports.CreateProductOfferingInput{
+		ID:              rabbitmq.DeriveCreateID("catalog.offering", correlationIDFrom(ctx)),
 		Name:            event.Name,
 		Description:     event.Description,
 		IsBundle:        event.IsBundle,

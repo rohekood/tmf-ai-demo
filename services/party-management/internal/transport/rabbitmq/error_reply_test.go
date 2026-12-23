@@ -67,6 +67,9 @@ func TestListener_HandleCommand_RawDatabaseErrorIsNotLeaked(t *testing.T) {
 	h, repo, _ := setupHandlerWithMocks()
 	repo.On("CreateIndividual", testifymock.Anything, testifymock.Anything).
 		Return(fmt.Errorf("failed to create individual: %w", &pgconn.PgError{Code: "23505", Message: "duplicate key value violates unique constraint \"uq_individual_email\""}))
+	// The create is id-less, so its id is derived: no row under it means the violation is the
+	// email index, not a redelivery, and the conflict is replied.
+	repo.On("GetIndividual", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound)
 	acker := &fakeAcker{}
 	pub := &fakeReplyPublisher{}
 
