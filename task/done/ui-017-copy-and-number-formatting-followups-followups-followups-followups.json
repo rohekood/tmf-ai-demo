@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-017-copy-and-number-formatting-followups-followups-followups review",
   "description": "Non-blocking findings from the review of ui-017-copy-and-number-formatting-followups-followups-followups (PR #573, https://github.com/rohekood/tmf-ai-demo/pull/573).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/design-system/components/common/DateInput.tsx",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T21:15:03Z",
@@ -27,5 +26,23 @@
     "pr_number": 598,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/598",
     "pushed_at": "2026-12-23T21:20:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T21:28:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/598",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "README says dependencies point downwards only with design-system ranked 1 and components 2, yet allows design-system -> components; contradictory wording. Directory-level cycle components <-> design-system; no module-level cycle today (the three imported components are leaves). Tracked as follow-up.",
+        "file": "services/demo-ui/ui/README.md",
+        "line": 30
+      },
+      {
+        "summary": "no-restricted-imports globs match by folder name anywhere (**/auth/**, **/hooks/**, **/config/**), so they also catch components/auth and would false-positive on a future design-system/hooks or config subfolder. Tracked as follow-up.",
+        "file": "services/demo-ui/ui/eslint.config.js",
+        "line": 59
+      }
+    ],
+    "notes": "Gates run: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest (1665), coverage-gate ui 100%, yarn smoke exit 0, CI incl. CodeQL green, 0 open code-scanning alerts. Rule probed with relative, deep and router variants: all flagged; no path aliases exist in the project."
   }
 }
