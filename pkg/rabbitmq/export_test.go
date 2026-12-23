@@ -177,3 +177,11 @@ func FailConsumeOnce(c Consumer, err error) {
 		return nil, err
 	}
 }
+
+// HandlerCount returns how many handlers the Consumer has registered.
+func HandlerCount(c Consumer) int {
+	rc := c.(*rabbitConsumer)
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	return len(rc.handlers)
+}

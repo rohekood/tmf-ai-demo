@@ -427,13 +427,21 @@ func TestConsumer_SubscribeRecoversAfterStartFailure(t *testing.T) {
 			t.Cleanup(func() { _ = c.Close() })
 			inject(c, assert.AnError)
 
+			// The failed Subscribe's handler is distinct from the retried one so a handler leaked
+			// by the failed start cannot hide behind the retried one.
+			var leaked atomic.Int32
+			failedHandler := func(context.Context, []byte) error { leaked.Add(1); return nil }
 			got := make(chan delivered, 1)
-			require.ErrorIs(t, c.Subscribe("evt.a", collect(got)), assert.AnError)
+			require.ErrorIs(t, c.Subscribe("evt.a", failedHandler), assert.AnError)
+			assert.Zero(t, rabbitmq.HandlerCount(c), "failed start must not register its handler")
 			require.NoError(t, c.Subscribe("evt.a", collect(got)))
+			assert.Equal(t, 1, rabbitmq.HandlerCount(c))
 
 			_, ch := rawChannel(t)
 			publishRaw(t, ch, ex, "evt.a", amqp.Publishing{Body: []byte(`ok`)})
 			assert.Equal(t, `ok`, string(next(t, got).body))
+			// The first registered match handles a message, so a leaked handler would have taken it.
+			assert.Zero(t, leaked.Load(), "the failed Subscribe's handler must never fire")
 		})
 	}
 }
