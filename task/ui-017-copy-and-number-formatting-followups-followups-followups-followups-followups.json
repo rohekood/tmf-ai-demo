@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T21:52:03Z",
@@ -37,5 +37,11 @@
       "decision": "Non-relative specifiers (packages) are allowed. Confirmed there are no path aliases (no paths/alias in tsconfig*.json, vite.config.ts or vitest.config.ts). Specifiers are extracted with ts.preProcessFile from the typescript dependency (static, export-from and dynamic import).",
       "rationale": "Without aliases every app-code import must be relative; a regex was rejected since the TypeScript API is already a devDependency and handles comments and strings correctly."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups-followups-followups-followups-followups",
+    "pr_number": 599,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/599",
+    "pushed_at": "2026-12-23T22:00:17Z"
+  }
 }
