@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from cart-remove-item-idempotent-redelivery-followups-followups review",
+  "description": "Non-blocking findings from the review of task cart-remove-item-idempotent-redelivery-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/547).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "cart-remove-item-idempotent-redelivery-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CartPage 504/5xx toast: the BFF reason ends in 'Reference: <correlation id>' (a UUID); consider showing the friendly text without the raw id, or confirm with the ui-011 owner that exposing the id is intended (services/demo-ui/ui/src/features/ordering/CartPage.tsx).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T11:18:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF's trailing 'Reference: <UUID>' is stripped in one shared place, saveErrorMessage (withoutReference in src/lib/saveError.ts), so every page that shows a BFF reason gets the friendly text without the raw id; CartPage's local copy is removed. Go BFF unchanged.",
+      "rationale": "Corrected after review: the earlier claim that no other page shows a raw correlation id was false. Exactly 13 files call saveErrorMessage(err, ...) (CheckoutPage, CartPage, PartyFormPage, PartyDetailPage, PartyListPage, CatalogEditForm, CategoryEditPage, OfferingEditForm, SpecificationEditForm, CustomerEditForm, CustomerOnboardPage, LogInteractionModal, CompleteProfilePage) and would have rendered the id, leaving CartPage the lone page that stripped it. ui-011 set the friendly-error-copy rule, and the id stays in the response body's correlationId and the Debug console. Only a trailing UUID Reference is stripped; other id formats and mid-text mentions are left alone. Rejected: keeping the id everywhere (no support flow uses it) and changing the BFF reason format (useful in logs/other clients). Covered by saveError.test.ts, a LogInteractionModal test, the CartPage test and the cart-remove-error smoke assertion."
+    }
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery-followups-followups-followups",
+    "pr_number": 561,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
+    "pushed_at": "2026-12-23T11:31:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T11:39:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/561",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 after override. Stripping now in saveErrorMessage for all 13 caller files; no caller/test depends on the Reference; BFF appends 'Reference:' only in writeRPCFailure 5xx (500/504) bodies, 4xx reply messages are service-authored. Mutations (skip stripping, fallback \"\") fail tests. Coverage 100, lint, lint:classes, tsc, build, storybook build, test:stories, vitest 1627, smoke, CodeQL green, 0 open alerts, validator 0. The decision text caller list was corrected by pr-decision."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T11:42:10Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 1 behind). Skimmed full diff. Own mutation: UUID regex made case-sensitive -> saveError.test.ts 'plain-string body' (uppercase id) fails; restored. Re-ran on final head: lint, tsc -b, full vitest 1627 pass, coverage-gate ui 100%, validator exit 0. Corrected the decision text to the exact 13 caller files and removed the now-moot follow-up task."
+  }
+}

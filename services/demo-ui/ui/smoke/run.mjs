@@ -1027,7 +1027,7 @@ const scenarios = [
     {
         // Removing a cart line that fails (the BFF answers 404 {error:"cart not found"} for an unknown cart, 504 when the
         // cart service does not reply) shows an error toast instead of failing silently. The 404 toast is the CartPage's
-        // own text (the terse BFF body is not shown); the 504 toast shows the BFF's reason.
+        // own text (the terse BFF body is not shown); the 504 toast shows the BFF's reason without its trailing "Reference: <id>".
         name: 'cart-remove-error', path: '/order/cart', expect: 'Fibre 500', storage: { cartId: 'cart-1' },
         deleteStatus: { '/api/cart/cart-1/items/ci-1': 404, '/api/cart/cart-1/items/ci-2': 504 },
         // The BFF's real error envelopes (writeRPCFailure): the shopping-cart NOT_FOUND reply and the RPC deadline.
@@ -1042,6 +1042,7 @@ const scenarios = [
             await page.getByRole('button', { name: 'Remove' }).nth(1).click();
             const gateway = page.getByRole('alert').filter({ hasText: 'Failed to remove cart item: the service did not respond in time.' });
             await gateway.waitFor({ timeout: 10_000 });
+            if (await page.getByText(/Reference:|6f1c1d0e/).count()) problems.push('the 504 toast must not show the raw correlation id');
             await settleToasts(gateway);
             if (!(await page.getByText('Fibre 500').isVisible()) || !(await page.getByText('Static IP').isVisible())) problems.push('a failed (504) remove must leave the cart lines in place');
             await shot('cart-remove-error-504');

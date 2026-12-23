@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { saveErrorMessage } from './saveError';
+import { saveErrorMessage, withoutReference } from './saveError';
 
 const withData = (data: unknown) => ({ response: { status: 400, data } });
 
@@ -44,5 +44,38 @@ describe('saveErrorMessage', () => {
 
     it('still shows short plain text', () => {
         expect(saveErrorMessage(withData('Name is taken'), 'fallback')).toBe('Name is taken');
+    });
+});
+
+describe('Reference stripping', () => {
+    const id = '6f1c1d0e-0000-4000-8000-000000000002';
+
+    it('drops a trailing UUID Reference and ends cleanly, without trailing whitespace', () => {
+        const text = saveErrorMessage(withData({ error: `Failed to remove cart item: timed out.  Reference: ${id}  ` }), 'fallback');
+        expect(text).toBe('Failed to remove cart item: timed out.');
+        expect(text).not.toMatch(/\s$/);
+        expect(text).not.toMatch(/Reference/i);
+    });
+
+    it('strips it from a plain-string body too', () => {
+        expect(saveErrorMessage(withData(`Boom. Reference: ${id.toUpperCase()}`), 'fallback')).toBe('Boom.');
+    });
+
+    it('leaves a reason with no Reference unchanged', () => {
+        expect(withoutReference('Name is taken')).toBe('Name is taken');
+        expect(saveErrorMessage(withData({ message: 'Name is taken' }), 'fallback')).toBe('Name is taken');
+    });
+
+    it('leaves a non-UUID id alone', () => {
+        expect(withoutReference('Boom. Reference: abc123')).toBe('Boom. Reference: abc123');
+        expect(withoutReference(`Boom. Reference: ${id}-extra`)).toBe(`Boom. Reference: ${id}-extra`);
+    });
+
+    it('only strips a trailing Reference', () => {
+        expect(withoutReference(`Reference: ${id} was lost`)).toBe(`Reference: ${id} was lost`);
+    });
+
+    it('falls back when nothing but the Reference was left', () => {
+        expect(saveErrorMessage(withData({ error: `Reference: ${id}` }), 'fallback')).toBe('fallback');
     });
 });
