@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Whitespace-normalised text (blockquote markers ignored) identical to origin/main; every hunk inspected: NOTE blockquote keeps '>' on continuation, wrapped bullets keep 6-space indent inside the list item, no break inside code spans or links, no paragraph break. Remaining over-100 lines (110, 233, 235, 236) are all table rows. Diff limited to docs/KUBERNETES.md and the task JSON. CI checks green, no open code-scanning alerts for refs/pull/560/merge. Branch is BEHIND main but merges cleanly (mergeStateStatus CLEAN). No non-blocking findings, so no follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T16:54:18Z",
+    "verdict": "merge",
+    "notes": "Merged current origin/main (f968fe69) into the PR branch with no conflicts. Compared the whitespace-normalised words of docs/KUBERNETES.md against origin/main (blockquote markers ignored): identical, so a pure re-wrap. Read the full diff: NOTE blockquote keeps '>' on continuation, wrapped list items keep their indent, code spans and the table are intact; the only lines still over 100 columns are table rows (110, 233, 235, 236). Ran validate_tasks.py: exit 0, 410 task files, no violations. go.work.sum unchanged versus origin/main. No docs/markdown check is configured in harness.json checks, and Go/UI checks were not run as the change is docs plus a task file only."
   }
 }
