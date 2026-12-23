@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Cleanup deletes the party via Repo.DeleteParty (child tables cascade via ON DELETE CASCADE), runs LIFO before channel close/cancel, DB closed only in TestMain. Mutation (removing the delete) fails the test; -count=3 passes; gofmt, golangci-lint, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite, validator all pass. Non-blocking findings tracked in ui-party-attachment-form-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T16:43:45Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (3 commits behind) into the branch. Read the full diff (one t.Cleanup in integration_attachment_url_stored_test.go); confirmed ON DELETE CASCADE in migrations 000009/000013. Mutations: leftover-count compare to -1 fails the test; removing the DeleteParty call fails the test. -count=3 passes. gofmt, golangci-lint (party-management), check-modules-standalone, e2e TestE2ESuite pass; go.work.sum unchanged. Coverage gate: pkg, customer-management, demo-ui/bff and party-management 100%; the unrelated services/pocv module failed twice under full-gate load (handler, then cmd/mock-billing, different packages each time) but passes 100% in every package when run alone and with -p 2. This PR does not touch pocv."
   }
 }
