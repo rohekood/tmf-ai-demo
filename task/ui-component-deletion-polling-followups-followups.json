@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:45:03Z",
@@ -37,5 +37,23 @@
     "pr_number": 593,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/593",
     "pushed_at": "2026-12-23T19:50:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T19:59:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/593",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Remove the eslint-disable react-hooks/exhaustive-deps on isPolling. Use an immutable Set snapshot as the useSyncExternalStore snapshot and key useCallback on it ([polls]); verified locally: lint, tsc and all 162 parties tests pass without the disable.",
+        "file": "services/demo-ui/ui/src/features/parties/useDeletionPolling.ts",
+        "line": 151
+      },
+      {
+        "summary": "No page-level test pins that PartyListPage rows refresh when a poll starts/ends: with isPolling deps changed to [] only the hook identity test fails and all PartyListPage tests pass. Add a page-level test that fails in that case.",
+        "file": "services/demo-ui/ui/src/features/parties/PartyListPage.actions.test.tsx",
+        "line": 217
+      }
+    ],
+    "notes": "All gates green (lint, lint:classes, tsc, build, storybook, test:stories, vitest 1655, coverage 100%, smoke passed, CodeQL pass, 0 alerts). Blocking only on the lint suppression and the missing page-level test."
   }
 }
