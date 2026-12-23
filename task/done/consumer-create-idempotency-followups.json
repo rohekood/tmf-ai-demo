@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review at head 965c634b: gofmt, golangci-lint on 9 modules, coverage-gate go (100% everywhere), check-modules-standalone, e2e TestE2ESuite all pass; CodeQL green, 0 open code-scanning alerts on refs/pull/550/merge. Mutations: disabling the customer read-back fails TestHandleOnboardCustomer_RedeliveryWithoutIDIsIdempotent; dropping the kind from DeriveCreateID fails the catalog and party kind-safety tests. No consumer diffs event payloads against replies (BFF has no created-event consumers; shopping-cart handles offering events, which are unchanged); UI and e2e do not depend on offset or ns precision. waitQueuesDrained is bounded (30s Eventually). Non-blocking findings recorded in consumer-create-idempotency-followups-followups. No UI surface changes beyond reply timestamp shape, so no smoke run beyond e2e."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T09:31:39Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no go.mod/go.sum changes). Re-ran on merged head: gofmt, vet, golangci-lint on 9 modules, check-modules-standalone, coverage-gate go (100% all), e2e TestE2ESuite, board validator (rc 0). Own mutation (party Individual read-back disabled) fails TestIntegration_CreateRedeliveryWithoutIDIsIdempotent. TestListener_Routing -race x3 stable. Traced customer onboard BFF -> reply: BFF passes the customer through as raw JSON and the UI parses via Date, so UTC microsecond timestamps are fine. Diff skimmed; follow-ups filed."
   }
 }
