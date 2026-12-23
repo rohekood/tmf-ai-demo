@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib review",
   "description": "Non-blocking findings from the review of PR #249 (https://github.com/rohekood/tmf-ai-demo/pull/249, task gap-006-rabbitmq-dlq-retry-lib).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -32,5 +32,6 @@
       "step": "Until gap-006-dlq-queue-topology-gitops (moved to the tmf-gitops board) lands production queues have no DLX, so Nack(false,false) still drops exhausted/permanent messages (documented in pkg/rabbitmq/README.md). Verify in the gitops task that every pkg-consumed queue (incl. q.mock.billing if deployed) gets x-dead-letter-exchange <queue>.dlx, exchange, DLQ and binding, and that the recreate of existing queues is sequenced with a service rollout.",
       "done": false
     }
-  ]
+  ],
+  "stage": "implementing"
 }
