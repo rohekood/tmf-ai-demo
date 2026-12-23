@@ -66,7 +66,7 @@ Four tests in the `pkg` module walk the services' sources through relative paths
 - `TestTestOnlyPackagesAreImportedOnlyFromTests` (`pkg/rabbitmq`): fails its non-vacuity check when the services are not found.
 - `TestEveryServiceConsumerGoesThroughARecordedSeam` (`pkg/rabbitmq/topologytest`): fails when the services are not found.
 
-`scripts/check-modules-standalone.sh` only runs `go mod tidy` and `go build` per module with `GOWORK=off`, not tests, so it does not catch this. The guards deliberately do not skip when the checkout is incomplete: a skip would let a wrong root pass silently. Run them from the monorepo with `-count=1` (they read files outside their module, which Go's test cache does not track), as `scripts/coverage-gate.sh` and CI do.
+`scripts/check-modules-standalone.sh` only runs `go mod tidy` and `go build` per module with `GOWORK=off`, not tests, so it does not catch this. The guards deliberately do not skip when the checkout is incomplete: a skip would let a wrong root pass silently. Run them from the monorepo with `-count=1` (they read files outside their module, which Go's test cache does not track), as `scripts/coverage-gate.sh` does.
 
 ## 3. Communication Standards (Event-Driven)
 

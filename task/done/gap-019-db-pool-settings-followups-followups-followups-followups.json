@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. All four named pkg guard tests verified in code (paths, go.work and non-vacuity claims); grep of all pkg tests found no others reading outside their module. Section 2.3 is appended, nothing renumbered, no stale 2.x cross-references. check-modules-standalone description matches the script; README points by section title; -count=1 matches coverage-gate.sh; no-skip decision sound. Board validator exit 0, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts. No Go gates: docs only. Non-blocking: doc claims CI passes -count=1 but no workflow runs go test; tracked in -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T20:40:08Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Skimmed full diff; confirmed the four guard tests exist by exact name (pkg/writeguard, pkg/dbpool/gormpool, pkg/rabbitmq, pkg/rabbitmq/topologytest) and the first two require go.work; check-modules-standalone.sh only runs go mod tidy -diff and go build with GOWORK=off. Verified no workflow in .github/workflows runs go test or coverage-gate, so fixed docs/ARCHITECTURE.md 2.3 to name only scripts/coverage-gate.sh and removed the resolved -followups task. Board validator exit 0 (416 files). No Go gates: docs only."
   }
 }
