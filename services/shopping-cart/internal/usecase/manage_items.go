@@ -51,7 +51,7 @@ func (u *manageItemsUseCase) removeItem(ctx context.Context, cartID, itemID stri
 		return err
 	}
 	if cart == nil {
-		return fmt.Errorf("cart %s not found", cartID)
+		return rabbitmq.Permanent(fmt.Errorf("cart %s not found", cartID))
 	}
 
 	// 2. Find and Remove Item
@@ -65,7 +65,7 @@ func (u *manageItemsUseCase) removeItem(ctx context.Context, cartID, itemID stri
 		newItems = append(newItems, item)
 	}
 	if !found {
-		return fmt.Errorf("item %s not found in cart %s", itemID, cartID)
+		return rabbitmq.Permanent(fmt.Errorf("item %s not found in cart %s", itemID, cartID))
 	}
 	cart.Items = newItems
 
@@ -117,10 +117,10 @@ func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, offeringID, qu
 
 		price, curr, eligible, found := session.GetOfferingPrice(offeringID)
 		if !found {
-			return fmt.Errorf("offering %s not found in qualification session", offeringID)
+			return rabbitmq.Permanent(fmt.Errorf("offering %s not found in qualification session", offeringID))
 		}
 		if !eligible {
-			return fmt.Errorf("offering %s is not eligible in this session", offeringID)
+			return rabbitmq.Permanent(fmt.Errorf("offering %s is not eligible in this session", offeringID))
 		}
 		unitAmount = price
 		currency = curr
