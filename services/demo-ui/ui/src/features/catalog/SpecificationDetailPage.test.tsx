@@ -140,7 +140,7 @@ describe('SpecificationDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load specification: nope');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load specification. Please try again.');
     });
 
     it.each(['Active', 'Retired', 'Draft', 'Suspended'] as LifecycleStatus[])(

@@ -30,7 +30,7 @@ export default function CustomerListPage() {
 
     const search = useListSearch({ urlParam: 'q' });
 
-    const { data: customers = [], isLoading, error } = useCustomers(
+    const { data: customers = [], isLoading, error, refetch } = useCustomers(
         search.query ? { search: search.query } : undefined
     );
 
@@ -146,6 +146,7 @@ export default function CustomerListPage() {
                 table={table}
                 isLoading={isLoading}
                 error={error}
+                onRetry={() => void refetch()}
                 subject="customers"
                 empty={
                     <EmptyState

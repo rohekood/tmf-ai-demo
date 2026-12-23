@@ -48,7 +48,7 @@ describe('CartPage', () => {
         vi.mocked(api.useRemoveCartItem).mockReturnValue({ mutate: vi.fn(), isPending: false } as never)
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false, error: new Error('x') } as never)
         const { unmount } = wrap(<CartPage />)
-        expect(screen.getByText('Failed to load cart: x')).toBeInTheDocument()
+        expect(screen.getByText('Could not load cart. Please try again.')).toBeInTheDocument()
         unmount()
         vi.mocked(api.useCart).mockReturnValue({ data: undefined, isLoading: false, error: null } as never)
         wrap(<CartPage />)
@@ -106,8 +106,27 @@ describe('CheckoutPage', () => {
         wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
         fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
         act(() => mutate.mock.calls[0][1].onError(new Error('declined')))
-        expect(screen.getByRole('alert')).toHaveTextContent('Checkout failed: declined')
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not complete checkout. Please try again.')
+        expect(screen.getByRole('alert')).not.toHaveTextContent('declined')
         expect(alertSpy).not.toHaveBeenCalled()
+    })
+
+    it('shows the server reason, or friendly text for a 403, on checkout failure', () => {
+        const mutate = vi.fn()
+        setup(mutate)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
+        act(() => mutate.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' }))
+        expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to complete checkout.')
+    })
+
+    it('shows the server-supplied reason on checkout failure', () => {
+        const mutate = vi.fn()
+        setup(mutate)
+        wrap(<NotificationProvider><CheckoutPage /></NotificationProvider>)
+        fireEvent.click(screen.getByRole('button', { name: /Place Order/ }))
+        act(() => mutate.mock.calls[0][1].onError({ response: { status: 402, data: { error: 'Card declined by issuer' } } }))
+        expect(screen.getByRole('alert')).toHaveTextContent('Card declined by issuer')
     })
 
     it('shows processing state while pending', () => {
@@ -132,7 +151,7 @@ describe('OrderStatusPage while refetching with data', () => {
     it('shows an error message when the status cannot be fetched', () => {
         vi.mocked(api.useSagaStatus).mockReturnValue({ data: undefined, isLoading: false, error: new Error('x') } as never)
         render(<MemoryRouter initialEntries={['/order/status/s1']}><OrderStatusPage /></MemoryRouter>)
-        expect(screen.getByText('Failed to load order status: x')).toBeInTheDocument()
+        expect(screen.getByText('Could not load order status. Please try again.')).toBeInTheDocument()
     })
 
     it('shows only the loader on first load without data', () => {

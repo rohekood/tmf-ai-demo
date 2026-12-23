@@ -23,12 +23,13 @@ const john = { id: 'p1', '@type': 'Individual', givenName: 'John', familyName: '
 const acme = { id: 'p2', '@type': 'Organization', tradingName: 'Acme', status: 'Active' }
 const gone = { id: 'p3', '@type': 'Individual', givenName: 'Gus', familyName: 'Gone', status: 'Deleted', identifications: [] }
 
+const refetch = vi.fn()
 const del = vi.fn()
 const purge = vi.fn()
 let deleteMutation: { mutate: typeof del; isPending: boolean }
 
 function setup(data: unknown[] = [john, acme], error: unknown = null) {
-    vi.mocked(api.useParties).mockReturnValue({ data, isLoading: false, error } as never)
+    vi.mocked(api.useParties).mockReturnValue({ data, isLoading: false, error, refetch } as never)
     vi.mocked(api.useDeleteParty).mockReturnValue(deleteMutation as never)
     vi.mocked(api.usePurgeParty).mockReturnValue({ mutate: purge, isPending: false } as never)
 }
@@ -70,10 +71,22 @@ describe('PartyListPage search and filters', () => {
         expect(api.useParties).toHaveBeenLastCalledWith({ status: 'Active' })
     })
 
-    it('shows an error alert', () => {
+    it('shows a friendly error alert, not the raw message', () => {
         setup([], new Error('nope'))
         renderPage()
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load parties: nope')
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load parties')
+        expect(screen.getByRole('alert')).not.toHaveTextContent('nope')
+    })
+
+    it('retries through refetch, then shows the data once it loads', () => {
+        setup([], new Error('nope'))
+        const { rerender } = renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        expect(refetch).toHaveBeenCalledTimes(1)
+        setup([john, acme])
+        rerender(<MemoryRouter initialEntries={['/parties']}><ConfirmProvider><PartyListPage /></ConfirmProvider></MemoryRouter>)
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByText('2 parties')).toBeInTheDocument()
     })
 })
 
@@ -120,7 +133,11 @@ describe('PartyListPage table', () => {
         expect(showToast).toHaveBeenCalledWith('Party permanently deleted', 'success')
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['parties'] })
         purge.mock.calls[0][1].onError(new Error('locked'))
-        expect(showToast).toHaveBeenCalledWith('Failed to permanently delete: locked', 'error')
+        expect(showToast).toHaveBeenLastCalledWith('Could not permanently delete the party. Please try again.', 'error')
+        purge.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' })
+        expect(showToast).toHaveBeenLastCalledWith('You are not allowed to permanently delete the party.', 'error')
+        purge.mock.calls[0][1].onError({ response: { status: 500, data: { message: 'Party is locked by billing' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Party is locked by billing', 'error')
     })
 })
 
@@ -149,11 +166,15 @@ describe('PartyListPage delete initiation errors', () => {
         expect(showToast).toHaveBeenLastCalledWith('Cannot delete: party has linked customers.', 'error')
     })
 
-    it('reports other failures with their message', async () => {
+    it('reports other failures with friendly text, not the raw message', async () => {
         renderPage()
         await clickDelete()
         del.mock.calls[0][1].onError(new Error('boom'))
-        expect(showToast).toHaveBeenLastCalledWith('Failed to initiate deletion: boom', 'error')
+        expect(showToast).toHaveBeenLastCalledWith('Could not delete the party. Please try again.', 'error')
+        del.mock.calls[0][1].onError({ response: { status: 403 }, message: 'Request failed with status code 403' })
+        expect(showToast).toHaveBeenLastCalledWith('You are not allowed to delete the party.', 'error')
+        del.mock.calls[0][1].onError({ response: { status: 500, data: { message: 'Party is under legal hold' } } })
+        expect(showToast).toHaveBeenLastCalledWith('Party is under legal hold', 'error')
     })
 })
 

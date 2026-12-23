@@ -11,6 +11,8 @@ export function stateClassName(kind: 'loading' | 'error', variant: StateVariant)
 /** A load error; `response.status` is present on Axios errors. */
 export interface LoadError {
     message: string;
+    /** Axios error code, e.g. `ERR_NETWORK` or `ECONNABORTED`. */
+    code?: string;
     response?: { status?: number };
 }
 
@@ -22,8 +24,50 @@ export function isNotFound(error?: LoadError | null, mapNotFound = true): boolea
     return !error || (mapNotFound && error.response?.status === 404);
 }
 
-/** "Failed to load <subject>: <reason>"; no error or an HTTP 404 reads "<Subject> not found". */
+const TIMEOUT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT']);
+
+/** The browser could not reach the server at all: Axios sets no `response` and code ERR_NETWORK. */
+function isNetworkError(error: LoadError): boolean {
+    return !error.response && (error.code === 'ERR_NETWORK' || error.message === 'Network Error');
+}
+
+/** True for an HTTP 401: the request carried no valid session (the client already tried to refresh or re-login). */
+export function isUnauthorized(error?: LoadError | null): boolean {
+    return error?.response?.status === 401;
+}
+
+/**
+ * User-facing text for a failed load, by class of failure. The technical reason (the raw Axios
+ * message, status code or URL) is never part of the text.
+ */
+function failureText(subject: string, error: LoadError): string {
+    const status = error.response?.status;
+    if (error.code && TIMEOUT_CODES.has(error.code)) return `Loading ${subject} took too long. Please try again.`;
+    if (isNetworkError(error)) return `Could not load ${subject}. Check your internet connection and try again.`;
+    if (status === 401) return `You are not signed in, or your session has expired. Please sign in again to view ${subject}.`;
+    if (status === 403) return `You are not allowed to view ${subject}.`;
+    if (status === 404) return `Could not load ${subject}. The requested data was not found.`;
+    if (status !== undefined && status >= 500) return `Could not load ${subject} because of a server problem. Please try again in a moment.`;
+    return `Could not load ${subject}. Please try again.`;
+}
+
+/**
+ * Friendly text for a failed action (a delete, a checkout), by class of failure; `action` is a
+ * verb phrase such as "delete the party". Like `failureText`, never shows the raw Axios message.
+ */
+export function actionErrorMessage(action: string, error?: LoadError | null): string {
+    const status = error?.response?.status;
+    if (error?.code && TIMEOUT_CODES.has(error.code)) return `Could not ${action}: the request took too long. Please try again.`;
+    if (error && isNetworkError(error)) return `Could not ${action}. Check your internet connection and try again.`;
+    if (status === 401) return `Could not ${action}: you are not signed in, or your session has expired. Sign in and try again.`;
+    if (status === 403) return `You are not allowed to ${action}.`;
+    if (status === 404) return `Could not ${action}. The item was not found.`;
+    if (status !== undefined && status >= 500) return `Could not ${action} because of a server problem. Please try again in a moment.`;
+    return `Could not ${action}. Please try again.`;
+}
+
+/** Friendly text for a failed load (see `failureText`); no error or an HTTP 404 reads "<Subject> not found". */
 export function errorMessage(subject: string, error?: LoadError | null, mapNotFound = true): string {
-    if (!isNotFound(error, mapNotFound)) return `Failed to load ${subject}: ${error?.message}`;
+    if (error && !isNotFound(error, mapNotFound)) return failureText(subject, error);
     return `${subject.charAt(0).toUpperCase()}${subject.slice(1)} not found`;
 }

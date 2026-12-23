@@ -38,7 +38,7 @@ beforeEach(() => {
 describe('CustomerDetailPage actions and empty states', () => {
     it('shows the loader error message and a not-found fallback', () => {
         const { unmount } = renderWith(undefined, new Error('boom'))
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load customer: boom')
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load customer. Please try again.')
         unmount()
         renderWith(undefined, null)
         expect(screen.getByRole('status')).toHaveTextContent('Customer not found')

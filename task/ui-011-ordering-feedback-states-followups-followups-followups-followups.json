@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #529 (https://github.com/rohekood/tmf-ai-demo/pull/529) for task ui-011-ordering-feedback-states-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "When auth is disabled (enabled=false) a 401 reads 'Please sign in again' but no Sign in button is offered; reword or document that case.",
+      "done": false
+    },
+    {
+      "step": "Focusing the unnamed tabIndex=-1 DataTable wrapper during loading announces nothing by itself; confirm LoadingState's live region announces the reload, and verify with a screen reader.",
+      "done": false
+    },
+    {
+      "step": "Sign in on a 401 calls loginWithRedirect directly, bypassing the client's 30s redirect cooldown; acceptable as user-initiated, but note it in the ErrorState/DataTable docs.",
+      "done": false
+    }
+  ]
+}

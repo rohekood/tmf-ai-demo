@@ -30,7 +30,7 @@ const searchText = (item: ProductSpecification) => [item.name, item.productNumbe
 export default function SpecificationListPage() {
     const [sorting, setSorting] = useState<SortingState>([]);
 
-    const { data: specifications = [], isLoading, error } = useSpecifications();
+    const { data: specifications = [], isLoading, error, refetch } = useSpecifications();
     const deleteMutation = useDeleteSpecification();
     const confirmAction = useConfirm();
     const search = useListSearch({ items: specifications, getSearchText: searchText });
@@ -141,6 +141,7 @@ export default function SpecificationListPage() {
                 table={table}
                 isLoading={isLoading}
                 error={error}
+                onRetry={() => void refetch()}
                 subject="specifications"
                 empty={
                     <EmptyState
