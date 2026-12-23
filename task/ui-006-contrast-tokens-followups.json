@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:10:26Z",
@@ -47,5 +47,11 @@
       "decision": "Comment precision: index.css --text-faint now 4.84:1 on --bg-app and 4.59:1 on --bg-app-2; other ratio comments in index.css/ordering.css recomputed to two decimals. The PartyFormPage.css `4.46` comment no longer exists in the tree (removed by an earlier task), so nothing to change there; index.css already says 4.47.",
       "rationale": "Computed with the WCAG formula, same as the test helper."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-006-contrast-tokens-followups",
+    "pr_number": 522,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/522",
+    "pushed_at": "2026-12-23T01:12:28Z"
+  }
 }
