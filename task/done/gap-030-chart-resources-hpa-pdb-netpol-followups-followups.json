@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups review",
   "description": "Non-blocking findings from the review of PR #527 (task gap-030-chart-resources-hpa-pdb-netpol-followups, https://github.com/rohekood/tmf-ai-demo/pull/527).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -48,11 +48,10 @@
     "pushed_at": "2026-12-23T04:54:30Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T05:01:21Z",
+    "reviewed_at": "2026-12-23T05:10:49Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/534",
     "verdict": "accepted",
     "comments": [],
-    "notes": "All gates green (fmt, vet, lint x9, coverage-gate 100%, modules-standalone, E2E, CodeQL, 0 open alerts). Mutations: no lock -> 5 tests fail; nested join without lock caught only by the injected-failure subtest. Non-blocking findings are in the follow-up task (gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups). Rolling-deploy lapse accepted for the demo (recorded decision). ORCHESTRATOR OVERRIDE: the verdict is overridden for two items that are defects in new code: (1) the rolling-deploy lock lapse (fixed by keeping the single-key lock), (2) the surviving nested-join mutant (fixed by a behavioural test)."
-  },
-  "stage": "in_review"
+    "notes": "Re-review after rework round 1 (head dff4084c). Lock line byte-identical to origin/main (single-key hashtextextended(cartId,0)); re-entrancy tests pass; mutation (nested join without lock) fails TestWithCartLock_NestedBlocksOnHeldLock and the Reentrant lock-failure subtest; new test passed 3x separately with -race -count=1 (deadline only bounds a call that must block, deterministic). Gates: gofmt, vet, golangci-lint x9, coverage-gate go 100%, check-modules-standalone, E2E TestE2ESuite, CodeQL green, 0 open alerts, mergeStateStatus CLEAN. Non-blocking findings in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups."
+  }
 }

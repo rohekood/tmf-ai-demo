@@ -15,6 +15,10 @@
     {
       "step": "Latent multi-cart deadlock: no caller locks two carts today (each use case locks one), but nothing enforces the sorted-order rule stated in the WithCartLock comment. A 40P01 deadlock is retryable (not Permanent) after #533, so the consumer would retry. If a multi-cart command is added, lock in sorted id order (helper) and test A->B vs B->A",
       "done": false
+    },
+    {
+      "step": "WithCartLock comment omits the note the closed checklist item asked for: a hash collision between two carts only causes harmless extra serialisation (hashtextextended 64-bit). Add one sentence to the comment in postgres_repo.go",
+      "done": false
     }
   ]
 }
