@@ -12,6 +12,11 @@ describe('DateInput', () => {
         expect(input).toHaveClass('date-input');
     });
 
+    it('pins the native lang attribute to en-IE (matches APP_LOCALE)', () => {
+        render(<DateInput aria-label="date" />);
+        expect(screen.getByLabelText('date')).toHaveAttribute('lang', 'en-IE');
+    });
+
     it('renders a label associated with the input when label is provided', () => {
         render(<DateInput label="Start Date" />);
         const input = screen.getByLabelText('Start Date');
