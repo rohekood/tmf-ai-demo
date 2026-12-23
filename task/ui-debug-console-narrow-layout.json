@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T10:33:19Z",
@@ -37,5 +37,23 @@
     "pr_number": 556,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/556",
     "pushed_at": "2026-12-23T10:37:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T10:44:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/556",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Removing the drawer slide at max-width 640px is a UX change to fit screenshot timing; at rest there is no overlap. Keep only prefers-reduced-motion and make smoke wait for the settled state instead.",
+        "file": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css",
+        "line": 125
+      },
+      {
+        "summary": "Mid-slide detection is a single synchronous bounding-box sample right after click/close, racy under load; assert the settled open/closed pane boxes after waiting instead.",
+        "file": "services/demo-ui/ui/smoke/run.mjs",
+        "line": 1137
+      }
+    ],
+    "notes": "All gates, coverage 100%, smoke, CodeQL green; contract test not vacuous and catches removal of prefers-reduced-motion. Blocking only on the design judgement and smoke race."
   }
 }
