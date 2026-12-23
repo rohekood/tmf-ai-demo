@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-006-saga-retry-dlq-integration-test-followups review",
+  "description": "Non-blocking findings from the review of PR #545 (https://github.com/rohekood/tmf-ai-demo/pull/545, task gap-006-saga-retry-dlq-integration-test-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-saga-retry-dlq-integration-test-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The drift test passes the exchange, queue name and the '#' binding key to rabbitmq.NewConsumer/Subscribe as test constants, so a change of those literals in services/pocv/internal/app/app.go would not fail it. Export them as constants from the app (or build the Consumer through the app wiring) and use them in the test",
+      "done": false
+    },
+    {
+      "step": "TestMain terminates the shared containers only after m.Run returns: a panic in a test or a Ctrl-C skips it and leaks the Postgres and RabbitMQ containers when Ryuk is disabled. Defer the cleanup and handle a signal, or document that Ryuk must be enabled",
+      "done": false
+    },
+    {
+      "step": "Per-test cleanup ignores errors (DROP DATABASE, DELETE vhost via mgmtDoQuiet), so a leaked vhost or database is invisible. Log failures with t.Logf",
+      "done": false
+    }
+  ]
+}
