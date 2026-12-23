@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head 8fc43443, CLEAN, 3 commits ahead of main. lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest (164 files, 1650 tests), coverage-gate ui 100%, yarn smoke ('smoke passed') all pass; CodeQL and all PR checks green, 0 open code-scanning alerts on refs/pull/585/merge. Mutation: restoring deletingId makes the new test fail (plus 3 later tests cascade, via module-level activePolls leaking: tracked in follow-ups). Test file passes with 6 shuffle seeds. Real app: poll is bounded (maxAttempts) and clears activePolls on every outcome, so no leak; remounted row shows spinner and is disabled until settle, re-enabled on any outcome including error/timeout. No smoke assertion is reasonable (decision recorded); unit test covers remount. Non-blocking findings in ui-component-deletion-polling-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T18:09:57Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (1 commit behind). Fixed the test-isolation exposure: exported test-only __resetDeletionPollsForTests (useDeletionPolling.ts), called in afterEach of PartyListPage.actions, useDeletionPolling and PartyDetailPage.delete tests; removed item 1 from the follow-ups task. Mutation (restore deletingId) now fails only the remount test (1 failed, 24 passed). Shuffle seeds 1,7,42,99 pass. Skimmed full diff. On head e68b8a20: lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), full vitest (1650), coverage-gate ui 100%, yarn smoke 'smoke passed', board validator; CodeQL checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
