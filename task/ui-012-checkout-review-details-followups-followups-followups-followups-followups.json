@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T20:30:59Z",
@@ -35,16 +35,16 @@
     "pushed_at": "2026-12-23T20:36:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-23T20:39:08Z",
+    "reviewed_at": "2026-12-23T20:48:28Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/594",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Keeping a markerless cart on digest failure lets the next verified user claim it: A logs in with failed digest (no marker), creates a cart, logs out (cart id kept), B logs in with working digest, stored===undefined so B claims A's cart with no clear. Reproduced with a throwaway test. Reintroduces the leak the PR 571 fail-closed decision closed; 'no marker' is only 'anonymous' for carts made before login. Fix (write an unverified marker, or only keep a pre-login cart, or revert to fail closed), update the decision, add an A->logout->B test.",
+        "summary": "Leak remains: A (digest fails) keeps the cart stamped unverified; B (digest also fails) sees the unverified marker and keeps A's cart. A persistent digest failure makes every user share one cart. The benefit is also tiny: the next verified load (even the same user) clears the unverified cart. Revert to fail-closed (clear on both unavailable and failed), drop the unverified marker, record the decision.",
         "file": "services/demo-ui/ui/src/auth/useSessionCleanup.ts",
-        "line": 92
+        "line": 84
       }
     ],
-    "notes": "Reviewed at 3a0a2efd. Mutations: keepUnowned ignoring the marker fails 1 test; failed treated as unavailable fails 2 tests; both restored. 25/25 tests in file pass; CodeQL green, CLEAN. Full gates not run because of the blocking finding."
+    "notes": "Reviewed at 03b7d33b. 30/30 tests pass; mutations (stamp not written: 5 fail; unverified matched as owner: 3 fail) restored. Sentinel cannot collide with a hex hash. CodeQL green, CLEAN. Full gates, coverage and smoke not run because of the blocking finding."
   }
 }
