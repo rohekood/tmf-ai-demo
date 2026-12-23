@@ -26,7 +26,7 @@
     },
     {
       "step": "Subscribe sets c.started only after Qos and Consume succeed (or resets it, and removes the appended handler, on failure), so a retried Subscribe after a Qos or Consume error starts consuming; failing-first test: FailQos once, Subscribe errors, restore Qos, Subscribe again and a published message is delivered",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -86,5 +86,5 @@
     ],
     "notes": "Re-review at 8a8589ac, mergeStateStatus CLEAN (0 behind), PR checks and CodeQL green, 0 open code-scanning alerts for refs/pull/528/merge. Prior blocker fixed: startConsuming runs Qos then Consume under c.mu, started set only after both succeed; mutation 'started=true before startConsuming' fails both subtests. Lock safety: Close() takes no c.mu (closeOnce, channel.Close, conn.Close), so a hung Consume cannot block Close, and closing the channel fails the pending RPC; the only other c.mu user is handlerForRoutingKey in the dispatch goroutine, which does not exist until start succeeds; no NotifyClose handler in consumer.go takes c.mu; concurrent Subscribe calls queue behind the first start (intended). consume seam: initialised to the real ch.Consume in newConsumer, only overridden by the test-only FailConsumeOnce in export_test.go (no production option sets it). Gates: gofmt, vet, golangci-lint clean on all modules; go test -race pkg/rabbitmq 3/3 ok; coverage-gate.sh go 100% all modules; check-modules-standalone ok; TestE2ESuite ok; board validator exit 0. Diff scope vs dba8641c is main merge plus pkg/rabbitmq consumer.go, export_test.go, retry integration test, and task JSON. Only blocking item is the mutation gap above."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
