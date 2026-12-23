@@ -32,7 +32,7 @@
       "timestamp": "2026-12-22T23:26:53Z",
       "recorded_by": "task-worker",
       "decision": "Keep both user and X-User-ID in pocv rows and document why in pocv ARCHITECTURE s.5.2.",
-      "rationale": "pkg/rabbitmq consumer reads only X-User-ID (BFF hub, audituser, shopping-cart); party-management and customer-management read the raw user header. Converging would break one family. Rejected: dropping either key."
+      "rationale": "the pkg/rabbitmq consumer copies only X-User-ID into the typed context user id, which the BFF hub, pkg/audituser (both fall back to the raw user key), shopping-cart and qualification read; party-management and customer-management read the raw user header. Converging would break one family. Rejected: dropping either key."
     }
   ],
   "git": {
@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of head 5b782250. Every sentence of services/pocv/docs/ARCHITECTURE.md s.5.2 re-verified against code: newOutboxEvent keys/sources (saga_lifecycle.go:406-425, callers use ctx user at start, saga.UserID later), relayedHeaders and ignore-other-keys (outbox_worker.go:109,237-250), consumer copies only X-User-ID (consumer.go:307-309), hub routingIDs and audituser fall back to raw user (hub.go:162-163, audituser.go:28-31), qualification reads ContextKeyUserID (check_eligibility.go:311), shopping-cart (postgres_repo.go:28,60), party/customer read raw user (middleware.go:60/61), correlation: only saga_lifecycle.go:419 reads it in pocv, mock-billing publishes with consumer ctx so injectContextHeaders forwards it, mock-inventory echoes AMQP correlation_id only on capacity RPC (main.go:165) and reserve/release replies carry none, hub does not route on it (hub.go:150-155); claim/retry/backoff/DEAD/stale-guard/migration 000010 text matches outbox_worker.go and migrations; decisions entries accurate. Gates green: gofmt, golangci-lint all modules, coverage-gate go 100% (full run), check-modules-standalone, e2e TestE2ESuite, gh pr checks incl. CodeQL, 0 open code-scanning alerts for refs/pull/514/merge, merge state CLEAN. No smoke (docs only). No non-blocking findings worth a task (only trivial wording: decision rationale lists BFF hub/audituser/shopping-cart without qualification), so no follow-up file."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:00:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, golangci-lint all modules, scripts/coverage-gate.sh go (100%, full), check-modules-standalone, e2e TestE2ESuite, board validator; gh pr checks incl. CodeQL green, 0 open code-scanning alerts, go.work.sum unchanged. Checked 6+ sentences of ARCHITECTURE s.5.2 against code (saga_lifecycle.go:406-425 keys, outbox_worker.go:109/237-250 relay, consumer.go:307-309, hub.go:162-163, audituser.go FromContext, qualification check_eligibility.go:302-311, party/customer middleware reading raw user, mock-billing publish with consumer ctx, mock-inventory main.go:165 echo only on capacity RPC, reserve/release replies carry no correlation id). All accurate. Fixed the user-vs-X-User-ID decision rationale: it omitted qualification and that the hub and audituser fall back to the raw user key."
   }
 }
