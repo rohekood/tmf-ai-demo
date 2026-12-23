@@ -8,8 +8,12 @@ Package manager: **Yarn 4** through corepack (`packageManager` in `package.json`
 
 `package.json` pins `node-gyp` with a `resolutions` entry (`^13.2.0`). `fsevents` (macOS-only, optional)
 declares `node-gyp@latest`, which would let a lockfile re-resolve move node-gyp, and through it `tar`,
-unpredictably; the pin keeps them on the patched node-gyp 13.x / tar 8.x. Dependabot does not bump
-`resolutions` entries: raise the range by hand (then `yarn install` and check `yarn why node-gyp tar`).
+unpredictably; the pin keeps them on the patched node-gyp 13.x / tar 8.x. Dependabot only rewrites
+`resolutions` entries for dependencies it already tracks; node-gyp is transitive, so it will not bump this one.
+
+The range also blocks node-gyp 14, including a security fix shipped only there. Re-check when a Dependabot or
+audit alert names node-gyp or tar: run `yarn npm info node-gyp`, raise the range by hand if needed, then
+`yarn install` and check `yarn why node-gyp tar`.
 
 ## Commands
 

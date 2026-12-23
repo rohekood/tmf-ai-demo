@@ -8,14 +8,6 @@
   ],
   "checklist": [
     {
-      "step": "README says 'Dependabot does not bump resolutions entries' as a blanket fact; dependabot-core (file_updater/package_json_updater.rb) does rewrite resolutions entries, but only for dependencies it already tracks (matching_resolutions), so it is true for node-gyp (transitive, not in dependencies) only. Reword to 'for this entry' and say why",
-      "done": false
-    },
-    {
-      "step": "The ^13.2.0 resolution silently blocks node-gyp 14 (and any security fix shipped only there) because nothing flags the stale pin: decide how the pin gets re-checked (e.g. a periodic task, or drop the resolution once fsevents stops declaring node-gyp@latest) and record the decision; document the node-gyp 14 caveat in the README",
-      "done": false
-    },
-    {
       "step": "yarn npm audit --all --recursive reports 4 advisories (parse5 7.3.0/8.0.1 via jsdom, semver 7.8.1 via chromatic, ws 8.21.0 via jsdom/@vitest/browser, zod 4.4.3 via eslint-plugin-react-hooks), all pre-existing on main and all dev-scope transitive; Dependabot auto-dismissed them (alerts 676, 671, 630, 586), hence 0 open alerts. No task tracks them: decide per advisory whether to bump via resolution/upgrade or accept as dev-only, and record the decision",
       "done": false
     }
