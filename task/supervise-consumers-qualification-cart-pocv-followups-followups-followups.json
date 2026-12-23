@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T10:16:31Z",
@@ -41,5 +41,11 @@
       "decision": "Run's early-return promptness is now also covered for the saga subscribe failure and the RPC handler bind failure (pocv, TestRun_SetupFailsAtLaterStepReturnsPromptly), with a stub consumer that signals when Subscribe is reached. Only pocv has this early-return shape (workers started before Supervise); shopping-cart and qualification have no equivalent test to extend.",
       "rationale": "The existing newConsumer seam returns a rabbitmq.Consumer, so a fake consumer whose Subscribe fails reaches both later setup steps without new production seams."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/supervise-consumers-qualification-cart-pocv-followups-followups-followups",
+    "pr_number": 557,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/557",
+    "pushed_at": "2026-12-23T10:40:48Z"
+  }
 }
