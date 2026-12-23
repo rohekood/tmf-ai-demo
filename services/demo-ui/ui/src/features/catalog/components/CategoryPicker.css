@@ -84,6 +84,17 @@
     transition: background 0.15s;
 }
 
+.picker-item {
+    min-width: 0;
+}
+
+/* A name with no break opportunity would otherwise set the row's min-content width and push it past the list (and
+   the card, on a 390px phone): let the label shrink and wrap anywhere instead. */
+.picker-item > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .picker-item:hover {
     background: #334155;
 }

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups review",
   "description": "Non-blocking findings from the review of PR #502 (https://github.com/rohekood/tmf-ai-demo/pull/502) for task ui-010-form-control-styles-tel-focus-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "focusRulesDroppingOutline (src/index.contrast.test.ts) still misses multi-token shorthands such as `outline: 0 none` / `outline: none 0` and reports `:not(:focus)` rules (false positive); also the reported selector has string contents blanked (`[data-x=\"\"]:focus`), which is cosmetic but misleading in a failure message. Verified in scratch; none occurs in the repo. Handle or document the limits in the scanner's comment",
-      "done": false
+      "done": true
     },
     {
       "step": "checkInputFocus (smoke/run.mjs) stops at the first revisit of any element; a control that legitimately receives focus twice non-consecutively (a widget that redirects focus) would end the walk early without a message. Print the number of Tab presses / whether the walk ended by wrap vs the 80 cap, and fail when the cap is hit, so an early or endless walk is visible",
-      "done": false
+      "done": true
     },
     {
       "step": "category-picker-narrow only mocks three short category names, so long-label truncation/wrapping inside the 240px list is never exercised; add one long name to the mock and assert the row does not overflow the card",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T13:23:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Tab walk ends only when focus returns to the first element of the walk (not on any revisit); hitting the 80-press cap fails the scenario and every walk logs its press count and end reason.",
+      "rationale": "Ending on any revisit stops early on a widget that redirects focus; rejected a visited-set with a revisit count because the first-element rule is simpler and still bounded by the cap."
+    },
+    {
+      "timestamp": "2026-12-23T13:23:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The long category name in the smoke mock is one unbroken 68-character word, and the picker rows got min-width:0 plus overflow-wrap:anywhere (wrap, not ellipsis).",
+      "rationale": "The assertion failed first (row 438px in a 274px list, list scrolled horizontally), so a real CSS fix was needed. Wrapping keeps the full name readable for selection; rejected text-overflow ellipsis because the picker rows have no title/tooltip."
+    },
+    {
+      "timestamp": "2026-12-23T13:23:48Z",
+      "recorded_by": "task-worker",
+      "decision": "focusRulesDroppingOutline masks comments/strings into two same-length strings (structure for matching, text for quoting); :not(...) groups are removed before looking for :focus; :is()/:where() are documented as not looked into.",
+      "rationale": "Same-length masking lets messages show real string contents without a second parse. Looking into :is/:where was rejected as unneeded (none in the repo) and documented in the scanner comment."
     }
   ]
 }
