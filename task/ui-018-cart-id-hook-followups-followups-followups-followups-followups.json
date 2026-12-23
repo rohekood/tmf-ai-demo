@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-018-cart-id-hook-followups-followups-followups-followups-followups",
+    "pr_number": 541,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/541",
+    "pushed_at": "2026-12-23T06:40:01Z"
+  }
 }
