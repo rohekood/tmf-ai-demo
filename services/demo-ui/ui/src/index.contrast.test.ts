@@ -224,6 +224,17 @@ describe('toast colours', () => {
         });
     }
 
+    // The focus ring is drawn on the toast fill (1.4.11 non-text, 3:1). The global --primary ring is 2.94:1 on --danger-surface.
+    it('the toast close button focus ring is a token and reaches 3:1 on every toast fill', () => {
+        const ring = decl('.toast-close:focus-visible', 'outline-color');
+        expect(ring).toMatch(/^var\(--[a-z-]+\)$/);
+        for (const [kind, fill] of fills) {
+            expect(contrast(hex(ring), hex(`var(${fill})`)), `ring on toast--${kind}`).toBeGreaterThanOrEqual(3);
+        }
+        // The reason for the override: the global ring colour fails on the error fill.
+        expect(contrast(hex('var(--primary)'), hex('var(--danger-surface)'))).toBeLessThan(3);
+    });
+
     it('the error toast tints its close button: hover fill is --danger-surface-hover, not the slate --surface-3', () => {
         expect(decl('.toast--error .toast-close:hover', 'background-color')).toBe('var(--danger-surface-hover)');
         expect(decl('.toast-close:hover', 'background-color')).toBe('var(--surface-3)');
