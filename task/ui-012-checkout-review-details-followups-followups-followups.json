@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T08:46:43Z",
@@ -55,5 +55,11 @@
       "decision": "Without crypto.subtle the dev login keeps the cart (option keepCartWhenUnverifiable, set only by LocalAuthProvider); real auth still clears it and stores no marker.",
       "rationale": "The dev login has no real users and is compiled out of production, so keeping the cart cannot leak a real user's cart; real auth never sets the option, so an unverifiable real user still fails safe (existing and new tests). A verified different owner is still cleared even with the option. Rejected: only documenting the limit (cart lost on every reload on an insecure dev host)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-012-checkout-review-details-followups-followups-followups",
+    "pr_number": 548,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/548",
+    "pushed_at": "2026-12-23T08:47:00Z"
+  }
 }
