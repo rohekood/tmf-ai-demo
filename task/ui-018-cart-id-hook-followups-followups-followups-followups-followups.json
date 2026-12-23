@@ -14,14 +14,14 @@
     },
     {
       "step": "router.test.tsx guard: tolerant lazy-import and vi.mock parsing (whitespace/newlines, quote styles, async arrows) plus assert parsed imports == count of lazy( in router.tsx; mutation-verified",
-      "done": false
+      "done": true
     }
   ],
   "git": {
     "branch": "task/ui-018-cart-id-hook-followups-followups-followups-followups-followups",
     "pr_number": 541,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/541",
-    "pushed_at": "2026-12-23T06:40:01Z"
+    "pushed_at": "2026-12-23T06:57:50Z"
   },
   "review": {
     "reviewed_at": "2026-12-23T06:51:24Z",
@@ -37,5 +37,5 @@
     ],
     "notes": "Checklist item asked for a comment at the page mocks or a test asserting mocks cover every lazy page: both delivered, and the item itself says harmless while every page is mocked, so the guard (a proxy that prevents un-mocking) matches the ask. Mutation: removing the PartyListPage vi.mock fails the guard plus 3 routing tests; converting one lazy import to multi-line keeps the guard green (blind spot, non-blocking; floor assertion >20 vs 26 lazy pages). router.test.tsx 10 runs + test:shuffle green (64 tests). lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), full vitest (161 files/1582 tests), coverage-gate ui 100%, yarn smoke passed, no root yarn.lock, board validator, gh checks incl CodeQL green, 0 open code-scanning alerts on refs/pull/541/merge, mergeStateStatus CLEAN."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
