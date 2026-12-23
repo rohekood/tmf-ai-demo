@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at 1307feaf. All three prior blockers fixed. Gates pass: lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest 1548, coverage-gate ui 100%, smoke, CI incl. CodeQL green, 0 open alerts, mergeState CLEAN, no root yarn.lock. Mutations (skip AuthBridge clear, rows from stored records, drop ambiguous check) each fail tests. Smoke screenshots checked: checkout and checkout-narrow show one Service address/Qualified service block above the cart rows; checkout-mixed shows two separate blocks (Main St 10 Tallinn / Fibre 500, then Side Rd 2 Tartu / Static IP) before the priced rows. Decision text matches code. Non-blocking items in followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T04:44:06Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (gap-006) into branch, no conflicts. Re-ran locally: lint, lint:classes, tsc -b, build, build-storybook, test:stories 110, vitest 1548, coverage-gate ui 100%, smoke passed (checkout-mixed.png shows two separate address/service blocks, Main St 10 Tallinn/Fibre 500 and Side Rd 2 Tartu/Static IP, above priced rows), board validator exit 0, no root yarn.lock. Mutations: skipping removeQualifiedService on completion fails OrderStatusPage test; overwriting instead of merging on add fails 5 tests (checkout and storage). Privacy: sessionStorage is tab-scoped and rows render only for lines in the current cart fetched with the current user's token, so the unsaved-snapshot after session expiry exposes nothing main does not already expose via the localStorage cart id and the cart itself; not a new cross-user leak, follow-up item tracked. Decision text matches code. CI incl. CodeQL green, 0 open alerts."
   }
 }
