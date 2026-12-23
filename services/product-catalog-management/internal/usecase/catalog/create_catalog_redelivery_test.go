@@ -62,3 +62,19 @@ func TestCreateCatalog_ConflictWithoutIDIsReturned(t *testing.T) {
 }
 
 var _ ports.CreateCatalogUseCase = (*CreateCatalog)(nil)
+
+// The create committed but the read-back failed: the caller still gets the entity that was built,
+// not an error for a create that succeeded.
+func TestCreateCatalog_FirstDeliveryFallsBackToBuiltEntityWhenReadBackFails(t *testing.T) {
+	uc, repo := newCreateCatalogRedelivery()
+	input := ports.CreateCatalogInput{Name: "C"}
+	repo.On("Create", mock.Anything, mock.Anything).Return(nil)
+	repo.On("Get", mock.Anything, mock.Anything).Return((*domain.Catalog)(nil), errors.New("db down"))
+	uc.publisher.(*MockEventPublisher).On("PublishCatalogCreated", mock.Anything, mock.Anything).Return(nil)
+
+	got, err := uc.Execute(context.Background(), input)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, got)
+	assert.Equal(t, input.Name, got.Name)
+}

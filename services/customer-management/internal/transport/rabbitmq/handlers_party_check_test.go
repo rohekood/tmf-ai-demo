@@ -73,6 +73,7 @@ func TestHandleOnboardCustomer_PartyCheckerPasses(t *testing.T) {
 	ctx := context.Background()
 
 	mockRepo.On("CreateCustomer", testifymock.Anything, testifymock.AnythingOfType("*domain.Customer")).Return(nil)
+	mockRepo.On("GetCustomer", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	mockEventPub.On("Publish", testifymock.Anything, EvtCustomerCreated, testifymock.Anything).Return(nil)
 
 	payload := `{"id":"c2","name":"Valid Customer","partyId":"p2","partyType":"Individual"}`
@@ -91,6 +92,7 @@ func TestHandleOnboardCustomer_NoPartyChecker_Proceeds(t *testing.T) {
 
 	ctx := context.Background()
 	mockRepo.On("CreateCustomer", testifymock.Anything, testifymock.AnythingOfType("*domain.Customer")).Return(nil)
+	mockRepo.On("GetCustomer", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	mockEventPub.On("Publish", testifymock.Anything, EvtCustomerCreated, testifymock.Anything).Return(nil)
 
 	payload := `{"id":"c3","name":"Customer","partyId":"p3","partyType":"Individual"}`
@@ -111,6 +113,7 @@ func TestHandleOnboardCustomer_EmptyPartyID_SkipsCheck(t *testing.T) {
 
 	ctx := context.Background()
 	mockRepo.On("CreateCustomer", testifymock.Anything, testifymock.AnythingOfType("*domain.Customer")).Return(nil)
+	mockRepo.On("GetCustomer", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	mockEventPub.On("Publish", testifymock.Anything, EvtCustomerCreated, testifymock.Anything).Return(nil)
 
 	payload := `{"id":"c4","name":"No Party"}`

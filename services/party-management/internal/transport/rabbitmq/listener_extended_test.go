@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"tmf/services/party-management/internal/domain"
 )
 
 func TestNewListener(t *testing.T) {
@@ -78,6 +79,7 @@ func TestListener_MessageProcessing(t *testing.T) {
 
 	mockRepo := new(MockRepository)
 	mockRepo.On("CreateIndividual", testifymock.Anything, testifymock.Anything).Return(nil)
+	mockRepo.On("GetIndividual", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	h := NewHandlers(mockRepo, nil, nil, &NoOpTransactionManager{})
 
 	l, err := NewListener(sharedConn, false)
