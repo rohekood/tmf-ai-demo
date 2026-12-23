@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:40:48Z",
@@ -21,5 +21,11 @@
       "decision": "focusRulesDroppingOutline now parses with postcss (imported in the test only, no package.json change) and keeps the old brace-splitting scan as a fallback for CSS postcss rejects.",
       "rationale": "postcss is already in yarn.lock as vite's dependency and hoisted by the node-modules linker, so a real parser is available without adding a dependency. postcss throws on malformed input that existing tests deliberately feed the scanner (bare word in a body, unterminated block, hostile 50k-repeat input), so dropping the lenient scan would have meant weakening those tests; a test now asserts every real stylesheet parses so the fallback is never silently used on them. Rejected: regex-extending the brace scan for nesting (fragile)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups-followups-followups-followups",
+    "pr_number": 588,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/588",
+    "pushed_at": "2026-12-23T18:46:19Z"
+  }
 }
