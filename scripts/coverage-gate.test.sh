@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Fixture tests for the "no statements" rule of coverage-gate.sh (plain shell, no bats).
 # Each case copies the gate into a throwaway workspace with one Go module and runs `go` scope.
+#
+# One case (cgo-only-nontest-file) needs a usable cgo toolchain and is skipped otherwise; skips are
+# counted in the final summary, e.g. "all cases passed (1 skipped)". Set REQUIRE_CGO=1 (for
+# environments known to have a C compiler) to make that skip a failure instead.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
+skipped=0
 
 # run_case <name> <expected exit> <expected output substring> <file...> (files as path=content)
 run_case() {
@@ -59,7 +64,13 @@ if [ "$(CGO_ENABLED="${CGO_ENABLED-1}" go env CGO_ENABLED)" = 1 ] && command -v 
     'c.go=package a\n\n// int x;\nimport "C"\n\ntype T int\n' \
     'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = T(1) }\n'
 else
-  echo "skip: cgo-only-nontest-file: cgo unavailable (CGO_ENABLED=0 or no C compiler)"
+  if [ "${REQUIRE_CGO:-}" = 1 ]; then
+    echo "FAIL: cgo-only-nontest-file: cgo unavailable (CGO_ENABLED=0 or no C compiler) but REQUIRE_CGO=1"
+    failures=$((failures + 1))
+  else
+    echo "skip: cgo-only-nontest-file: cgo unavailable (CGO_ENABLED=0 or no C compiler)"
+    skipped=$((skipped + 1))
+  fi
 fi
 
 # go list failing must be treated as "production code present": a mode-only profile must not pass,
@@ -89,5 +100,7 @@ STUB_PATH="$tmp/stub" run_case covered-skips-go-list 0 "[ok]   mod: 100" \
 [ ! -e "$tmp/list-calls" ] || {
   echo "FAIL: covered-skips-go-list: go list -f ran for a module with statements"; failures=$((failures + 1)); }
 
-[ "$failures" -eq 0 ] && echo "all cases passed"
+if [ "$failures" -eq 0 ]; then
+  if [ "$skipped" -gt 0 ]; then echo "all cases passed ($skipped skipped)"; else echo "all cases passed"; fi
+fi
 exit "$failures"
