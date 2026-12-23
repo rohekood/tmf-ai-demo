@@ -1,7 +1,7 @@
 {
   "title": "shopping-cart: idempotent RemoveItem redelivery and expired-session edge case",
   "description": "After PR #533, a RemoveItem redelivered after a lost ack finds the item already gone, hits the permanent 'item not found' error and is dead-lettered. The cart is correct but the DLQ entry is spurious. Separately, in the qualification RPC client a non-envelope reply decodes with a zero ExpiresAt and is therefore reported as an expired session. Raised in the follow-ups of gap-030-chart-resources-hpa-pdb-netpol-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [],
@@ -15,7 +15,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T05:19:58Z",
@@ -35,5 +34,12 @@
     "pr_number": 536,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/536",
     "pushed_at": "2026-12-23T05:37:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:42:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/536",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review at head d5208f66: mergeStateStatus CLEAN. gofmt, vet, golangci-lint (9 modules), go build, check-modules-standalone, coverage gate (100% all modules), TestE2ESuite (-count=1) pass; PR checks and CodeQL green, 0 open code-scanning alerts for refs/pull/536/merge. Mutations: dropping the early return in removeItem (falls through to Save + event) fails TestManageItemsUseCase_RemoveItem; making ErrSessionMalformed Permanent in HandleAddItem fails 'malformed qualification reply stays retryable'. No-op remove leaves Version unchanged (asserted), logs at Info, no Save/event. Nothing in the UI or saga waits on a cart-updated event after remove (UI invalidates the cart query on HTTP success). Qualification service always sets ExpiresAt (check_eligibility.go, session_repository.go defaults zero to +24h) so a zero expiry is never a legitimate reply; bounded retry then DLQ matches pkg/rabbitmq/README (unmarked errors are retried). No doc claims an absent-item remove is permanent (only the closed gap-006 decision record, historical). No visible surface: smoke not run. Non-blocking finding tracked in cart-remove-item-idempotent-redelivery-followups."
   }
 }
