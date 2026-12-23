@@ -53,7 +53,7 @@
       "rationale": "Rejected: wrapping every test write in a real transaction (breaks the cancelled-context and failing-db tests that exist to reach the repository's error branches)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-016-write-guard-other-services",
     "pr_number": 520,
