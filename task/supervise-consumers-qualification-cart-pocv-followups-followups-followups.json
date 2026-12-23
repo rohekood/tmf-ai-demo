@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from supervise-consumers-qualification-cart-pocv-followups-followups review",
   "description": "Non-blocking findings from the review of task supervise-consumers-qualification-cart-pocv-followups-followups (PR #456, https://github.com/rohekood/tmf-ai-demo/pull/456).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/qualification",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "services/qualification/internal/testsupport ConnectionNames uses http.DefaultClient with no timeout; a hung management API stalls the calling test until the go test timeout. Use a client with a short timeout.",
-      "done": false
+      "done": true
     },
     {
       "step": "services/pocv/internal/app/app_test.go still keeps its own brokerConnectionNames copy (different module, cannot import qualification internal); consider a shared test helper in pkg or a test-support module so there is one implementation.",
-      "done": false
+      "done": true
     },
     {
       "step": "Run's early-return promptness is only tested for the dial and first-consumer failures; add a case where Supervise's setup fails at a later step (subscribe or RPC bind) if the stub seams allow it.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T10:16:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the broker connection-name helpers from services/qualification/internal/testsupport to a small stdlib-only test-support package pkg/rabbitmq/rabbittest (ConnectionNames, AwaitConnectionName), and made qualification's server test, shopping-cart's and pocv's brokerConnectionNames wrappers delegate to it.",
+      "rationale": "pkg/rabbitmq/topologytest is the precedent for a test-support package under pkg that services import from _test.go files, and pkg is the only place all modules can import. It has 100% coverage and adds no dependency (stdlib only, tests use the testing package so pkg/go.mod is unchanged). Rejected: leaving the duplicates (four copies of the same HTTP decode, each needing the timeout fix) and a separate test-support module (a new go.work module for ~40 lines). customer-management's identical copy is left alone because another PR is working in that service; it can adopt rabbittest there."
+    },
+    {
+      "timestamp": "2026-12-23T10:16:31Z",
+      "recorded_by": "task-worker",
+      "decision": "The management API client timeout is a package variable requestTimeout (10s) so a test can shorten it and drive the public ConnectionNames against a hanging httptest server.",
+      "rationale": "Testing through the public function means removing the Timeout from the client fails the test; a constant would need a 10s test or an unexported client seam that the production call would not have to use."
+    },
+    {
+      "timestamp": "2026-12-23T10:16:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Run's early-return promptness is now also covered for the saga subscribe failure and the RPC handler bind failure (pocv, TestRun_SetupFailsAtLaterStepReturnsPromptly), with a stub consumer that signals when Subscribe is reached. Only pocv has this early-return shape (workers started before Supervise); shopping-cart and qualification have no equivalent test to extend.",
+      "rationale": "The existing newConsumer seam returns a rabbitmq.Consumer, so a fake consumer whose Subscribe fails reaches both later setup steps without new production seams."
     }
   ]
 }
