@@ -32,11 +32,16 @@ func TestCreateCatalog_Execute(t *testing.T) {
 		return e.Catalog.Name == "Test Catalog"
 	})).Return(nil)
 
+	// The reply is the row read back from storage, so a first delivery replies in the same
+	// shape as a redelivery.
+	stored := &domain.Catalog{ID: "stored-id", Name: "Test Catalog"}
+	mockRepo.On("Get", mock.Anything, mock.Anything).Return(stored, nil)
+
 	ctx := context.Background()
 	result, err := useCase.Execute(ctx, input)
 
 	assert.NoError(t, err)
-	assert.NotNil(t, result)
+	assert.Same(t, stored, result, "replies with the stored row")
 	assert.Equal(t, "Test Catalog", result.Name)
 
 	mockRepo.AssertExpectations(t)

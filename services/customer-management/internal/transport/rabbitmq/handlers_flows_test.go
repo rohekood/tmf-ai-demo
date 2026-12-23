@@ -26,6 +26,7 @@ func TestHandleOnboardCustomer_GeneratesIDWhenMissing(t *testing.T) {
 	repo.On("CreateCustomer", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		created = args.Get(1).(*domain.Customer)
 	}).Return(nil)
+	repo.On("GetCustomer", mock.Anything, mock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	evt.On("Publish", mock.Anything, EvtCustomerCreated, mock.Anything).Return(nil)
 
 	err := h.HandleOnboardCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"name":"No Id"}`)})
@@ -39,6 +40,7 @@ func TestHandleOnboardCustomer_GeneratesIDWhenMissing(t *testing.T) {
 func TestHandleOnboardCustomer_EventPublishFailureFailsTheCommand(t *testing.T) {
 	h, repo, _, evt := newFlowHandlers()
 	repo.On("CreateCustomer", mock.Anything, mock.Anything).Return(nil)
+	repo.On("GetCustomer", mock.Anything, mock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	evt.On("Publish", mock.Anything, EvtCustomerCreated, mock.Anything).Return(errors.New("outbox down"))
 
 	err := h.HandleOnboardCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-1","name":"x"}`)})

@@ -649,6 +649,7 @@ func TestHandleCreateParty_IndividualWithAllSubResources(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("CreateIndividual", ctx, testifymock.Anything).Return(nil)
+	repo.On("GetIndividual", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	pub.On("Publish", ctx, EventExchange, testifymock.Anything, testifymock.Anything).Return(nil)
 
 	payload := map[string]any{
@@ -691,6 +692,7 @@ func TestHandleCreateParty_OrgWithAllSubResources(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("CreateOrganization", ctx, testifymock.Anything).Return(nil)
+	repo.On("GetOrganization", testifymock.Anything, testifymock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	pub.On("Publish", ctx, EventExchange, testifymock.Anything, testifymock.Anything).Return(nil)
 
 	payload := map[string]any{

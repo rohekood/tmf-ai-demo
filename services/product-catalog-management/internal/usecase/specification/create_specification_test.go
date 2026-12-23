@@ -38,11 +38,16 @@ func TestCreateSpecification_Execute(t *testing.T) {
 		return e.ProductSpecification.Name == "iPhone 13 Spec"
 	})).Return(nil)
 
+	// The reply is the row read back from storage, so a first delivery replies in the same
+	// shape as a redelivery.
+	stored := &domain.ProductSpecification{ID: "stored-id", Name: "iPhone 13 Spec", ProductNumber: "TEST-001"}
+	mockRepo.On("Get", mock.Anything, mock.Anything).Return(stored, nil)
+
 	ctx := context.Background()
 	result, err := useCase.Execute(ctx, input)
 
 	assert.NoError(t, err)
-	assert.NotNil(t, result)
+	assert.Same(t, stored, result, "replies with the stored row")
 	assert.Equal(t, "iPhone 13 Spec", result.Name)
 	assert.Equal(t, "TEST-001", result.ProductNumber)
 
