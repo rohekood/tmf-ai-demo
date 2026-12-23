@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:31:51Z",
@@ -25,5 +25,11 @@
       "decision": "The bff HPA window check compares the rendered value with the bff values.yaml default (read with the PyYAML helper) and also renders with an override of 123 to prove the template wires the value through.",
       "rationale": "Comparing the render to the chart default avoids a hard-coded 300, so a deliberate default change needs no script edit; the override render catches a template that hard-codes the value. Rejected: keeping a fixed floor of 300, which the task asked to remove."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-events-fanout-multi-replica-followups-followups",
+    "pr_number": 591,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/591",
+    "pushed_at": "2026-12-23T19:32:17Z"
+  }
 }
