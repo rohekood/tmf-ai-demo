@@ -72,5 +72,5 @@
     "comments": [],
     "notes": "Verified: gofmt, golangci-lint on 9 modules, coverage-gate go 100% (full), check-modules-standalone, check-helm-charts, e2e TestE2ESuite (-count=1) all pass; CodeQL checks pass, 0 open code-scanning alerts on refs/pull/542/merge. Publishers: BFF uses RPCClient.RequestWithHeaders (fresh uuid per call; the consumer retry reuses the delivery, no BFF in-process retry of the same command), seed-catalog.sh sets correlation_id seed-$$-N. Production catalog DB uses TranslateError:true (cmd/server/main.go:79). Mutations caught: scope ignored (TestDeriveCreateID), party dup branch removed (TestIntegration_CreateRedeliveryWithoutIDIsIdempotent), catalog category random (handler redelivery test/category). 8 non-blocking findings tracked in consumer-create-idempotency-followups. No visible surface (backend only). NOTE: the orchestrator overrode this acceptance for follow-up items 1-5 (seeder collisions, pkg/rabbitmq README, KUBERNETES.md accuracy, party error_reply.go comment placement, catalog Get-failure error); rework round 1 fixes them."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
