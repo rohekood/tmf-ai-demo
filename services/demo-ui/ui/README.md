@@ -15,6 +15,14 @@ The range also blocks node-gyp 14, including a security fix shipped only there. 
 audit alert names node-gyp or tar: run `yarn npm info node-gyp`, raise the range by hand if needed, then
 `yarn install` and check `yarn why node-gyp tar`.
 
+Dev-only transitive advisories (`yarn npm audit --all --recursive`) are handled in the lockfile, not with
+`resolutions`: every parent range already admits the patched release, so `yarn up -R <pkg>` re-resolves it
+(done for `parse5`, `ws`, `semver`, `zod`). One advisory is accepted: `parse5` 7.3.0 under `@types/jsdom` 27
+(GHSA-wp8c-jm64-5g84, fixed only in 8.1.1+, outside that package's `^7` range). `@types/jsdom` ships `.d.ts`
+files only, so parse5 7.x is never loaded or run. It goes away when `@types/jsdom` moves to a release that
+depends on `parse5@^8` (28.x and later do, but they target jsdom 28+). Revisit it when jsdom is upgraded, and re-run the
+audit after each dependency bump.
+
 ## Commands
 
 Run from `services/demo-ui/ui`:
