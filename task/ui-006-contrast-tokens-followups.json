@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:10:26Z",
@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "Comment precision: index.css --text-faint now 4.84:1 on --bg-app and 4.59:1 on --bg-app-2; other ratio comments in index.css/ordering.css recomputed to two decimals. The PartyFormPage.css `4.46` comment no longer exists in the tree (removed by an earlier task), so nothing to change there; index.css already says 4.47.",
       "rationale": "Computed with the WCAG formula, same as the test helper."
+    },
+    {
+      "timestamp": "2026-12-23T01:25:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: guarded --danger-text on all six surfaces; corrected the --danger comment to 4.48:1 (all other touched ratio comments re-verified to 2 decimals); added .toast-close and the three toast icon selectors to BACKGROUND_OF (white toast); .toast-close #9ca3af -> #6b7280 (4.83:1, text-size glyph so 4.5:1 not 3:1); success toast icon fallback #10b981 -> #059669 (2.54 -> 3.77:1, icon 3:1 rule); the guard now measures the fallback of var(--undefined, #hex), which exposed .sidebar-nav-badge white on --color-primary (4.47:1), changed to --primary-solid (4.96:1).",
+      "rationale": "Reviewer findings 1-3. Rejected: keeping the 3:1 icon rule for .toast-close, since the selector is not an icon rule and a bare close glyph is safest at 4.5:1. Rejected leaving var() fallbacks unscanned: they hid two real failures."
     }
   ],
   "git": {
