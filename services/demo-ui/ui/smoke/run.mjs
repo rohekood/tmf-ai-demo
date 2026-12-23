@@ -267,6 +267,41 @@ async function checkDetailOutline(page, problems, sections) {
     }
 }
 
+// Runs in the page: the WCAG contrast ratio of an element's computed text colour on the colour it is really painted
+// over (its own background, blended over each ancestor's until one is opaque; white if the chain never is). Waits
+// for the element's running transitions first, so a :hover state is measured after the colour has settled. Used where
+// a screenshot cannot show a state (hover) or where the exact colour pair is the point. Returns the pair as well, so
+// a failure names the colours.
+async function measureContrastInPage(el) {
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+    const parse = (c) => {
+        if (!/^rgba?\(/.test(c)) throw new Error(`unexpected computed colour ${c}`);
+        const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number);
+        return { r, g, b, a };
+    };
+    const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+    const layers = [];
+    for (let a = el; a; a = a.parentElement) {
+        const c = parse(globalThis.getComputedStyle(a).backgroundColor);
+        layers.push(c);
+        if (c.a === 1) break;
+    }
+    let bg = layers[layers.length - 1].a === 1 ? layers.pop() : { r: 255, g: 255, b: 255, a: 1 };
+    while (layers.length) bg = over(layers.pop(), bg);
+    const fg = over(parse(globalThis.getComputedStyle(el).color), bg);
+    const lum = ({ r, g, b }) => [r, g, b].map((v) => v / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    const hex = (c) => `#${[c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+    return { ratio: (hi + 0.05) / (lo + 0.05), text: hex(fg), background: hex(bg) };
+}
+
+// Asserts `locator` reaches `min`:1 (4.5 for text, 3 for an icon) and logs the measured pair, so the run output is evidence.
+async function expectContrast(locator, problems, label, min = 4.5) {
+    const m = await locator.evaluate(measureContrastInPage);
+    console.log(`       contrast ${label}: ${m.text} on ${m.background} = ${m.ratio.toFixed(2)}:1 (needs ${min}:1)`);
+    if (m.ratio < min) problems.push(`${label}: ${m.text} on ${m.background} is ${m.ratio.toFixed(2)}:1, needs ${min}:1`);
+}
+
 const qualifyRoutes = {
     'POST /api/qualification/check': {
         sessionId: 'qs-1', status: 'Qualified',
@@ -292,6 +327,7 @@ async function checkCart(page, problems, requests, shot) {
         if (!btn || !card || btn.x < card.x || btn.x + btn.width > card.x + card.width) problems.push(`Proceed to Checkout (${JSON.stringify(btn)}) is not inside its card (${JSON.stringify(card)})`);
     }
     // The cart has no text inputs: its keyboard stops are buttons and links, which keep their own ring colour.
+    await expectContrast(page.getByRole('button', { name: 'Remove' }).first(), problems, 'cart Remove link');
     const seen = await checkInputFocus(page, problems, shot, vp.width <= 640 ? 'cart-narrow' : 'cart', { selector: 'main button, main a', anyColour: true });
     if (!seen.has('Proceed to Checkout')) problems.push('Proceed to Checkout did not receive keyboard focus');
 }
@@ -343,12 +379,20 @@ async function checkQualifyOffers(page, problems) {
 
 // Checkout page: the payment radios sit in one fieldset named by its legend, the demo notice is
 // visible and the order summary shows each cart line and the total.
-async function checkCheckout(page, problems, shot, name) {
+async function checkCheckout(page, problems, shot, name, mixed = false) {
     const group = page.getByRole('group', { name: 'Payment method' });
     if (await group.getByRole('radio').count() !== 2) problems.push('payment method group does not hold the two radios');
     const note = page.getByRole('note');
     if (!(await note.isVisible()) || !/nothing is charged/.test((await note.textContent()) ?? '')) problems.push('demo payment notice missing');
     const summary = (await page.locator('.checkout-summary').textContent()) ?? '';
+    if (!plainSpaces(summary).includes('Main St 10, 10001 Tallinn')) problems.push('order summary lacks the qualified address');
+    // Rows come from the cart lines: Fibre 500 (qualified) gets its address; the Static IP add-on has no
+    // qualification data and is never labelled; a line qualified for another address gets its own block.
+    const blocks = await page.locator('.checkout-summary dl.summary-qualified').allTextContents();
+    if (blocks.length !== (mixed ? 2 : 1)) problems.push(`expected ${mixed ? 2 : 1} qualified block(s), got ${blocks.length}`);
+    if (!plainSpaces(blocks[0] ?? '').includes('Qualified serviceFibre 500')) problems.push('first qualified block is not Fibre 500');
+    if (mixed ? !plainSpaces(blocks[1] ?? '').includes('Side Rd 2, 50050 Tartu') : blocks.some((b) => b.includes('Static IP'))) problems.push(mixed ? 'mixed cart lacks the second address' : 'the add-on without qualification data is labelled');
+    if (await group.getAttribute('aria-describedby') !== (await note.getAttribute('id'))) problems.push('payment group is not described by the demo notice');
     for (const want of ['Fibre 500', 'Static IP', '€49.95', '€29.95', '€79.90']) if (!plainSpaces(summary).includes(want)) problems.push(`order summary lacks ${want}`);
     await checkDetailOutline(page, problems, ['Payment', 'Order Summary']);
     const seen = await checkInputFocus(page, problems, shot, name);
@@ -545,10 +589,18 @@ const scenarios = [
         // Checkout: payment radios are one labelled group, the demo-payment notice is visible, the
         // order summary lists the cart.
         name: 'checkout', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout'),
     },
     {
+        // Mixed cart: each line shows the address it was qualified for, never one address for both.
+        name: 'checkout-mixed', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' }, 'off-2': { address: { street: 'Side Rd', number: '2', city: 'Tartu', zip: '50050' }, service: 'Static IP' } } }) },
+        check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-mixed', true),
+    },
+    {
         name: 'checkout-narrow', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        sessionStorage: { 'qualifiedService:cart-1': JSON.stringify({ lines: { 'off-1': { address: { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' }, service: 'Fibre 500' } } }) },
         viewport: { width: 390, height: 800 },
         check: (page, problems, requests, shot) => checkCheckout(page, problems, shot, 'checkout-narrow'),
     },
@@ -817,6 +869,122 @@ const scenarios = [
             if (await drawer.getByRole('button', { name: 'Copy Payload' }).isVisible()) problems.push('Escape did not close the drawer');
         },
     },
+    {
+        // Status colours (#fb7185 text on a red tint, #10b981 on a green one, ...) that screenshots alone cannot vouch
+        // for: the three consent states are rendered and their computed colour pair is measured.
+        name: 'consent-status', path: '/customers/c-1', expect: 'Privacy Consents',
+        routes: {
+            '/api/customers/c-1': {
+                ...customers[0], accounts: [],
+                privacyConsents: [
+                    { id: 'pc-1', consentType: 'Marketing emails', status: 'given' },
+                    { id: 'pc-2', consentType: 'Profiling', status: 'revoked' },
+                    { id: 'pc-3', consentType: 'Third-party sharing', status: 'pending' },
+                ],
+            },
+        },
+        async check(page, problems, requests, shot) {
+            for (const status of ['given', 'revoked', 'pending']) {
+                const pill = page.locator(`.consent-status--${status}`);
+                if (await pill.count() !== 1) { problems.push(`.consent-status--${status} is not rendered once`); continue; }
+                await expectContrast(pill, problems, `consent-status--${status}`);
+            }
+            await page.locator('.consent-list').scrollIntoViewIfNeeded();
+            await shot('consent-status');
+        },
+    },
+    {
+        // The Debug Console header pill while the event stream is not live (.connection-status.disconnected). The
+        // socket is closed on connect, so the page never reaches `Live`.
+        name: 'debug-console-disconnected', path: '/debug', expect: 'events captured', debugSocket: 'closed',
+        async check(page, problems, requests, shot) {
+            const pill = page.locator('.connection-status.disconnected');
+            await pill.waitFor({ timeout: 10_000 });
+            if (await page.locator('.connection-status.connected').count()) problems.push('the stream shows as connected');
+            await expectContrast(pill.locator('span').first(), problems, 'connection-status.disconnected text');
+            await expectContrast(pill, problems, 'connection-status.disconnected');
+            await shot('debug-console-disconnected');
+        },
+    },
+    {
+        // The danger icon button of a party row on :hover (red tint, red glyph) and its resting state. Screenshots
+        // cannot show hover on their own, so the hovered colour is measured as well as captured.
+        name: 'party-row-danger-hover', path: '/parties', expect: 'Ada',
+        async check(page, problems) {
+            const del = page.getByRole('row', { name: /Ada/ }).getByTitle('Delete');
+            const resting = await del.evaluate((el) => globalThis.getComputedStyle(el).color);
+            await del.hover();
+            await expectContrast(del, problems, 'icon-btn--danger:hover glyph', 3);
+            const hovered = await del.evaluate((el) => globalThis.getComputedStyle(el).color);
+            if (hovered === resting) problems.push(`danger hover did not change the colour (${hovered})`);
+            await page.getByRole('row', { name: /Ada/ }).screenshot({ path: join(outDir, 'party-row-danger-hover.png') });
+        },
+    },
+    {
+        // Toasts on the white card: error (delete refused) then info (delete accepted), each measured for message,
+        // icon and the close button at rest and on :hover.
+        name: 'toast-error-info', path: '/parties', expect: 'Ada',
+        failing: ['/api/parties/p-1'],
+        deletes: ['/api/parties/p-2'],
+        afterDelete: { '/api/parties/p-2': [{ ...org, status: 'DeletionPending' }] },
+        async check(page, problems, requests, shot) {
+            const confirmDelete = async (name) => {
+                await page.getByRole('row', { name }).getByTitle('Delete').click();
+                const dialog = page.getByRole('dialog', { name: 'Delete party' });
+                await dialog.waitFor({ timeout: 5_000 });
+                await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+            };
+            const measureToast = async (kind, shotName) => {
+                const toast = page.locator(`.toast--${kind}`);
+                await toast.waitFor({ timeout: 10_000 });
+                await expectContrast(toast.locator('.toast-message'), problems, `toast--${kind} message`);
+                await expectContrast(toast.locator('.toast-icon'), problems, `toast--${kind} icon`, 3);
+                const close = toast.locator('.toast-close');
+                await expectContrast(close, problems, `toast--${kind} close`);
+                const rest = await close.evaluate((el) => globalThis.getComputedStyle(el).color);
+                await close.hover();
+                await expectContrast(close, problems, `toast--${kind} close:hover`);
+                const hover = await close.evaluate((el) => globalThis.getComputedStyle(el).color);
+                if (hover === rest) problems.push(`toast--${kind} close hover did not change the colour (${hover})`);
+                await shot(shotName);
+                await page.mouse.move(0, 0);
+            };
+            await confirmDelete(/Ada/);
+            await measureToast('error', 'toast-error-hover');
+            await confirmDelete(/Analytical Engines/);
+            await measureToast('info', 'toast-info-hover');
+        },
+    },
+    {
+        // The Shopping Cart count badge on a nav item that is NOT the current page (the party list is): the badge
+        // is its own filled pill, so it must read the same whether or not its item is active.
+        name: 'sidebar-badge-inactive', path: '/parties', expect: 'Ada', storage: { cartId: 'cart-1' },
+        async check(page, problems) {
+            const item = page.locator('.sidebar-nav-item', { has: page.locator('.cart-badge') });
+            await item.waitFor({ timeout: 10_000 });
+            if ((await item.getAttribute('class'))?.includes('sidebar-nav-item--active')) problems.push('the Shopping Cart item is active on the party list');
+            const badge = item.locator('.cart-badge');
+            if ((await badge.textContent())?.trim() !== '2') problems.push(`cart badge shows "${await badge.textContent()}", expected 2`);
+            await expectContrast(badge, problems, 'inactive-item cart badge');
+            await page.locator('.sidebar').screenshot({ path: join(outDir, 'sidebar-badge-inactive-sidebar.png') });
+        },
+    },
+    {
+        // The red error line under the address form (.field-error, text on the card) and the cart's red "Remove" link:
+        // both were var(--danger) (4.48:1 on the card); measured here as rendered.
+        name: 'qualify-field-error', path: '/order/qualify', expect: 'Street', failing: ['/api/qualification/check'],
+        async check(page, problems, requests, shot) {
+            await page.getByLabel('Street').fill('Main St');
+            await page.getByLabel('Number').fill('1');
+            await page.getByLabel('City').fill('Tallinn');
+            await page.getByLabel('ZIP').fill('10111');
+            await page.getByRole('button', { name: /check/i }).first().click();
+            const err = page.locator('.field-error', { hasText: 'Failed to check qualification' });
+            await err.waitFor({ timeout: 15_000 });
+            await expectContrast(err, problems, 'field-error');
+            await shot('qualify-field-error');
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'debug-console-filters', { selector: 'input, select' }) },
 ];
@@ -896,6 +1064,12 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         }, scenario.storage);
     }
 
+    if (scenario.sessionStorage) {
+        await context.addInitScript((entries) => {
+            for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v);
+        }, scenario.sessionStorage);
+    }
+
     await context.route('**/config.js', (route) => route.fulfill({
         contentType: 'application/javascript',
         body: `window.__APP_CONFIG__ = ${JSON.stringify({ AUTH0_DOMAIN: DOMAIN, AUTH0_CLIENT_ID: CLIENT_ID, AUTH0_AUDIENCE: AUDIENCE, API_URL: '' })};`,
@@ -926,6 +1100,7 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}) {
         scenario.apiDown ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'broker connection not ready' })
             : route.fulfill({ contentType: 'text/plain', body: 'ok' }));
     await context.routeWebSocket(/\/ws\/debug/, (ws) => {
+        if (scenario.debugSocket === 'closed') return ws.close();
         ws.send(JSON.stringify({ id: 'm-1', timestamp: new Date().toISOString(), type: 'event', service: 'party', topic: 'tmf.party.smoke_debug_event', payload: { note: 'smoke' } }));
     });
     await context.routeWebSocket(/\/ws\/events/, () => { /* open, silent */ });

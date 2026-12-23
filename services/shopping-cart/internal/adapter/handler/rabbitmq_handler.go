@@ -48,6 +48,12 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 	if err := json.Unmarshal(payload, &cmd); err != nil {
 		return err
 	}
+	if cmd.CartID == "" || cmd.OfferingID == "" {
+		return rabbitmq.Permanent(errors.New("add item command needs cartId and offeringId"))
+	}
+	if cmd.Quantity <= 0 {
+		return rabbitmq.Permanent(fmt.Errorf("add item command quantity must be positive, got %d", cmd.Quantity))
+	}
 
 	slog.InfoContext(ctx, "Adding item to cart",
 		"cartId", cmd.CartID,
@@ -61,6 +67,8 @@ func (h *CartHandler) HandleAddItem(ctx context.Context, payload []byte) error {
 			"cartId", cmd.CartID,
 			"offeringId", cmd.OfferingID,
 			"qualificationSessionId", cmd.QualificationSessionID)
+		// An expired or unknown session never comes back: dead-letter at once.
+		return rabbitmq.Permanent(err)
 	}
 	return err
 }
@@ -131,6 +139,10 @@ func (h *CartHandler) HandleRemoveItem(ctx context.Context, payload []byte) erro
 		return err
 	}
 
+	if cmd.CartID == "" || cmd.ItemID == "" {
+		return rabbitmq.Permanent(errors.New("remove item command needs cartId and itemId"))
+	}
+
 	slog.InfoContext(ctx, "Removing item from cart", "cartId", cmd.CartID, "itemId", cmd.ItemID)
 	return h.manageUC.RemoveItem(ctx, cmd.CartID, cmd.ItemID)
 }
@@ -146,9 +158,19 @@ func (h *CartHandler) HandleGetCart(ctx context.Context, payload []byte) error {
 		return err
 	}
 
+	if req.CartID == "" {
+		return rabbitmq.Permanent(errors.New("get cart request needs cartId"))
+	}
+
 	slog.InfoContext(ctx, "Processing RPC: GetCart", "cartId", req.CartID)
 
-	// 2. Fetch Data
+	// 2. Fetch Data. A request that can never be answered (no replyTo) is dead-lettered
+	// before the database is touched.
+	replyTo, _ := ctx.Value(rabbitmq.ContextKeyReplyTo).(string)
+	if replyTo == "" {
+		slog.ErrorContext(ctx, "Missing ReplyTo in RPC request - cannot reply", "cartId", req.CartID)
+		return rabbitmq.Permanent(errors.New("get cart request has no replyTo"))
+	}
 	cart, err := h.repo.Get(ctx, req.CartID)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to fetch cart", "error", err)
@@ -156,14 +178,7 @@ func (h *CartHandler) HandleGetCart(ctx context.Context, payload []byte) error {
 	}
 
 	// 3. Send Reply
-	replyTo, _ := ctx.Value(rabbitmq.ContextKeyReplyTo).(string)
-
 	correlationID, _ := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID).(string)
-
-	if replyTo == "" {
-		slog.WarnContext(ctx, "Missing ReplyTo in RPC request - cannot reply", "cartId", req.CartID)
-		return nil
-	}
 
 	// Publish Reply
 	return h.publisher.PublishToQueue(ctx, replyTo, correlationID, cart)

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/core/domain"
 	pgmigrations "tmf/services/pocv/internal/infrastructure/postgres"
 
@@ -552,5 +553,32 @@ func TestListStalePendingIDs_UsesPartialIndex(t *testing.T) {
 	var def string
 	if err := db.Raw("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_saga_instances_pending_updated'").Scan(&def).Error; err != nil || !strings.Contains(def, "COMPENSATING") {
 		t.Errorf("index predicate %q (%v) must include COMPENSATING", def, err)
+	}
+}
+
+// TestSagaRepository_InvalidUUIDIsPermanent proves with the real driver that PostgreSQL rejecting
+// a non-uuid id (SQLSTATE 22P02) surfaces as an error the consumer dead-letters at once, while a
+// failure that is not a data exception (a cancelled context) stays retryable.
+func TestSagaRepository_InvalidUUIDIsPermanent(t *testing.T) {
+	db := setupIntegrationDB(t)
+	if db == nil {
+		return
+	}
+	repo := NewSagaRepository(db)
+
+	_, err := repo.Get(context.Background(), "not-a-uuid")
+	if err == nil || !rabbitmq.IsPermanent(err) {
+		t.Errorf("Get(non-uuid) error = %v, want a permanent error", err)
+	}
+	_, err = repo.GetActiveByCartID(context.Background(), "cart-1")
+	if err == nil || !rabbitmq.IsPermanent(err) {
+		t.Errorf("GetActiveByCartID(non-uuid) error = %v, want a permanent error", err)
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = repo.Get(cancelled, uuid.New().String())
+	if err == nil || rabbitmq.IsPermanent(err) {
+		t.Errorf("Get with a cancelled context error = %v, want a retryable error", err)
 	}
 }

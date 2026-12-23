@@ -72,7 +72,7 @@ func (h *RPCHandler) rpcContextValues(ctx context.Context) (replyTo, correlation
 	correlationID, _ = ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID).(string)
 
 	if replyTo == "" {
-		return "", "", fmt.Errorf("missing replyTo in context")
+		return "", "", rabbitmq.Permanent(fmt.Errorf("missing replyTo in context"))
 	}
 	return replyTo, correlationID, nil
 }

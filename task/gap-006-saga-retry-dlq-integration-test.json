@@ -1,0 +1,28 @@
+{
+  "title": "Exercise retry/DLQ against the real POCV saga handlers",
+  "description": "Split out of gap-006-rabbitmq-dlq-retry-lib-followups. Only a cart handler was smoke-tested against retry/DLQ. Add an integration test (RabbitMQ and PostgreSQL containers, the real pocv RabbitMQHandler, use case and repository wired through the real pkg/rabbitmq Consumer on q.pocv.saga) where a failing saga step is retried with backoff, then lands in q.pocv.saga.dlq with the saga row and its outbox unchanged, and a transient failure that recovers on retry completes the step exactly once. Not folded into gap-043 (contract tests) because it needs the full pocv wiring rather than payload shapes.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pocv, pkg/rabbitmq",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Integration test: with the saga repository failing transiently for the first two deliveries, the saga step is retried and applied once, the DLQ stays empty",
+      "done": false
+    },
+    {
+      "step": "Integration test: a permanently failing saga step (e.g. a malformed sagaId) lands in q.pocv.saga.dlq after one attempt and the saga state and outbox are unchanged",
+      "done": false
+    },
+    {
+      "step": "Integration test: a transient failure that exhausts the retries lands in q.pocv.saga.dlq with the saga state unchanged",
+      "done": false
+    },
+    {
+      "step": "Checks and the coverage gate pass on the final head",
+      "done": false
+    }
+  ]
+}
