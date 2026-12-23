@@ -119,6 +119,16 @@
     }
 }
 
+/* Phones: the pane opens and closes at once. Sliding 500px (capped at the viewport) across a 390px screen leaves
+   it half over the filter panel and the feed for 0.3s, which reads as an overlap and is what a screenshot taken
+   right after a click captured. Also honours reduced motion at every width. */
+@media (max-width: 640px), (prefers-reduced-motion: reduce) {
+    .console-details,
+    .console-details.is-open {
+        transition: none;
+    }
+}
+
 /* Tablets and phones (the app sidebar is already docked beside the content from 769px, so a
    240px filter column plus the feed squeezed the feed to ~270px): stack the filters above the
    feed so the feed keeps the full width; the page scrolls instead of squeezing both panels

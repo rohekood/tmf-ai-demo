@@ -1101,12 +1101,59 @@ const scenarios = [
             await shot('skip-link-focus');
         },
     },
+    {
+        // Debug console stacking at 390px: the filter panel, the feed and the (closed) message pane must not overlap
+        // or clip one another, and nothing may be wider than the viewport. Boxes are compared programmatically.
+        name: 'debug-console-layout', path: '/debug', expect: 'tmf.party.smoke_debug_event',
+        async check(page, problems, requests, shot) {
+            const vp = page.viewportSize();
+            const m = await page.evaluate(() => {
+                const rect = (sel) => { const el = globalThis.document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); const cs = globalThis.getComputedStyle(el); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, visible: cs.visibility !== 'hidden' && cs.display !== 'none' }; };
+                const wide = [];
+                for (const el of globalThis.document.querySelectorAll('.debug-console *')) {
+                    if (el.closest('.console-details') && !el.closest('.console-details.is-open')) continue;
+                    if (el.scrollWidth > globalThis.innerWidth) wide.push(`${el.tagName}.${String(el.className).split(' ')[0]} ${el.scrollWidth}`);
+                }
+                return { header: rect('.console-header'), sidebar: rect('.console-sidebar'), feed: rect('.console-feed'), details: rect('.console-details'), wide };
+            });
+            console.log(`       layout ${vp.width}px ${JSON.stringify(m)}`);
+            const { sidebar, feed, details } = m;
+            const inside = (r) => r.left >= -0.5 && r.right <= vp.width + 0.5;
+            for (const [what, r] of [['header', m.header], ['filter panel', sidebar], ['feed', feed]]) if (!inside(r)) problems.push(`${what} is clipped by the ${vp.width}px viewport: ${JSON.stringify(r)}`);
+            if (details.visible && details.right > 0 && details.left < vp.width && details.right - details.left > 0) {
+                if (vp.width <= 1024) problems.push(`closed message pane is on screen: ${JSON.stringify(details)}`);
+            }
+            const overlap = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+            if (overlap(sidebar, feed)) problems.push(`filter panel overlaps the feed: ${JSON.stringify([sidebar, feed])}`);
+            if (vp.width <= 1024 && feed.top < sidebar.bottom - 0.5) problems.push('feed does not stack below the filter panel');
+            m.wide.forEach((w) => problems.push(`element wider than the viewport: ${w}`));
+            await shot(`debug-console-layout-${vp.width}`);
+            if (vp.width > 1024) return;
+            // On a phone the pane switches at once instead of sliding: sampled right after the click and the close it
+            // must be fully on screen or fully off it, never half over the filter panel and the feed (the mid-slide
+            // frame is what the 390px screenshots used to capture).
+            const paneBox = () => page.evaluate(() => { const r = globalThis.document.querySelector('.console-details').getBoundingClientRect(); return { left: r.left, right: r.right, visible: globalThis.getComputedStyle(globalThis.document.querySelector('.console-details')).visibility }; });
+            const settled = (d) => (Math.abs(d.left) <= 0.5 && d.right <= vp.width + 0.5) || d.left >= vp.width - 0.5;
+            await page.getByRole('option', { name: /smoke_debug_event/ }).click();
+            const open = await paneBox();
+            console.log(`       drawer opened ${JSON.stringify(open)}`);
+            if (vp.width <= 640 && !settled(open)) problems.push(`message pane is mid-slide over the feed right after opening: ${JSON.stringify(open)}`);
+            await page.waitForFunction(() => globalThis.document.querySelector('.console-details').getBoundingClientRect().left <= 0.5, null, { timeout: 5_000 }).catch(() => problems.push('opened message drawer does not reach the viewport edge'));
+            const done = await paneBox();
+            if (done.left < -0.5 || done.right > vp.width + 0.5) problems.push(`opened drawer is clipped by the viewport: ${JSON.stringify(done)}`);
+            await shot(`debug-console-layout-${vp.width}-drawer`);
+            await page.getByRole('button', { name: 'Close' }).click();
+            const closed = await paneBox();
+            console.log(`       drawer closed ${JSON.stringify(closed)}`);
+            if (vp.width <= 640 && !settled(closed)) problems.push(`message pane is mid-slide over the feed right after closing: ${JSON.stringify(closed)}`);
+        },
+    },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'debug-console-filters', { selector: 'input, select' }) },
 ];
 
 // The button scenarios also run on a phone-width viewport.
-for (const name of ['category-list', 'debug-console-detail', 'customer-edit', 'category-picker', 'debug-console-drawer-focus']) {
+for (const name of ['category-list', 'debug-console-detail', 'customer-edit', 'category-picker', 'debug-console-drawer-focus', 'debug-console-layout']) {
     const base = scenarios.find((s) => s.name === name);
     scenarios.push({ ...base, name: `${name}-narrow`, viewport: { width: 390, height: 800 } });
 }

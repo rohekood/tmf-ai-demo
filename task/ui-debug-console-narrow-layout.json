@@ -1,26 +1,35 @@
 {
   "title": "Debug console is cramped at 390px: filter panel and message pane overlap or clip the feed",
   "description": "Found in review of ui-017-copy-and-number-formatting-followups (smoke screenshot debug-console-detail-narrow). At a 390px viewport the debug console's filter panel and message pane overlap or clip the message feed. Pre-existing (byte-identical to main), unrelated to number formatting. Needs a responsive layout fix in the debug console CSS.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css, services/demo-ui/ui/src/features/debug/components",
   "depends_on": [],
   "checklist": [
     {
       "step": "Reproduce with a smoke screenshot at 390px (debug-console-detail-narrow) and record what overlaps or clips",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the layout in DebugConsolePage.css (and components under features/debug/components if needed) so filter panel, feed and message pane stack without overlap or clipping at 390px",
-      "done": false
+      "done": true
     },
     {
       "step": "Add or extend a smoke step and unit/story tests covering the narrow layout; the new 390px screenshot shows no overlap or clipping",
-      "done": false
+      "done": true
     },
     {
       "step": "Lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest, coverage-gate ui and yarn smoke pass",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T10:33:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Treat the reported overlap as the 0.3s slide of the 500px pane across the 390px screen (captured mid-slide by screenshots, half over filter panel and feed); fix by disabling the pane transition at max-width 640px and under prefers-reduced-motion.",
+      "rationale": "Measured at rest, the filter panel, feed and closed pane are already stacked with no overlap or clipping at 390px (scrollWidth within viewport); the overlap only appears mid-transition (pane at x=130..390 over the content). Rejected: restructuring the grid (already stacked correctly), shrinking the pane (it must be full width on phones), and merely waiting in smoke before screenshots (would hide, not fix, the half-covered state)."
     }
   ]
 }
