@@ -159,6 +159,36 @@ func f(ctx context.Context) {
 	assert.Empty(t, scan(t, cfg, results))
 }
 
+func TestBareWrites_FlagBareReturns(t *testing.T) {
+	cfg := gormCfg
+	cfg.FlagBareReturns = true
+	const src = `package p
+func direct(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func field() *gorm.DB { return r.db }
+func chained(ctx context.Context) *gorm.DB { return r.db.WithContext(ctx).Session(s) }
+func aliased(ctx context.Context) *gorm.DB {
+	h := GetTx(ctx, r.db)
+	return h
+}
+func multi(ctx context.Context) (*gorm.DB, error) { return r.db, nil }
+func good(ctx context.Context) (*gorm.DB, error) { return WriteTx(ctx) }
+func result(ctx context.Context) error { return r.db.First(&m).Error }
+func other() int { return 1 }
+func GetTx(ctx context.Context, d *gorm.DB) *gorm.DB { return d.WithContext(ctx) }`
+	assert.Len(t, scan(t, cfg, src), 5, "the five helpers that return a bare handle; WriteTx, a result, a non-handle and GetTx itself are fine")
+	assert.Empty(t, scan(t, gormCfg, src), "off by default")
+
+	// A helper that hides the bad write behind its own return is reported, wherever it is used.
+	const hidden = `package p
+func w(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func f(ctx context.Context) { w(ctx).Create(m) }`
+	assert.Len(t, scan(t, cfg, hidden), 1)
+	assert.Empty(t, scan(t, gormCfg, hidden), "without the rule the write on the helper's result goes unseen")
+
+	cfg.ExemptFuncs = []string{"w"}
+	assert.Empty(t, scan(t, cfg, hidden))
+}
+
 func TestBareWrites_ResultMethodsDoNotTaint(t *testing.T) {
 	const src = `package p
 func f(ctx context.Context) error {

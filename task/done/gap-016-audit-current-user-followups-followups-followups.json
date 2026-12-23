@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-016-audit-current-user-followups-followups review",
+  "description": "Non-blocking findings from the review of PR 512 (task gap-016-audit-current-user-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/512).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management",
+  "depends_on": [
+    "gap-016-audit-current-user-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tests/e2e Test13 covers only catalog writes; category, offering and specification writes go through the same WriteTx/Run path but have no e2e check that they persist and are audited as the command user. Extend Test13 (or add a sibling) with one create per remaining aggregate over catalog_events",
+      "done": true
+    },
+    {
+      "step": "bareWrites cannot follow a bare handle through a helper function or struct field (listed as a blind spot, only the runtime test covers it). Add a runtime assertion or scan rule for helper funcs in the repository package that return *gorm.DB from GetTx/db, so the commonest bypass shape is caught statically",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T11:37:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Added a sibling e2e Test13b (create of category, specification, offering, asserting the row and the audit.logged_actions user) and a Config.FlagBareReturns scan rule in pkg/writeguard, enabled for catalog only (with ResultMethods Transaction for Run).",
+      "rationale": "A sibling keeps Test13's catalog lifecycle intact and reuses customerAuditedUsers (table-generic). A return-site rule catches the commonest bypass shape (helper returning GetTx/db) statically without dataflow; rejected: a call-graph/dataflow scan (brittle, out of proportion) and enabling it in customer-management (another PR touches that service) or the other services (not asked); a runtime-only assertion was rejected because the static rule fails faster and names the line."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-016-audit-current-user-followups-followups-followups",
+    "pr_number": 565,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/565",
+    "pushed_at": "2026-12-23T12:39:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T13:03:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/565",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "No blocking findings. Gates: gofmt, golangci-lint (9 modules), coverage gate 100% with GOFLAGS=-count=1, check-modules-standalone, e2e TestE2ESuite, board validator, CodeQL all green. Mutations caught: specification Create bypassing the tx fails Test13b (audited as postgres); a helper returning GetTx added to catalog fails the guard.",
+        "file": null,
+        "line": null
+      }
+    ],
+    "notes": "Non-blocking findings tracked in gap-016-audit-current-user-followups-followups-followups-followups. Branch was 5 commits behind main (note only); mergeStateStatus CLEAN."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T13:46:38Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase). Skimmed full diff; docs sentence on Test13/Test13b and FlagBareReturns verified against code and passing e2e. Found surviving mutant (FlagBareReturns:false in catalog writeGuardConfig stayed green); added TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper, proved it fails with the field false and passes restored; removed that item from the followups-x4 task. Re-ran catalog repository tests, pkg/writeguard tests, gofmt, golangci-lint (pkg, catalog, e2e), check-modules-standalone, board validator (exit 0), e2e TestE2ESuite incl. Test13b (pass), coverage-gate go with GOFLAGS=-count=1 (pkg, catalog 100%; two runs each had one untouched package, party-management/cmd/server then demo-ui/bff/cmd/server, time out under host load ~15-27 and pass alone at 100%). go.work.sum unchanged."
+  }
+}
