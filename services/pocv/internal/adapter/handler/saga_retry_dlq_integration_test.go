@@ -206,6 +206,9 @@ func TestMain(m *testing.M) {
 	go func() {
 		<-ctx.Done()
 		if ctx.Err() != nil && !testsDone.Load() {
+			// Unregister first: a second Ctrl-C then takes the default action instead of being
+			// swallowed while the containers terminate.
+			stop()
 			terminateShared()
 			os.Exit(130)
 		}

@@ -30,8 +30,9 @@ const (
 )
 
 // The saga consumer's topology. DefaultConfig and Run use these, and the saga integration tests
-// build their consumer from them, so a change here is checked against
-// scripts/rabbitmq/definitions.json instead of drifting silently.
+// build their consumer from them. The drift test (TestSagaTopology_MatchesDefinitionsJSON) is what
+// ties them to scripts/rabbitmq/definitions.json: a change here that the file does not match fails
+// it. Only the exchange, queue and binding key are covered; the DLX/DLQ names come from pkg/rabbitmq.
 const (
 	SagaExchange   = "ex.domain.order"
 	SagaQueue      = "q.pocv.saga"
