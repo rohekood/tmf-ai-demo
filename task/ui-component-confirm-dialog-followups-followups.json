@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T12:51:43Z",
@@ -41,5 +41,11 @@
       "decision": "Offering and specification delete smoke scenarios assert the dialog mentions the item name (delete offering \"Fibre 500\" / delete specification \"Fibre Access Spec\").",
       "rationale": "Those two pages do put the item name in the message (unlike the category dialog, which says 'delete this category'); asserting what is actually shown."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog-followups-followups",
+    "pr_number": 567,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/567",
+    "pushed_at": "2026-12-23T13:01:00Z"
+  }
 }
