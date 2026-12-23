@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib-followups review",
   "description": "Non-blocking findings from the review of PR #528 (https://github.com/rohekood/tmf-ai-demo/pull/528, task gap-006-rabbitmq-dlq-retry-lib-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq, services/shopping-cart",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T17:15:06Z",
@@ -51,5 +50,12 @@
     "pr_number": 584,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/584",
     "pushed_at": "2026-12-23T17:39:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:03:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/584",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed at 5d99de20, mergeStateStatus CLEAN, 0 commits behind main. IsPermanent lives in pkg/rabbitmq/consumer.go; the new shopping-cart test calls it with real *pgconn.PgError and *pq.Error (plain, fmt.Errorf %w, errors.Join), so the pkg contract is exercised through the real driver types; pkg coverage does not depend on it (pkg stays standalone and 100% from its own tests). Mutation: dataExceptionClass changed from 22 to 99 failed 9 subtests (all class 22 cases); restored with git checkout, tree clean. go.mod indirect->direct for pgx/v5 and lib/pq is what go mod tidy produces and is harmless; check-modules-standalone passes; go.work.sum not in the diff. README: every chart consuming pkg/rabbitmq (customer-management, bff, party-management, pocv, product-catalog-management, qualification, shopping-cart) renders .Values.env.extra into the container env, a list of name/value entries as the README example shows; class 22 wording is accurate (22001, 22003). main_test.go keeps the original semantics: errors only get logged, and the existing empty-URL check still returns 1. Gates run: gofmt clean; golangci-lint rc=0 on all 9 modules; scripts/coverage-gate.sh go passed at 100% (one foreground copy); e2e TestE2ESuite ok; gh pr checks green incl. CodeQL, 0 open code-scanning alerts for refs/pull/584/merge. No user-visible surface, so no smoke run. Non-blocking: see followups task."
   }
 }

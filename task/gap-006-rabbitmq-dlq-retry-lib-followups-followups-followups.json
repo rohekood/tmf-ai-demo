@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-006-rabbitmq-dlq-retry-lib-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #584 (https://github.com/rohekood/tmf-ai-demo/pull/584, task gap-006-rabbitmq-dlq-retry-lib-followups-followups).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq, services/shopping-cart",
+  "depends_on": [
+    "gap-006-rabbitmq-dlq-retry-lib-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The IsPermanent SQLState test sits in services/shopping-cart/internal/adapter/repository/sqlstate_test.go but exercises no repository code; the original ask also named a gorm-wrapped error, and the test only wraps with fmt.Errorf/errors.Join. Consider a case that returns a real driver error through gorm (e.g. against a testcontainers Postgres in the repository integration tests) so the gorm wrapping path is proven, and note in the test that it is a pkg contract test placed here for the driver dependency",
+      "done": false
+    }
+  ]
+}
