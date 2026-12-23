@@ -27,7 +27,7 @@
       "done": false
     },
     {
-      "step": "CI also runs the script self-tests scripts/coverage-gate.test.sh and scripts/check-dockerfile-go-version.test.sh (neither runs anywhere today; from coverage-100-e2e-followups-followups)",
+      "step": "CI also runs the script self-tests scripts/coverage-gate.test.sh, scripts/coverage-gate.test.selftest.sh (needs a C compiler for its cgo-available case; from coverage-100-e2e-followups-followups-followups-followups) and scripts/check-dockerfile-go-version.test.sh (neither runs anywhere today; from coverage-100-e2e-followups-followups)",
       "done": false
     },
     {
