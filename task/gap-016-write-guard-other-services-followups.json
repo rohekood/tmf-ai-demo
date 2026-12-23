@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:47:26Z",
@@ -41,5 +41,11 @@
       "decision": "Customer e2e steps Test14-16 each run twice, with a command/event user header and without, asserting the audit user is that user or system.customer-management.",
       "rationale": "Both attributions are the behaviour the wrap guarantees; party.updated and party.deleted share patchCustomer, so each gets its own step. Mutation: removing the RunInTransaction in patchCustomer fails Test15 and Test16, removing it in HandleLogInteraction fails Test14."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-016-write-guard-other-services-followups",
+    "pr_number": 525,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/525",
+    "pushed_at": "2026-12-23T02:00:35Z"
+  }
 }
