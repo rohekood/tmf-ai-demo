@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 at eb43126b. Both round-1 findings fixed: no eslint-disable (immutable Set snapshot, early return on no change, isPolling keyed on [polls]); new page test 'refreshes a rendered row when a poll started elsewhere starts and ends'. Mutations: deps [] fails the new page test (and 9 others); in-place Set mutation fails 4 tests including the new page test. Gates on final head: lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest 1657, coverage-gate ui 100%, smoke passed, CodeQL pass, 0 open alerts, mergeStateStatus CLEAN. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T20:27:17Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Folded in the follow-up: __resetDeletionPollsForTests now notifies listeners (no-op when already empty); new test 'lets a mounted hook see a running poll as stopped after the registry is reset' fails when the notify is removed; follow-up task file git rm'd. Mutation: dropping the early return in setPolling fails the 'keeps the same identity when a poll ends after the registry was already reset' test; restored. Gates on final head: yarn install --immutable, lint, lint:classes, tsc -b, build, build-storybook, test:stories (116), vitest 1658, coverage-gate ui 100%, smoke exit 0, board validator exit 0, CodeQL and mergeStateStatus rechecked after push."
   }
 }
