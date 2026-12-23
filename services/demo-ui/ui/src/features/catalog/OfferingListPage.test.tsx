@@ -13,8 +13,10 @@ const rows = [
     { id: 'o2', name: 'Copper', description: 'slow', lifecycleStatus: 'Draft', isSellable: false },
 ]
 
+const refetch = vi.fn()
+
 function setup(data: unknown[] | undefined, opts: { isLoading?: boolean; error?: Error | null; mutate?: ReturnType<typeof vi.fn>; isPending?: boolean } = {}) {
-    vi.mocked(api.useOfferings).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null } as never)
+    vi.mocked(api.useOfferings).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null, refetch } as never)
     vi.mocked(api.useDeleteOffering).mockReturnValue({ mutate: opts.mutate ?? vi.fn(), isPending: opts.isPending ?? false } as never)
 }
 const renderPage = () => render(<BrowserRouter><ConfirmProvider><OfferingListPage /></ConfirmProvider></BrowserRouter>)
@@ -29,10 +31,23 @@ describe('OfferingListPage', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Loading offerings...')
     })
 
-    it('shows an error state', () => {
+    it('shows a friendly error state, not the raw message', () => {
         setup(undefined, { error: new Error('down') })
         renderPage()
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load offerings: down')
+        const alert = screen.getByRole('alert')
+        expect(alert).toHaveTextContent('Could not load offerings')
+        expect(alert).not.toHaveTextContent('down')
+    })
+
+    it('retries through refetch, then shows the data once it loads', () => {
+        setup(undefined, { error: new Error('down') })
+        const { rerender } = renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        expect(refetch).toHaveBeenCalledTimes(1)
+        setup(rows)
+        rerender(<BrowserRouter><ConfirmProvider><OfferingListPage /></ConfirmProvider></BrowserRouter>)
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByText('2 offerings')).toBeInTheDocument()
     })
 
     it('shows an empty state with a create CTA', () => {

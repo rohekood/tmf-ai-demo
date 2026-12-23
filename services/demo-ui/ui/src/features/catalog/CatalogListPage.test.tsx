@@ -17,8 +17,10 @@ const catalogs: Catalog[] = [
     { id: 'c2', name: 'Business', description: 'biz', validFor: {}, lastUpdate: new Date(2026, 0, 2).toISOString(), lifecycleStatus: 'Draft' },
 ];
 
+const refetch = vi.fn();
+
 function setup(data: Catalog[] | undefined, opts: { isLoading?: boolean; error?: Error | null; mutate?: ReturnType<typeof vi.fn>; isPending?: boolean } = {}) {
-    vi.mocked(api.useCatalogs).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+    vi.mocked(api.useCatalogs).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null, refetch } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
     vi.mocked(api.useCatalogDelete).mockReturnValue({ mutate: opts.mutate ?? vi.fn(), isPending: opts.isPending ?? false } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
@@ -33,10 +35,23 @@ describe('CatalogListPage', () => {
         expect(screen.getByText('Loading catalogs...')).toBeInTheDocument();
     });
 
-    it('shows an error state', () => {
+    it('shows a friendly error state, not the raw message', () => {
         setup(undefined, { error: new Error('down') });
         renderPage();
-        expect(screen.getByText(/Failed to load catalogs: down/)).toBeInTheDocument();
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Could not load catalogs');
+        expect(alert).not.toHaveTextContent('down');
+    });
+
+    it('retries through refetch, then shows the data once it loads', () => {
+        setup(undefined, { error: new Error('down') });
+        const { rerender } = renderPage();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(refetch).toHaveBeenCalledTimes(1);
+        setup([{ id: 'c1', name: 'Main catalog', lifecycleStatus: 'Active' } as Catalog]);
+        rerender(<BrowserRouter><ConfirmProvider><CatalogListPage /></ConfirmProvider></BrowserRouter>);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByText('Main catalog')).toBeInTheDocument();
     });
 
     it('shows an empty state with a create CTA', () => {

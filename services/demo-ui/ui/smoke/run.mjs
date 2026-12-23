@@ -493,21 +493,44 @@ const scenarios = [
     },
     {
         // A failing cart load: ErrorState (alert) with Retry and a way to Check Availability.
-        name: 'cart-error', path: '/order/cart', expect: 'Failed to load cart',
+        name: 'cart-error', path: '/order/cart', expect: 'Could not load cart',
         storage: { cartId: 'cart-err' }, failing: ['/api/cart/cart-err'],
         async check(page, problems) {
-            if (!(await page.getByRole('alert').textContent())?.includes('Failed to load cart')) problems.push('cart error is not an alert');
+            if (!(await page.getByRole('alert').textContent())?.includes('Could not load cart')) problems.push('cart error is not an alert');
             if (!(await page.getByRole('button', { name: 'Retry' }).isVisible())) problems.push('Retry button missing');
             if (await page.locator('.state-error').getByRole('link', { name: 'Check Availability' }).getAttribute('href') !== '/order/qualify') problems.push('Check Availability link missing');
         },
     },
     {
         // A failing saga-status load: ErrorState with Retry and a link back to the cart.
-        name: 'order-status-error', path: '/order/status/saga-err', expect: 'Failed to load order status',
+        name: 'order-status-error', path: '/order/status/saga-err', expect: 'Could not load order status',
         failing: ['/api/orders/saga/saga-err'],
         async check(page, problems) {
             if (!(await page.getByRole('button', { name: 'Retry' }).isVisible())) problems.push('Retry button missing');
             if (await page.locator('.state-error').getByRole('link', { name: 'Back to Cart' }).getAttribute('href') !== '/order/cart') problems.push('Back to Cart link missing');
+        },
+    },
+    {
+        // A failing list load: friendly text (no raw Axios message), Retry, and Retry refetches the list.
+        name: 'customers-list-error', path: '/customers', expect: 'Could not load customers',
+        failing: ['/api/customers'],
+        async check(page, problems, requests) {
+            const alert = page.getByRole('alert');
+            const text = (await alert.textContent()) ?? '';
+            if (/status code|Request failed|AxiosError/.test(text)) problems.push(`list error leaks the technical message: ${text}`);
+            const retry = page.getByRole('button', { name: 'Retry' });
+            if (!(await retry.isVisible())) { problems.push('Retry button missing on the list error'); return; }
+            const before = requests.filter((r) => r.endsWith('/api/customers')).length;
+            // The route handler fills `requests` asynchronously: wait for the refetch instead of counting right after the click.
+            const refetched = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/customers', { timeout: 15_000 });
+            await retry.click();
+            try { await refetched; } catch { problems.push('Retry did not refetch the list'); }
+            // Keyboard focus must stay inside the list (the Retry button unmounts while it reloads).
+            if (!(await page.evaluate(() => globalThis.document.activeElement?.closest('[aria-label="customers list"]') != null))) problems.push('focus left the list after Retry');
+            // The list reloads (and retries once) before it errors again: wait for the error with Retry so the screenshot shows it.
+            for (let i = 0; i < 300 && requests.filter((r) => r.endsWith('/api/customers')).length < before + 2; i++) await page.waitForTimeout(100);
+            await page.getByRole('alert').waitFor({ timeout: 30_000 });
+            await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 30_000 });
         },
     },
     { name: 'customers-list', path: '/customers', expect: 'Zed Communications',

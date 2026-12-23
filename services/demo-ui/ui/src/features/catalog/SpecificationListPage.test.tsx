@@ -13,8 +13,10 @@ const rows = [
     { id: 's2', name: 'Cable', productNumber: 'PN-2', lifecycleStatus: 'Draft', isBundle: false },
 ]
 
+const refetch = vi.fn()
+
 function setup(data: unknown[] | undefined, opts: { isLoading?: boolean; error?: Error | null; mutate?: ReturnType<typeof vi.fn>; isPending?: boolean } = {}) {
-    vi.mocked(api.useSpecifications).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null } as never)
+    vi.mocked(api.useSpecifications).mockReturnValue({ data, isLoading: opts.isLoading ?? false, error: opts.error ?? null, refetch } as never)
     vi.mocked(api.useDeleteSpecification).mockReturnValue({ mutate: opts.mutate ?? vi.fn(), isPending: opts.isPending ?? false } as never)
 }
 const renderPage = () => render(<BrowserRouter><ConfirmProvider><SpecificationListPage /></ConfirmProvider></BrowserRouter>)
@@ -29,10 +31,23 @@ describe('SpecificationListPage', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Loading specifications...')
     })
 
-    it('shows an error state', () => {
+    it('shows a friendly error state, not the raw message', () => {
         setup(undefined, { error: new Error('down') })
         renderPage()
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load specifications: down')
+        const alert = screen.getByRole('alert')
+        expect(alert).toHaveTextContent('Could not load specifications')
+        expect(alert).not.toHaveTextContent('down')
+    })
+
+    it('retries through refetch, then shows the data once it loads', () => {
+        setup(undefined, { error: new Error('down') })
+        const { rerender } = renderPage()
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        expect(refetch).toHaveBeenCalledTimes(1)
+        setup(rows)
+        rerender(<BrowserRouter><ConfirmProvider><SpecificationListPage /></ConfirmProvider></BrowserRouter>)
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByText('2 specifications')).toBeInTheDocument()
     })
 
     it('shows an empty state with a create CTA', () => {

@@ -108,7 +108,7 @@ describe('CatalogDetailPage', () => {
 
         renderComponent();
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load catalog: boom');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not load catalog. Please try again.');
     });
 
     it.each(['Active', 'Retired', 'Draft', 'Suspended'] as LifecycleStatus[])(
