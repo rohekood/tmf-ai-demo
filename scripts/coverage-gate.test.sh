@@ -51,6 +51,17 @@ run_case ignores-nested-module 0 "no statements" "$T" 'sub/go.mod=module example
 run_case ignores-build-constraint 0 "no statements" "$T" \
   'x.go=//go:build ignore\n\npackage a\n\nfunc X() {}\n'
 
+# A cgo file (import "C") is production code too: dropping CgoFiles from the go list count would
+# report this types-only module as "no statements". Needs cgo to be usable, so it is skipped with a
+# message when CGO_ENABLED=0 or there is no C compiler (go list then puts the file in IgnoredGoFiles).
+if [ "$(CGO_ENABLED="${CGO_ENABLED-1}" go env CGO_ENABLED)" = 1 ] && command -v "$(go env CC)" >/dev/null 2>&1; then
+  CGO_ENABLED=1 run_case cgo-only-nontest-file 1 "non-test .go files" \
+    'c.go=package a\n\n// int x;\nimport "C"\n\ntype T int\n' \
+    'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = T(1) }\n'
+else
+  echo "skip: cgo-only-nontest-file: cgo unavailable (CGO_ENABLED=0 or no C compiler)"
+fi
+
 # go list failing must be treated as "production code present": a mode-only profile must not pass,
 # and go list's stderr must be shown. The stub fails only `go list -f` and execs the real go otherwise.
 real_go="$(command -v go)"
@@ -64,6 +75,19 @@ chmod +x "$tmp/stub/go"
 STUB_PATH="$tmp/stub" run_case go-list-fails 1 "non-test .go files" "$T"
 grep -qF "go list: stub go: list exploded" "$tmp/go-list-fails/out" || {
   echo "FAIL: go-list-fails: go list stderr not shown"; failures=$((failures + 1)); }
+
+# go list is only needed to judge a mode-only profile: a module with statements must not run it.
+# The stub logs every `go list -f` call; the covered module must leave no log.
+cat >"$tmp/stub/go" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = list ] && [ "\$2" = -f ]; then echo called >>"$tmp/list-calls"; fi
+exec $real_go "\$@"
+EOF
+STUB_PATH="$tmp/stub" run_case covered-skips-go-list 0 "[ok]   mod: 100" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n'
+[ ! -e "$tmp/list-calls" ] || {
+  echo "FAIL: covered-skips-go-list: go list -f ran for a module with statements"; failures=$((failures + 1)); }
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"
