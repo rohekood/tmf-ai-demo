@@ -8,7 +8,7 @@
   "checklist": [
     {
       "step": "Every vulnerable package (vite, react-router, tar, minimatch, @vitest/mocker) resolves only to patched versions: yarn why shows no vulnerable copy, and the before/after versions are in the PR body",
-      "done": false
+      "done": true
     },
     {
       "step": "No Dependabot alerts are left open for these packages after merge (checked by the reviewer; post-merge check: gh api repos/rohekood/tmf-ai-demo/dependabot/alerts?state=open)",
@@ -16,11 +16,31 @@
     },
     {
       "step": "UI gates pass on the final head: yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories, full vitest, scripts/coverage-gate.sh ui at 100%",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke run (yarn smoke, full app) passes on the final head, and the main bundle size is compared with main",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T18:20:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No resolutions entries: every package fixed by a direct bump or a re-resolve inside its current major (react-router-dom ^7.18.8, vitest/@vitest/browser-playwright/@vitest/coverage-v8 4.1.12, eslint ^10.17.0, typescript-eslint ^8.77.0), plus yarn dedupe vite and yarn up -R node-gyp.",
+      "rationale": "vite 8.0.16 was a transitive copy requested by vitest's own range (^6||^7||^8) and locked at an old resolution; bumping vitest and running yarn dedupe vite merged it into the direct 8.4.0. minimatch 10.2.5 came from eslint and typescript-estree; eslint 10.17.0 and typescript-eslint 8.77.0 use minimatch 11.x (3.1.5 via jsx-a11y is outside the affected ranges). Rejected resolutions: they would hide the real parent range."
+    },
+    {
+      "timestamp": "2026-12-23T18:20:41Z",
+      "recorded_by": "task-worker",
+      "decision": "tar moves 7.5.16 -> 8.1.12 (a major bump) via node-gyp 12.3.0 -> 13.2.0, accepted without a question.",
+      "rationale": "All 21 tar alerts with a first patched version of 8.0.0 or higher cannot be fixed within 7.x. tar's only consumer is node-gyp, which is only an optional install-time fallback of fsevents (macOS); node-gyp 13.2.0 itself declares tar ^8.0.2, so the pairing is the upstream-tested one. Engines: node-gyp 13 needs node ^22.22.2||^24.15||>=26 and tar 8 needs >=22; the repo uses Node 26 everywhere (Dockerfile node:26-slim, devcontainer 26.15). node-gyp was locked from the 'latest' tag, so re-resolving it (yarn up -R node-gyp) is the parent bump."
+    },
+    {
+      "timestamp": "2026-12-23T18:20:41Z",
+      "recorded_by": "task-worker",
+      "decision": "react-router-dom 7.17.0 -> 7.18.8 judged safe from the changelog.",
+      "rationale": "The v7 changelog for 7.18.0-7.18.8 has only patch changes (security fixes, route matching speedups). The one removal (undocumented custom error serialization in Data Mode SSR hydration) is SSR-only; the app is a client-side SPA. Verified by full vitest, stories tests and the full smoke run. Rejected going to react-router 8.x: a major, not needed for the fix."
     }
   ]
 }
