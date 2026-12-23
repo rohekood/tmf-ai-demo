@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T05:57:43Z",
@@ -31,5 +31,11 @@
       "decision": "HandleAddItem logs a Warn for ErrSessionMalformed ('Item not added: qualification session reply malformed' with cartId, offeringId, qualificationSessionId and the error) and keeps it retryable.",
       "rationale": "A malformed reply is an operator-actionable service fault, and without a log line the retries are silent until the DLQ; a distinct message keeps it from being read as an expiry. Rejected: logging at Error (it is retried, not final) and no log (invisible)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/cart-remove-item-idempotent-redelivery-followups",
+    "pr_number": 540,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/540",
+    "pushed_at": "2026-12-23T06:17:12Z"
+  }
 }
