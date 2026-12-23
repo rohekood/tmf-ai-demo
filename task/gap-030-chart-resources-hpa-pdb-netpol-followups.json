@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol review",
-  "description": "Non-blocking findings from the review of PR #523 (task gap-030-chart-resources-hpa-pdb-netpol, https://github.com/rohekood/tmf-ai-demo/pull/523).",
-  "status": "open",
+  "description": "Non-blocking findings from the review of PR #523 (task gap-030-chart-resources-hpa-pdb-netpol, https://github.com/rohekood/tmf-ai-demo/pull/523). Remaining work was split into bff-events-fanout-multi-replica, measure-bff-nginx-memory, raise-gitops-netpol-enablement-items and ci-quality-gates.",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "releases/charts",
   "depends_on": [
@@ -9,32 +9,45 @@
   ],
   "checklist": [
     {
-      "step": "Measure real memory of bff (and demo-ui nginx) under load and confirm 256Mi/128Mi keep at least 2x headroom; the review measured only the Go services in the e2e suite (peak RSS 8-29 MiB) because compose could not be used (fixed container names clash)",
-      "done": false
+      "step": "shopping-cart cart commands (AddItem/RemoveItem, and UpdatePrice) no longer lose updates: they run in one transaction under a per-cart advisory lock (postgresCartRepo.WithCartLock), proven by a real-DB concurrency test that failed before the fix and by a mutation check",
+      "done": true
     },
     {
-      "step": "Document in docs/KUBERNETES.md that NetworkPolicy ingress 'none' for pocv/product-catalog-management/shopping-cart/qualification and ingress-nginx-only for customer-management/party-management blocks Prometheus scraping of /metrics (customer-management, party-management expose it), and that their OTLP trace exporter (otlptracegrpc, OTEL_EXPORTER_OTLP_ENDPOINT, 4317) needs networkPolicy.egress.extra when a collector is configured",
-      "done": false
+      "step": "docs/KUBERNETES.md section 4 and the shopping-cart values.yaml comment no longer warn about lost updates",
+      "done": true
     },
     {
-      "step": "Fix the BFF /ws/events fan-out for more than one replica (q.bff.events is one shared durable queue, so events reach only one replica); the bff chart now has no HPA and fails to render with autoscaling.enabled or replicaCount > 1, remove that guard (releases/charts/bff/templates/deployment.yaml, values.yaml, docs/KUBERNETES.md, scripts/check-helm-charts.sh) once fixed",
-      "done": false
+      "step": "docs/KUBERNETES.md documents that NetworkPolicy ingress blocks Prometheus scraping of /metrics (only customer-management and party-management expose it) and how to allow it (networkPolicy.ingress.from), and that the OTLP exporter (4317) needs networkPolicy.egress.extra",
+      "done": true
     },
     {
-      "step": "Wire scripts/check-helm-charts.sh into CI (.github/workflows is a humanMergePaths area: a human must do it); also assert HPA/PDB counts for the umbrella and that autoscaling with both targets null is rejected or documented (renders empty metrics)",
-      "done": false
+      "step": "PyYAML documented as a prerequisite of scripts/check-helm-charts.sh (releases/README.md, docs/KUBERNETES.md)",
+      "done": true
     },
     {
-      "step": "Raise on the tmf-gitops board the enablement items recorded in this task's decisions (network policy ipBlocks, Prometheus ingress, OTLP egress, ingress-nginx label)",
-      "done": false
+      "step": "Remaining items split into new tasks: bff-events-fanout-multi-replica, measure-bff-nginx-memory, raise-gitops-netpol-enablement-items, and CI wiring appended to ci-quality-gates",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T02:09:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Lost update fixed with a per-cart pg_advisory_xact_lock taken in one transaction spanning Get and Save (new CartRepository.WithCartLock; Get/Save join the transaction via the ctx), applied to AddItem, RemoveItem and UpdatePrice. AddItem resolves the price (qualification RPC or price lookup) before taking the lock.",
+      "rationale": "SELECT ... FOR UPDATE cannot lock a cart that has no row yet, so two concurrent first AddItems would both insert and one overwrite the other (the new-cart test covers it); the advisory lock serialises creation too and is released at commit. Rejected optimistic versioning with retry: it needs a version column check in Save plus retry loops (and the RPC would be repeated on retry), and Version is already used by pricing as a staleness marker with different semantics. The lock is not held across the RPC. UpdatePrice was included because it is the same unlocked read-modify-write racing with AddItem. Audit (app.current_user set once per transaction by WithUser) and the outbox write stay in the same transaction; shopping-cart has no WriteTx (that guard lives in pocv and customer-management)."
     },
     {
-      "step": "shopping-cart cart commands (manage_items.go AddItem/RemoveItem via postgresCartRepo.Save) are an unlocked read-modify-write with no version check on save, so two replicas handling concurrent commands for one cart can lose an update: add SELECT FOR UPDATE or optimistic version check before recommending HPA for shopping-cart",
-      "done": false
+      "timestamp": "2026-12-23T02:09:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Prometheus/OTLP docs: verified by grep that only customer-management and party-management serve /metrics and import otlptracegrpc; the ingress key is networkPolicy.ingress.from (no ingress.extra exists), and the doc says the other services expose neither today.",
+      "rationale": "The task text assumed an ingress.extra key and that all 'none' services have metrics; documenting what the code and templates actually do is the accurate choice."
     },
     {
-      "step": "scripts/check-helm-charts.sh: document PyYAML as a prerequisite in releases/README.md or docs/KUBERNETES.md (it fails clearly when missing, verified) and add a CI install step when the script is wired in",
-      "done": false
+      "timestamp": "2026-12-23T02:09:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Remaining items (bff/nginx memory, bff fan-out, CI wiring, gitops items) split to new tasks; CI wiring appended to task/ci-quality-gates.json (human-merge path).",
+      "rationale": "They need a cluster or load run, a multi-file service change, a .github/workflows edit (humanMergePaths) and a PR in the separate tmf-gitops repository respectively, none of which fit this PR."
     }
   ]
 }
