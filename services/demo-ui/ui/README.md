@@ -34,11 +34,12 @@ may import from everything below it, and dependencies are one-way:
 - `design-system/`: reusable, app-agnostic UI primitives.
 - `components/`: shared presentational building blocks and app shell pieces.
 
-`design-system/` and three leaf components it uses (`components/dialogs/Modal`,
-`components/form/FormField`, `components/state/LoadingState`) form a shared lower layer: they may
-import each other and `lib/`, and must stay free of app code. Other `components/` files (for
-example `components/auth`, which imports the design system) may import `design-system/`, never the
-reverse, so `design-system/` must not import `components/auth` or any app folder.
+`design-system/` sits below the app: it may import `lib/` and a few leaf `components/` files
+(today `components/dialogs/Modal`, `components/form/FormField`, `components/state/LoadingState`),
+and must not import app code. The lint rule forbids exactly `api/`, `auth/`, `features/`,
+`hooks/`, `config/`, `router` and `components/auth` (which itself imports the design system, so
+allowing it would create a cycle). Keeping `design-system/` away from other `components/` files
+(for example `components/layout`) is a convention that the rule does not enforce.
 
 This is enforced by a `no-restricted-imports` rule on `src/design-system/**` in
 `eslint.config.js`, so `yarn lint` fails on a violation. The rule matches the import string, not

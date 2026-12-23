@@ -15,10 +15,6 @@
     {
       "step": "Close the path re-entry bypass (../../../../ui/src/auth/x, .././../../auth/x pass lint): a test that walks design-system imports, resolves them against the file path and asserts the target is design-system, lib or the three allowed leaf components would cover this and the depth gap",
       "done": false
-    },
-    {
-      "step": "Align README and rule on components/: README says design-system never imports other components/, but only components/auth is forbidden (components/layout passes). Allow-list the three leaf components or reword README",
-      "done": false
     }
   ]
 }
