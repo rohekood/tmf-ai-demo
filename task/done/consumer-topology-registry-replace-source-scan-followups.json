@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at 27999a22. Doc comment, error message and decisions are now accurate (ci-quality-gates is open and plans Go tests per module; coverage-gate.sh runs go test ./... in pkg). Alias, dot, missing-file mutations behave correctly. All gates green (gofmt, vet, golangci-lint, coverage-gate go 100%, check-modules-standalone, e2e, CodeQL, 0 alerts, CLEAN). Non-blocking findings in consumer-topology-registry-replace-source-scan-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T00:00:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran at cc39a872: gofmt clean, go vet + golangci-lint all modules 0 issues, scripts/coverage-gate.sh go passed 100%, check-modules-standalone ok, e2e TestE2ESuite ok, board validator exit 0. Mutations: removing a topology_test.go and replacing the AssertConsumes call each fail TestEveryServiceConsumerGoesThroughARecordedSeam naming the package (restored). Read full diff: comment, error message and decisions accurate. PR checks incl. CodeQL pass, 0 code-scanning alerts, merge state CLEAN, 0 commits behind main."
   }
 }
