@@ -356,6 +356,15 @@ func TestHTTPPort(t *testing.T) {
 	}
 }
 
+// A set-but-empty HTTP_PORT (os.LookupEnv reports it as set) means "use the default" in every
+// service; it is not a startup error and not an ephemeral port.
+func TestHTTPPort_EmptyUsesTheDefault(t *testing.T) {
+	p, err := httpPort(func(string, string) string { return "" })
+	if err != nil || p != "8081" {
+		t.Fatalf("HTTP_PORT empty: got %q, %v; want 8081", p, err)
+	}
+}
+
 func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
 	migrated, dialed := false, false
 	// Every dependency is a stub that fails cleanly, so a broken validation surfaces as an

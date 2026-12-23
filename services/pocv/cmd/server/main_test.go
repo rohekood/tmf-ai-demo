@@ -83,6 +83,45 @@ func TestRun_KeepsDefaultsWithoutEnvironment(t *testing.T) {
 	}
 }
 
+// A set-but-empty HTTP_PORT means "use the default" in every service, not a startup error.
+func TestRun_EmptyHTTPPortUsesTheDefault(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+
+	if err := run(context.Background(), env(map[string]string{"HTTP_PORT": ""}), logger); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.HealthPort != app.DefaultConfig().HealthPort {
+		t.Fatalf("HealthPort = %q, want the default %q", got.HealthPort, app.DefaultConfig().HealthPort)
+	}
+}
+
+func TestRun_AcceptsPortBounds(t *testing.T) {
+	for _, ok := range []string{"1", "9090", "65535"} {
+		var got app.Config
+		swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+		logger, _ := testLogger()
+		if err := run(context.Background(), env(map[string]string{"HTTP_PORT": ok}), logger); err != nil || got.HealthPort != ok {
+			t.Fatalf("HTTP_PORT=%q: got %q, %v", ok, got.HealthPort, err)
+		}
+	}
+}
+
+func TestRun_RejectsInvalidHTTPPortBeforeStarting(t *testing.T) {
+	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
+	for _, bad := range []string{"0", "-1", "65536", "99999", "http", "80.5", " 80"} {
+		logger, buf := testLogger()
+		err := run(context.Background(), env(map[string]string{"HTTP_PORT": bad}), logger)
+		if err == nil || !strings.Contains(err.Error(), "invalid HTTP_PORT") {
+			t.Fatalf("HTTP_PORT=%q: got %v, want an invalid HTTP_PORT error", bad, err)
+		}
+		if !strings.Contains(buf.String(), "invalid HTTP_PORT") {
+			t.Fatalf("HTTP_PORT=%q: missing log: %s", bad, buf.String())
+		}
+	}
+}
+
 func TestRun_ReturnsAndLogsServiceError(t *testing.T) {
 	boom := errors.New("boom")
 	swapRunApp(t, func(context.Context, app.Config) error { return boom })

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/shopping-cart/internal/adapter/health"
@@ -102,48 +103,32 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port. It is a valid
-// port, because configuration never admits 0; kernelAssignedPort rewrites it to ":0" at the bind.
-const testProbePort = "65535"
+// testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testProbePort = porttest.Sentinel
 
 // kernelAssignedPort wraps the probe-server bind so the address ":"+testProbePort binds port 0.
 func kernelAssignedPort(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
 	return func(addr string, h http.Handler) (*health.Server, error) {
-		if addr == ":"+testProbePort {
-			addr = ":0"
-		}
-		return listen(addr, h)
+		return listen(porttest.Rewrite(addr), h)
 	}
 }
 
-// boundProbePort makes the next run report the port its probe server bound. Tests start run with
-// HTTP_PORT=testProbePort, which TestMain maps to 0 at the bind, so the kernel assigns the port at the one bind the service performs: there is no
-// window between choosing a port and binding it for another process to take it (the former
-// freePort helper listened on :0, closed, and handed the number over, which could fail with
-// "address already in use"). The returned func waits for that port.
+// boundProbePort makes the next run report the port its probe server bound; the kernel assigns it
+// at the one bind the service performs. The returned func waits for that port.
 func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ports := make(chan string, 4)
+	bound := porttest.NewBound()
 	old := listenProbes
 	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
 		srv, err := old(addr, h)
 		if err == nil {
-			_, port, _ := net.SplitHostPort(srv.Addr())
-			ports <- port
+			bound.Record(srv.Addr())
 		}
 		return srv, err
 	}
 	t.Cleanup(func() { listenProbes = old })
-	return func() string {
-		t.Helper()
-		select {
-		case p := <-ports:
-			return p
-		case <-time.After(60 * time.Second):
-			t.Fatal("the probe server never bound a port")
-			return ""
-		}
-	}
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
