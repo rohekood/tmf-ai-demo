@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Catalog's enabling of FlagBareReturns is not pinned: setting it to false in services/product-catalog-management write_guard_test.go keeps every test green (only the pkg/writeguard fixture tests the rule itself). Add a catalog-side test that scans a small in-memory source with a helper returning GetTx using writeGuardConfig and asserts it is reported",
-      "done": false
-    },
-    {
       "step": "scripts/coverage-gate.sh runs go test without -count=1, so a stale test cache can report wrong coverage (party-management was seen at 96% from cached results). Force -count=1 (or GOFLAGS=-count=1) in the gate and extend coverage-gate.test.sh",
       "done": false
     },
