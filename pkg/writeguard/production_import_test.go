@@ -14,21 +14,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const writeguardPath = "tmf/pkg/writeguard"
+const (
+	writeguardPath = "tmf/pkg/writeguard"
+	// ownDir is the package's own directory relative to the repo root: the only place allowed to
+	// mention the package's import path. Matched by path, never by directory name, so a nested
+	// directory that merely shares the name is still scanned.
+	ownDir = "pkg/writeguard"
+	// minScannedFiles is a floor on the non-test Go files the repo-root walk must read (about 190
+	// today). It keeps a wrong root or a broken skip rule from turning the guard into a no-op.
+	minScannedFiles = 100
+)
 
 // productionImporters returns the non-test Go files under root that import pkg/writeguard,
-// outside the package's own directory. The package is a test aid (see its doc): a production
-// import would put the scanner into a service binary.
-func productionImporters(t *testing.T, root string) []string {
+// outside the package's own directory, and how many non-test Go files it scanned. The package
+// is a test aid (see its doc): a production import would put the scanner into a service binary.
+func productionImporters(t *testing.T, root string) (found []string, scanned int) {
 	t.Helper()
-	var found []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case "node_modules", ".git", ".worktrees", "writeguard":
+			case "node_modules", ".git", ".worktrees":
+				return filepath.SkipDir
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if filepath.ToSlash(rel) == ownDir {
 				return filepath.SkipDir
 			}
 			return nil
@@ -36,6 +51,7 @@ func productionImporters(t *testing.T, root string) []string {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
+		scanned++
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
@@ -48,14 +64,16 @@ func productionImporters(t *testing.T, root string) []string {
 		return nil
 	})
 	require.NoError(t, err)
-	return found
+	return found, scanned
 }
 
 func TestProductionCodeNeverImportsWriteguard(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(root, "go.work"), "the scan must start at the repository root")
-	assert.Empty(t, productionImporters(t, root),
+	found, scanned := productionImporters(t, root)
+	assert.GreaterOrEqual(t, scanned, minScannedFiles, "the walk scanned suspiciously few files: wrong root or broken skip rule")
+	assert.Empty(t, found,
 		"pkg/writeguard is a test aid: import it from _test.go files only, never from code a service binary builds")
 }
 
@@ -74,8 +92,10 @@ func TestProductionImporters_FlagsOnlyNonTestImports(t *testing.T) {
 	write("pkg/writeguard/own.go", imp)
 	write("svc/internal/writeguard/nested.go", imp)
 
+	found, scanned := productionImporters(t, root)
 	assert.Equal(t, []string{
 		filepath.Join(root, "svc", "internal", "writeguard", "nested.go"),
 		filepath.Join(root, "svc", "prod.go"),
-	}, productionImporters(t, root))
+	}, found)
+	assert.Equal(t, 3, scanned, "prod.go, other.go and nested.go are read; the test file, node_modules and the package dir are not")
 }

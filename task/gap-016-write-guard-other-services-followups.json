@@ -22,15 +22,15 @@
     },
     {
       "step": "Fix the hole in pkg/writeguard/production_import_test.go (introduced by this PR): the walk skips every directory NAMED writeguard at any depth (case \"node_modules\", \".git\", \".worktrees\", \"writeguard\"), so a production file in e.g. services/pocv/internal/writeguard/x.go importing tmf/pkg/writeguard is not reported (reproduced by pr-decision). Skip only the package's own directory, by path (compare the absolute path to the package dir, i.e. the test's working directory), not by name",
-      "done": false
+      "done": true
     },
     {
       "step": "Extend TestProductionImporters_FlagsOnlyNonTestImports with a fixture where a nested directory named writeguard (e.g. svc/internal/writeguard/x.go) holds a production import that must be flagged, while the package's own directory stays skipped",
-      "done": false
+      "done": true
     },
     {
       "step": "Assert the repo-root walk scanned at least N non-test Go files (a few hundred exist today; pick a conservative floor), so a wrong root or a broken skip rule cannot make the guard a silent no-op",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -51,6 +51,12 @@
       "recorded_by": "task-worker",
       "decision": "Customer e2e steps Test14-16 each run twice, with a command/event user header and without, asserting the audit user is that user or system.customer-management.",
       "rationale": "Both attributions are the behaviour the wrap guarantees; party.updated and party.deleted share patchCustomer, so each gets its own step. Mutation: removing the RunInTransaction in patchCustomer fails Test15 and Test16, removing it in HandleLogInteraction fails Test14."
+    },
+    {
+      "timestamp": "2026-12-23T02:11:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Own-directory skip is matched by the path relative to the repo root (pkg/writeguard), and the walk must scan at least 100 non-test Go files (about 192 today).",
+      "rationale": "Matching by name hid services/pocv/internal/writeguard (reproduced against the real repo, now caught). The floor sits roughly half the current count: far above the zero a wrong root would give, yet it does not trip when a few files are removed. Rejected an exact count (breaks on every added file) and a floor near 192 (brittle)."
     }
   ],
   "git": {
@@ -87,5 +93,5 @@
     ],
     "notes": "Full gates green (gofmt, vet, golangci-lint 9 modules, coverage gate 100%, check-modules-standalone, e2e TestE2ESuite incl. Test14-16, CodeQL, 0 open code-scanning alerts). Mutations caught: unwrapped patchCustomer fails Test15/16; dropping SystemUser fallback fails Test14; catalog alias/var and method-value mutations caught by the shared scanner. Catalog fixtures were identical to pkg/writeguard's (12/allowed/2). No visible surface: smoke not applicable. Branch is 1 commit behind main, merge state CLEAN. OVERRIDE by pr-decision: the two findings reviewer called non-blocking are defects in new code this PR introduces; the accept does not hold. Both items moved from the follow-ups task into this task's checklist. pr-decision (more_work, 2026-12-23T02:10:25Z): Reproduced the hole: added services/pocv/internal/writeguard/tmp_hole.go importing tmf/pkg/writeguard; TestProductionCodeNeverImportsWriteguard still passed (file removed afterwards). Required fix: skip only the package's own directory by path; add a fixture with a nested writeguard dir that must be flagged; assert the walk scanned at least N files."
   },
-  "stage": "needs_work"
+  "stage": "implementing"
 }
