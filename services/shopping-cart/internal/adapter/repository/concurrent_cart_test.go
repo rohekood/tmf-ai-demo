@@ -376,16 +376,32 @@ func TestWithCartLock_NestedLocksMustAscend(t *testing.T) {
 	t.Run("opposite orders: the descending one is rejected, no deadlock", func(t *testing.T) {
 		// Both transactions hold their first lock before either asks for the second (a
 		// barrier, not a sleep). Without the guard this is the classic A->B / B->A deadlock.
-		var bothHold sync.WaitGroup
-		bothHold.Add(2)
+		// A channel barrier that also honours ctx, so an infra failure (a first lock that errors
+		// before the callback, or a slow database) fails the test instead of hanging it.
+		arrived := make(chan struct{}, 2)
+		release := make(chan struct{})
+		go func() {
+			for i := 0; i < 2; i++ {
+				select {
+				case <-arrived:
+				case <-ctx.Done():
+					return
+				}
+			}
+			close(release)
+		}()
 		errs := runConcurrently(2, func(i int) error {
 			first, second := lo, hi
 			if i == 1 {
 				first, second = hi, lo
 			}
 			return repo.WithCartLock(ctx, first, func(outer context.Context) error {
-				bothHold.Done()
-				bothHold.Wait()
+				arrived <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 				return repo.WithCartLock(outer, second, func(context.Context) error { return nil })
 			})
 		})
@@ -410,6 +426,34 @@ func TestWithCartLock_NestedLocksMustAscend(t *testing.T) {
 			})
 		})
 		require.ErrorIs(t, err, repository.ErrLockOrder)
+	})
+
+	t.Run("a ctx captured from a finished transaction cannot join it", func(t *testing.T) {
+		var captured context.Context
+		require.NoError(t, repo.WithCartLock(ctx, lo, func(txCtx context.Context) error {
+			captured = txCtx
+			return nil
+		}))
+		ran := false
+		err := repo.WithCartLock(captured, hi, func(context.Context) error {
+			ran = true
+			return nil
+		})
+		require.ErrorIs(t, err, repository.ErrStaleCartTx)
+		assert.True(t, rabbitmq.IsPermanent(err))
+		assert.False(t, ran, "the callback must not run on a dead transaction")
+
+		// Also after a rollback, and for a cart the dead transaction already held.
+		captured = nil
+		_ = repo.WithCartLock(ctx, lo, func(txCtx context.Context) error {
+			captured = txCtx
+			return errors.New("boom")
+		})
+		err = repo.WithCartLock(captured, lo, func(context.Context) error { return nil })
+		require.ErrorIs(t, err, repository.ErrStaleCartTx)
+
+		// A fresh ctx is unaffected.
+		require.NoError(t, repo.WithCartLock(ctx, hi, func(context.Context) error { return nil }))
 	})
 
 	t.Run("separate transactions do not share the held set", func(t *testing.T) {

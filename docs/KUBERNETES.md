@@ -165,8 +165,13 @@ conservative starting points chosen from the services' footprint (one process, a
     the cart. Each runs in one transaction holding a per-cart Postgres advisory lock
     (`pg_advisory_xact_lock` on the cart id, taken before the cart is read), so concurrent commands
     for the same cart, in one replica or several, are serialised and none is lost; commands for
-    different carts do not block each other. The lock is released at commit or rollback. Covered by
-    a real-database concurrency test in the repository package.
+    different carts do not block each other. The lock is released at commit or rollback. A command
+    that locks several carts (a nested `WithCartLock`) must take them in ascending cart id order,
+    because opposite orders deadlock between replicas (40P01): a nested lock on a cart not yet held
+    whose id is lower than one the transaction already holds fails with the permanent
+    `ErrLockOrder` before touching the database. Using a ctx captured from a finished transaction
+    fails with `ErrStaleCartTx`. Covered by real-database concurrency tests in the repository
+    package.
   - bff, fan-out: every replica must receive every event, because it pushes each event to its own
     `/ws/events` websocket clients. The default `env.eventsQueueMode: shared` (`EVENTS_QUEUE_MODE`)
     consumes the one provisioned durable queue `q.bff.events` (the user needs no declare right):
