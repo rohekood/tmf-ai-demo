@@ -45,6 +45,11 @@ describe('PartySelector', () => {
         });
     });
 
+    it('names the search input for assistive tech (a placeholder is not a name)', () => {
+        render(<PartySelector onSelect={mockOnSelect} />);
+        expect(screen.getByRole('textbox', { name: 'Search by name' })).toBeInTheDocument();
+    });
+
     it('renders the search input and table headers', () => {
         render(<PartySelector onSelect={mockOnSelect} />);
 

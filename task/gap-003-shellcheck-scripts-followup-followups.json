@@ -1,0 +1,25 @@
+{
+  "title": "Follow-ups from gap-003-shellcheck-scripts-followup review",
+  "description": "Non-blocking findings from the review of gap-003-shellcheck-scripts-followup (PR https://github.com/rohekood/tmf-ai-demo/pull/399).",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".devcontainer/, .claude/harness.json, scripts/README.md",
+  "skill": null,
+  "depends_on": [
+    "gap-003-shellcheck-scripts-followup"
+  ],
+  "checklist": [
+    {
+      "step": "Install shellcheck (>= 0.10.0, pinned static binary or apt if new enough) in the devcontainer (/workspaces/tmf-solution/.devcontainer, e.g. post-create.sh) so the new blocking shellcheck check runs for every agent instead of reporting 'not run'",
+      "done": false
+    },
+    {
+      "step": "Mention shellcheck in the 'setup' tool list of .claude/harness.json (human merge path) once the devcontainer installs it",
+      "done": false
+    },
+    {
+      "step": "Optionally make scripts/README.md's apt install line version-aware, since distro packages may be older than 0.10.0",
+      "done": false
+    }
+  ]
+}

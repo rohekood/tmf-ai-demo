@@ -1,6 +1,7 @@
 # Kubernetes Deployment Guide
 
-This guide explains how to configure `customer-management` and `party-management` services with Postgres and RabbitMQ connections in Kubernetes.
+This guide explains how to configure `customer-management` and `party-management` services with
+Postgres and RabbitMQ connections in Kubernetes.
 
 ## 1. Create a Secret for Sensitive Data
 Avoid using plain `ConfigMaps` for passwords. Use a `Secret`.
@@ -93,7 +94,8 @@ spec:
 ```
 
 > [!NOTE]
-> Ensure that the variable names (`DB_URL`, `POSTGRES_URL`) match exactly what is defined in the application code.
+> Ensure that the variable names (`DB_URL`, `POSTGRES_URL`) match exactly what is defined in the
+> application code.
 
 ## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
 
@@ -197,9 +199,9 @@ conservative starting points chosen from the services' footprint (one process, a
       covers only the exchanges (declared passively; they must exist): the server-named queue is
       always declared actively. Without the rights the bff exits at startup (ACCESS_REFUSED) and the
       pod crash-loops (see `services/demo-ui/docs/BFF_RUNBOOK.md`).
-    - The provisioned durable queue `q.bff.events` then has no consumer but keeps its bindings, so it
-      would grow without bound (no max-length or TTL). In the SAME change that switches the mode,
-      remove that Queue and its Bindings from the broker topology (tmf-gitops
+    - The provisioned durable queue `q.bff.events` then has no consumer but keeps its bindings,
+      so it would grow without bound (no max-length or TTL). In the SAME change that switches the
+      mode, remove that Queue and its Bindings from the broker topology (tmf-gitops
       `clusters/dev/release/rabbitmq/bff`; locally `scripts/rabbitmq/definitions.json`), or give it
       `x-max-length` / `x-message-ttl`. The local compose stack keeps the default (shared) and
       is unaffected; whoever sets `EVENTS_QUEUE_MODE=exclusive` there gets the same orphan queue
@@ -210,7 +212,8 @@ conservative starting points chosen from the services' footprint (one process, a
       disconnected are not queued for it and are lost to its clients; the bff has no in-process
       reconnect (it exits and the pod restarts with a fresh queue), and its websocket clients
       reconnect and refetch. This is acceptable for a push stream of UI refresh hints.
-    - A handler error drops that event for that replica (auto-ack, no retries, no dead-letter queue).
+    - A handler error drops that event for that replica (auto-ack, no retries, no
+      dead-letter queue).
   - demo-ui is nginx serving static files (no database, no queues), so it is stateless and safe to
     scale.
   - Each replica of a database-backed service opens up to `dbPool.maxOpenConns` Postgres
@@ -239,9 +242,9 @@ So only the services that use the broker or database get an egress rule to them;
 (`tmf-gitops`, `clusters/dev`) RabbitMQ, Postgres and Redis run outside the cluster, so the default
 `to: []` means "any destination on that port": pin them with `networkPolicy.egress.<backend>.to`
 (for example an `ipBlock` for the broker host) and adjust `ports` if the URLs in the secrets use
-other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accept raw peers and rules.
-Kubelet probes originate from the node; CNIs that do not exempt host traffic need an ingress peer
-for the node CIDR.
+other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accept raw peers and
+rules. Kubelet probes originate from the node; CNIs that do not exempt host traffic need an
+ingress peer for the node CIDR.
 
 #### Prometheus scraping and OTLP traces
 

@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from pkg-guard-resolve-const-queues review",
+  "description": "Non-blocking findings from the review of task pkg-guard-resolve-const-queues (PR #300, https://github.com/rohekood/tmf-ai-demo/pull/300).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "pkg-guard-resolve-const-queues"
+  ],
+  "checklist": [
+    {
+      "step": "OBSOLETE, not implemented (scanner removed by #458; marked done only to satisfy the validator for a closed task): Add scanner fixtures that call the consumer constructor INSIDE a `for _, q := range` body, an if/switch/type-switch init, a func param and a closure param, each shadowing a package-level const/var, asserting they stay dynamic (currently verified only by manual probe; the defineQ fixture calls outside the loop)",
+      "done": true
+    },
+    {
+      "step": "OBSOLETE, not implemented (scanner removed by #458; marked done only to satisfy the validator for a closed task): Add scanner fixtures for a package var written inside a closure, in an init() of another file, and via multi-value assign `q, err = f()`, asserting they stay dynamic (verified by probe only)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not add the scanner fixtures: the scanner they target no longer exists on main.",
+      "rationale": "Task #458 (c4e62269) removed consumerQueuesInSource and its const/var resolver; pkg/rabbitmq/definitions_guard_test.go is now 90 lines with no scanner, and topologytest/seams_test.go only counts rabbitmq.NewConsumer selector references per file and does not resolve queue-name arguments at all (the recorder captures the real queue at runtime). Shadowing and reassignment fixtures have nothing to assert against and the mutation check has no logic to weaken. Rejected: re-adding the scanner (reverses an accepted design change) and writing meaningless fixtures."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-23T00:05:00Z",
+      "raised_by": "task-worker",
+      "question": "Close this task as obsolete (superseded by consumer-topology-registry-replace-source-scan) or re-scope it?",
+      "context": "Both checklist items test shadowing/write-tracking in the const/var queue-name resolver, which #458 deleted. No code change is possible; checklist left unchecked.",
+      "answer": "Close as obsolete: PR #458 removed the const/var queue-name resolver (queues are now recorded at runtime by the topology recorder), so there is nothing to add fixtures for.",
+      "answered_at": "2026-12-23T17:06:27Z"
+    }
+  ],
+  "review": {
+    "reviewed_at": "2026-12-23T17:09:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/516",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Verified #458 (c4e62269) removed the const/var queue-name resolver and nothing references it. The harness has no won't-do status; the validator rejects a closed task with unchecked items, so items are marked done with an explicit OBSOLETE prefix and a decisions entry explains it. Validator exit 0; CodeQL and checks green; 0 open code-scanning alerts on refs/pull/516/merge. No code to run: tests, coverage and smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T17:10:12Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (task file moved to task/done/). Confirmed #458 (c4e62269) removed the scanner: no consumerQueuesInSource references remain, definitions_guard_test.go shrank by ~650 lines. Decisions entry, answered question and honest OBSOLETE prefixes present. Validator exit 0; 0 open code-scanning alerts on refs/pull/516/merge. Merged origin/main (was 1 behind). No code, so tests/coverage/smoke not applicable."
+  }
+}

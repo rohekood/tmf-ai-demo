@@ -191,6 +191,7 @@ export default function CustomerOnboardPage() {
                                                 setPrivacyConsents(updated);
                                             }}
                                             placeholder="Consent Type"
+                                            aria-label={`Consent type ${index + 1}`}
                                         />
                                     </div>
                                     <Button
@@ -267,6 +268,7 @@ export default function CustomerOnboardPage() {
                                                 setAccounts(updated);
                                             }}
                                             placeholder="Account Name"
+                                            aria-label={`Account name ${index + 1}`}
                                         />
                                     </div>
                                     <div className="form-field">
@@ -279,6 +281,7 @@ export default function CustomerOnboardPage() {
                                                 setAccounts(updated);
                                             }}
                                             placeholder="Type"
+                                            aria-label={`Account type ${index + 1}`}
                                         />
                                     </div>
                                     <div className="form-field">
@@ -291,6 +294,7 @@ export default function CustomerOnboardPage() {
                                                 setAccounts(updated);
                                             }}
                                             placeholder="Bill Format"
+                                            aria-label={`Bill format ${index + 1}`}
                                         />
                                     </div>
                                     <div className="form-field">
@@ -303,6 +307,7 @@ export default function CustomerOnboardPage() {
                                                 setAccounts(updated);
                                             }}
                                             placeholder="Cycle"
+                                            aria-label={`Billing cycle ${index + 1}`}
                                         />
                                     </div>
                                     <Button
