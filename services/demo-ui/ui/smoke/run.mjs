@@ -1129,23 +1129,38 @@ const scenarios = [
             m.wide.forEach((w) => problems.push(`element wider than the viewport: ${w}`));
             await shot(`debug-console-layout-${vp.width}`);
             if (vp.width > 1024) return;
-            // On a phone the pane switches at once instead of sliding: sampled right after the click and the close it
-            // must be fully on screen or fully off it, never half over the filter panel and the feed (the mid-slide
-            // frame is what the 390px screenshots used to capture).
-            const paneBox = () => page.evaluate(() => { const r = globalThis.document.querySelector('.console-details').getBoundingClientRect(); return { left: r.left, right: r.right, visible: globalThis.getComputedStyle(globalThis.document.querySelector('.console-details')).visibility }; });
-            const settled = (d) => (Math.abs(d.left) <= 0.5 && d.right <= vp.width + 0.5) || d.left >= vp.width - 0.5;
+            // The pane slides in and out over 0.3s. Assert only the settled states (never a sample taken mid-slide):
+            // wait until the pane box has stopped moving, then check where it is and what it covers.
+            const paneBox = () => page.evaluate(() => { const el = globalThis.document.querySelector('.console-details'); const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, visibility: globalThis.getComputedStyle(el).visibility }; });
+            // Settled = the transition has reached its end state: open means the box rests at the viewport edge, closed
+            // means the delayed visibility flip (0s 0.3s, after the slide) has happened.
+            const waitSettled = async (what, isSettled) => {
+                await page.waitForFunction(isSettled, null, { timeout: 5_000 }).catch(() => problems.push(`message pane did not settle after ${what}`));
+            };
+            // Elements that must stay uncovered once the pane is closed: the point at each one's centre is not inside the pane.
+            const coveredByPane = () => page.evaluate(() => {
+                const covered = [];
+                for (const sel of ['.console-header', '.console-sidebar', '.console-feed']) {
+                    const r = globalThis.document.querySelector(sel).getBoundingClientRect();
+                    const top = globalThis.document.elementFromPoint(Math.min(r.left + r.width / 2, globalThis.innerWidth - 1), Math.min(r.top + r.height / 2, globalThis.innerHeight - 1));
+                    if (top && top.closest('.console-details, .console-details-scrim')) covered.push(sel);
+                }
+                return covered;
+            });
             await page.getByRole('option', { name: /smoke_debug_event/ }).click();
+            await waitSettled('opening', () => { const el = globalThis.document.querySelector('.console-details'); return el.getBoundingClientRect().left <= 0.5 && globalThis.getComputedStyle(el).visibility === 'visible'; });
             const open = await paneBox();
             console.log(`       drawer opened ${JSON.stringify(open)}`);
-            if (vp.width <= 640 && !settled(open)) problems.push(`message pane is mid-slide over the feed right after opening: ${JSON.stringify(open)}`);
-            await page.waitForFunction(() => globalThis.document.querySelector('.console-details').getBoundingClientRect().left <= 0.5, null, { timeout: 5_000 }).catch(() => problems.push('opened message drawer does not reach the viewport edge'));
-            const done = await paneBox();
-            if (done.left < -0.5 || done.right > vp.width + 0.5) problems.push(`opened drawer is clipped by the viewport: ${JSON.stringify(done)}`);
+            if (open.left < -0.5 || open.right > vp.width + 0.5 || open.visibility !== 'visible' || open.right - open.left <= 0) problems.push(`opened drawer is not fully on screen once settled: ${JSON.stringify(open)}`);
             await shot(`debug-console-layout-${vp.width}-drawer`);
             await page.getByRole('button', { name: 'Close' }).click();
+            await waitSettled('closing', () => globalThis.getComputedStyle(globalThis.document.querySelector('.console-details')).visibility === 'hidden');
             const closed = await paneBox();
             console.log(`       drawer closed ${JSON.stringify(closed)}`);
-            if (vp.width <= 640 && !settled(closed)) problems.push(`message pane is mid-slide over the feed right after closing: ${JSON.stringify(closed)}`);
+            if (closed.visibility !== 'hidden' && closed.left < vp.width - 0.5) problems.push(`closed drawer is still on screen once settled: ${JSON.stringify(closed)}`);
+            const covered = await coveredByPane();
+            if (covered.length) problems.push(`closed drawer still covers: ${covered.join(', ')}`);
+            await shot(`debug-console-layout-${vp.width}-closed`);
         },
     },
     { name: 'debug-console', path: '/debug', expect: 'tmf.party.smoke_debug_event',

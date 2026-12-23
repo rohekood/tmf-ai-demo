@@ -12,8 +12,8 @@ describe('DebugConsolePage.css narrow layout', () => {
         expect(block?.[1]).toContain('grid-template-columns: minmax(0, 1fr)')
     })
 
-    it('switches the message pane at once on phones instead of sliding it over the feed', () => {
-        const block = css.match(/@media \(max-width: 640px\), \(prefers-reduced-motion: reduce\) \{([^}]*)\}/)
+    it('switches the message pane at once, instead of sliding it, when reduced motion is requested', () => {
+        const block = css.match(/@media \(prefers-reduced-motion: reduce\) \{([^}]*)\}/)
         expect(block?.[1]).toContain('.console-details.is-open')
         expect(block?.[1]).toContain('transition: none')
     })

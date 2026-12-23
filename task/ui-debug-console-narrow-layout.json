@@ -1,21 +1,21 @@
 {
   "title": "Debug console is cramped at 390px: filter panel and message pane overlap or clip the feed",
-  "description": "Found in review of ui-017-copy-and-number-formatting-followups (smoke screenshot debug-console-detail-narrow). At a 390px viewport the debug console's filter panel and message pane overlap or clip the message feed. Pre-existing (byte-identical to main), unrelated to number formatting. Needs a responsive layout fix in the debug console CSS.",
+  "description": "Found in review of ui-017-copy-and-number-formatting-followups (smoke screenshot debug-console-detail-narrow). The screenshot at 390px appeared to show the filter panel and message pane overlapping the feed. Investigation showed the at-rest layout is correct; the overlap was the 0.3s drawer slide captured mid-animation. Work: smoke asserts settled open/closed states and at-rest geometry at 390px, and the drawer transition honours prefers-reduced-motion.",
   "status": "inprogress",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/features/debug/DebugConsolePage.css, services/demo-ui/ui/src/features/debug/components",
   "depends_on": [],
   "checklist": [
     {
-      "step": "Reproduce with a smoke screenshot at 390px (debug-console-detail-narrow) and record what overlaps or clips",
+      "step": "Reproduce with a smoke screenshot at 390px (debug-console-detail-narrow) and establish what overlaps or clips (finding: nothing at rest; the overlap is a mid-slide capture)",
       "done": true
     },
     {
-      "step": "Fix the layout in DebugConsolePage.css (and components under features/debug/components if needed) so filter panel, feed and message pane stack without overlap or clipping at 390px",
+      "step": "Keep the stacked layout in DebugConsolePage.css and disable the drawer transition under prefers-reduced-motion (phones keep the slide)",
       "done": true
     },
     {
-      "step": "Add or extend a smoke step and unit/story tests covering the narrow layout; the new 390px screenshot shows no overlap or clipping",
+      "step": "Extend the smoke with settled-state and at-rest assertions at 390px and a CSS contract test; 390px screenshots are taken after settling and show no overlap or clipping",
       "done": true
     },
     {
@@ -28,8 +28,14 @@
     {
       "timestamp": "2026-12-23T10:33:19Z",
       "recorded_by": "task-worker",
-      "decision": "Treat the reported overlap as the 0.3s slide of the 500px pane across the 390px screen (captured mid-slide by screenshots, half over filter panel and feed); fix by disabling the pane transition at max-width 640px and under prefers-reduced-motion.",
-      "rationale": "Measured at rest, the filter panel, feed and closed pane are already stacked with no overlap or clipping at 390px (scrollWidth within viewport); the overlap only appears mid-transition (pane at x=130..390 over the content). Rejected: restructuring the grid (already stacked correctly), shrinking the pane (it must be full width on phones), and merely waiting in smoke before screenshots (would hide, not fix, the half-covered state)."
+      "decision": "Superseded by the later entry: the at-rest layout was fine, the reported overlap was a mid-animation screenshot capture, and the fix is a settled-state smoke plus prefers-reduced-motion (no phone-width transition removal).",
+      "rationale": "Measured at rest, the filter panel, feed and closed pane are already stacked with no overlap or clipping at 390px (scrollWidth within viewport); the overlap only appears mid-transition (pane at x=130..390 over the content). Rejected: restructuring the grid (already stacked correctly) and shrinking the pane (it must be full width on phones). The first round also disabled the transition at max-width 640px; review rejected that as a UX change made to suit screenshot timing."
+    },
+    {
+      "timestamp": "2026-12-23T10:45:18Z",
+      "recorded_by": "task-worker",
+      "decision": "The task's original premise (filter panel and message pane overlap or clip the feed at 390px) was a screenshot artifact: the at-rest layout was correct and the 0.3s slide of the pane was captured mid-animation. Fix: keep the phone slide, honour prefers-reduced-motion by disabling the pane transition, and make the smoke assert only settled states (pane fully on screen after opening; fully off screen/hidden with header, filter panel and feed uncovered after closing; screenshots taken after settling), keeping the at-rest bounding-box and scrollWidth assertions.",
+      "rationale": "Reviewer pointed out that removing the slide at max-width 640px changed UX to fit screenshot timing. Waiting in smoke is correct here because the defect was in the capture, not the layout. Rejected: a one-sample mid-slide check (racy under load); a generic box-stable poll (can falsely settle before the transition starts), so smoke waits on the transition end states instead (left<=0 and visible; visibility hidden, which flips after the slide)."
     }
   ],
   "git": {

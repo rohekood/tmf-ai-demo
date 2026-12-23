@@ -119,10 +119,8 @@
     }
 }
 
-/* Phones: the pane opens and closes at once. Sliding 500px (capped at the viewport) across a 390px screen leaves
-   it half over the filter panel and the feed for 0.3s, which reads as an overlap and is what a screenshot taken
-   right after a click captured. Also honours reduced motion at every width. */
-@media (max-width: 640px), (prefers-reduced-motion: reduce) {
+/* Users who ask for reduced motion get the pane switched at once instead of slid in. */
+@media (prefers-reduced-motion: reduce) {
     .console-details,
     .console-details.is-open {
         transition: none;
