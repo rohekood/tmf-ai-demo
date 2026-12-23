@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/bff-events-fanout-multi-replica-followups",
+    "pr_number": 551,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/551",
+    "pushed_at": "2026-12-23T09:16:49Z"
+  }
 }
