@@ -41,7 +41,7 @@ export const AUTH_READY_TIMEOUT_MS = 15_000;
 
 // Set when the timeout above opened the gate while the session was still
 // unresolved. While set, holdRequestsUntilAuthReady is a no-op: AuthTokenSync
-// calls it from render, so without this every re-render after a timeout would
+// calls it from a layout effect that re-runs, so without this it would
 // re-hold requests for another full timeout. Cleared by markAuthReady, i.e. when
 // the identity provider finally settles (late token or anonymous), or by
 // resetAuthTimeout when the authentication state changes (a new session then
@@ -76,8 +76,9 @@ export const resetAuthTimeout = () => {
 
 /**
  * Report the settled authentication state. A change of it starts a new session,
- * which forgets a previous session's timeout. Idempotent per state, so it is safe
- * to call on every render (repeated or discarded renders change nothing).
+ * which forgets a previous session's timeout. Idempotent per state. It writes module
+ * state, so call it from a committed effect, never from render (a discarded render
+ * would otherwise leave the state set with nothing committed to act on it).
  */
 export const noteAuthState = (authenticated: boolean) => {
     if (lastAuthState === authenticated) return;
