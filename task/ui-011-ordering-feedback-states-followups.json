@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T01:44:00Z",
@@ -31,5 +31,28 @@
     "pr_number": 524,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/524",
     "pushed_at": "2026-12-23T01:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T01:55:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/524",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "UI_ISSUES.md: the new UI-011 row sits in 'Fixed on main' with a title that reads as fully fixed; the unfixed list-page part is only a trailing 'Not covered' clause. Mark it partial (e.g. '(partial)' in the first cell / a 'Partially fixed' lead-in) so a skim of the table does not read UI-011 as done.",
+        "file": "docs/analysis/UI_ISSUES.md",
+        "line": 221
+      },
+      {
+        "summary": "UI_ISSUES.md: the UI-032 row says 'What is left (raw error text, no retry, Cart/Status pages) is UI-011'. After this PR UI-011 is listed as fixed, so the leftover (raw list-page error text, no retry) now points at a closed item and has no owner. Update it to say Cart/Status are done and name the task that owns the rest: ui-011-ordering-feedback-states-followups-followups (created in this review commit).",
+        "file": "docs/analysis/UI_ISSUES.md",
+        "line": 220
+      },
+      {
+        "summary": "UI_ISSUES.md: the inline UI-011 note says 'Resolved for the Cart and order-status pages' (accurate) but the 'Not covered' list-page remainder has no open task; reference ui-011-ordering-feedback-states-followups-followups there and in the row.",
+        "file": "docs/analysis/UI_ISSUES.md",
+        "line": 128
+      }
+    ],
+    "notes": "Test is sound: mutations (no notify in clearCartId; OrderStatusPage clearing localStorage directly; useCartId not subscribing) each fail it. All gates green on 8a1d4b3d (lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1465, coverage-gate ui 100%, smoke, CodeQL/checks, 0 code-scanning alerts, merge state CLEAN). Every UI-011 line reference and claim verified against main. Blocking only on the doc framing of a partial fix (see comments)."
   }
 }
