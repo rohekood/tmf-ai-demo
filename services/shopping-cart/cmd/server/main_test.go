@@ -68,11 +68,12 @@ func runTests(m *testing.M) int {
 			_ = pgContainer.Terminate(ctx)
 		}
 	}()
-	if err == nil {
-		connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-		if err == nil {
-			testDBURL = connStr
-		}
+	if err != nil {
+		log.Printf("Failed to start postgres container: %v", err)
+	} else if connStr, connErr := pgContainer.ConnectionString(ctx, "sslmode=disable"); connErr != nil {
+		log.Printf("Failed to get postgres connection string: %v", connErr)
+	} else {
+		testDBURL = connStr
 	}
 
 	rmqContainer, err := rabbitmq.Run(ctx,
@@ -87,11 +88,12 @@ func runTests(m *testing.M) int {
 			_ = rmqContainer.Terminate(ctx)
 		}
 	}()
-	if err == nil {
-		amqpURL, err := rmqContainer.AmqpURL(ctx)
-		if err == nil {
-			testRabbitURL = strings.Replace(amqpURL, "guest:guest", "admin:admin", 1)
-		}
+	if err != nil {
+		log.Printf("Failed to start rabbitmq container: %v", err)
+	} else if amqpURL, urlErr := rmqContainer.AmqpURL(ctx); urlErr != nil {
+		log.Printf("Failed to get rabbitmq AMQP URL: %v", urlErr)
+	} else {
+		testRabbitURL = strings.Replace(amqpURL, "guest:guest", "admin:admin", 1)
 	}
 	if testDBURL == "" || testRabbitURL == "" {
 		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
