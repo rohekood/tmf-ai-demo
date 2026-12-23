@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #543 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/543).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T07:39:13Z",
@@ -39,5 +38,12 @@
     "pr_number": 546,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/546",
     "pushed_at": "2026-12-23T07:56:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T08:02:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/546",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Head ce702d58. gofmt, golangci-lint (9 modules), coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, CodeQL/PR checks green; 0 open code-scanning alerts. Mutation: dropping the ended defer fails the stale-ctx subtest. Non-blocking findings in the follow-up task."
   }
 }
