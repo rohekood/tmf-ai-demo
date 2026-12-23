@@ -4,9 +4,13 @@
   "status": "open",
   "milestone": "M3",
   "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/smoke/",
-  "depends_on": ["ui-011-ordering-feedback-states-followups-followups-followups-followups"],
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups-followups-followups-followups"
+  ],
   "checklist": [
-    {"step": "The auth-disabled 401 copy says 'Reload the page or contact an administrator' for both disabledReason values; for 'insecure-origin' reloading cannot help (needs HTTPS/localhost) and 'session has expired' is inaccurate when auth never ran. Consider reason-specific copy (pass disabledReason), or confirm the generic wording is enough.", "done": false},
-    {"step": "Add a smoke ariaSnapshot (or role/name assertion) of the DataTable loading wrapper in a real browser (role=group name '<subject> list', aria-busy=true) and verify with a real screen reader that focusing it after Retry announces something useful; the vitest assertion only covers the accessibility tree in jsdom.", "done": false}
+    {
+      "step": "Add a smoke ariaSnapshot (or role/name assertion) of the DataTable loading wrapper in a real browser (role=group name '<subject> list', aria-busy=true) and verify with a real screen reader that focusing it after Retry announces something useful; the vitest assertion only covers the accessibility tree in jsdom.",
+      "done": false
+    }
   ]
 }

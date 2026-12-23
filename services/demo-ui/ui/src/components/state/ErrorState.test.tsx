@@ -121,10 +121,18 @@ describe('ErrorState', () => {
         it('does not tell the user to sign in when no Sign in button is offered', () => {
             render(<ErrorState subject="customers" variant="card" error={unauthorized} />);
             const text = screen.getByRole('alert').textContent ?? '';
-            expect(text).toBe('You are not signed in, or your session has expired, so customers could not be loaded. Reload the page or contact an administrator.');
-            expect(text).not.toMatch(/please sign in/i);
+            expect(text).toBe('You are not signed in, so customers could not be loaded. Sign-in is not available on this page; contact an administrator.');
+            expect(text).not.toMatch(/session|expired|reload|please sign in/i);
             expect(errorMessage('customers', unauthorized, false, false)).toBe(text);
+            expect(errorMessage('customers', unauthorized, false, false, 'not-configured')).toBe(text);
             expect(errorMessage('customers', unauthorized, false)).toContain('Please sign in again');
+        });
+
+        it('says sign-in needs a secure address when auth is disabled on an insecure origin', () => {
+            render(<ErrorState subject="customers" variant="card" error={unauthorized} signInUnavailableReason="insecure-origin" />);
+            const text = screen.getByRole('alert').textContent ?? '';
+            expect(text).toBe('You are not signed in, so customers could not be loaded. Sign-in needs a secure (HTTPS) address; open this app over HTTPS or contact an administrator.');
+            expect(text).not.toMatch(/session|expired|reload/i);
         });
 
         it('keeps the sign-in instruction when the button is offered', () => {

@@ -48,13 +48,17 @@ export const ErrorUnauthorizedWithSignIn: Story = {
     render: () => <ErrorState subject="customers" variant="card" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} onSignIn={() => undefined} />,
 };
 /**
- * A 401 without `onSignIn` (e.g. auth disabled): no "Please sign in again" instruction, since there is
- * no way to do it. `onSignIn` is typically wired to `loginWithRedirect` directly: this is intentional and
+ * A 401 without `onSignIn` (e.g. auth disabled): no "Please sign in again" instruction and no "session
+ * expired" claim, since there is no session and no way to sign in. `onSignIn` is typically wired to `loginWithRedirect` directly: this is intentional and
  * bypasses the API client's 30s automatic-redirect cooldown, which guards against automatic redirect
  * loops only; the click is user-initiated, so it must always act.
  */
 export const ErrorUnauthorizedNoSignIn: Story = {
     render: () => <ErrorState subject="customers" variant="card" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} />,
+};
+/** A 401 with auth disabled on an insecure origin: sign-in needs a secure (HTTPS) address. */
+export const ErrorUnauthorizedInsecureOrigin: Story = {
+    render: () => <ErrorState subject="customers" variant="card" signInUnavailableReason="insecure-origin" error={Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } })} />,
 };
 export const ErrorCard: Story = {
     render: () => <ErrorState subject="customers" error={Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })} variant="card" />,

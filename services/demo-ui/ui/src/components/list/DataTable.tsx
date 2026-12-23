@@ -3,7 +3,7 @@ import { flexRender, type Table } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { LoadingState } from '../state/LoadingState';
 import { ErrorState } from '../state/ErrorState';
-import type { LoadError } from '../state/variants';
+import type { LoadError, SignInUnavailableReason } from '../state/variants';
 import { useAuth } from '../../auth/context';
 import './DataTable.css';
 
@@ -42,7 +42,7 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
     }, [error, isLoading]);
     // A 401 reaching the UI may mean the client's refresh and one-time login redirect did not help, or
     // that the request was anonymous (no Authorization header), which the client rethrows as a plain 401.
-    const { enabled, loginWithRedirect } = useAuth();
+    const { enabled, disabledReason, loginWithRedirect } = useAuth();
     // Sign in is user-initiated, so it calls loginWithRedirect directly and deliberately bypasses the
     // client's 30s automatic-redirect cooldown (which only guards against automatic redirect loops).
     // With auth disabled no button is offered and ErrorState words the 401 without "sign in".
@@ -70,13 +70,13 @@ export function DataTable<T>({ table, isLoading, error, subject, onRetry, empty 
             data-list-anchor=""
             {...(isLoading && !error ? { role: 'group', 'aria-label': `${subject} list`, 'aria-busy': true } : {})}
         >
-            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} onSignIn={signIn} empty={empty} />
+            <DataTableBody table={table} isLoading={isLoading} error={error} subject={subject} onRetry={retry} onSignIn={signIn} signInUnavailableReason={disabledReason} empty={empty} />
         </div>
     );
 }
 
-function DataTableBody<T>({ table, isLoading, error, subject, onRetry, onSignIn, empty }: DataTableProps<T> & { onSignIn?: () => void }) {
-    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} onSignIn={onSignIn} />;
+function DataTableBody<T>({ table, isLoading, error, subject, onRetry, onSignIn, signInUnavailableReason, empty }: DataTableProps<T> & { onSignIn?: () => void; signInUnavailableReason?: SignInUnavailableReason }) {
+    if (error) return <ErrorState subject={subject} error={error} mapNotFound={false} variant="card" onRetry={onRetry} onSignIn={onSignIn} signInUnavailableReason={signInUnavailableReason} />;
     if (isLoading) return <LoadingState subject={subject} variant="card" />;
     const rows = table.getRowModel().rows;
     if (rows.length === 0) return <>{empty}</>;

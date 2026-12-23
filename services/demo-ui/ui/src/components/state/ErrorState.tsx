@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type StateVariant } from './variants';
+import { errorMessage, isNotFound, isUnauthorized, stateClassName, type LoadError, type SignInUnavailableReason, type StateVariant } from './variants';
 import './State.css';
 import { Button } from '../button/Button';
 
@@ -12,13 +12,15 @@ interface ErrorStateBaseProps {
     /**
      * Optional "Sign in" button, shown (above `children`) only for an HTTP 401 load error. Kept a
      * callback, not `useAuth`, so the shell-less root error page does not depend on the auth provider.
-     * Without it (e.g. auth is disabled) a 401 reads without the "Please sign in again" instruction.
+     * Without it (e.g. auth is disabled) a 401 reads as "not signed in" and points to an administrator.
      *
      * A host that wires this to `loginWithRedirect` starts the login directly, deliberately bypassing
      * the API client's 30s automatic-redirect cooldown: that cooldown only stops automatic redirect
      * loops, while this is a user-initiated click, which must always act.
      */
     onSignIn?: () => void;
+    /** Why sign-in is unavailable (auth disabled); only used to word a 401 when no `onSignIn` is given. */
+    signInUnavailableReason?: SignInUnavailableReason;
     /** Optional recovery action, e.g. a "Back to ..." link. Rendered outside the live region. */
     children?: ReactNode;
 }
@@ -43,7 +45,7 @@ interface MessageErrorProps extends ErrorStateBaseProps {
 
 export type ErrorStateProps = LoadErrorProps | MessageErrorProps;
 
-export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, onSignIn, children }: ErrorStateProps) {
+export function ErrorState({ subject, error, message, mapNotFound = true, variant = 'page', onRetry, onSignIn, signInUnavailableReason, children }: ErrorStateProps) {
     // A real failure is announced assertively; "not found" is informational.
     // Only a 401 load error can be fixed by signing in.
     const canSignIn = onSignIn !== undefined && message === undefined && isUnauthorized(error);
@@ -51,7 +53,7 @@ export function ErrorState({ subject, error, message, mapNotFound = true, varian
     return (
         <div className={stateClassName('error', variant)}>
             {variant === 'page' && <AlertCircle size={48} className="state-error-icon" aria-hidden="true" />}
-            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound, canSignIn)}</p>
+            <p role={role}>{message ?? errorMessage(subject, error, mapNotFound, canSignIn, signInUnavailableReason)}</p>
             {onRetry && (
                 <Button variant="primary" onClick={onRetry}>
                     Retry

@@ -205,12 +205,19 @@ describe('DataTable', () => {
             spy.mockRestore();
         });
 
-        it('offers no Sign in when auth is unavailable, nor for a 403', () => {
-            const a = renderWith({ enabled: false });
+        it('offers no Sign in when auth is unavailable, and words the 401 by reason', () => {
+            const a = renderWith({ enabled: false, disabledReason: 'not-configured' });
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
-            expect(screen.getByRole('alert')).not.toHaveTextContent(/sign in/i);
-            expect(screen.getByRole('alert')).toHaveTextContent('Reload the page or contact an administrator.');
+            expect(screen.getByRole('alert')).toHaveTextContent('You are not signed in, so things could not be loaded. Sign-in is not available on this page; contact an administrator.');
+            expect(screen.getByRole('alert')).not.toHaveTextContent(/session|expired|reload/i);
             a.unmount();
+            const b = renderWith({ enabled: false, disabledReason: 'insecure-origin' });
+            expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+            expect(screen.getByRole('alert')).toHaveTextContent('Sign-in needs a secure (HTTPS) address');
+            b.unmount();
+        });
+
+        it('offers no Sign in for a 403', () => {
             renderWith({ enabled: true, loginWithRedirect: vi.fn() }, { message: 'x', response: { status: 403 } });
             expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
             expect(screen.getByRole('alert')).toHaveTextContent('You are not allowed to view things.');
