@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T10:33:19Z",
@@ -31,5 +31,11 @@
       "decision": "Treat the reported overlap as the 0.3s slide of the 500px pane across the 390px screen (captured mid-slide by screenshots, half over filter panel and feed); fix by disabling the pane transition at max-width 640px and under prefers-reduced-motion.",
       "rationale": "Measured at rest, the filter panel, feed and closed pane are already stacked with no overlap or clipping at 390px (scrollWidth within viewport); the overlap only appears mid-transition (pane at x=130..390 over the content). Rejected: restructuring the grid (already stacked correctly), shrinking the pane (it must be full width on phones), and merely waiting in smoke before screenshots (would hide, not fix, the half-covered state)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-debug-console-narrow-layout",
+    "pr_number": 556,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/556",
+    "pushed_at": "2026-12-23T10:37:09Z"
+  }
 }
