@@ -411,31 +411,50 @@ func TestPublisher_PublishesOverlapWhileAnotherConfirmIsHeld(t *testing.T) {
 }
 
 // Same property, through the real confirm wait: with the broker's confirms frozen, publish A sits
-// in the default waiter until its built-in bound, and publish B (short deadline) must give up on
-// its own deadline while A is still waiting. A lock held across the default waiter would keep B
-// queued behind A, so A would return first.
+// in the default waiter (its long built-in bound is never reached), and publish B (short
+// deadline) must give up on its own deadline while A is still waiting. A lock held across the
+// default waiter would keep B queued behind A, so A would return first. Nothing here races a
+// wall clock: A is known to be in its wait by a signal, and it is released by closing the
+// publisher in cleanup.
 func TestPublisher_DefaultWaiterDoesNotSerialisePublishes(t *testing.T) {
 	sp := newStallProxy(t)
 	pub, err := rabbitmq.NewPublisher(sp.url(t))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pub.Close() })
-	rabbitmq.SetConfirmTimeout(pub, 4*time.Second)
+	rabbitmq.SetConfirmTimeout(pub, 30*time.Second)
+
+	var calls atomic.Int32
+	entered := make(chan struct{})
+	rabbitmq.WrapConfirmWaiter(pub, func(context.Context) {
+		if calls.Add(1) == 1 { // publish A: its frame is written, the real wait follows
+			close(entered)
+		}
+	})
 
 	sp.stall.Store(true)
 	aDone := make(chan error, 1)
 	go func() { aDone <- pub.Publish(context.Background(), "", "k", "a") }()
-	time.Sleep(500 * time.Millisecond) // let A reach its confirm wait
+	t.Cleanup(func() { // runs first: closing the publisher frees A, then wait for it
+		_ = pub.Close()
+		select {
+		case <-aDone:
+		case <-time.After(30 * time.Second):
+		}
+	})
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("publish A never reached its confirm wait")
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	bErr := pub.Publish(ctx, "", "k", "b")
+	require.ErrorIs(t, bErr, context.DeadlineExceeded)
 	select {
 	case err := <-aDone:
 		t.Fatalf("A returned (%v) before B gave up: B was queued behind A's confirm wait", err)
 	default:
 	}
-	require.ErrorIs(t, bErr, context.DeadlineExceeded)
-	require.Error(t, <-aDone)
 }
 
 // A mandatory publish that ends without a confirm must be forgotten by the channel's return

@@ -113,6 +113,9 @@ func (s *E2ESuite) TearDownSuite() {
 	for name, cmd := range s.processes {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
+			// Reap the killed child; "signal: killed" is the expected result and an
+			// already-reaped process just returns an error immediately.
+			_ = cmd.Wait()
 		}
 		fmt.Printf("Stopped %s\n", name)
 	}
