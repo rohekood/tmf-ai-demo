@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.6.0
+version: 0.7.0
 appVersion: "latest"
 
 dependencies:
@@ -46,6 +46,11 @@ dependencies:
     repository: file://../pocv
     alias: pocv
     condition: pocv.enabled
+  - name: pricing
+    version: ">=0.0.0-0"
+    repository: file://../pricing
+    alias: pricing
+    condition: pricing.enabled
   - name: product-catalog-management
     version: ">=0.0.0-0"
     repository: file://../product-catalog-management

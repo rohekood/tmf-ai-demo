@@ -3,3 +3,4 @@ CREATE DATABASE tmf_catalog_db;
 CREATE DATABASE tmf_cart_db;
 CREATE DATABASE tmf_pocv_db;
 CREATE DATABASE tmf_qualification_db;
+CREATE DATABASE tmf_pricing_db;

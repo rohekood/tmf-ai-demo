@@ -1,5 +1,5 @@
 # Connection pool of the Postgres-backed services (customer-management, party-management,
-# product-catalog-management, qualification, shopping-cart, pocv): add any of these to a
+# product-catalog-management, qualification, shopping-cart, pricing, pocv): add any of these to a
 # service's `environment:` to tune it, as the Helm `dbPool` values do. Unset keeps the default.
 #   - DB_MAX_OPEN_CONNS=10        # max open connections (default 10, minimum 2)
 #   - DB_MAX_IDLE_CONNS=5         # idle connections kept (default 5, capped at the open limit)
@@ -318,6 +318,22 @@ services:
     restart: unless-stopped
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_cart_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - RABBITMQ_AUTO_DECLARE=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  pricing:
+    build:
+      context: .
+      dockerfile: services/pricing/Dockerfile
+    container_name: tmf-pricing
+    restart: unless-stopped
+    environment:
+      - DB_URL=postgres://postgres:password@postgres:5432/tmf_pricing_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - RABBITMQ_AUTO_DECLARE=true
     depends_on:

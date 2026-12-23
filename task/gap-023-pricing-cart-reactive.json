@@ -1,0 +1,49 @@
+{
+  "title": "Make the cart reactive: prices only from Pricing, customer recorded, replicas backfilled",
+  "description": "Second slice of gap-023-pricing-service (split recorded in its decisions). That slice built services/pricing and wired the cart's cmd.cart.price.update consumer, but left the cart's inline pricing in place so main kept pricing correctly: services/shopping-cart manage_items.go:95-130 still takes the unit price from the qualification session (or product_prices) when an item is added, and the cart never records the customer, so Pricing (which answers only when it can price the whole cart: customer, customer tier and every offering price known) does not yet price real carts. This task finishes the flow end to end: the cart records the customer (customerId on cmd.cart.item.add, from the BFF/qualification session), adds items unpriced (price 0 / unknown, status Pricing) and stops reading prices from the qualification session and from its own product_prices replica (remove them and the sync_catalog use case, no dead code); evt.cart.session.priced is the signal the cart is ready; Pricing's replicas are backfilled for customers and offerings that existed before Pricing was deployed (customer-management and the catalog re-publish, or a documented one-off), so a cart is not left unpriced; the compose smoke shows cart prices coming from the Pricing service. Source: docs/analysis/GAP_ANALYSIS.md GAP-023, docs/design/03_cart_pricing_flow.md.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/shopping-cart, services/demo-ui/bff, services/pricing, docker-compose.yml",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: an item added to a cart is unpriced until Pricing answers; the answer for the cart's current version prices it and emits evt.cart.session.priced; a stale answer is dropped",
+      "done": false
+    },
+    {
+      "step": "cmd.cart.item.add carries the customer (BFF and cart handler) and the cart stores customerId, so evt.cart.session.updated carries it to Pricing",
+      "done": false
+    },
+    {
+      "step": "The cart stops taking prices from the qualification session and from product_prices (manage_items.go, sync_catalog.go, the catalog consumer and q.cart.catalog.sync, product_prices table via a migration); nothing left unused",
+      "done": false
+    },
+    {
+      "step": "Replica backfill: Pricing's price_lookup and customer_tiers are filled for offerings and customers that existed before Pricing was deployed (decide the mechanism, record it as a decision), and a cart that could not be priced yet is re-priced when the missing replica row arrives",
+      "done": false
+    },
+    {
+      "step": "Every Go file touched is at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": false
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build, playwright skill): add an item to the cart in demo-ui, the price shown is the Pricing service's (tier discount applied for a VIP customer); screenshots under .smoke/ inspected, compose logs free of errors/panics; docker compose down afterwards",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:40:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Split out of gap-023-pricing-service as its second slice.",
+      "rationale": "The first slice builds and wires Pricing and the cart's consumer while the cart keeps pricing inline, so main is never half-wired; removing the cart's inline pricing is only safe once Pricing answers real carts (customer recorded, replicas filled), and is a separate reviewable change."
+    }
+  ]
+}

@@ -193,6 +193,33 @@
       "arguments": {}
     },
     {
+      "name": "q.pricing.cart.events.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pricing.catalog.sync.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pricing.customer.sync.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.qual.command.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -380,6 +407,33 @@
       }
     },
     {
+      "name": "q.pricing.cart.events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.pricing.cart.events.dlx"
+      }
+    },
+    {
+      "name": "q.pricing.catalog.sync",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.pricing.catalog.sync.dlx"
+      }
+    },
+    {
+      "name": "q.pricing.customer.sync",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.pricing.customer.sync.dlx"
+      }
+    },
+    {
       "name": "q.bff.events.dlq",
       "vhost": "/",
       "durable": true,
@@ -444,6 +498,27 @@
     },
     {
       "name": "q.cart.rpc.v2.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pricing.cart.events.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pricing.catalog.sync.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pricing.customer.sync.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -778,6 +853,14 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.cart.commands",
+      "destination_type": "queue",
+      "routing_key": "cmd.cart.price.update",
+      "arguments": {}
+    },
+    {
       "source": "catalog_events",
       "vhost": "/",
       "destination": "q.cart.catalog.sync",
@@ -799,6 +882,38 @@
       "destination": "q.cart.rpc.v2",
       "destination_type": "queue",
       "routing_key": "query.cart.get",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.commerce",
+      "vhost": "/",
+      "destination": "q.pricing.cart.events",
+      "destination_type": "queue",
+      "routing_key": "evt.cart.session.updated",
+      "arguments": {}
+    },
+    {
+      "source": "catalog_events",
+      "vhost": "/",
+      "destination": "q.pricing.catalog.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.catalog.offering.#",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "q.pricing.customer.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.created",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.events",
+      "vhost": "/",
+      "destination": "q.pricing.customer.sync",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.updated",
       "arguments": {}
     },
     {
@@ -877,6 +992,30 @@
       "source": "q.cart.rpc.v2.dlx",
       "vhost": "/",
       "destination": "q.cart.rpc.v2.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.pricing.cart.events.dlx",
+      "vhost": "/",
+      "destination": "q.pricing.cart.events.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.pricing.catalog.sync.dlx",
+      "vhost": "/",
+      "destination": "q.pricing.catalog.sync.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "q.pricing.customer.sync.dlx",
+      "vhost": "/",
+      "destination": "q.pricing.customer.sync.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}
