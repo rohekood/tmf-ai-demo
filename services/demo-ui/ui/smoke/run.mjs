@@ -282,24 +282,25 @@ async function measureContrastInPage(el) {
     };
     const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
     const layers = [];
-    const layers0Alpha = parse(globalThis.getComputedStyle(el).backgroundColor).a;
     for (let a = el; a; a = a.parentElement) {
         const c = parse(globalThis.getComputedStyle(a).backgroundColor);
         layers.push(c);
         if (c.a === 1) break;
     }
+    const ownAlpha = layers[0].a;
     let bg = layers[layers.length - 1].a === 1 ? layers.pop() : { r: 255, g: 255, b: 255, a: 1 };
     while (layers.length) bg = over(layers.pop(), bg);
     const fg = over(parse(globalThis.getComputedStyle(el).color), bg);
     const lum = ({ r, g, b }) => [r, g, b].map((v) => v / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0);
     const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
     const hex = (c) => `#${[c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
-    return { ratio: (hi + 0.05) / (lo + 0.05), text: hex(fg), background: hex(bg), ownAlpha: layers0Alpha };
+    return { ratio: (hi + 0.05) / (lo + 0.05), text: hex(fg), background: hex(bg), ownAlpha };
 }
 
 // Asserts `locator` reaches `min`:1 (4.5 for text, 3 for an icon) and logs the measured pair, so the run output is evidence.
 // `ownFill: true` also requires the element's own background to be opaque (a pill, chip or button that must paint its
-// own colour), so deleting that fill fails here by itself instead of passing on the ancestor's background.
+// own colour), so deleting that fill fails here by itself instead of passing on the ancestor's background. Only the
+// background colour counts: a gradient or background-image fill reports alpha 0, so it is out of scope for ownFill.
 async function expectContrast(locator, problems, label, min = 4.5, { ownFill = false } = {}) {
     const m = await locator.evaluate(measureContrastInPage);
     console.log(`       contrast ${label}: ${m.text} on ${m.background} = ${m.ratio.toFixed(2)}:1 (needs ${min}:1)`);
