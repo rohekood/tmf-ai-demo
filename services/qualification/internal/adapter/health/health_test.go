@@ -138,18 +138,22 @@ func TestPingTimeoutDefaultIsTwoSeconds(t *testing.T) {
 	if pingTimeout != 2*time.Second {
 		t.Fatalf("pingTimeout = %v, want 2s", pingTimeout)
 	}
-	var left time.Duration
+	var deadline time.Time
 	c := New(func(ctx context.Context) error {
 		dl, ok := ctx.Deadline()
 		if !ok {
 			t.Error("the database ping runs without a deadline")
 		}
-		left = time.Until(dl)
+		deadline = dl
 		return nil
 	}, noConn)
+	// The deadline is taken from a clock read between start and end, so it must lie in
+	// [start+2s, end+2s] however long the scheduler stalls the request.
+	start := time.Now()
 	get(t, c.Handler(), "/readyz")
-	if left <= time.Second || left > pingTimeout {
-		t.Fatalf("ping deadline in %v, want within (1s, 2s]", left)
+	end := time.Now()
+	if deadline.Before(start.Add(pingTimeout)) || deadline.After(end.Add(pingTimeout)) {
+		t.Fatalf("ping deadline %v after start, want 2s (window %v)", deadline.Sub(start), end.Sub(start))
 	}
 }
 
@@ -160,13 +164,14 @@ func TestReadinessBoundsAHungDatabasePing(t *testing.T) {
 	}, noConn)
 	c.timeout = 20 * time.Millisecond
 	// Safety net so a missing timeout fails the test instead of hanging it.
-	guard, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	// The guard is far above the 20ms timeout so host load cannot trip it; a missing timeout
+	// leaves the ping blocked until the guard expires.
+	guard, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	rec := httptest.NewRecorder()
-	start := time.Now()
 	c.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(guard, http.MethodGet, "/readyz", nil))
-	if took := time.Since(start); took > 250*time.Millisecond {
-		t.Fatalf("readiness took %v, the ping timeout did not bound it", took)
+	if guard.Err() != nil {
+		t.Fatal("readiness was held until the guard expired, the ping timeout did not bound it")
 	}
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "unreachable") {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())

@@ -23,10 +23,6 @@
     {
       "step": "The in-process fake AMQP handshake server (dialFakeBroker, serveHandshake, methodFrame, readFrame, longStr) is copied into all four health test files; move it into the shared pkg/health tests (or a shared test helper) with the pkg/health move and delete the copies",
       "done": false
-    },
-    {
-      "step": "Health timing tests have thin margins on a stalled host: TestPingTimeoutDefaultIsTwoSeconds asserts the ping deadline is more than 1s away, and TestReadinessBoundsAHungDatabasePing asserts the 20ms-timeout request returns in under 250ms (guard 500ms). Make them load-proof, e.g. inject the clock or compare ctx deadline to the request start instead of wall-clock elapsed",
-      "done": false
     }
   ]
 }
