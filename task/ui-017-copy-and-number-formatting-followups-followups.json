@@ -17,5 +17,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-017-copy-and-number-formatting-followups-followups",
+    "pr_number": 555,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/555",
+    "pushed_at": "2026-12-23T10:15:34Z"
+  }
 }
