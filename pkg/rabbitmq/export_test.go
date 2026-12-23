@@ -157,3 +157,23 @@ func PrefetchOf(_ testing.TB, opts ...ConsumerOption) int {
 // open, reproducing the window in which Close has started but the broker has not yet closed the
 // channel, so deliveries the client already buffered are still handed to the dispatch loop.
 func SignalClose(c Consumer) { rc := c.(*rabbitConsumer); rc.closeOnce.Do(func() { close(rc.done) }) }
+
+// FailQosOnce makes the Consumer's next prefetch call fail with err; later calls reach the broker.
+func FailQosOnce(c Consumer, err error) {
+	rc := c.(*rabbitConsumer)
+	real := rc.qos
+	rc.qos = func(n int) error {
+		rc.qos = real
+		return err
+	}
+}
+
+// FailConsumeOnce makes the Consumer's next basic.consume fail with err; later calls reach the broker.
+func FailConsumeOnce(c Consumer, err error) {
+	rc := c.(*rabbitConsumer)
+	real := rc.consume
+	rc.consume = func() (<-chan amqp.Delivery, error) {
+		rc.consume = real
+		return nil, err
+	}
+}

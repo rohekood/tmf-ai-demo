@@ -153,7 +153,8 @@ type rabbitConsumer struct {
 	retryBackoff time.Duration
 	dlxName      string
 	prefetch     int
-	qos          func(prefetch int) error // channel.Qos; replaceable in tests
+	qos          func(prefetch int) error             // channel.Qos; replaceable in tests
+	consume      func() (<-chan amqp.Delivery, error) // channel.Consume on the queue; replaceable in tests
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -216,6 +217,9 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 		prefetch:     prefetchFromEnv(),
 		done:         make(chan struct{}),
 		qos:          func(n int) error { return ch.Qos(n, 0, false) },
+	}
+	c.consume = func() (<-chan amqp.Delivery, error) {
+		return ch.Consume(c.queueName, "", false, false, false, false, nil) // manual ack
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -283,15 +287,7 @@ func (c *rabbitConsumer) Subscribe(topic string, handler ConsumerHandler) error 
 		return fmt.Errorf("failed to set prefetch: %w", err)
 	}
 
-	msgs, err := c.channel.Consume(
-		c.queueName,
-		"",    // consumer tag
-		false, // auto-ack
-		false, // exclusive
-		false, // no-local
-		false, // no-wait
-		nil,   // args
-	)
+	msgs, err := c.consume()
 	if err != nil {
 		return fmt.Errorf("failed to start consuming: %w", err)
 	}

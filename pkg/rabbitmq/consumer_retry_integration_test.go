@@ -412,3 +412,28 @@ func TestConsumer_SubscribeReportsPrefetchFailure(t *testing.T) {
 	require.ErrorIs(t, err, assert.AnError)
 	assert.Contains(t, err.Error(), "failed to set prefetch")
 }
+
+// A failed first Subscribe must leave the consumer able to start on the next one.
+func TestConsumer_SubscribeRecoversAfterStartFailure(t *testing.T) {
+	cases := map[string]func(rabbitmq.Consumer, error){
+		"qos":     rabbitmq.FailQosOnce,
+		"consume": rabbitmq.FailConsumeOnce,
+	}
+	for name, inject := range cases {
+		t.Run(name, func(t *testing.T) {
+			ex, q := uniq("ex.recover"), uniq("q.recover")
+			c, err := rabbitmq.NewConsumer(amqpURL, ex, q)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = c.Close() })
+			inject(c, assert.AnError)
+
+			got := make(chan delivered, 1)
+			require.ErrorIs(t, c.Subscribe("evt.a", collect(got)), assert.AnError)
+			require.NoError(t, c.Subscribe("evt.a", collect(got)))
+
+			_, ch := rawChannel(t)
+			publishRaw(t, ch, ex, "evt.a", amqp.Publishing{Body: []byte(`ok`)})
+			assert.Equal(t, `ok`, string(next(t, got).body))
+		})
+	}
+}
