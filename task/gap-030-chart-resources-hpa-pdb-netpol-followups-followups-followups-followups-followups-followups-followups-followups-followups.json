@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T14:54:05Z",
@@ -31,5 +31,11 @@
       "decision": "New stdlib-only pkg/httpport with Resolve(value, def) and Validate(port), adopted in all six services; each keeps its own default (8081 customer, 8080 others) and existing tests.",
       "rationale": "Resolve checks the default too, so an invalid default cannot ship. The error text is generated in one place. All services already require and replace tmf/pkg, so no go.mod or go.work.sum change was needed. Rejected: a pkg/config package (too broad a name for one function)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 575,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/575",
+    "pushed_at": "2026-12-23T15:13:48Z"
+  }
 }
