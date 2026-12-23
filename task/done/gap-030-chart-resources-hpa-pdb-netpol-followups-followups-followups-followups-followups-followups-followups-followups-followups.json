@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "No behaviour change in the six services (default, empty, unset, 0, 65536, abc, whitespace and error text identical; no test or log asserted the old wording separately). pocv app.Run rejects 0, consistent with cmd. Coverage gate 100% all modules, gofmt, golangci-lint 9 modules, check-modules-standalone, e2e TestE2ESuite, CodeQL green, no open code-scanning alerts, go.work.sum unchanged. Mutations (Resolve ignores default; customer default 8081->8080) each fail a test. Branch is 1 commit behind main (note). Non-blocking findings in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T16:00:09Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main; fixed 3 follow-ups (pocv listenProbes comment, ARCHITECTURE health-probes bullet, dropped redundant tails in customer/pcm/qualification/cart wrappers; party Load returns *Config so unchanged) and removed the follow-up task file. Skimmed full diff; old vs new for empty and abc unchanged (same error text); mutation Validate accepting 0 fails httpport tests. gofmt clean, golangci-lint 0 issues on 9 modules, coverage-gate 100%, check-modules-standalone ok, TestE2ESuite ok, validator exit 0, go.work.sum unchanged."
   }
 }
