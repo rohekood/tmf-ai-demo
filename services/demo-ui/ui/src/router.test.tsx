@@ -2,12 +2,18 @@ import { render, screen, within } from '@testing-library/react'
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const { stub, ctl } = vi.hoisted(() => ({
     ctl: { fail: false, layoutFail: false, authenticated: true },
     stub: (name: string) => () => <div data-testid="page">{name}</div>,
 }))
 
+// GUARD: every lazy() page in router.tsx MUST be vi.mock'ed below (enforced by the 'mocks every lazy
+// page' test at the end of this file). A lazy page resolving after a pending test's vi.resetModules()
+// imports its dependencies from a fresh module registry, so an un-mocked page would mix graphs
+// (e.g. a NotificationProvider context that does not match the one the router graph uses).
 vi.mock('./features/parties/PartyListPage', () => ({ default: stub('PartyListPage') }))
 vi.mock('./features/parties/PartyDetailPage', () => ({ default: stub('PartyDetailPage') }))
 vi.mock('./features/parties/PartyFormPage', () => ({ default: stub('PartyFormPage') }))
@@ -224,5 +230,18 @@ describe('router', () => {
             expect(await screen.findByRole('heading', { level: 1, name: /something went wrong/i })).toBeInTheDocument()
             expect(screen.queryByText(/cart exploded/)).not.toBeInTheDocument()
         })
+    })
+})
+
+describe('router page mocks', () => {
+    it('mocks every lazy page in router.tsx so shared and fresh module graphs never mix', () => {
+        const srcDir = __dirname
+        // Read from disk: this file's own vi.mock calls are hoisted but remain in the source text.
+        const routerSrc = readFileSync(join(srcDir, 'router.tsx'), 'utf8')
+        const testSrc = readFileSync(join(srcDir, 'router.test.tsx'), 'utf8')
+        const lazyPaths = [...routerSrc.matchAll(/lazy\(\(\) => import\('([^']+)'\)\)/g)].map((m) => m[1])
+        const mocked = new Set([...testSrc.matchAll(/^vi\.mock\('([^']+)'/gm)].map((m) => m[1]))
+        expect(lazyPaths.length).toBeGreaterThan(20)
+        expect(lazyPaths.filter((p) => !mocked.has(p))).toEqual([])
     })
 })
