@@ -61,5 +61,8 @@
     "vite": "^8.4.0",
     "vitest": "4.1.12"
   },
+  "resolutions": {
+    "node-gyp": "^13.2.0"
+  },
   "packageManager": "yarn@4.0.2"
 }

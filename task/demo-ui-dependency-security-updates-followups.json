@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from demo-ui-dependency-security-updates review",
   "description": "Non-blocking findings from the review of PR 586 (task demo-ui-dependency-security-updates).",
-  "status": "open",
+  "status": "inprogress",
   "area": "services/demo-ui/ui/package.json, services/demo-ui/ui/yarn.lock",
   "depends_on": [
     "demo-ui-dependency-security-updates"
@@ -9,7 +9,16 @@
   "checklist": [
     {
       "step": "node-gyp is resolved through the floating 'node-gyp@npm:latest' range declared by fsevents, so a future lockfile re-resolve can move it (and tar 8) unpredictably: decide whether to pin a node-gyp range (yarn resolution or documented 'yarn up -R node-gyp' routine) and record the decision",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T22:43:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin node-gyp with a yarn resolution \"node-gyp\": \"^13.2.0\" in services/demo-ui/ui/package.json instead of a documented 'yarn up -R node-gyp' routine; README notes the pin.",
+      "rationale": "A resolution keeps `yarn install --immutable` reproducible and removes the floating npm:latest range declared by fsevents, so node-gyp stays 13.x and tar stays 8.1.12. The lockfile diff is a single line (descriptor npm:latest -> npm:^13.2.0; resolved version 13.2.0 and tar 8.1.12 unchanged). Caveat: Dependabot does not bump resolutions entries, so the range is raised by hand (documented in README); the routine-only alternative was rejected because it relies on someone remembering it and leaves the floating range in place. Audit (yarn npm audit --all --recursive) output is identical before and after (4 pre-existing advisories, none on node-gyp or tar)."
     }
   ]
 }

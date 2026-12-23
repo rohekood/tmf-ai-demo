@@ -6,6 +6,11 @@ capture). It talks to the Go BFF (`services/demo-ui`) and signs users in with Au
 Package manager: **Yarn 4** through corepack (`packageManager` in `package.json`). Use
 `yarn install --immutable`; do not create a `package-lock.json`.
 
+`package.json` pins `node-gyp` with a `resolutions` entry (`^13.2.0`). `fsevents` (macOS-only, optional)
+declares `node-gyp@latest`, which would let a lockfile re-resolve move node-gyp, and through it `tar`,
+unpredictably; the pin keeps them on the patched node-gyp 13.x / tar 8.x. Dependabot does not bump
+`resolutions` entries: raise the range by hand (then `yarn install` and check `yarn why node-gyp tar`).
+
 ## Commands
 
 Run from `services/demo-ui/ui`:
