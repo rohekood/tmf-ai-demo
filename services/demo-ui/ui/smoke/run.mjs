@@ -618,7 +618,7 @@ const scenarios = [
         async check(page, problems, requests, shot, login) {
             const alert = page.getByRole('alert');
             if (!/Please sign in again to view party\./.test((await alert.textContent()) ?? '')) problems.push('401 copy missing "Please sign in again to view party."');
-            await shot('party-detail-unauthorized');
+            await shot('party-detail-unauthorized-state');
             await page.getByRole('button', { name: 'Sign in' }).click();
             try { await page.waitForURL(/\/authorize/, { timeout: 15_000 }); } catch { problems.push(`Sign in did not navigate to /authorize (at ${page.url()})`); return; }
             if (login.authorize.length !== 1) problems.push(`expected one /authorize navigation, saw ${login.authorize.length}`);
