@@ -159,7 +159,11 @@ func (w *OutboxWorker) ProcessBatch(ctx context.Context) error {
 func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) {
 	var events []domain.OutboxEvent
 	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) error {
-		rows, err := GetTx(ctx, w.db).QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
+		tx, err := WriteTx(ctx)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, w.claimSQL, outboxBatchSize, w.lease.Seconds())
 		if err != nil {
 			return err
 		}
@@ -188,8 +192,11 @@ func (w *OutboxWorker) claim(ctx context.Context) ([]domain.OutboxEvent, error) 
 func (w *OutboxWorker) execAsSystem(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	var res sql.Result
 	err := w.tm.RunAs(ctx, SystemUser, func(ctx context.Context) error {
-		var err error
-		res, err = GetTx(ctx, w.db).ExecContext(ctx, query, args...)
+		tx, err := WriteTx(ctx)
+		if err != nil {
+			return err
+		}
+		res, err = tx.ExecContext(ctx, query, args...)
 		return err
 	})
 	return res, err

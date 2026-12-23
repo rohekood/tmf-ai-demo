@@ -45,10 +45,15 @@ func setupDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// create stores session through CreateIfAbsent (the only write path) and returns its ID.
-func create(t *testing.T, repo ports.SessionRepository, session *domain.QualificationSession) string {
+// create stores session through CreateIfAbsent (the only write path), in a transaction opened by
+// the transaction manager as the use case does, and returns its ID.
+func create(t *testing.T, db *sql.DB, repo ports.SessionRepository, session *domain.QualificationSession) string {
 	t.Helper()
-	inserted, err := repo.CreateIfAbsent(context.Background(), session)
+	var inserted bool
+	err := runTx(db, context.Background(), func(ctx context.Context) (err error) {
+		inserted, err = repo.CreateIfAbsent(ctx, session)
+		return err
+	})
 	require.NoError(t, err)
 	require.True(t, inserted)
 	return session.ID
@@ -101,7 +106,7 @@ func TestSessionRepository(t *testing.T) {
 			Status: "Active",
 		}
 
-		id := create(t, repo, session)
+		id := create(t, db, repo, session)
 		assert.NotEmpty(t, id)
 
 		retrieved, err := repo.Get(ctx, id)
@@ -123,7 +128,7 @@ func TestSessionRepository(t *testing.T) {
 			Status:          "Qualified",
 		}
 
-		id := create(t, repo, session)
+		id := create(t, db, repo, session)
 		assert.NotEmpty(t, id)
 
 		retrieved, err := repo.Get(ctx, id)
@@ -133,12 +138,12 @@ func TestSessionRepository(t *testing.T) {
 	})
 
 	t.Run("FindExpired", func(t *testing.T) {
-		create(t, repo, &domain.QualificationSession{
+		create(t, db, repo, &domain.QualificationSession{
 			CustomerID: uuid.New().String(),
 			Status:     "Active",
 			ExpiresAt:  time.Now().UTC().Add(-1 * time.Hour),
 		})
-		create(t, repo, &domain.QualificationSession{
+		create(t, db, repo, &domain.QualificationSession{
 			CustomerID: uuid.New().String(),
 			Status:     "Active",
 			ExpiresAt:  time.Now().UTC().Add(1 * time.Hour),
@@ -190,10 +195,11 @@ func TestSessionRepository(t *testing.T) {
 		require.NoError(t, err)
 		repoBad := postgres.NewSessionRepository(dbBad)
 
-		_, err = repoBad.CreateIfAbsent(ctx, &domain.QualificationSession{
-			CustomerID: uuid.New().String(),
+		err = runTx(dbBad, ctx, func(ctx context.Context) error {
+			_, err := repoBad.CreateIfAbsent(ctx, &domain.QualificationSession{CustomerID: uuid.New().String()})
+			return err
 		})
-		assert.Error(t, err)
+		assert.ErrorContains(t, err, "failed to begin transaction")
 
 		_, err = repoBad.Get(ctx, "some-id")
 		assert.Error(t, err)

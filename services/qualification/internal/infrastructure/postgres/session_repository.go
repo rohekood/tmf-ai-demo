@@ -36,12 +36,15 @@ func NewSessionRepository(db *sql.DB) ports.SessionRepository {
 // lost: inserted is false, provided it really is the same request. A session ID that exists
 // with a different customer or address is domain.ErrSessionConflict.
 func (r *sessionRepository) CreateIfAbsent(ctx context.Context, session *domain.QualificationSession) (bool, error) {
-	db := GetTx(ctx, r.db)
-	inserted, err := insertSession(ctx, db, session)
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	inserted, err := insertSession(ctx, tx, session)
 	if err != nil || inserted {
 		return inserted, err
 	}
-	return false, verifySameRequest(ctx, db, session)
+	return false, verifySameRequest(ctx, tx, session)
 }
 
 // verifySameRequest checks that the stored session for session.ID was created
