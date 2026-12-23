@@ -27,21 +27,27 @@ Coverage is gated at 100% by `scripts/coverage-gate.sh ui` from the repository r
 
 ## Source layout and import direction
 
-Under `src/`, dependencies point downwards only:
+Under `src/`, application code (`api/`, `auth/`, `hooks/`, `config/`, `features/`, `router.tsx`)
+may import from everything below it, and dependencies are one-way:
 
-1. `design-system/`: reusable, app-agnostic UI primitives.
-2. `components/`: shared presentational building blocks (forms, dialogs, state views, layout) and app shell pieces.
-3. `lib/`: leaf utilities (formatting, storage, claims). `lib/` imports nothing from the app.
-4. `api/`, `auth/`, `hooks/`, `config/`, `features/`, `router.tsx`: application code.
+- `lib/`: leaf utilities (formatting, storage, claims); imports nothing from the app.
+- `design-system/`: reusable, app-agnostic UI primitives.
+- `components/`: shared presentational building blocks and app shell pieces.
 
-Rule for `design-system/`: it may import from other `design-system/` files, from `lib/` (leaf
-utilities such as `lib/format`'s `APP_LOCALE`) and from `components/` (today `Modal`, `FormField`
-and `LoadingState`, all free of app imports). It must never import from `api/`, `auth/`,
-`features/`, `pages/`, `hooks/`, `config/` or the router. This is enforced by a
-`no-restricted-imports` rule scoped to `src/design-system/**` in `eslint.config.js`, so `yarn lint`
-fails on a violation. Do not widen it with allow-lists: if the design system needs app data, pass
-it in as props. `components/` already imports `design-system/` (e.g. Toast), so a `components/`
-file imported by the design system must stay free of app code to avoid a cycle.
+`design-system/` and three leaf components it uses (`components/dialogs/Modal`,
+`components/form/FormField`, `components/state/LoadingState`) form a shared lower layer: they may
+import each other and `lib/`, and must stay free of app code. Other `components/` files (for
+example `components/auth`, which imports the design system) may import `design-system/`, never the
+reverse, so `design-system/` must not import `components/auth` or any app folder.
+
+This is enforced by a `no-restricted-imports` rule on `src/design-system/**` in
+`eslint.config.js`, so `yarn lint` fails on a violation. The rule matches the import string, not
+the resolved path, so it is anchored by file depth: a file D folders below `design-system/` is
+checked for exactly D + 1 leading `../` before `api`, `auth`, `features`, `hooks`, `config`,
+`router` or `components/auth`. A design-system-local `hooks/` or `config/` folder is therefore not
+flagged. Limitation: only relative imports are checked (the project has no path aliases), and
+files nested more than 4 folders deep are not covered. If the design system needs app data, pass
+it in as props.
 
 ## Smoke test
 
