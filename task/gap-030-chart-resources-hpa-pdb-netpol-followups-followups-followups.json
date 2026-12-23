@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups review (PR #534)",
+  "description": "Non-blocking findings from the review of PR #534 (task gap-030-chart-resources-hpa-pdb-netpol-followups-followups, https://github.com/rohekood/tmf-ai-demo/pull/534).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Rolling-deploy lapse is only in the task decision, not where operators look: add a note to the WithCartLock comment (and the shopping-cart section of docs/KUBERNETES.md, which claims no command is lost) that during the deploy that introduces the two-key lock, old pods (hashtextextended single key) and new pods hold different locks so lost-update protection lapses until the rollout finishes. Alternative: take the old single-key lock as well for one release",
+      "done": false
+    },
+    {
+      "step": "Test hygiene: setupDB in services/shopping-cart/internal/adapter/repository never closes its gorm pool, so go test -race -count=2 (and 5) fails with 'too many clients already (53300)', on main too; the new concurrency tests add more pools. Close the pool via t.Cleanup (sql.DB.Close) so -count=N works",
+      "done": false
+    },
+    {
+      "step": "Test strength: joining a nested WithCartLock without locking the nested cart is only caught by the injected-failure subtest, not by a behavioural test. Add a test where a second transaction holds cart B's lock and the nested call for B must block until released",
+      "done": false
+    },
+    {
+      "step": "Latent multi-cart deadlock: no caller locks two carts today (each use case locks one), but nothing enforces the sorted-order rule stated in the WithCartLock comment. A 40P01 deadlock is retryable (not Permanent) after #533, so the consumer would retry. If a multi-cart command is added, lock in sorted id order (helper) and test A->B vs B->A",
+      "done": false
+    }
+  ]
+}

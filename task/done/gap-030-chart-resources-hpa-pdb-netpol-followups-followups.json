@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups review",
   "description": "Non-blocking findings from the review of PR #527 (task gap-030-chart-resources-hpa-pdb-netpol-followups, https://github.com/rohekood/tmf-ai-demo/pull/527).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T04:37:51Z",
@@ -47,5 +46,12 @@
     "pr_number": 534,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/534",
     "pushed_at": "2026-12-23T04:54:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T05:01:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/534",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All gates green (fmt, vet, lint x9, coverage-gate 100%, modules-standalone, E2E, CodeQL, 0 open alerts). Mutations: no lock -> 5 tests fail; nested join without lock caught only by the injected-failure subtest. Non-blocking findings are in the follow-up task (gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups). Rolling-deploy lapse accepted for the demo (recorded decision)."
   }
 }
