@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Verified #458 (c4e62269) removed the const/var queue-name resolver and nothing references it. The harness has no won't-do status; the validator rejects a closed task with unchecked items, so items are marked done with an explicit OBSOLETE prefix and a decisions entry explains it. Validator exit 0; CodeQL and checks green; 0 open code-scanning alerts on refs/pull/516/merge. No code to run: tests, coverage and smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T17:10:12Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (task file moved to task/done/). Confirmed #458 (c4e62269) removed the scanner: no consumerQueuesInSource references remain, definitions_guard_test.go shrank by ~650 lines. Decisions entry, answered question and honest OBSOLETE prefixes present. Validator exit 0; 0 open code-scanning alerts on refs/pull/516/merge. Merged origin/main (was 1 behind). No code, so tests/coverage/smoke not applicable."
   }
 }
