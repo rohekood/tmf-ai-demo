@@ -98,6 +98,11 @@ func directOpens(t *testing.T, root string) (found []string, scanned int) {
 // TestServicesOpenGormOnlyThroughGormpool turns "revisit if a service injects its own dialector"
 // into a failing test: non-test code anywhere in the repository must open a GORM handle through
 // gormpool.Open (which fails rather than return an unbounded pool), not through gorm.Open.
+//
+// Run it with -count=1: it reads files outside this module (the services), which Go's test cache
+// does not track, so a cached local run can be a stale pass. scripts/coverage-gate.sh and CI do
+// pass -count=1. It also needs the full monorepo checkout (go.work at the repository root), so it
+// fails when pkg is tested on its own.
 func TestServicesOpenGormOnlyThroughGormpool(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	require.NoError(t, err)

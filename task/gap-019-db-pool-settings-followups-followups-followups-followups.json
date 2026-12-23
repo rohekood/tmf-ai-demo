@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "pkg/dbpool/gormpool/open_guard_test.go: document the Go test-cache caveat in the test file itself (currently only in the PR body). Reviewer confirmed it: after a passing cached run, adding a direct gorm.Open to services/qualification/cmd/server/main.go and re-running 'go test ./dbpool/gormpool/' without -count=1 still printed '(cached)' ok. Add a comment on TestServicesOpenGormOnlyThroughGormpool saying the guard reads files outside the pkg module, so use -count=1 locally (scripts/coverage-gate.sh and CI already do); the same caveat applies to pkg/writeguard and pkg/rabbitmq import guards, so consider one shared note",
-      "done": false
-    },
-    {
       "step": "The guard (like pkg/writeguard's) fails when pkg is tested outside the monorepo, because it requires go.work at the repo root; scripts/check-modules-standalone.sh only runs go mod tidy and go build, not tests, so this is not caught and is accepted by precedent. Decide whether to document in docs/ARCHITECTURE.md or pkg README that pkg guard tests need the full checkout",
       "done": false
     }
