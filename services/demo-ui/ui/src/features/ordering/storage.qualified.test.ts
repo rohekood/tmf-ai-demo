@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { breakSessionStorage } from '../../test/brokenSessionStorage';
 import { ambiguousServices, clearAllQualifiedServices, getQualifiedRaw, subscribeQualified, getQualifiedLines, qualifiedGroups, removeQualifiedService, saveQualifiedService } from './storage';
 
 const addr = { street: 'Main St', number: '10', city: 'Tallinn', zip: '10001' };
@@ -129,8 +130,20 @@ describe('qualified service snapshot', () => {
         // A failed remove leaves the cached item memory-only (it then ignores storage). Dropping the entry on
         // remove/clear means the next read sees the real storage again, which proves the entry is gone.
         const failRemoveThen = (act: () => void) => {
-            const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('denied'); });
-            try { act(); } finally { spy.mockRestore(); }
+            // jsdom's Storage cannot be spied on: swap the property for a view whose removeItem throws.
+            const real = window.sessionStorage;
+            const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage')!;
+            Object.defineProperty(window, 'sessionStorage', {
+                configurable: true,
+                get: () => ({
+                    getItem: (k: string) => real.getItem(k),
+                    setItem: (k: string, v: string) => real.setItem(k, v),
+                    removeItem: () => { throw new DOMException('denied', 'SecurityError'); },
+                    key: (i: number) => real.key(i),
+                    get length() { return real.length; },
+                }),
+            });
+            try { act(); } finally { Object.defineProperty(window, 'sessionStorage', original); }
         };
 
         it('removeQualifiedService drops the cart entry', () => {
@@ -156,8 +169,8 @@ describe('qualified service snapshot', () => {
         });
 
         it('getQualifiedRaw is null when sessionStorage is unusable and nothing is cached', () => {
-            const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
-            try { expect(getQualifiedRaw('m4')).toBeNull(); } finally { spy.mockRestore(); }
+            const restore = breakSessionStorage('access');
+            try { expect(getQualifiedRaw('m4')).toBeNull(); } finally { restore(); }
         });
     });
 
