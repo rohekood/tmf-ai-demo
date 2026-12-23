@@ -83,5 +83,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head 6030b27f; CI (CodeQL x5) green, mergeStateStatus CLEAN, 0 open code-scanning alerts. Independently recomputed ratios (primary-solid/white 4.959, primary/white 4.467, danger-text 6.106 on surface and 4.895 on surface-3, danger 4.475/3.984, blended rgba(239,68,68,.1) over surface = #2c2335, 8393ab on surface-3 4.22), hsl(215,16%,47%) and 4/8-digit hex parsing all match; blend is sRGB-space source-over before luminance. All UI gates pass (lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1510, coverage gate 100%), smoke passed with all new scenarios and screenshots inspected. Mutations (rgba white text, hwb, .field-error var(--danger), removed RAISED_SURFACE_TEXT target colour) each failed as expected; restored. debugSocket only exists in smoke/run.mjs. Non-blocking findings tracked in ui-006-contrast-tokens-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T03:57:11Z",
+    "verdict": "merge",
+    "notes": "Head 3d53924a. Re-ran yarn lint, lint:classes, tsc -b, build, build-storybook, test:stories (110), vitest (1510), coverage-gate ui 100%, yarn smoke (passed; viewed consent-status, qualify-field-error, toast-error-info screenshots; computed contrast logs all above thresholds). Mutations: .chip.active back to --color-primary failed the guard (4.47:1); color-mix() made the guard throw; both restored. Recomputed danger-text on surface-2 = 5.435:1, white on primary-solid = 4.959:1. Skimmed full diff (CSS token swaps, CartPage, guard, smoke). Board validator exit 0. gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN."
   }
 }
