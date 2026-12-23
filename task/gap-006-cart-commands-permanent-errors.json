@@ -29,5 +29,11 @@
       "decision": "Audit of shopping-cart command/RPC errors. PERMANENT (rabbitmq.Permanent): HandleAddItem missing cartId/offeringId, quantity <= 0, and an unavailable (expired/unknown) qualification session (rpc.ErrSessionUnavailable, wrapped in the handler since usecase must not import adapter/rpc); ManageItems RemoveItem cart not found, item not found in cart; AddItem offering not in qualification session, offering not eligible; HandleRemoveItem missing cartId/itemId; HandleGetCart missing cartId and missing replyTo (previously acked silently with nil, now dead-lettered, checked before the database read). ALREADY PERMANENT via IsPermanent, left alone: malformed JSON in all three handlers, PostgreSQL class 22 errors. STAY RETRYABLE: repo.Get/Save errors, WithCartLock acquisition failure, qualification RPC transport errors from GetSession (timeout/connection), publisher errors on the GetCart reply; tests assert each is not permanent.",
       "rationale": "Rejected: treating a cart-not-found on AddItem as an error (addItem creates the cart, so it is not one); marking all GetSession errors permanent (only ErrSessionUnavailable is a definite answer, transport errors can succeed later); a pkg/ change (none needed, Permanent/IsPermanent suffice). Rejected keeping missing replyTo as nil: a request nobody can answer is a bad message, dead-lettering makes it visible, matching the README guidance."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-006-cart-commands-permanent-errors",
+    "pr_number": 533,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/533",
+    "pushed_at": "2026-12-23T04:26:55Z"
+  }
 }
