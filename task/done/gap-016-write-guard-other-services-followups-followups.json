@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-016-write-guard-other-services-followups review",
   "description": "Non-blocking findings from the review of gap-016-write-guard-other-services-followups (PR #525, https://github.com/rohekood/tmf-ai-demo/pull/525).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pocv, services/qualification, services/customer-management, services/party-management",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T19:41:00Z",
@@ -27,5 +26,12 @@
     "pr_number": 592,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/592",
     "pushed_at": "2026-12-23T19:41:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T20:17:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/592",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Per-file exemption (Rel of the file's directory == pkg/writeguard, exact equality) verified; mutations HasPrefix and restored SkipDir both fail the fixture test; real-tree scan passes; no sibling pkg/writeguardx fixture (follow-up filed)."
   }
 }
