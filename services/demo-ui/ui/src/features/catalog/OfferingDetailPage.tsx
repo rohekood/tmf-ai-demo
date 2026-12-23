@@ -114,7 +114,7 @@ export default function OfferingDetailPage() {
                         </div>
                     </DetailSection>
 
-                    <DetailSection title="Pricing" count={prices.length} countLabel="Prices" emptyText="No prices defined for this offering." className="mt-4">
+                    <DetailSection title="Pricing" count={prices.length} emptyText="No prices defined for this offering." className="mt-4">
                         <div className="characteristics-list">
                             {prices.map((price, idx) => (
                                 <div key={price.id ?? idx} className="char-item card">
