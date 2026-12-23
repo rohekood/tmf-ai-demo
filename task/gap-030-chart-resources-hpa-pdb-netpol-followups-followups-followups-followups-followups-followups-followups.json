@@ -49,6 +49,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 3 is done for customer-management, party-management, product-catalog-management and shopping-cart; qualification and pocv are a new unchecked item. The check is four copies of a small strconv.Atoi range test (party in internal/config.Load, which now returns an error), validated at the start of run before any dial.",
       "rationale": "qualification and pocv tests are being edited by a concurrent PR. A shared validator would live in pkg/, which is out of scope here; the logic is five lines per service. docs/ARCHITECTURE.md states the new validation."
+    },
+    {
+      "timestamp": "2026-12-23T11:00:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests use HTTP_PORT=65535 as a sentinel that the test bind seam rewrites to ':0', rather than HTTP_PORT=0 with a plain seam as in #553.",
+      "rationale": "The new validation rejects 0 (1-65535), so HTTP_PORT=0 can no longer reach the bind at all. 65535 is a valid value, so the whole config path (env, validation, bind address) still runs in tests; only the last step, the net.Listen address, is rewritten, and only for exactly ':65535'. Tests that need a taken port pass the real port and are untouched. Rejected: letting config accept 0 under a test flag (production-reachable relaxation) and bypassing the env in tests (leaves the validated path untested)."
     }
   ],
   "stage": "implementing"
