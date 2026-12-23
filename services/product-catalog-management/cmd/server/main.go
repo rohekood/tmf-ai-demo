@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
 	"tmf/services/product-catalog-management/internal/adapter/health"
@@ -41,6 +42,9 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned,
+	// instead of probing for a free port and racing other processes for it.
+	listenProbes = health.Listen
 )
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
@@ -57,6 +61,14 @@ func getenvDefault(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// healthPort returns the probe server's port: HTTP_PORT, or the default when unset. It must be an
+// integer in 1-65535: 0 would let the kernel pick a port nothing can probe, and a non-numeric
+// value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
+// the listenProbes seam; the configuration never admits 0.
+func healthPort() (string, error) {
+	return httpport.Resolve(os.Getenv("HTTP_PORT"), defaultHealthPort)
 }
 
 func main() {
@@ -85,6 +97,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	// 1. Config
 	dbDSN := getenvDefault("POSTGRES_URL", "host=localhost user=postgres password=postgres dbname=tmf port=5432 sslmode=disable")
 	rabbitURL := getenvDefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
+	port, err := healthPort()
+	if err != nil {
+		return err
+	}
 
 	// 2. Database
 	db, err := openDB(dbDSN)
@@ -255,7 +271,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	// database and the supervisor's current broker connection.
 	// DB() cannot fail for the postgres driver's *sql.DB pool.
 	sqlDB, _ := db.DB()
-	probes, err := health.Listen(":"+getenvDefault("HTTP_PORT", defaultHealthPort), health.New(sqlDB.PingContext, sup.Conn).Handler())
+	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).Handler())
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

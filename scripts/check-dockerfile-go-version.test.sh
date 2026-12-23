@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fixture tests for check-dockerfile-go-version.sh (plain shell, no bats).
+# shellcheck disable=SC2016 # Dockerfile fixtures: ${GO_VERSION} and $BUILDPLATFORM must stay literal, not expand in this shell
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/check-dockerfile-go-version.sh"

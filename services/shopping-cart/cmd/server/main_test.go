@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/shopping-cart/internal/adapter/health"
@@ -97,38 +98,37 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
-	defaultHealthPort = "0"
+	defaultHealthPort = testProbePort
+	listenProbes = kernelAssignedPort(listenProbes)
 	return m.Run()
 }
 
-// boundProbePort makes the next run report the port its probe server bound. Tests start run with
-// HTTP_PORT=0, so the kernel assigns the port at the one bind the service performs: there is no
-// window between choosing a port and binding it for another process to take it (the former
-// freePort helper listened on :0, closed, and handed the number over, which could fail with
-// "address already in use"). The returned func waits for that port.
+// testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testProbePort = porttest.Sentinel
+
+// kernelAssignedPort wraps the probe-server bind so the address ":"+testProbePort binds port 0.
+func kernelAssignedPort(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
+	return func(addr string, h http.Handler) (*health.Server, error) {
+		return listen(porttest.Rewrite(addr), h)
+	}
+}
+
+// boundProbePort makes the next run report the port its probe server bound; the kernel assigns it
+// at the one bind the service performs. The returned func waits for that port.
 func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ports := make(chan string, 4)
+	bound := porttest.NewBound()
 	old := listenProbes
 	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
 		srv, err := old(addr, h)
 		if err == nil {
-			_, port, _ := net.SplitHostPort(srv.Addr())
-			ports <- port
+			bound.Record(srv.Addr())
 		}
 		return srv, err
 	}
 	t.Cleanup(func() { listenProbes = old })
-	return func() string {
-		t.Helper()
-		select {
-		case p := <-ports:
-			return p
-		case <-time.After(60 * time.Second):
-			t.Fatal("the probe server never bound a port")
-			return ""
-		}
-	}
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -148,8 +148,36 @@ func waitProbe(t *testing.T, port, path string, want int) {
 }
 
 func TestPortOf(t *testing.T) {
-	assert.Equal(t, defaultHealthPort, portOf(func(string) string { return "" }))
-	assert.Equal(t, "9090", portOf(func(string) string { return "9090" }))
+	p, err := portOf(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Equal(t, defaultHealthPort, p)
+	for _, ok := range []string{"1", "9090", "65535"} {
+		p, err = portOf(func(string) string { return ok })
+		require.NoError(t, err, ok)
+		assert.Equal(t, ok, p)
+	}
+}
+
+func TestPortOf_RejectsInvalidPorts(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "65536", "99999", "http", "80.5", " 80"} {
+		_, err := portOf(func(string) string { return bad })
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+	}
+}
+
+func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "HTTP_PORT":
+			return "0"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
 }
 
 func TestRun_FailsWhenTheHealthPortIsTaken(t *testing.T) {
@@ -592,7 +620,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 			case "RABBITMQ_URL":
 				return url
 			case "HTTP_PORT":
-				return "0"
+				return testProbePort
 			}
 			return ""
 		})

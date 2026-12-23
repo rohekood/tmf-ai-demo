@@ -6,6 +6,9 @@
 # Go integration tests use testcontainers: they need a container runtime (DOCKER_HOST, the Podman
 # socket in the devcontainer). Without one those tests fail, and so does this gate.
 #
+# Go tests run with -count=1: a cached result must never stand in for a fresh run, or the coverage
+# profile (and so the percentage) could come from an earlier, different tree state.
+#
 # Modules listed in RACE_MODULES (space-separated, paths relative to the repo root) are also run
 # with the race detector (-race). It is a per-module opt-in: add a module once it is race-clean,
 # so a module with a known race does not break the gate for everyone.
@@ -28,7 +31,7 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
     race=""
     case "$RACE_MODULES" in *" $name "*) race="-race" ;; esac
     # shellcheck disable=SC2086 # $race is empty or the single flag -race
-    if ! (cd "$dir" && go test $race -coverprofile="$profile" ./... >"$profile.log" 2>&1); then
+    if ! (cd "$dir" && go test -count=1 $race -coverprofile="$profile" ./... >"$profile.log" 2>&1); then
       echo "[fail] $name: tests failed (see output below)"
       tail -20 "$profile.log"
       failed+=("$name (tests)")

@@ -19,11 +19,8 @@
   "dependencies": {
     "@auth0/auth0-react": "^2.11.0",
     "@radix-ui/react-dialog": "^1.1.15",
-    "@radix-ui/react-dropdown-menu": "^2.1.16",
-    "@radix-ui/react-slot": "^1.2.4",
     "@tanstack/react-query": "^5.90.12",
     "@tanstack/react-table": "^8.21.3",
-    "@tanstack/react-virtual": "^3.13.13",
     "axios": "^1.22.0",
     "lucide-react": "^0.562.0",
     "react": "^19.2.0",
@@ -60,7 +57,7 @@
     "storybook": "^11.0.7",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.46.4",
-    "vite": "^8.2.6",
+    "vite": "^8.3.7",
     "vitest": "4.1.11"
   },
   "packageManager": "yarn@4.0.2"

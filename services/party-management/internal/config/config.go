@@ -2,6 +2,8 @@ package config
 
 import (
 	"os"
+
+	"tmf/pkg/httpport"
 )
 
 type Config struct {
@@ -15,13 +17,21 @@ type Config struct {
 	AutoDeclareTopology bool
 }
 
-func Load() *Config {
+// Load reads the configuration from the environment. HTTP_PORT is 8080 when unset or empty (an
+// empty value means "use the default", as in every service) and otherwise must be an integer in 1-65535:
+// 0 would let the kernel pick a port nothing can probe, and a non-numeric value only fails at
+// bind time. Tests that need a kernel-assigned port rewrite the address where the server binds.
+func Load() (*Config, error) {
+	port, err := httpport.Resolve(getEnv("HTTP_PORT", "8080"), "8080")
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
 		RabbitMQURL:         getEnv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/"),
 		PostgresURL:         getEnv("POSTGRES_URL", "postgres://postgres:password@localhost:5432/tmf_party_db?sslmode=disable"),
-		HTTPPort:            getEnv("HTTP_PORT", "8080"),
+		HTTPPort:            port,
 		AutoDeclareTopology: getEnv("RABBITMQ_AUTO_DECLARE", "false") == "true",
-	}
+	}, nil
 }
 
 func getEnv(key, fallback string) string {

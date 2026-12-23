@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
 	"tmf/services/pocv/internal/adapter/health"
@@ -195,33 +196,22 @@ func TestDefaultConfig(t *testing.T) {
 }
 
 // boundProbePort makes the next app.Run report the port its probe server bound. Tests start Run
-// with HealthPort "0", so the kernel assigns the port at the one bind the service performs: there
-// is no window between choosing a port and binding it for another process to take it (the former
-// freePort helper listened on :0, closed, and handed the number over, which could fail with
-// "address already in use"). The returned func waits for that port.
+// with HealthPort porttest.Sentinel (a valid port: app.Run rejects 0), which the wrapper rewrites
+// to port 0, so the kernel assigns the port at the one bind the service performs. The returned
+// func waits for that port.
 func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ports := make(chan string, 4)
+	bound := porttest.NewBound()
 	t.Cleanup(app.SetListenProbes(func(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
 		return func(addr string, h http.Handler) (*health.Server, error) {
-			srv, err := listen(addr, h)
+			srv, err := listen(porttest.Rewrite(addr), h)
 			if err == nil {
-				_, port, _ := net.SplitHostPort(srv.Addr())
-				ports <- port
+				bound.Record(srv.Addr())
 			}
 			return srv, err
 		}
 	}))
-	return func() string {
-		t.Helper()
-		select {
-		case p := <-ports:
-			return p
-		case <-time.After(60 * time.Second):
-			t.Fatal("the probe server never bound a port")
-			return ""
-		}
-	}
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -631,7 +621,7 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	defer cancel()
 	cfg := app.DefaultConfig()
 	cfg.DatabaseURL, cfg.RabbitMQURL = pgConnStr, url
-	cfg.HealthPort = "0"
+	cfg.HealthPort = porttest.Sentinel
 	probePort := boundProbePort(t)
 	done := make(chan error, 1)
 	go func() { done <- app.Run(runCtx, cfg) }()
@@ -880,5 +870,18 @@ func TestRun_WaitsForTheOutboxWorker(t *testing.T) {
 func TestDefaultConfig_PoolDefaults(t *testing.T) {
 	if got := app.DefaultConfig().DBPool; got != dbpool.DefaultConfig() {
 		t.Fatalf("DBPool = %+v, want dbpool defaults", got)
+	}
+}
+
+// app.Run validates a non-empty HealthPort itself, so an entry point other than cmd/server cannot
+// bypass the check; it fails before it touches the database or the broker.
+func TestRun_RejectsAnInvalidHealthPort(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "65536", "abc", " 80"} {
+		cfg := app.Config{DatabaseURL: "postgres://unused", RabbitMQURL: "amqp://unused", HealthPort: bad}
+		err := app.Run(context.Background(), cfg)
+		want := `invalid HTTP_PORT "` + bad + `": must be an integer from 1 to 65535`
+		if err == nil || err.Error() != want {
+			t.Errorf("HealthPort %q: got %v, want %q", bad, err, want)
+		}
 	}
 }

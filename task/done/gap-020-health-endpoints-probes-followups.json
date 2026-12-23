@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-020-health-endpoints-probes review",
+  "description": "Non-blocking findings from the review of PR 473 (task gap-020-health-endpoints-probes, https://github.com/rohekood/tmf-ai-demo/pull/473).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/product-catalog-management, services/qualification, services/shopping-cart, services/pocv, releases/charts, pkg/",
+  "depends_on": [
+    "gap-020-health-endpoints-probes"
+  ],
+  "checklist": [
+    {
+      "step": "health unit tests do not kill two mutations: dropping the conn.IsClosed() check and removing the 2 s ping timeout both still pass (only the integration tests cover the closed connection; no test blocks the ping until ctx.Done). Add unit cases: a closed *amqp.Connection is DOWN, and a ping that blocks on ctx returns 503 within pingTimeout (done: closed-connection test dials an in-process fake broker handshake and closes it; ping timeout is the Checker.timeout field, default pingTimeout=2s, tests use 20ms; each mutation, dropping IsClosed and removing the timeout, verified failing in all four copies)",
+      "done": true
+    },
+    {
+      "step": "qualification TestMain_ExitsNonZeroOnFailure sets HTTP_PORT=0 but the failure happens before the probe server starts (removing the line still passes with :8080 held): drop the line or make the test reach the probe listener (done: dropped the line, the failure precedes the probe listen)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T13:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Deferred three follow-up items to gap-020-health-endpoints-probes-followups-followups: hung-consumer detection, the shared pkg/health move, and the chart probes default decision.",
+      "rationale": "Hung-consumer detection needs a progress signal from the consumer, which lives in pkg/rabbitmq, and pkg/ is in use by another PR. The shared pkg/health also edits pkg/. The chart probes default depends on the tmf-gitops enable task having rolled out the images. Rejected: doing a service-local heartbeat wrapper, which would duplicate what pkg/rabbitmq should own."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-020-health-endpoints-probes-followups",
+    "pr_number": 570,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/570",
+    "pushed_at": "2026-12-23T14:04:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T14:25:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/570",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: go test -race on the four health packages; mutations in shopping-cart (drop IsClosed, remove ping timeout, 3s default) each fail the new tests; fake AMQP server binds :0 and cleans up; qualification comment true (publisher precedes probe listen). gofmt, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator, go.work.sum unchanged, PR checks incl. CodeQL green, 0 code-scanning alerts. Two non-blocking findings added to gap-020-health-endpoints-probes-followups-followups (duplicated fake broker, timing margins). No visible surface, smoke n/a."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T14:45:06Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no rebase). Made the new health timing tests load-proof in all four copies: ping deadline asserted within [start+2s, end+2s] around the request, hung-ping guard widened to 5s with a guard.Err()==nil check; removed that item from the -followups task. Mutations in qualification (drop timeout; 3s default) both fail the tests. go test -race -count=5 on the four health packages pass. Skimmed full diff (four identical copies, fake AMQP server binds :0 and closes listener via t.Cleanup, conn goroutine closes its socket). Gates on final head: gofmt, golangci-lint 9 modules, coverage-gate go 100% (GOFLAGS=-count=1), check-modules-standalone, e2e TestE2ESuite, validate_tasks.py exit 0, go.work.sum unchanged. No visible surface, smoke n/a."
+  }
+}

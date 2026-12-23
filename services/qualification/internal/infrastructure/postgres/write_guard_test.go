@@ -59,6 +59,9 @@ var writeGuardConfig = writeguard.Config{
 	BareCalls:         []string{"GetTx"},
 	BareFields:        []string{"db"},
 	FlagBareArguments: true,
+	// A helper that returns a handle from GetTx or db would hide a bad write behind its own result
+	// (helper(ctx).Create), which the scan cannot follow, so no function may return one.
+	FlagBareReturns: true,
 	// Get and FindExpired are the two read methods of the session repository.
 	ExemptFuncs: []string{"Get", "FindExpired"},
 }
@@ -95,4 +98,15 @@ func TestReadsInsideRunSeeTheTransactionsUncommittedWrites(t *testing.T) {
 		assert.Equal(t, s.ID, got.ID)
 		return nil
 	}))
+}
+
+// Pins that this service's scan configuration reports a helper returning a GetTx handle
+// (FlagBareReturns): turning the option off would leave the guard silently weaker.
+func TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper(t *testing.T) {
+	const helper = `package p
+func writer(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func f(ctx context.Context) { writer(ctx).Create(m) }`
+	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
 }

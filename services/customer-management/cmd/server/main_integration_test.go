@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +30,9 @@ import (
 	"gorm.io/gorm"
 	gormLogger "gorm.io/gorm/logger"
 
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
+	"tmf/pkg/rabbitmq/rabbittest"
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
 )
 
@@ -42,6 +43,7 @@ var (
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
+	listenHTTP = kernelAssignedPort(listenHTTP)
 	shutdownSettle = 10 * time.Millisecond // production pauses 1s on exit; tests need not
 
 	pg, err := postgres.Run(ctx, "postgres:15",
@@ -138,12 +140,32 @@ func newDatabase(t *testing.T) string {
 	return strings.Replace(pgURL, "/testdb?", "/"+name+"?", 1)
 }
 
-func freePort(t *testing.T) string {
+// testHTTPPort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testHTTPPort = porttest.Sentinel
+
+// kernelAssignedPort wraps the HTTP bind so the address ":"+testHTTPPort binds port 0.
+func kernelAssignedPort(listen func(network, addr string) (net.Listener, error)) func(network, addr string) (net.Listener, error) {
+	return func(network, addr string) (net.Listener, error) {
+		return listen(network, porttest.Rewrite(addr))
+	}
+}
+
+// boundHTTPPort makes the next run report the port its HTTP server bound; the kernel assigns it
+// at the one bind the service performs. The returned func waits for that port.
+func boundHTTPPort(t *testing.T) func() string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = l.Close() }()
-	return fmt.Sprintf("%d", l.Addr().(*net.TCPAddr).Port)
+	bound := porttest.NewBound()
+	old := listenHTTP
+	listenHTTP = func(network, addr string) (net.Listener, error) {
+		ln, err := old(network, addr)
+		if err == nil {
+			bound.Record(ln.Addr().String())
+		}
+		return ln, err
+	}
+	t.Cleanup(func() { listenHTTP = old })
+	return func() string { t.Helper(); return bound.Wait(t, "HTTP server") }
 }
 
 func waitHealthy(t *testing.T, port string) {
@@ -177,10 +199,10 @@ func TestRunMigrations(t *testing.T) {
 
 // main wired to real Postgres and RabbitMQ: starts, serves /health and shuts down on SIGTERM.
 func TestMain_StartsAndStopsOnSigterm(t *testing.T) {
-	port := freePort(t)
+	httpPort := boundHTTPPort(t)
 	t.Setenv("POSTGRES_URL", newDatabase(t))
 	t.Setenv("RABBITMQ_URL", rabbitURL)
-	t.Setenv("HTTP_PORT", port)
+	t.Setenv("HTTP_PORT", testHTTPPort)
 
 	oldExit := osExit
 	t.Cleanup(func() { osExit = oldExit })
@@ -193,6 +215,7 @@ func TestMain_StartsAndStopsOnSigterm(t *testing.T) {
 		close(done)
 	}()
 
+	port := httpPort()
 	waitHealthy(t, port) // the signal handler is installed before the server starts
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
 
@@ -207,6 +230,7 @@ func TestMain_StartsAndStopsOnSigterm(t *testing.T) {
 // realDeps returns run() dependencies backed by the containers, each overridable.
 type deps struct {
 	env       map[string]string
+	boundPort func() string // the port the HTTP server bound; valid once run has started
 	dbDial    func(string) (*gorm.DB, error)
 	rabbit    func(string) (*amqp.Connection, error)
 	publisher func(string) (rabbitmq.Publisher, error)
@@ -216,7 +240,8 @@ type deps struct {
 
 func newDeps(t *testing.T) *deps {
 	d := &deps{
-		env: map[string]string{"POSTGRES_URL": newDatabase(t), "RABBITMQ_URL": rabbitURL, "HTTP_PORT": freePort(t)},
+		boundPort: boundHTTPPort(t),
+		env:       map[string]string{"POSTGRES_URL": newDatabase(t), "RABBITMQ_URL": rabbitURL, "HTTP_PORT": testHTTPPort},
 		dbDial: func(dsn string) (*gorm.DB, error) {
 			return gorm.Open(gormPostgres.Open(dsn), &gorm.Config{})
 		},
@@ -226,6 +251,13 @@ func newDeps(t *testing.T) *deps {
 		consumer:  func(*amqp.Connection) (rabbitmq.Consumer, error) { return &mockConsumer{}, nil },
 	}
 	return d
+}
+
+// port waits for the HTTP server of a run started in the background and returns its port.
+func (d *deps) port() string {
+	p := d.boundPort()
+	d.boundPort = func() string { return p }
+	return p
 }
 
 func (d *deps) run(ctx context.Context) error {
@@ -368,12 +400,12 @@ func TestRun_HealthServerCannotListen(t *testing.T) {
 // and still returns once the 5s shutdown deadline passes.
 func TestRun_ShutdownDeadlineExceededWithStuckClient(t *testing.T) {
 	d := newDeps(t)
-	port := d.env["HTTP_PORT"]
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	done := make(chan error, 1)
 	go func() { done <- d.run(ctx) }()
+	port := d.port()
 	waitHealthy(t, port)
 
 	conn, err := net.Dial("tcp", "127.0.0.1:"+port)
@@ -466,7 +498,7 @@ func TestRun_CleanShutdownLogsNoCloseError(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() { done <- d.run(ctx) }()
-	waitHealthy(t, d.env["HTTP_PORT"])
+	waitHealthy(t, d.port())
 	// /health answers before the listener is consuming; stopping then would make the listener
 	// log an ERROR for the connection closing under its setup, which is not a close error.
 	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "listener started") },
@@ -487,22 +519,8 @@ func brokerConnectionNames(t *testing.T, rmq *rabbitContainer.RabbitMQContainer)
 	t.Helper()
 	base, err := rmq.PortEndpoint(context.Background(), "15672/tcp", "http")
 	require.NoError(t, err)
-	req, err := http.NewRequest(http.MethodGet, base+"/api/connections", nil)
+	names, err := rabbittest.ConnectionNames(base)
 	require.NoError(t, err)
-	req.SetBasicAuth("guest", "guest")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	var conns []struct {
-		Props map[string]any `json:"client_properties"`
-	}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&conns))
-	var names []string
-	for _, c := range conns {
-		if n, ok := c.Props["connection_name"].(string); ok {
-			names = append(names, n)
-		}
-	}
 	return names
 }
 
@@ -542,7 +560,7 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- d.run(runCtx) }()
-	waitHealthy(t, d.env["HTTP_PORT"])
+	waitHealthy(t, d.port())
 
 	// roundTrip sends one command to the listener and one RPC query to the RPC consumer; each
 	// is answered through the service's publisher, so a reply proves both consume and publish.
@@ -607,7 +625,7 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 	require.Equal(t, 0, code)
 
 	roundTrip()
-	waitHealthy(t, d.env["HTTP_PORT"]) // /health follows the replacement connection
+	waitHealthy(t, d.port()) // /health follows the replacement connection
 
 	cancel()
 	select {

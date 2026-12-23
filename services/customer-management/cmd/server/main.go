@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
@@ -29,7 +31,10 @@ import (
 )
 
 var (
-	osExit = os.Exit
+	// listenHTTP binds the health and metrics server; tests wrap it to learn the port the kernel
+	// assigned, instead of probing for a free port and racing other processes for it.
+	listenHTTP = net.Listen
+	osExit     = os.Exit
 	// initTracer is a variable so tests can simulate telemetry failures.
 	initTracer = telemetry.InitTracer
 	// outboxStopTimeout bounds how long run waits for the outbox worker goroutine on exit;
@@ -96,6 +101,15 @@ func newRPCConsumer(conn *amqp.Connection) (rabbitmq.Consumer, error) {
 	return newConsumerFunc(conn, "customer.events", "customer_rpc_queue", rabbitmq.WithMessageTimeout(30*time.Second))
 }
 
+// httpPort returns the health server's port: HTTP_PORT, or 8081 when unset or empty (a chart that
+// templates an empty value means "use the default", as in every service). It must be an
+// integer in 1-65535: 0 would let the kernel pick a port nothing can probe, and a non-numeric
+// value only fails at bind time. Tests that need a kernel-assigned port rewrite the address in
+// the listenHTTP seam; the configuration never admits 0.
+func httpPort(getEnvFn func(string, string) string) (string, error) {
+	return httpport.Resolve(getEnvFn("HTTP_PORT", "8081"), "8081")
+}
+
 func run(ctx context.Context,
 	getEnvFn func(string, string) string,
 	dbDialFn func(string) (*gorm.DB, error),
@@ -122,6 +136,10 @@ func run(ctx context.Context,
 	// Configuration (using defaults or env vars)
 	dbURL := getEnvFn("POSTGRES_URL", "postgres://postgres:password@localhost:5432/tmf_customer_db?sslmode=disable")
 	rabbitURL := getEnvFn("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
+	port, err := httpPort(getEnvFn)
+	if err != nil {
+		return err
+	}
 
 	// 1. Database Migrations
 	if err := runMigrationsFn(dbURL); err != nil {
@@ -253,7 +271,6 @@ func run(ctx context.Context,
 	mux.Handle("/health", healthHandler)
 	mux.Handle("/metrics", metricsHandler)
 
-	port := getEnvFn("HTTP_PORT", "8081")
 	srv := &http.Server{
 		Addr:    ":" + port,
 		Handler: mux,
@@ -261,7 +278,11 @@ func run(ctx context.Context,
 
 	go func() {
 		slog.Info("starting health check server", "addr", ":"+port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		ln, err := listenHTTP("tcp", srv.Addr)
+		if err == nil {
+			err = srv.Serve(ln)
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("health check server failed", "error", err)
 			if workerCancel != nil {
 				workerCancel()

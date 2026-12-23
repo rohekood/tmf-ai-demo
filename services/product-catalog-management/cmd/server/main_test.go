@@ -28,7 +28,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/product-catalog-management/internal/adapter/health"
 )
 
 var (
@@ -111,8 +113,12 @@ func useInfra(t *testing.T) {
 	t.Helper()
 	t.Setenv("POSTGRES_URL", pgURL)
 	t.Setenv("RABBITMQ_URL", amqpURL)
-	// The probe server binds a free port, so tests never fight over the default port.
-	t.Setenv("HTTP_PORT", "0")
+	// The probe server binds a kernel-assigned port (see kernelAssignedPort), so tests never
+	// fight over the default port.
+	t.Setenv("HTTP_PORT", testProbePort)
+	origListen := listenProbes
+	t.Cleanup(func() { listenProbes = origListen })
+	listenProbes = kernelAssignedPort(listenProbes)
 
 	migrations, err := filepath.Abs("../../internal/adapter/repository/migrations")
 	require.NoError(t, err)
@@ -127,14 +133,32 @@ func useInfra(t *testing.T) {
 	rabbitRetryDelay = time.Millisecond
 }
 
-func freePort(t *testing.T) string {
+// testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
+// because configuration never admits 0, that the bind turns into port 0 (porttest.Rewrite).
+const testProbePort = porttest.Sentinel
+
+// kernelAssignedPort wraps the probe-server bind so the address ":"+testProbePort binds port 0.
+func kernelAssignedPort(listen func(string, http.Handler) (*health.Server, error)) func(string, http.Handler) (*health.Server, error) {
+	return func(addr string, h http.Handler) (*health.Server, error) {
+		return listen(porttest.Rewrite(addr), h)
+	}
+}
+
+// boundProbePort makes the next run report the port its probe server bound; the kernel assigns it
+// at the one bind the service performs. The returned func waits for that port.
+func boundProbePort(t *testing.T) func() string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = ln.Close() }()
-	_, port, err := net.SplitHostPort(ln.Addr().String())
-	require.NoError(t, err)
-	return port
+	bound := porttest.NewBound()
+	old := listenProbes
+	listenProbes = func(addr string, h http.Handler) (*health.Server, error) {
+		srv, err := old(addr, h)
+		if err == nil {
+			bound.Record(srv.Addr())
+		}
+		return srv, err
+	}
+	t.Cleanup(func() { listenProbes = old })
+	return func() string { t.Helper(); return bound.Wait(t, "probe server") }
 }
 
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
@@ -163,6 +187,25 @@ type failingSubscribeConsumer struct{ rabbitmq.Consumer }
 
 func (failingSubscribeConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
 	return errors.New("subscribe refused")
+}
+
+func TestHealthPort(t *testing.T) {
+	t.Setenv("HTTP_PORT", "")
+	p, err := healthPort()
+	require.NoError(t, err)
+	assert.Equal(t, defaultHealthPort, p)
+	for _, ok := range []string{"1", "9090", "65535"} {
+		t.Setenv("HTTP_PORT", ok)
+		p, err = healthPort()
+		require.NoError(t, err, ok)
+		assert.Equal(t, ok, p)
+	}
+	for _, bad := range []string{"0", "-1", "65536", "99999", "http", "80.5", " 80"} {
+		t.Setenv("HTTP_PORT", bad)
+		_, err = healthPort()
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+	}
 }
 
 func TestRun_StartsServesAndShutsDownOnContextCancel(t *testing.T) {
@@ -219,6 +262,16 @@ func TestRun_StartupFailures(t *testing.T) {
 		setup   func(t *testing.T)
 		wantErr string
 	}{
+		{
+			name:    "health port is zero",
+			setup:   func(t *testing.T) { t.Setenv("HTTP_PORT", "0") },
+			wantErr: `invalid HTTP_PORT "0"`,
+		},
+		{
+			name:    "health port is not a number",
+			setup:   func(t *testing.T) { t.Setenv("HTTP_PORT", "http") },
+			wantErr: `invalid HTTP_PORT "http"`,
+		},
 		{
 			name: "database unreachable",
 			setup: func(t *testing.T) {
@@ -383,14 +436,14 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	t.Setenv("RABBITMQ_URL", url)
 	// Long enough that the readiness check can observe the reconnect window.
 	rabbitRetryDelay = 750 * time.Millisecond
-	port := freePort(t)
-	t.Setenv("HTTP_PORT", port)
+	probePort := boundProbePort(t)
 
 	logger, logs := newLogger()
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- run(runCtx, logger) }()
+	port := probePort()
 	require.Eventually(t, func() bool {
 		return strings.Contains(logs.String(), "Product Catalog Management Service Started")
 	}, 60*time.Second, 100*time.Millisecond, "service did not start; logs:\n%s", logs.String())

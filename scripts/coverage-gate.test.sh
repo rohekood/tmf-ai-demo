@@ -100,6 +100,23 @@ STUB_PATH="$tmp/stub" run_case covered-skips-go-list 0 "[ok]   mod: 100" \
 [ ! -e "$tmp/list-calls" ] || {
   echo "FAIL: covered-skips-go-list: go list -f ran for a module with statements"; failures=$((failures + 1)); }
 
+# The gate must force fresh test runs: a cached package result can report stale coverage. The stub
+# logs the arguments of every `go test` call; each must carry -count=1 (and the covered module
+# must have been tested at all, so an empty log cannot pass).
+cat >"$tmp/stub/go" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = test ]; then echo "\$*" >>"$tmp/test-calls"; fi
+exec $real_go "\$@"
+EOF
+STUB_PATH="$tmp/stub" run_case tests-run-fresh 0 "[ok]   mod: 100" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n'
+if [ ! -s "$tmp/test-calls" ] || grep -qvE '^test (.* )?-count=1( |$)' "$tmp/test-calls"; then
+  echo "FAIL: tests-run-fresh: every go test call must pass -count=1; calls were:"
+  sed 's/^/  /' "$tmp/test-calls" 2>/dev/null
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -eq 0 ]; then
   if [ "$skipped" -gt 0 ]; then echo "all cases passed ($skipped skipped)"; else echo "all cases passed"; fi
 fi

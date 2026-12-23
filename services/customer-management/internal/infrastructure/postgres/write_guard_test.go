@@ -90,6 +90,11 @@ var writeGuardConfig = writeguard.Config{
 	BareCalls:         []string{"GetTx"},
 	BareFields:        []string{"db"},
 	FlagBareArguments: true,
+	// A helper that returns a handle from GetTx or db would hide a bad write behind its own result
+	// (helper(ctx).Create), which the scan cannot follow, so no function may return one.
+	FlagBareReturns: true,
+	// RunInTransaction and Relay return the error of db.Transaction, not a handle.
+	ResultMethods: []string{"Transaction"},
 	// GetCustomer and SearchCustomers read through GetTx and hand the handle to their query
 	// builders; they are reads.
 	ExemptFuncs: []string{"GetCustomer", "SearchCustomers"},
@@ -121,4 +126,15 @@ func TestRunInTransaction_AttributesAUserlessTransactionToTheSystemUser(t *testi
 		}))
 	}
 	assert.Equal(t, "system.customer-management", SystemUser)
+}
+
+// Pins that this service's scan configuration reports a helper returning a GetTx handle
+// (FlagBareReturns): turning the option off would leave the guard silently weaker.
+func TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper(t *testing.T) {
+	const helper = `package p
+func writer(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func f(ctx context.Context) { writer(ctx).Create(m) }`
+	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
 }

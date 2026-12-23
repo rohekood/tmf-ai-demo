@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups (PR #559, https://github.com/rohekood/tmf-ai-demo/pull/559). Also carries the items still open on the parent (shared boundProbePort helper; qualification/pocv HTTP_PORT validation), plus customer-management adopting pkg/rabbitmq/rabbittest for its connection-name helper is already tracked in supervise-consumers-qualification-cart-pocv-followups-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "HTTP_PORT set-but-empty is a startup error in customer-management and party-management (getEnv uses LookupEnv; on main before PR #559 it bound ':' i.e. an accidental ephemeral port, so the new error is an improvement, not a regression) but means 'unset, use the default' in product-catalog-management and shopping-cart. Pick one behaviour for all four (empty means default is the likely choice), test it, and state it in docs/ARCHITECTURE.md.",
+      "done": true
+    },
+    {
+      "step": "The boundProbePort test helper is copy-pasted in qualification, shopping-cart and pocv (and the seam var in three main files); consider one shared helper once the remaining services adopt it.",
+      "done": true
+    },
+    {
+      "step": "Validate HTTP_PORT / pocv HealthPort as 1-65535 at config parse time in qualification and pocv too (needs their tests, which another PR was editing).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T12:29:12Z",
+      "recorded_by": "task-worker",
+      "decision": "A set-but-empty HTTP_PORT means the default in all six services (customer-management 8081, others 8080); implemented in customer-management httpPort and party-management config.Load, already true in catalog, cart, qualification and pocv; stated in docs/ARCHITECTURE.md.",
+      "rationale": "Rejected 'empty = startup error': charts template HTTP_PORT from values and an empty value is most plausibly 'not configured'; shopping-cart, catalog, qualification and pocv already treated empty as default, so only two services change. Only HTTP_PORT is normalised, not other variables, to keep the change scoped."
+    },
+    {
+      "timestamp": "2026-12-23T12:29:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Added stdlib-only pkg/porttest (Sentinel 65535, Rewrite, Bound collector with Record/Wait) and switched the qualification, shopping-cart, pocv, customer, party and catalog tests to it; added it to testOnlyImports in pkg/rabbitmq/import_guard_test.go (and its self-test) so non-test files cannot import it.",
+      "rationale": "The listen seams have different signatures per service, so each test keeps a three-line seam wrapper, but the sentinel, rewrite and wait-with-timeout logic is shared. Rejected a generic helper over the seam types: it would need the services' internal health.Server type or heavy generics for little gain."
+    },
+    {
+      "timestamp": "2026-12-23T12:29:12Z",
+      "recorded_by": "task-worker",
+      "decision": "pocv HTTP_PORT is validated in cmd/server run (the config parse), not in app.Run; qualification validates in portOf, called first in run. Qualification tests now use the sentinel via a TestMain listenProbes rewrite.",
+      "rationale": "app.Run is called by many tests with a zero Config (HealthPort empty, bound as an ephemeral port); validating there would force every such test onto the default 8080. The cmd layer is where HTTP_PORT is parsed into the config, matching the other services."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 566,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/566",
+    "pushed_at": "2026-12-23T12:44:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T13:15:49Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/566",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: gofmt, vet, build, golangci-lint on 9 modules, check-modules-standalone, coverage-gate go 100%, e2e TestE2ESuite, go test -race on pkg/porttest, pkg/rabbitmq and qualification/cmd, board validator exit 0, go.work.sum unchanged, CodeQL checks pass, 0 open code-scanning alerts on refs/pull/566/merge. Mutations failed the expected tests (customer empty-default removed, qualification 65536, non-test file importing porttest). Non-blocking findings tracked in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T13:38:21Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Fixed porttest.Bound.Record (non-blocking, keeps the 4 latest ports) with TestBoundRecordNeverBlocksAndKeepsTheLatestPorts, which fails (blocks 5s) without the fix; removed that item from the follow-ups task. Mutation: pocv accepting port 0 makes cmd/server tests fail. Spot-checked ARCHITECTURE.md empty HTTP_PORT claim against customer-management, party-management, pocv, qualification code. Re-ran gofmt, golangci-lint on all 9 modules, coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, board validator (rc 0); go.work.sum unchanged."
+  }
+}

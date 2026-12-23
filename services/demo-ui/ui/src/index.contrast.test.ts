@@ -176,6 +176,103 @@ describe('text tokens reach WCAG AA (4.5:1) on the surfaces they sit on', () => 
     });
 });
 
+// Toasts follow the theme tokens (the app has one theme, the dark one: there is no light token set to follow). The error
+// toast is tinted with --danger-surface, the opaque --danger-soft over --surface-2.
+describe('toast colours', () => {
+    const toastCss = sheets['design-system/components/common/Toast.css'];
+    const ruleOf = (selector: string) => {
+        const esc = selector.replace(/[.*+?^${}()|[\]\\:-]/g, '\\$&');
+        const m = new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`).exec(toastCss);
+        expect(m, `${selector} not found in Toast.css`).not.toBeNull();
+        return m![1];
+    };
+    const decl = (selector: string, property: string) => {
+        const m = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(ruleOf(selector));
+        expect(m, `${selector} has no ${property}`).not.toBeNull();
+        return m![1].trim();
+    };
+    const hex = (v: string) => toHex(parseColour(v)!);
+
+    it('--danger-surface is --danger-soft blended over --surface-2 (so the tint cannot drift from its tokens)', () => {
+        const blended = blend(parseColour('var(--danger-soft)')!, parseColour('var(--surface-2)')!);
+        const actual = parseColour('var(--danger-surface)')!;
+        expect(actual.a).toBe(1);
+        for (const k of ['r', 'g', 'b'] as const) expect(Math.abs(actual[k] - blended[k]), k).toBeLessThanOrEqual(1);
+    });
+
+    it('paints from tokens, with no hard-coded white or grey', () => {
+        expect(decl('.toast', 'background')).toBe('var(--surface-2)');
+        expect(decl('.toast--error', 'background')).toBe('var(--danger-surface)');
+        expect(toastCss).not.toMatch(/#[0-9a-f]{3,8}\b|\bwhite\b/i);
+    });
+
+    // A kind may restyle a part (the error toast tints its message and close button); the part's own rule is read first.
+    const partDecl = (kind: string, part: string, property: string, state = '') => {
+        try { return decl(`.toast--${kind} ${part}${state}`, property); } catch { return decl(`${part}${state}`, property); }
+    };
+    const fills: Array<[string, string]> = [['success', '--surface-2'], ['info', '--surface-2'], ['error', '--danger-surface']];
+    for (const [kind, fill] of fills) {
+        it(`toast--${kind}: message, close button and icon reach WCAG AA on ${fill}`, () => {
+            const bg = hex(`var(${fill})`);
+            expect(contrast(hex(partDecl(kind, '.toast-message', 'color')), bg), 'message').toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hex(partDecl(kind, '.toast-close', 'color')), bg), 'close').toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hex(decl(`.toast--${kind} .toast-icon`, 'color')), bg), 'icon').toBeGreaterThanOrEqual(3);
+            const hoverBg = hex(partDecl(kind, '.toast-close', 'background-color', ':hover'));
+            expect(contrast(hex(partDecl(kind, '.toast-close', 'color', ':hover')), hoverBg), 'close:hover').toBeGreaterThanOrEqual(4.5);
+            // The hovered close button is a button-sized fill on the toast: it must show against it, and (3:1 icon rule) so must its glyph.
+            expect(hoverBg, 'close:hover fill differs from the toast fill').not.toBe(bg);
+        });
+    }
+
+    // The focus ring is drawn on the toast fill (1.4.11 non-text, 3:1). The global --primary ring is 2.94:1 on --danger-surface.
+    it('the toast close button focus ring is a token and reaches 3:1 on every toast fill', () => {
+        const ring = decl('.toast-close:focus-visible', 'outline-color');
+        expect(ring).toMatch(/^var\(--[a-z-]+\)$/);
+        for (const [kind, fill] of fills) {
+            expect(contrast(hex(ring), hex(`var(${fill})`)), `ring on toast--${kind}`).toBeGreaterThanOrEqual(3);
+        }
+        // The reason for the override: the global ring colour fails on the error fill.
+        expect(contrast(hex('var(--primary)'), hex('var(--danger-surface)'))).toBeLessThan(3);
+    });
+
+    it('the error toast tints its close button: hover fill is --danger-surface-hover, not the slate --surface-3', () => {
+        expect(decl('.toast--error .toast-close:hover', 'background-color')).toBe('var(--danger-surface-hover)');
+        expect(decl('.toast-close:hover', 'background-color')).toBe('var(--surface-3)');
+        const blended = blend(parseColour('var(--danger-soft)')!, parseColour('var(--danger-surface)')!);
+        const actual = parseColour('var(--danger-surface-hover)')!;
+        expect(actual.a).toBe(1);
+        for (const k of ['r', 'g', 'b'] as const) expect(Math.abs(actual[k] - blended[k]), k).toBeLessThanOrEqual(1);
+    });
+
+    it('the error toast and .alert-danger share one text treatment: --danger-text-strong, from the token, not a hex', () => {
+        expect(decl('.toast--error .toast-message', 'color')).toBe('var(--danger-text-strong)');
+        const alertRule = /\.alert-danger\s*\{([^}]*)\}/.exec(indexCss)![1];
+        expect(/(?:^|[;\s])color:\s*([^;]+?)\s*;/.exec(alertRule)![1]).toBe('var(--danger-text-strong)');
+    });
+
+    it('the error toast is told apart from the plain one: tinted fill, red edge and outline', () => {
+        expect(hex(decl('.toast--error', 'background'))).not.toBe(hex(decl('.toast', 'background')));
+        expect(decl('.toast--error', 'border-left-color')).toBe('var(--danger)');
+        expect(decl('.toast--error', 'border-color')).toBe('var(--danger-border)');
+        // The tint reads against the plain toast and the page it floats over (non-text, 1.4.11 does not need it, but it must show).
+        expect(contrast(hex('var(--danger-surface)'), hex('var(--surface-2)'))).toBeGreaterThan(1.05);
+    });
+});
+
+describe('.alert-danger and the error toast: --danger-text-strong on every tint it sits on', () => {
+    const strong = resolve('var(--danger-text-strong)');
+    it('.alert-danger: the translucent --danger-soft tint over each base surface and raised surface', () => {
+        for (const surface of ['--bg-app', '--bg-app-2', '--surface', '--surface-2', '--surface-3', '--surface-input']) {
+            const bg = toHex(blend(parseColour('var(--danger-soft)')!, parseColour(`var(${surface})`)!));
+            expect(contrast(strong, bg), `on the tint over ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+    it('the error toast: on --danger-surface and on its hovered close button', () => {
+        expect(contrast(strong, resolve('var(--danger-surface)'))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(strong, resolve('var(--danger-surface-hover)'))).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
 describe('non-text tokens reach 3:1 against the card surface', () => {
     it('--text-faint (disabled-button outline, status dot)', () => {
         expect(contrast(resolve('var(--text-faint)'), resolve('var(--surface)'))).toBeGreaterThanOrEqual(3);
@@ -222,13 +319,10 @@ describe('no text colour that fails contrast', () => {
     const BASE_SURFACES = ['--bg-app', '--bg-app-2', '--surface', '--surface-input'];
     // Text whose background comes from another rule or element: key `<file>|<selector or colour>` -> colour.
     const BACKGROUND_OF: Record<string, string> = {
-        // .toast paints `background: white`; the message is a child.
-        'design-system/components/common/Toast.css|.toast-message': '#ffffff',
-        'design-system/components/common/Toast.css|.toast-close': '#ffffff',
-        // The toast icons colour a glyph (`var(--x, #fallback)`, --x is not a token) on the same white toast.
-        'design-system/components/common/Toast.css|.toast--success .toast-icon': '#ffffff',
-        'design-system/components/common/Toast.css|.toast--error .toast-icon': '#ffffff',
-        'design-system/components/common/Toast.css|.toast--info .toast-icon': '#ffffff',
+        // The toast icons colour a glyph with a token that is not a text token, on the toast's own background:
+        // --surface-2 (success, info) or --danger-surface (error).
+        'design-system/components/common/Toast.css|.toast--success .toast-icon': 'var(--surface-2)',
+        'design-system/components/common/Toast.css|.toast--info .toast-icon': 'var(--surface-2)',
         // The dev-login dialog card is `background: '#fff'`; the error line is a child.
         'auth/LocalAuthProvider.tsx|#b00020': '#ffffff',
     };
@@ -476,57 +570,91 @@ describe('shared form-control styles (UI-010)', () => {
     });
 });
 
-// Strips comments and the contents of string literals in one linear pass. Strings are scanned too so that a
-// `/*` inside one (content: "/*") does not start a comment that swallows the following rules, and a brace inside
-// one does not split a rule; the quotes stay, the text between them goes.
-function stripCommentsAndStrings(css: string): string {
-    let out = '';
+// Masks comments and the contents of string literals in one linear pass and returns two strings of the same
+// length as the input: `structure` (comments blanked, string contents replaced by `_`, quotes kept) is what rules
+// are located and matched in, and `text` (comments blanked, strings intact) is what a failure message quotes, so a
+// reported selector reads `[data-x="a"]:focus`, not `[data-x=""]:focus`. Strings are scanned so that a `/*` inside
+// one (content: "/*") does not start a comment that swallows the following rules, and a brace or `;` inside one
+// does not split a rule. An unterminated comment blanks the rest; an unterminated string ends at the line end.
+function maskCss(css: string): { structure: string; text: string } {
+    const structure: string[] = [];
+    const text: string[] = [];
     for (let i = 0; i < css.length;) {
         const c = css[i];
         if (c === '/' && css[i + 1] === '*') {
             const close = css.indexOf('*/', i + 2);
-            if (close < 0) break;
-            out += ' ';
-            i = close + 2;
+            const end = close < 0 ? css.length : close + 2;
+            const blank = ' '.repeat(end - i);
+            structure.push(blank);
+            text.push(blank);
+            i = end;
         } else if (c === '"' || c === "'") {
             let j = i + 1;
             while (j < css.length && css[j] !== c && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1;
-            out += c + c;
-            i = j + 1;
+            j = Math.min(j, css.length);
+            const closed = css[j] === c;
+            const end = closed ? j + 1 : j;
+            structure.push(c, '_'.repeat(j - i - 1), closed ? c : '');
+            text.push(css.slice(i, end));
+            i = end;
         } else {
-            out += c;
+            structure.push(c);
+            text.push(c);
             i++;
         }
     }
-    return out;
+    return { structure: structure.join(''), text: text.join('') };
 }
 
-// True for a declaration that removes the outline: outline / outline-style set to none, outline / outline-width
-// set to 0, with or without !important, in any letter case.
+// Comments blanked and string contents replaced by `_` (the structural view of the sheet).
+const stripCommentsAndStrings = (css: string): string => maskCss(css).structure;
+
+// A CSS zero length: 0, 0px, 0.0em, 00rem ...
+const ZERO_LENGTH = /^[+-]?0+(?:\.0+)?[a-z%]*$/;
+
+// True for a declaration that removes the outline: outline-style none, outline-width zero, or an `outline`
+// shorthand with a `none` style or a zero width among its tokens (`none`, `0`, `0 none`, `none 0`, `0 solid red`,
+// `red none 2px`), with or without !important, in any letter case. Parenthesised groups (`rgb(0 0 0)`) are
+// collapsed first so a colour's `0` is not read as a width. Limits: a custom property (`outline: var(--x)`) is not
+// resolved, and neither is `outline: inherit` or a rule that is overridden further down the cascade.
 function dropsOutline(declaration: string): boolean {
     const colon = declaration.indexOf(':');
     if (colon < 0) return false;
     const prop = declaration.slice(0, colon).trim().toLowerCase();
     const value = declaration.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim().toLowerCase();
-    if (prop === 'outline') return value === 'none' || value === '0' || value === '0px';
-    if (prop === 'outline-style') return value === 'none';
-    if (prop === 'outline-width') return value === '0' || value === '0px';
+    const tokens = value.replace(/\([^)]*\)/g, '()').split(/\s+/);
+    if (prop === 'outline') return tokens.some((t) => t === 'none' || ZERO_LENGTH.test(t));
+    if (prop === 'outline-style') return tokens.length === 1 && tokens[0] === 'none';
+    if (prop === 'outline-width') return tokens.length === 1 && ZERO_LENGTH.test(tokens[0]);
     return false;
 }
 
-// Selectors of the rules whose selector list has a :focus (or :focus-within, but not :focus-visible) and whose
-// body drops the outline. Linear: comments and strings are cut in one pass, rules are found by splitting on
-// braces (a chunk ends at a `}`; the text after its last `{` is the body, the text before it back to the
-// previous `{` or `;` the selector) and each declaration is split on `;` and the first `:`, so there is no
-// backtracking regex over a rule body.
+// `:not(...)` (one level of nesting allowed) selects the elements that are NOT focused: not a focus rule.
+const NOT_GROUP = /:not\((?:[^()]|\([^()]*\))*\)/gi;
+
+// Selectors of the rules whose selector list has a :focus (or :focus-within, but not :focus-visible, and not
+// inside a :not()) and whose body drops the outline. Linear: comments and strings are masked in one pass, rules
+// are found by splitting on braces (a chunk ends at a `}`; the text after its last `{` is the body, the text
+// before it back to the previous `{` or `;` the selector) and each declaration is split on `;` and the first `:`,
+// so there is no backtracking regex over a rule body. Limit: a focus pseudo-class hidden in a functional
+// pseudo-class other than :not (`:is(:focus)`, `:where(:focus)`) is not looked into.
 function focusRulesDroppingOutline(css: string): string[] {
+    const { structure, text } = maskCss(css);
     const found: string[] = [];
-    for (const chunk of stripCommentsAndStrings(css).split('}')) {
+    for (let pos = 0; pos <= structure.length;) {
+        const close = structure.indexOf('}', pos);
+        const end = close < 0 ? structure.length : close;
+        const chunk = structure.slice(pos, end);
         const brace = chunk.lastIndexOf('{');
-        if (brace < 0) continue;
-        const selector = chunk.slice(0, brace).split(/[{;]/).pop()!.trim();
-        const selectsFocus = selector.split(',').some((s) => /:focus(?:-within)?(?![\w-])/i.test(s));
-        if (selectsFocus && chunk.slice(brace + 1).split(';').some(dropsOutline)) found.push(selector);
+        if (brace >= 0) {
+            const head = chunk.slice(0, brace);
+            const from = Math.max(head.lastIndexOf('{'), head.lastIndexOf(';')) + 1;
+            const selector = chunk.slice(from, brace).replace(NOT_GROUP, '');
+            const selectsFocus = selector.split(',').some((s) => /:focus(?:-within)?(?![\w-])/i.test(s));
+            if (selectsFocus && chunk.slice(brace + 1).split(';').some(dropsOutline)) found.push(text.slice(pos + from, pos + brace).trim());
+        }
+        if (close < 0) break;
+        pos = close + 1;
     }
     return found;
 }
@@ -582,6 +710,50 @@ describe('input focus indicator (UI-010, WCAG 1.4.11 / 2.4.7)', () => {
             '.a:focus { malformed }',
         ];
         for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
+    });
+
+    it('the scan flags the multi-token outline shorthands that remove the ring', () => {
+        const dropping = [
+            '.a:focus { outline: 0 none }',
+            '.a:focus { outline: none 0 }',
+            '.a:focus { outline: none 0px !important }',
+            '.a:focus { outline: 0 solid red }',
+            '.a:focus { outline: red none 2px }',
+            '.a:focus { outline: 0em dotted }',
+            '.a:focus { outline: rgb(0 0 0) none }',
+            '.a:focus { OUTLINE: 0.0px SOLID }',
+        ];
+        for (const css of dropping) expect(focusRulesDroppingOutline(css), css).toHaveLength(1);
+        const keeping = [
+            '.a:focus { outline: 2px solid red }',
+            '.a:focus { outline: rgb(0 0 0) solid 2px }',
+            '.a:focus { outline: rgb(0, 0, 0) solid 10px }',
+            '.a:focus { outline: 2px dotted #000 }',
+            '.a:focus { outline: auto 5px }',
+            '.a:focus { outline: var(--ring) }',
+            '.a:focus { outline-width: 0 1px }',
+            '.a:focus { outline-style: none solid }',
+        ];
+        for (const css of keeping) expect(focusRulesDroppingOutline(css), css).toEqual([]);
+    });
+
+    it('the scan ignores :not(:focus) rules, but still flags a :focus next to one', () => {
+        const notFocus = [
+            'input:not(:focus) { outline: none }',
+            '.a:not(:focus-within) { outline: 0 none }',
+            '.a:not(.b, :focus) { outline: none }',
+            '.a:not(:is(.b)):not(:focus) { outline: none }',
+        ];
+        for (const css of notFocus) expect(focusRulesDroppingOutline(css), css).toEqual([]);
+        expect(focusRulesDroppingOutline('.a:not(:focus), .b:focus { outline: none }')).toEqual(['.a:not(:focus), .b:focus']);
+        expect(focusRulesDroppingOutline('.a:focus:not(.b) { outline: none }')).toEqual(['.a:focus:not(.b)']);
+    });
+
+    it('the scan reports selectors with their real string contents and not a rule whose focus is only in a string', () => {
+        expect(focusRulesDroppingOutline('[data-x="a b"]:focus { outline: none }')).toEqual(['[data-x="a b"]:focus']);
+        expect(focusRulesDroppingOutline("a[href='x{y};z']:focus { outline: 0 none }")).toEqual(["a[href='x{y};z']:focus"]);
+        expect(focusRulesDroppingOutline('/* c */ .a:focus /* d */ { outline: none }')).toEqual(['.a:focus']);
+        expect(focusRulesDroppingOutline('[data-x=":focus"] { outline: none }')).toEqual([]);
     });
 
     it('the scan is not fooled by comment markers or braces inside CSS strings, or an unterminated comment', () => {

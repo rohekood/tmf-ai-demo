@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #502 (https://github.com/rohekood/tmf-ai-demo/pull/502) for task ui-010-form-control-styles-tel-focus-followups-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.css, services/demo-ui/ui/src/features/provisioning/CompleteProfilePage.tsx",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "focusRulesDroppingOutline (src/index.contrast.test.ts) still misses multi-token shorthands such as `outline: 0 none` / `outline: none 0` and reports `:not(:focus)` rules (false positive); also the reported selector has string contents blanked (`[data-x=\"\"]:focus`), which is cosmetic but misleading in a failure message. Verified in scratch; none occurs in the repo. Handle or document the limits in the scanner's comment",
+      "done": true
+    },
+    {
+      "step": "checkInputFocus (smoke/run.mjs) stops at the first revisit of any element; a control that legitimately receives focus twice non-consecutively (a widget that redirects focus) would end the walk early without a message. Print the number of Tab presses / whether the walk ended by wrap vs the 80 cap, and fail when the cap is hit, so an early or endless walk is visible",
+      "done": true
+    },
+    {
+      "step": "category-picker-narrow only mocks three short category names, so long-label truncation/wrapping inside the 240px list is never exercised; add one long name to the mock and assert the row does not overflow the card",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T13:23:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Tab walk ends only when focus returns to the first element of the walk (not on any revisit); hitting the 80-press cap fails the scenario and every walk logs its press count and end reason.",
+      "rationale": "Ending on any revisit stops early on a widget that redirects focus; rejected a visited-set with a revisit count because the first-element rule is simpler and still bounded by the cap."
+    },
+    {
+      "timestamp": "2026-12-23T13:23:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The long category name in the smoke mock is one unbroken 68-character word, and the picker rows got min-width:0 plus overflow-wrap:anywhere (wrap, not ellipsis).",
+      "rationale": "The assertion failed first (row 438px in a 274px list, list scrolled horizontally), so a real CSS fix was needed. Wrapping keeps the full name readable for selection; rejected text-overflow ellipsis because the picker rows have no title/tooltip."
+    },
+    {
+      "timestamp": "2026-12-23T13:23:48Z",
+      "recorded_by": "task-worker",
+      "decision": "focusRulesDroppingOutline masks comments/strings into two same-length strings (structure for matching, text for quoting); :not(...) groups are removed before looking for :focus; :is()/:where() are documented as not looked into.",
+      "rationale": "Same-length masking lets messages show real string contents without a second parse. Looking into :is/:where was rejected as unneeded (none in the repo) and documented in the scanner comment."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-010-form-control-styles-tel-focus-followups-followups-followups",
+    "pr_number": 568,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/568",
+    "pushed_at": "2026-12-23T13:28:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T13:40:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/568",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "No blocking findings. Gates run: lint, lint:classes, build (tsc -b), build-storybook, test:stories, full vitest (1637 pass), coverage-gate ui 100%, smoke passed (24/24 tab walks ended by wrap), CodeQL green, 0 open code-scanning alerts. Mutations: dropping the :not exemption fails the :not(:focus) test; removing min-width:0 on .picker-item alone is NOT caught by the smoke (the '.picker-item > *' rule suffices), removing both rules is caught (438 > 274). Non-blocking findings in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T13:51:58Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Removed the redundant .picker-item {min-width:0} rule (and its follow-up item); smoke still shows 0 overflowing rows at 390px (list 274px). Mutation: removing overflow-wrap:anywhere makes the smoke fail (row 438 > 274). Re-ran lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1637 pass, coverage-gate ui 100%, smoke passed, board validator; skimmed full diff; viewed category-picker-narrow-rows.png (long name wraps inside the card)."
+  }
+}

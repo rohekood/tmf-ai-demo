@@ -1273,6 +1273,50 @@ func (s *E2ESuite) Test13_CatalogWrites_PersistAndAreAuditedAsTheCommandUser() {
 	s.Equal([]string{user}, auditedUsers(created.ID, "D"), "the delete must be audited as the command's user")
 }
 
+// Test13b: the category, specification and offering writes take the same WriteTx/Run path as the
+// catalog's, so each create must persist and be audited as the user of the command's X-User-ID
+// header. Test13 only covers the catalog aggregate, so a bypass in one of these repositories would
+// otherwise go unseen end to end.
+func (s *E2ESuite) Test13b_CategorySpecificationOfferingCreates_PersistAndAreAuditedAsTheCommandUser() {
+	const user = "auth0|e2e-catalog-aggregates-user"
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	catalogDB := s.dbConn("catalog")
+	defer func() { _ = catalogDB.Close(s.ctx) }()
+	reply := s.bindReplyQueue(ch)
+
+	for _, c := range []struct{ aggregate, table, payload string }{
+		{"category", "categories", `{"name":"E2E audited category","isRoot":true}`},
+		{"specification", "product_specifications", `{"name":"E2E audited specification","productNumber":"E2E-AUDIT-1"}`},
+		{"offering", "product_offerings", `{"name":"E2E audited offering","isSellable":true}`},
+	} {
+		routingKey := "cmd.catalog." + c.aggregate + ".create"
+		s.Require().NoError(ch.PublishWithContext(s.ctx, "catalog_events", routingKey, false, false, amqp.Publishing{
+			ContentType:   "application/json",
+			Body:          []byte(c.payload),
+			CorrelationId: uuid.New().String(),
+			ReplyTo:       reply.name,
+			Headers:       amqp.Table{rabbitmq.HeaderUserID: user},
+		}))
+		body := s.next(reply.msgs, routingKey).Body
+		var created struct {
+			ID string `json:"id"`
+		}
+		s.Require().NoError(json.Unmarshal(body, &created), string(body))
+		s.Require().NotEmpty(created.ID, string(body))
+
+		var name string
+		s.Require().NoError(catalogDB.QueryRow(s.ctx, "SELECT name FROM "+c.table+" WHERE id = $1", created.ID).Scan(&name), c.aggregate)
+		s.Contains(name, "E2E audited", c.aggregate+" must be persisted")
+		s.Equal([]string{user}, s.customerAuditedUsers(catalogDB, c.table, "I", created.ID),
+			c.aggregate+": the insert must be audited as the command's user")
+	}
+}
+
 // customerAuditedUsers lists the users the audit trigger recorded for one action on a row of a
 // customer-management table (matched by the row's id).
 func (s *E2ESuite) customerAuditedUsers(custDB *pgx.Conn, table, action, id string) []string {

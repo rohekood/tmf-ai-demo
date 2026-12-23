@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from ui-component-confirm-dialog-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #567 (https://github.com/rohekood/tmf-ai-demo/pull/567), parent task ui-component-confirm-dialog-followups-followups.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/demo-ui/ui/src/components/dialogs, call sites in services/demo-ui/ui/src/features",
+  "depends_on": [
+    "ui-component-confirm-dialog-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Error toast vs .alert-danger consistency: .alert-danger uses text #fecdd3 on --danger-soft, the error toast keeps --text on --danger-surface. Decide whether they should share one treatment (and whether the toast hover close button, --surface-3 slate on a red tint, should be tinted too).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T15:24:05Z",
+      "recorded_by": "task-worker",
+      "decision": "The error toast and .alert-danger share one treatment: message text --danger-text-strong (new token, #fecdd3, replacing the hex in .alert-danger). The toast's close button is tinted too: red --danger-text at rest, and on hover --danger-text-strong on the new opaque --danger-surface-hover (--danger-soft over --danger-surface) instead of --text on slate --surface-3. Fills stay separate: .alert-danger keeps the translucent --danger-soft (it sits on varying cards), the toast the opaque --danger-surface (it floats over arbitrary content).",
+      "rationale": "Both are the same semantic (an error message on a red tint) so they should read alike; the pink text also says 'error' without relying on the icon. Contrast measured: #fecdd3 is 12.06:1 on the alert over --bg-app, 9.30:1 on --danger-surface, 8.25:1 on --danger-surface-hover; --danger-text close at rest is 4.88:1 (needs 4.5). Rejected: leaving the toast on --text (two error looks, hex stays), and reusing --danger-text for the message (6.1:1 but weaker, and it is already the icon colour so icon and message would merge). Rejected: keeping the slate hover (a grey square on a red toast looks like a different component); a translucent hover cannot be measured by the contrast test, hence an opaque token the test keeps in step with its blend."
+    }
+  ],
+  "git": {
+    "branch": "task/ui-component-confirm-dialog-followups-followups-followups",
+    "pr_number": 576,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/576",
+    "pushed_at": "2026-12-23T15:29:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T15:40:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/576",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. lint, lint:classes, tsc -b, build, build-storybook, test:stories (114), vitest (1645), coverage-gate ui 100%, smoke passed (first run failed unrelated confirm-dialog focus-return-after-Escape; rerun passed), CodeQL and all PR checks green, 0 open code-scanning alerts, board validator clean. Mutation (toast close hover back to --surface-3) fails the contrast test. Smoke contrast: toast message 9.30, close rest 4.88, close hover 8.25, alert 12.06. Follow-ups tracked in ui-component-confirm-dialog-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T15:47:32Z",
+    "verdict": "merge",
+    "notes": "Independently re-ran on head 0940b2d1 (not behind main): lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1645/1645, coverage-gate ui 100%, full yarn smoke passed, board validator exit 0, CodeQL and all PR checks pass, 0 open code-scanning alerts, mergeStateStatus CLEAN. Skimmed full diff. Mutation --danger-text-strong -> #7f1d1d failed 4 contrast tests (restored). Looked at toast-error-hover and alert-danger-category-list screenshots. confirm-dialog flake: scenario checks activeElement immediately after Escape with no wait, so it is a pre-existing race independent of CSS colour/smoke-scenario additions; ran it 5x in isolation (SMOKE_ONLY) all pass; stays follow-up item 2. Toast close focus ring 2.94:1 pre-existing from #567, follow-up item 1."
+  }
+}

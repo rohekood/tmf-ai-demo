@@ -34,12 +34,14 @@ type Checker struct {
 	ping func(ctx context.Context) error
 	// conn returns the current broker connection (nil or closed means disconnected).
 	conn func() *amqp.Connection
+	// timeout bounds the database ping; New sets pingTimeout, tests shorten it.
+	timeout time.Duration
 }
 
 // New returns a Checker. ping checks the database; conn returns the current broker connection,
 // which changes when the supervisor reconnects, so it is read on every request.
 func New(ping func(ctx context.Context) error, conn func() *amqp.Connection) *Checker {
-	return &Checker{ping: ping, conn: conn}
+	return &Checker{ping: ping, conn: conn, timeout: pingTimeout}
 }
 
 // Handler serves the three probe paths.
@@ -57,7 +59,7 @@ func (c *Checker) ready(w http.ResponseWriter, r *http.Request) {
 	status, code := "UP", http.StatusOK
 	details := map[string]string{"database": "connected", "rabbitmq": "connected"}
 
-	ctx, cancel := context.WithTimeout(r.Context(), pingTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), c.timeout)
 	defer cancel()
 	if err := c.ping(ctx); err != nil {
 		status, code = "DOWN", http.StatusServiceUnavailable

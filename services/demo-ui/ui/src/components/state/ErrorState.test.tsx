@@ -131,6 +131,19 @@ describe('ErrorState', () => {
             spy.mockRestore();
         });
 
+        it('tells the user inline when sign-in cannot start, and clears it on the next attempt', async () => {
+            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const loginWithRedirect = vi.fn().mockRejectedValueOnce(new Error('nope')).mockReturnValueOnce(new Promise(() => {}));
+            withAuth({ enabled: true, loginWithRedirect }, <ErrorState subject="customers" error={unauthorized} />);
+            expect(screen.getAllByRole('alert')).toHaveLength(1);
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(await screen.findByText('Could not start sign in. Please try again.')).toHaveAttribute('role', 'alert');
+            expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+            await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+            expect(screen.queryByText('Could not start sign in. Please try again.')).toBeNull();
+            spy.mockRestore();
+        });
+
         it.each(['offering', 'category', 'catalog', 'specification', 'customer', 'party', 'cart', 'order status'])(
             'a %s detail page (no handler passed) with auth enabled says to sign in again',
             (subject) => {
