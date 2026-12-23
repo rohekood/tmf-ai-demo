@@ -53,5 +53,10 @@
       "decision": "The post-write failure is injected by a transaction-manager wrapper that runs the real step, then returns a transient error before the commit; it records the in-transaction state and the post-rollback state of every failed attempt. The no-redelivery check uses the management API (ready, unacknowledged, ack and redeliver counters) after waiting for the broker's ack counter, plus an unchanged attempts counter over a 500ms window.",
       "rationale": "Failing inside Repository.Update after the write was rejected: the wrapper covers both the saga update and the outbox insert and mirrors a commit failure. QueueDeclarePassive was rejected for the unacked count because it reports ready messages only. Mutation check: making the use case commit its writes in an inner transaction (so the outer failure no longer rolls them back) fails the new test and not the pre-existing transient test. No production bug found."
     }
-  ]
+  ],
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T06:38:44Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main twice (no rebase). Amended checklist step 6 text (management API, was passive declare). Mutation: pkg/rabbitmq/retry.go:37 attempt >= MaxRetries changed to > (4 attempts) fails TestSagaRetryDLQ_ExhaustedRetriesAreDeadLettered (actual 4); restored. TestSagaRetryDLQ ran green, 4 tests, ~91s total (20-26s each, mostly container start), acceptable for the gate. PR diff is test file plus task JSON only, no production code. gofmt, vet, golangci-lint (9 modules), coverage-gate go 100%, check-modules-standalone, TestE2ESuite and board validator (exit 0) all pass on the merged head."
+  }
 }
