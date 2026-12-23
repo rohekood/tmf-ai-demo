@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-019-db-pool-settings-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/595).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "docs/ARCHITECTURE.md",
+  "depends_on": [
+    "gap-019-db-pool-settings-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md 2.3 says the pkg guard tests run with -count=1 'as scripts/coverage-gate.sh and CI do', but no workflow under .github/workflows runs go test or coverage-gate.sh (only scripts/coverage-gate.sh passes -count=1). Reword to name only coverage-gate.sh, or state where CI runs the pkg tests",
+      "done": false
+    }
+  ]
+}

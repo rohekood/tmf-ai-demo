@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-019-db-pool-settings-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-019-db-pool-settings-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/589).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "pkg/dbpool/gormpool",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T20:36:53Z",
@@ -27,5 +26,12 @@
     "pr_number": 595,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/595",
     "pushed_at": "2026-12-23T20:37:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T20:39:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/595",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. All four named pkg guard tests verified in code (paths, go.work and non-vacuity claims); grep of all pkg tests found no others reading outside their module. Section 2.3 is appended, nothing renumbered, no stale 2.x cross-references. check-modules-standalone description matches the script; README points by section title; -count=1 matches coverage-gate.sh; no-skip decision sound. Board validator exit 0, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts. No Go gates: docs only. Non-blocking: doc claims CI passes -count=1 but no workflow runs go test; tracked in -followups task."
   }
 }
