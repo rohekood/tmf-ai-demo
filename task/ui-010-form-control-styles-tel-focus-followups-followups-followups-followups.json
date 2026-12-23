@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-23T18:40:48Z",
@@ -27,5 +27,18 @@
     "pr_number": 588,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/588",
     "pushed_at": "2026-12-23T18:46:19Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T18:54:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/588",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "index.contrast.test.ts imports 'postcss' at runtime but it is not declared in services/demo-ui/ui/package.json; it resolves only because yarn's node-modules linker hoists vite's dependency. A vite bump/dedupe can silently break the test, and no lint rule or precedent (the only other undeclared import is the type-only @storybook/react in stories) covers it. Declare postcss as a devDependency at ^8.5.33 (the range already in yarn.lock, so the lockfile only gains the workspace entry) and update the code comment and the decision rationale ('no package.json change').",
+        "file": "services/demo-ui/ui/src/index.contrast.test.ts",
+        "line": 9
+      }
+    ],
+    "notes": "All gates green at 78db14da (lint, lint:classes, tsc -b, build, build-storybook, test:stories 114, vitest 1653, coverage 100%, smoke passed, CodeQL green, 0 code-scanning alerts). Mutation (always use the lenient scan) fails the nesting test. Only blocker is the undeclared postcss import. Non-blocking findings in the -followups task."
   }
 }

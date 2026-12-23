@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-010-form-control-styles-tel-focus-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #588 (https://github.com/rohekood/tmf-ai-demo/pull/588) for task ui-010-form-control-styles-tel-focus-followups-followups-followups-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/index.contrast.test.ts",
+  "depends_on": [
+    "ui-010-form-control-styles-tel-focus-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "focusRulesDroppingOutline keeps a lenient brace-splitting fallback for CSS postcss rejects. It does not understand nesting, so it is a second, weaker detector used only for synthetic malformed inputs (every real sheet is asserted to parse). Make the detector throw/fail on unparseable CSS and adjust the malformed-input tests, or document why both are kept",
+      "done": false
+    },
+    {
+      "step": "Detector flags `outline: none` even when paired with a box-shadow focus ring (the replacement ring is not considered). Decide whether that strictness is intended and state it in the scanner comment",
+      "done": false
+    }
+  ]
+}
