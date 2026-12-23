@@ -18,12 +18,17 @@ func TestConnectionNames_HungAPIFailsWithinTheTimeout(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
 
-	start := time.Now()
-	_, err := ConnectionNames(srv.URL)
-	if err == nil {
-		t.Fatal("want a timeout error")
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("took %v", d)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ConnectionNames(srv.URL)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("want a timeout error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ConnectionNames did not return: the request has no timeout")
 	}
 }
