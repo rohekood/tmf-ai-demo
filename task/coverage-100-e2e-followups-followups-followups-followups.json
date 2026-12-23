@@ -40,5 +40,5 @@
     "comments": [],
     "notes": "Head 10e608e1, mergeStateStatus CLEAN, not behind main. bash -n clean (no shellcheck installed). Ran script: default and REQUIRE_CGO=1 with cgo available -> 'all cases passed', rc 0; CGO_ENABLED=0 -> 'all cases passed (1 skipped)' rc 0; CGO_ENABLED=0 REQUIRE_CGO=1 -> FAIL line, rc 1; CC=/nonexistent (real no-compiler case, CGO_ENABLED still 1) -> skipped, and FAIL with REQUIRE_CGO=1. Skip condition depends on both CGO_ENABLED and compiler presence, so the CGO_ENABLED=0 simulation is faithful for the skip branch. Summary wording right for 0 and 1+ skips (no plural issue: '(N skipped)'). FAIL path increments failures, exit code is failures. Mutation: removing the skipped increment survives (summary prints plain 'all cases passed'); non-blocking, tracked in follow-up. No docs mention coverage-gate.test.sh (only task JSON), header doc is sufficient. CodeQL and all PR checks pass, 0 open code-scanning alerts for refs/pull/558/merge. NOTE (rework round 1): the orchestrator overrode this acceptance because the reviewer's own mutation (removing the skip increment) survived and nothing tested the skip counter or the REQUIRE_CGO FAIL path."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
