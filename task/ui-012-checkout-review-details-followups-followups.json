@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-012-checkout-review-details-followups review",
+  "description": "Non-blocking findings from the review of PR #532 (https://github.com/rohekood/tmf-ai-demo/pull/532), parent task ui-012-checkout-review-details-followups.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/features/ordering/CheckoutPage.tsx, services/demo-ui/ui/src/features/ordering/ordering.css",
+  "depends_on": [
+    "ui-012-checkout-review-details-followups"
+  ],
+  "checklist": [
+    {
+      "step": "CheckoutPage test with malformed/wrong-shape stored data to prove the block is hidden at page level (only storage unit tests cover it now).",
+      "done": false
+    },
+    {
+      "step": "Order Summary reads sessionStorage on every render and is not reactive; consider useSyncExternalStore or reading once so a second tab or a save during the page does not drift.",
+      "done": false
+    },
+    {
+      "step": "qualifiedItems Map in storage.ts grows per cartId for the life of the page; drop entries on remove.",
+      "done": false
+    },
+    {
+      "step": "Smoke: add a checkout scenario with malformed snapshot data and one with no snapshot, to look at the hidden-block layout.",
+      "done": false
+    }
+  ]
+}

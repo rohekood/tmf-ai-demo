@@ -41,11 +41,34 @@
       "rationale": "Every DetailSection page already renders 700 consistently; the 600 .section-title is only used by the qualify results h2s at a larger 1.25rem size, a different role (page-level result headings), so aligning would restyle unrelated pages for no consistency gain."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/ui-012-checkout-review-details-followups",
     "pr_number": 532,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/532",
     "pushed_at": "2026-12-23T04:11:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-23T04:18:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/532",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Snapshot is never removed: OrderStatusPage clears the cart id on COMPLETED and logout does not touch it, but qualifiedService:<cartId> (a personal address) stays in sessionStorage after the order and after logout in the same tab. storage.ts has no remove function. Clear it when the order completes and on logout.",
+        "file": "services/demo-ui/ui/src/features/ordering/storage.ts",
+        "line": 103
+      },
+      {
+        "summary": "Qualified service can mislead: the list is never reconciled with the cart. Removing an item in CartPage leaves its name under 'Qualified service'; qualifying a second, different address then adding resets the list to the new service only, although the first address's item is still in the cart, so checkout shows one address and one service while the cart holds items for two. Reconcile against cart items (or drop the snapshot when it cannot be proven consistent) and test removal and the address-change case.",
+        "file": "services/demo-ui/ui/src/features/ordering/storage.ts",
+        "line": 108
+      },
+      {
+        "summary": "Decision/doc accuracy: the decision says missing, malformed or other-tab data 'simply hides the block' and rationale says a snapshot 'of what the user actually qualified is exact'; with the staleness above it is not exact for the cart contents.",
+        "file": "task/ui-012-checkout-review-details-followups.json",
+        "line": 0
+      }
+    ],
+    "notes": "Gates pass at 60b22c9e: lint, lint:classes, tsc -b, build, build-storybook, test:stories, vitest 1529, coverage-gate ui 100%, smoke, CI incl. CodeQL green, 0 open alerts, no root yarn.lock. Mutations (drop QualifyPage write, drop malformed guard, drop aria-describedby) each fail tests. Smoke screenshots show Service address and Qualified service as a dl above the cart rows, fine at 1280 and 390 wide. Blocking is only snapshot lifecycle and staleness."
   }
 }
