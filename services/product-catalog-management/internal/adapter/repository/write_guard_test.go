@@ -104,6 +104,11 @@ var writeGuardConfig = writeguard.Config{
 	WriteMethods: []string{"Create", "CreateInBatches", "Save", "Update", "Updates", "UpdateColumn", "UpdateColumns", "Delete", "Exec"},
 	BareCalls:    []string{"GetTx"},
 	BareFields:   []string{"db"},
+	// A helper that returns a handle from GetTx or db would hide a bad write behind its own
+	// result (helper(ctx).Create), which the scan cannot follow, so no function may return one.
+	FlagBareReturns: true,
+	// Run returns the error of db.Transaction, not a handle.
+	ResultMethods: []string{"Transaction"},
 }
 
 func TestRepositoriesAndPublisherNeverWriteOnTheBareConnection(t *testing.T) {
@@ -111,4 +116,22 @@ func TestRepositoriesAndPublisherNeverWriteOnTheBareConnection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, found,
 		"these files write on a handle from GetTx or on db directly: use WriteTx so the write only happens under TransactionManager.Run")
+}
+
+// The scan configuration is what makes the guard bite: this pins that it reports a helper that
+// returns a GetTx handle (FlagBareReturns) and a write on a bare handle, so turning either off
+// does not leave the guard silently weaker.
+func TestWriteGuardConfig_ReportsABareHandleReturnedFromAHelper(t *testing.T) {
+	const helper = `package p
+func w(ctx context.Context) *gorm.DB { return GetTx(ctx, r.db) }
+func f(ctx context.Context) { w(ctx).Create(m) }`
+	found, err := writeguard.BareWrites("helper.go", helper, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a helper returning a GetTx handle must be reported")
+
+	const bare = `package p
+func f(ctx context.Context) { GetTx(ctx, r.db).Create(m) }`
+	found, err = writeguard.BareWrites("bare.go", bare, writeGuardConfig)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "a write on a GetTx handle must be reported")
 }
