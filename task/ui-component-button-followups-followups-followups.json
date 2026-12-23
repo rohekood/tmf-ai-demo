@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ui-component-button-followups-followups-followups",
+    "pr_number": 590,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/590",
+    "pushed_at": "2026-12-23T19:28:01Z"
+  }
 }
