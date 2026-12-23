@@ -11,7 +11,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T05:54:07Z",
@@ -19,5 +19,11 @@
       "decision": "Reflowed only the PyYAML paragraph (greedy wrap at 100 columns). Left the Markdown table rows and the one-column-over line 213 (102 chars, in the NetworkPolicy section, outside the Prometheus subsection) alone.",
       "rationale": "Prevailing prose wrap is 100 columns (measured). Table rows cannot be wrapped; line 213 is outside the scoped subsection and 2 over, so reflowing it would churn an unrelated paragraph."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/kubernetes-md-reflow-pyyaml",
+    "pr_number": 538,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/538",
+    "pushed_at": "2026-12-23T05:54:21Z"
+  }
 }
