@@ -23,10 +23,6 @@
     {
       "step": "Add one test (usecase+handler, or e2e) for the whole retry-after-failed-reply path: remove commits, reply publish fails, redelivery finds the item absent, success reply is sent, and exactly one cart-updated outbox event exists. Today the pieces are covered separately (handler failed-reply tests, usecase RemoveItem_Redelivery).",
       "done": false
-    },
-    {
-      "step": "Update the rpc_errors.go replyStatus comment, which says only product-catalog-management and party-management send `code`; shopping-cart now sends NOT_FOUND for cmd.cart.item.remove.",
-      "done": false
     }
   ]
 }

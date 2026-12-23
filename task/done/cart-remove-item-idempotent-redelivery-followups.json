@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full gates green at f1096848: gofmt, vet, golangci-lint (9 modules), coverage-gate 100%, check-modules-standalone, e2e TestE2ESuite (Test17 passes), CodeQL green, 0 open code-scanning alerts. Mutations caught: dropping the success reply fails handler unit tests and Test17 (10s timeout); NOT_FOUND->500 in replyStatus fails TestOrderHandler_RemoveCartItem/UnknownCartReplyIs404. No pocv/saga caller of cmd.cart.item.remove. Docs lines verified accurate. Non-blocking findings tracked in cart-remove-item-idempotent-redelivery-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T06:28:31Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (no conflicts). Traced BFF RemoveCartItem -> CallRPC -> cart HandleRemoveItem (replyTo from consumer ctx, RemoveItem commits before the reply) -> reply -> 204/404/504. Mutations each fail tests: reply moved before the use case call, and the NOT_FOUND code dropped. Re-ran gofmt, vet, golangci-lint (9 modules), check-modules-standalone, coverage-gate go (100% all modules), e2e TestE2ESuite -count=1 (Test17 passes). Fixed the false replyStatus comment in rpc_errors.go and removed that item from the followups task (4 remain)."
   }
 }
