@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: gofmt, vet, build, golangci-lint on 9 modules, check-modules-standalone, coverage-gate go 100%, e2e TestE2ESuite, go test -race on pkg/porttest, pkg/rabbitmq and qualification/cmd, board validator exit 0, go.work.sum unchanged, CodeQL checks pass, 0 open code-scanning alerts on refs/pull/566/merge. Mutations failed the expected tests (customer empty-default removed, qualification 65536, non-test file importing porttest). Non-blocking findings tracked in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T13:38:21Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main. Fixed porttest.Bound.Record (non-blocking, keeps the 4 latest ports) with TestBoundRecordNeverBlocksAndKeepsTheLatestPorts, which fails (blocks 5s) without the fix; removed that item from the follow-ups task. Mutation: pocv accepting port 0 makes cmd/server tests fail. Spot-checked ARCHITECTURE.md empty HTTP_PORT claim against customer-management, party-management, pocv, qualification code. Re-ran gofmt, golangci-lint on all 9 modules, coverage-gate go (100%), check-modules-standalone, e2e TestE2ESuite, board validator (rc 0); go.work.sum unchanged."
   }
 }

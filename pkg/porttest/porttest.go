@@ -46,11 +46,21 @@ func NewBound() *Bound {
 }
 
 // Record notes the address a listener bound ("host:port") and returns its port. Call it from the
-// listen seam after a successful bind.
+// listen seam after a successful bind. It never blocks: the collector holds the four most recent
+// ports, and a fifth bind without a Wait in between discards the oldest one.
 func (b *Bound) Record(addr string) string {
 	_, port, _ := net.SplitHostPort(addr)
-	b.ports <- port
-	return port
+	for {
+		select {
+		case b.ports <- port:
+			return port
+		default:
+			select {
+			case <-b.ports:
+			default:
+			}
+		}
+	}
 }
 
 // Wait returns the next recorded port, failing t when none arrives in time.

@@ -46,3 +46,24 @@ func TestBoundWaitFailsWhenNothingBinds(t *testing.T) {
 		t.Fatalf("Fatal message = %q", f.msg)
 	}
 }
+
+func TestBoundRecordNeverBlocksAndKeepsTheLatestPorts(t *testing.T) {
+	b := NewBound()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, p := range []string{"1", "2", "3", "4", "5", "6"} {
+			b.Record("127.0.0.1:" + p)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Record blocked after more binds than the collector holds")
+	}
+	for _, want := range []string{"3", "4", "5", "6"} {
+		if got := b.Wait(t, "server"); got != want {
+			t.Fatalf("Wait = %q, want %q", got, want)
+		}
+	}
+}

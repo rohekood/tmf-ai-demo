@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "porttest.Bound.Record sends on a 4-slot channel and blocks forever if a seam is bound more than four times without a Wait; use a non-blocking collector or document the limit on Bound.",
-      "done": false
-    },
-    {
       "step": "HTTP_PORT parsing and validation (empty means default, 1-65535) is duplicated across six services with identical error text; consider one shared helper in pkg once the config shapes allow it.",
       "done": false
     }
