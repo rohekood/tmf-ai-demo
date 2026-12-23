@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/453).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -38,8 +38,15 @@
   "review": {
     "reviewed_at": "2026-12-23T21:35:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/597",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Hook fires just before the real WaitContext without adding locks; global-mutex and p.mu-across-wait mutations both fail the test; -count=20 -race stable; cleanup and e2e Wait safe; gofmt, lint (9 modules), standalone, coverage 100%, validator, CI/CodeQL green. Non-blocking findings in catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pkg/rabbitmq/publisher_pipeline_integration_test.go:419 TestPublisher_DefaultWaiterDoesNotSerialisePublishes survives a serialising mutation. Mutation: in send() (pkg/rabbitmq/publisher.go:353), under p.mu and before writing, wait with context.Background() for the previous publish's DeferredConfirmation (stored in a package var after each send). The test PASSED twice (about 37s and 15s test time) even though publish B was blocked until A's confirm wait was torn down, long past B's 2s deadline. B still ends with DeadlineExceeded because its context has expired by the time it gets to write, and the 'A has not returned' select is a race with A's return, so nothing fails. require.ErrorIs(bErr, context.DeadlineExceeded) alone does not discriminate. Fix: assert that B returns promptly, e.g. measure time.Since(start) around pub.Publish(ctx,...) and require it is well under A's 30s bound (a few seconds above the 2s deadline), and/or have A's wait stay blocked by construction until B has returned and assert A has not returned at that moment. Then re-run this mutation and the reviewer's two; all three must fail.",
+        "file": "pkg/rabbitmq/publisher_pipeline_integration_test.go",
+        "line": 419
+      }
+    ],
+    "notes": "Pr-decision override of the accept: the reviewer's two mutations (global mutex, p.mu across wait) are caught, but a third serialising mutation (send() waits for the previous publish's confirm before writing) passes the test, so the test does not prove B is independent of A. Everything else re-verified as sound: the two comment follow-ups were folded in (comments only) and the follow-up task removed after merging origin/main into the branch. Original review notes: Hook fires just before the real WaitContext without adding locks; global-mutex and p.mu-across-wait mutations both fail the test; -count=20 -race stable; cleanup and e2e Wait safe; gofmt, lint (9 modules), standalone, coverage 100%, validator, CI/CodeQL green. Non-blocking findings in catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups."
+  },
+  "stage": "needs_work"
 }
