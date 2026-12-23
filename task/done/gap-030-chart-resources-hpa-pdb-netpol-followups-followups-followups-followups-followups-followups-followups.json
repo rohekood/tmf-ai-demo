@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head 412ec765. net.Listen+Serve binds the same srv.Addr as ListenAndServe, same handler/timeouts, Shutdown and taken-port error unchanged. HTTP_PORT validation runs before any dial/migration; chart values (8080/8081), defaults and e2e ports all valid. Sentinel 65535 rewritten to :0 in the test seam is documented and reasonable. gofmt, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite green; CodeQL pass, 0 open alerts; CLEAN, 1 behind main. Own mutations (restored): customer n<1 -> n<0 fails TestHTTPPort and RejectsInvalidHTTPPort; party bound change fails config and run tests; wrapper not recording fails customer TestMain_StartsAndStopsOnSigterm and party TestRun_FullStack with 'never bound a port' after 60s. No freePort remains. Non-blocking findings in gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T11:29:33Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main into the branch. Empty HTTP_PORT on main before the PR bound ':' (ephemeral port) in customer and party, so the new error is an improvement, not a regression; follow-up item 1 updated. Fixed customer-management TestRun_RejectsInvalidHTTPPort with failing stub deps (mutation now fails cleanly with an assertion; follow-up item 2 removed). Own mutation in product-catalog-management healthPort validation makes TestHealthPort fail. No freePort function remains (comments only). Skimmed full diff. On the final head: gofmt, golangci-lint on all 9 modules, coverage-gate.sh go 100%, check-modules-standalone.sh, e2e TestE2ESuite and the board validator all pass; go.work.sum unchanged."
   }
 }
