@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Seam is consistent with existing package-var seams (dialRabbit, newRPCClient, runOutbox); production bind address and taken-port error unchanged (health.Listen same call, no validation changed). Tests restore via t.Cleanup, none parallel. Port is read only after bind. gofmt, vet, golangci-lint (9 modules), coverage gate 100%, standalone modules, e2e, CodeQL green. Mutations: dropping the publish log fails DBFailures; a wrapper not recording the port fails with 'never bound a port' after 60s, no hang. Follow-ups: remaining freePort users, helper dedup, port validation."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-23T10:07:52Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (2 commits) into the branch. Skimmed full diff: listenProbes=health.Listen seam in qualification, shopping-cart, pocv; production run() still binds \":\"+portOf(getEnv)/\":\"+cfg.HealthPort, only tests pass 0 and read the bound port. Own mutation (qualification helper returns a port before run binds): TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss failed (/readyz never answered 200); restored. Re-ran cmd tests for the 3 packages, gofmt clean, golangci-lint 9 modules, coverage-gate go 100%, check-modules-standalone, e2e TestE2ESuite, board validator exit 0. Follow-up task lists freePort in customer-management, party-management, product-catalog-management."
   }
 }
