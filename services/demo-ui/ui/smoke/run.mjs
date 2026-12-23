@@ -919,39 +919,6 @@ const scenarios = [
         },
     },
     {
-        // The app has no default-tone confirmation today (every ConfirmDialog call site is a deletion), so the
-        // default tone is mounted from the dev server's own modules, sharing the app's React instance: initial
-        // focus is on Confirm, and Enter confirms (the non-destructive counterpart of the danger case below).
-        name: 'confirm-dialog-default', path: '/customers', expect: 'Zed Communications',
-        async check(page, problems, requests, shot) {
-            await page.evaluate(async () => {
-                const urls = globalThis.performance.getEntriesByType('resource').map((e) => e.name);
-                const dep = (name) => urls.find((u) => u.includes(`/node_modules/.vite/deps/${name}.js`));
-                const [reactUrl, domUrl] = [dep('react'), dep('react-dom_client')];
-                if (!reactUrl || !domUrl) throw new Error('react modules not found among the page resources');
-                // Pre-bundled CommonJS deps expose their API on `default`.
-                const React = await import(reactUrl).then((m) => m.default ?? m);
-                const { createRoot } = await import(domUrl).then((m) => m.default ?? m);
-                const { ConfirmDialog } = await import('/src/components/dialogs/ConfirmDialog.tsx');
-                const host = globalThis.document.createElement('div');
-                host.id = 'smoke-default-confirm';
-                globalThis.document.body.append(host);
-                globalThis.smokeConfirmed = false;
-                createRoot(host).render(React.createElement(ConfirmDialog, {
-                    open: true, title: 'Publish catalog', message: 'Publish this catalog?', confirmLabel: 'Publish',
-                    onConfirm: () => { globalThis.smokeConfirmed = true; }, onCancel: () => {},
-                }));
-            });
-            const dialog = page.getByRole('dialog', { name: 'Publish catalog' });
-            await dialog.waitFor({ timeout: 5_000 });
-            const focused = await page.evaluate(() => globalThis.document.activeElement?.textContent);
-            if (focused !== 'Publish') problems.push(`default-tone dialog: initial focus is on "${focused}", not the Publish (Confirm) button`);
-            await shot('confirm-dialog-default-open');
-            await page.keyboard.press('Enter');
-            if (!(await page.waitForFunction(() => globalThis.smokeConfirmed === true, null, { timeout: 5_000 }).then(() => true, () => false))) problems.push('Enter on the focused Confirm of a default-tone dialog did not confirm');
-        },
-    },
-    {
         // The other delete confirms share ConfirmDialog: catalog list (row icon button), category tree and customer detail.
         name: 'confirm-catalog-delete', path: '/catalog/catalogs', expect: 'Broadband Catalog',
         deletes: ['/api/catalogs/cat-1'],

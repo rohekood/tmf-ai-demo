@@ -13,7 +13,7 @@
       "done": true
     },
     {
-      "step": "Smoke only checks that focus lands on Cancel; consider also asserting the default-tone ConfirmDialog (Confirm focused) and that Enter immediately after opening a danger dialog does not delete",
+      "step": "Smoke only checks that focus lands on Cancel; consider also asserting the default-tone ConfirmDialog (Confirm focused; satisfied by the vitest unit test src/components/dialogs/ConfirmDialog.test.tsx 'starts on the confirm button when the confirmation is not destructive', see decisions) and that Enter immediately after opening a danger dialog does not delete",
       "done": true
     }
   ],
@@ -25,10 +25,10 @@
       "rationale": "Before (390px screenshot): Broadband row showed only View and Edit, its Delete was cut off by the card's overflow:hidden, and Mobile's Delete was half cut. After: every row shows View/Edit/Delete fully inside the card, wrapped under the name. Rejected shrinking the buttons (32px square touch targets) and removing the card's overflow:hidden (hides the clipping instead of fixing it)."
     },
     {
-      "timestamp": "2026-12-23T17:11:02Z",
-      "recorded_by": "task-worker",
-      "decision": "The default-tone ConfirmDialog is asserted in smoke by mounting the real ConfirmDialog from the Vite dev server's modules (sharing the app's React) in a new confirm-dialog-default scenario, because no page in the app opens a default-tone confirm (every useConfirm call site is a deletion with tone danger).",
-      "rationale": "Rejected adding an app code path or test-only hook just for smoke, and rejected relying only on the existing unit test since the task asked for a smoke assertion. The unit test and this scenario both pin Confirm focus."
+      "timestamp": "2026-12-23T17:26:27Z",
+      "recorded_by": "pr-decision",
+      "decision": "The checklist item 'assert the default-tone ConfirmDialog (Confirm focused)' is satisfied by the vitest unit test 'starts on the confirm button when the confirmation is not destructive' in services/demo-ui/ui/src/components/dialogs/ConfirmDialog.test.tsx. The confirm-dialog-default smoke scenario was removed.",
+      "rationale": "No app page opens a default-tone confirm (every useConfirm call site is a deletion), so a smoke check would have to mount ConfirmDialog through Vite-internal URLs (/node_modules/.vite/deps/*, /src/...), which break on a Vite upgrade or dep-optimisation change independent of the app. The scenario was also redundant with the unit test."
     }
   ],
   "git": {

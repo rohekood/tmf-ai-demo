@@ -9,11 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "smoke confirm-dialog-default imports app modules by Vite internals (resource URL containing /node_modules/.vite/deps/react.js and react-dom_client.js, plus /src/components/dialogs/ConfirmDialog.tsx): brittle to Vite pre-bundle naming or a change of the dialog path. A failure surfaces only as the generic 'expected text ... not shown' message. Prefer a ConfirmDialog Storybook story with a play test (test:stories) for default tone, or at least give the smoke scenario its own failure message",
-      "done": false
-    },
-    {
-      "step": "Default-tone ConfirmDialog (Confirm focused) is already pinned by the vitest unit test 'starts on the confirm button when the confirmation is not destructive'; the smoke scenario duplicates it. Decide whether to keep it after the Storybook story exists",
+      "step": "Add a ConfirmDialog Storybook story with a play test covering default and danger tone focus",
       "done": false
     }
   ]
