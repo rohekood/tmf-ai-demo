@@ -62,3 +62,17 @@ key empty, so copy `.env.example` to `.env` and set the `VITE_*` variables. In t
 `docker-entrypoint.d/40-generate-config.sh` regenerates `config.js` at startup from the
 environment variables named like the `__APP_CONFIG__` keys (`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`,
 `AUTH0_AUDIENCE`, `API_URL`), so one image serves every environment.
+
+## API status indicator and `/readyz`
+
+The sidebar's "API online/offline" indicator (`useApiHealth`) polls `GET /readyz` on the API origin
+every 10 s (two consecutive failures show offline). In the container, `nginx.conf` proxies the exact
+path `/readyz` to the BFF's readiness route, ahead of the SPA fallback (`src/nginxConf.test.ts`
+guards that). The route is public and unauthenticated, and its body is only `ok` (200) or
+`broker connection not ready` (503); it exposes nothing else of the BFF.
+
+- A BFF image older than the release containing PR #402 has no `/readyz` and answers 404, so the
+  indicator shows "API offline" permanently although the API works. See `docs/BFF_RUNBOOK.md`.
+- `yarn dev`: `vite.config.ts` proxies `/api`, `/ws` and `/readyz` to `http://localhost:8080`
+  (override with `DEV_PROXY_TARGET`), so the indicator works with `VITE_API_URL` empty. If
+  `VITE_API_URL` is set, the browser talks to that origin directly and the proxy is not used.

@@ -83,3 +83,17 @@ tmf-gitops ImagePolicy (`^demo-ui-v(.*)-bff$`, `>=0.0.0-0`). Rollout order:
    its `-bff` image.
 2. Confirm tmf-gitops has moved the bff image tag to it.
 3. Only then set `bff.probes.enabled: true` in the tmf-gitops values.
+
+## Probes and the demo UI's API status indicator
+
+The demo-ui nginx exposes the BFF readiness route publicly at `GET /readyz` on the UI origin
+(`location = /readyz` in `ui/nginx.conf`, ahead of the SPA fallback; it proxies to the BFF's
+`/readyz`). The sidebar's "API online/offline" indicator polls it every 10 s and shows offline after
+two consecutive failures (non-200, a body other than `ok`, or no answer within 5 s). The only bodies
+are `ok` (200) and `broker connection not ready` (503), so the route leaks nothing; `/healthz` is
+not exposed.
+
+**Pre-#402 BFF images answer 404 on `/readyz`** (the endpoints came with PR #402; see Probes above).
+Against such an image the sidebar shows "API offline" permanently even though `/api` works. This is
+independent of `bff.probes.enabled`: upgrade the BFF image to a release containing the endpoints
+rather than treating the indicator as a fault.
