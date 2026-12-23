@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T20:52:55Z",
@@ -29,5 +29,11 @@
       "decision": "A's entry into the real wait is signalled by a WrapConfirmWaiter hook; A is released in cleanup by closing the publisher",
       "rationale": "The hook fires immediately before the real WaitContext, after A's frame is written. Rejected: counting stall-proxy writes (needs proxy changes and still leaves a gap) and unfreezing the proxy (frozen frames are dropped, so the confirm would never arrive). Mutation check: a global mutex around waitConfirm made the test fail."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups",
+    "pr_number": 597,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/597",
+    "pushed_at": "2026-12-23T21:11:26Z"
+  }
 }
