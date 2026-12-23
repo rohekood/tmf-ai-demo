@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-23T09:28:19Z",
@@ -41,5 +41,11 @@
       "decision": "DBFailures now asserts a log per in-callback path using distinct injected errors (query, update) plus a publish-failure case; Begin failure stays in 'Should handle DB error'.",
       "rationale": "Both query and update errors share the 'Outbox worker error' log line, so distinct error text in the assertion proves which path ran."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-030-chart-resources-hpa-pdb-netpol-followups-followups-followups-followups-followups-followups",
+    "pr_number": 553,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/553",
+    "pushed_at": "2026-12-23T09:46:20Z"
+  }
 }
