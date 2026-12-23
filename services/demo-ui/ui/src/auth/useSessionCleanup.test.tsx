@@ -239,6 +239,17 @@ describe('useSessionCleanup', () => {
             expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashB);
         });
 
+        it('keeps a cart created during the window when there was no cart id when the check started', async () => {
+            localStorage.setItem(CART_OWNER_KEY, hashA);
+            localStorage.removeItem(CART_ID_KEY);
+            const release = gateDigest();
+            const { result } = setup(B);
+            localStorage.setItem(CART_ID_KEY, 'cart-new');
+            act(() => release());
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
+        });
+
         it('still clears the cart id when it is unchanged during the window', async () => {
             localStorage.setItem(CART_OWNER_KEY, hashA);
             const release = gateDigest();
