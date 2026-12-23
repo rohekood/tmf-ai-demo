@@ -76,5 +76,18 @@ STUB_PATH="$tmp/stub" run_case go-list-fails 1 "non-test .go files" "$T"
 grep -qF "go list: stub go: list exploded" "$tmp/go-list-fails/out" || {
   echo "FAIL: go-list-fails: go list stderr not shown"; failures=$((failures + 1)); }
 
+# go list is only needed to judge a mode-only profile: a module with statements must not run it.
+# The stub logs every `go list -f` call; the covered module must leave no log.
+cat >"$tmp/stub/go" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = list ] && [ "\$2" = -f ]; then echo called >>"$tmp/list-calls"; fi
+exec $real_go "\$@"
+EOF
+STUB_PATH="$tmp/stub" run_case covered-skips-go-list 0 "[ok]   mod: 100" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n'
+[ ! -e "$tmp/list-calls" ] || {
+  echo "FAIL: covered-skips-go-list: go list -f ran for a module with statements"; failures=$((failures + 1)); }
+
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"
