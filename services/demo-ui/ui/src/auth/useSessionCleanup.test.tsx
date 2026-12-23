@@ -169,8 +169,8 @@ describe('useSessionCleanup', () => {
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
     });
 
-    describe('hashUser failure modes', () => {
-        it('subtle missing: clears the cart even with no owner stored (fail closed)', async () => {
+    describe('hashUser failure modes (fail closed)', () => {
+        it('subtle missing: clears the cart even with no owner stored', async () => {
             vi.stubGlobal('crypto', {});
             const { result } = setup(A);
             await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
@@ -179,70 +179,16 @@ describe('useSessionCleanup', () => {
             expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
         });
 
-        it('digest throws, no owner stored: a transient failure keeps the cart and stamps the unverified marker', async () => {
+        it('digest throws, no owner stored: the cart is cleared and no marker is stored', async () => {
             digest.mockRejectedValue(new Error('transient'));
             const { result } = setup(A);
             await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(cartKept()).toBe(true);
-            expect(snapshotKept()).toBe(true);
-            expect(localStorage.getItem(CART_OWNER_KEY)).toBe('unverified');
-        });
-
-        it('digest throws again with the unverified marker: still kept (no real owner to protect)', async () => {
-            localStorage.setItem(CART_OWNER_KEY, 'unverified');
-            digest.mockRejectedValue(new Error('transient'));
-            const { result } = setup(A);
-            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(cartKept()).toBe(true);
-            expect(localStorage.getItem(CART_OWNER_KEY)).toBe('unverified');
-        });
-
-        it('A (digest fails) -> cart kept -> logout -> B (digest ok): B does not get the cart', async () => {
-            digest.mockRejectedValueOnce(new Error('transient'));
-            const { result, rerender } = setup(A);
-            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(cartKept()).toBe(true);
-            rerender(out);
-            rerender(B);
-            await ownerIs(hashB);
             expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
             expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
         });
 
-        it('A (digest fails) -> cart created while unverifiable -> logout -> B (digest ok): B does not get it', async () => {
-            digest.mockRejectedValueOnce(new Error('transient'));
-            const { result, rerender } = setup(A);
-            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            saveQualifiedService('cart-a', addr, 'o9', 'Fibre 1000');
-            localStorage.setItem(CART_ID_KEY, 'cart-a');
-            rerender(out);
-            rerender(B);
-            await ownerIs(hashB);
-            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
-            expect(Object.keys(getQualifiedLines('cart-a'))).toHaveLength(0);
-        });
-
-        it('A (digest ok) -> logout -> B (digest fails): the cart is cleared and A stays the marker owner', async () => {
-            const { rerender } = setup(A);
-            await ownerIs(hashA);
-            rerender(out);
-            digest.mockRejectedValue(new Error('transient'));
-            rerender(B);
-            await vi.waitFor(() => expect(localStorage.getItem(CART_ID_KEY)).toBeNull(), { timeout: 5000 });
-            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
-        });
-
-        it('the same user verified after a failed digest also starts from a clean cart (fail safe)', async () => {
-            digest.mockRejectedValueOnce(new Error('transient'));
-            const { result, rerender } = setup(A);
-            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            rerender(out);
-            rerender(A);
-            await ownerIs(hashA);
-            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
-        });
-
-        it('digest throws with an owner stored: a user switch cannot be ruled out, so the cart is cleared', async () => {
+        it('digest throws with an owner stored: the cart is cleared and the marker is untouched', async () => {
             localStorage.setItem(CART_OWNER_KEY, hashA);
             digest.mockRejectedValue(new Error('transient'));
             const { result } = setup(B);
@@ -250,6 +196,42 @@ describe('useSessionCleanup', () => {
             expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
             expect(snapshotKept()).toBe(false);
             expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
+        });
+
+        it('A (digest fails) -> logout -> B (digest ok): B gets no cart', async () => {
+            digest.mockRejectedValueOnce(new Error('transient'));
+            const { result, rerender } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            rerender(out);
+            rerender(B);
+            await ownerIs(hashB);
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(snapshotKept()).toBe(false);
+        });
+
+        it('A (digest ok) -> logout -> B (digest fails): B gets no cart', async () => {
+            const { rerender } = setup(A);
+            await ownerIs(hashA);
+            rerender(out);
+            digest.mockRejectedValue(new Error('transient'));
+            rerender(B);
+            await vi.waitFor(() => expect(localStorage.getItem(CART_ID_KEY)).toBeNull(), { timeout: 5000 });
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
+        });
+
+        it('A (digest fails) -> logout -> B (digest fails): B gets no cart', async () => {
+            digest.mockRejectedValue(new Error('persistent'));
+            const { result, rerender } = setup(A);
+            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
+            expect(cartKept()).toBe(false);
+            localStorage.setItem(CART_ID_KEY, 'cart-1'); // the cart as the next, also unverifiable, user finds it
+            saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
+            rerender(out);
+            rerender(B);
+            await vi.waitFor(() => expect(cartKept()).toBe(false), { timeout: 5000 });
+            expect(snapshotKept()).toBe(false);
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
         });
 
         it('digest ok and the user changed: clears and records the new owner', async () => {
@@ -330,39 +312,19 @@ describe('useSessionCleanup', () => {
             expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashB);
         });
 
-        it('keeps a cart created during the window when there was no cart id when the check started', async () => {
-            localStorage.setItem(CART_OWNER_KEY, hashA);
-            localStorage.removeItem(CART_ID_KEY);
-            const release = gateDigest();
-            const { result } = setup(B);
-            localStorage.setItem(CART_ID_KEY, 'cart-new');
-            act(() => release());
-            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
-        });
-
-        it('still clears the cart id when it is unchanged during the window', async () => {
-            localStorage.setItem(CART_OWNER_KEY, hashA);
-            const release = gateDigest();
-            const { result } = setup(B);
-            act(() => release());
-            await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
-            expect(snapshotKept()).toBe(false);
-        });
-
-        it('keeps a cart created during the window when the digest throws, stamped unverified so a later verified user clears it', async () => {
+        it('clears a cart created during the window when the owner is unverifiable (fail closed, no unowned cart survives)', async () => {
             let release!: () => void;
             const gate = new Promise<void>((r) => (release = r));
-            vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('transient'); } } });
+            vi.stubGlobal('crypto', { subtle: { digest: async () => { await gate; throw new Error('no subtle'); } } });
             const { result } = setup(A);
             saveQualifiedService('cart-new', addr, 'o2', 'Fibre 1000');
             localStorage.setItem(CART_ID_KEY, 'cart-new');
             act(() => release());
             await vi.waitFor(() => expect(result.current).toBe(true), { timeout: 5000 });
-            expect(localStorage.getItem(CART_ID_KEY)).toBe('cart-new');
-            expect(localStorage.getItem(CART_OWNER_KEY)).toBe('unverified');
-            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(1);
+            expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+            expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
+            expect(Object.keys(getQualifiedLines('cart-new'))).toHaveLength(0);
+            expect(snapshotKept()).toBe(false);
         });
     });
 });
