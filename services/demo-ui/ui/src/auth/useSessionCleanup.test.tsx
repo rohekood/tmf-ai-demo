@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useSessionCleanup } from './useSessionCleanup';
 import { CART_ID_KEY, CART_OWNER_KEY, getQualifiedLines, saveQualifiedService } from '../features/ordering/storage';
@@ -12,15 +12,37 @@ const sha256 = async (s: string) =>
     ).join('');
 
 describe('useSessionCleanup', () => {
+    let hashA = '';
+    let hashB = '';
+    let digest: MockInstance<SubtleCrypto['digest']>;
+    beforeAll(async () => {
+        hashA = await sha256('auth0|A');
+        hashB = await sha256('auth0|B');
+    });
     beforeEach(() => {
         localStorage.clear();
         sessionStorage.clear();
         saveQualifiedService('cart-1', addr, 'o1', 'Fibre 500');
         localStorage.setItem(CART_ID_KEY, 'cart-1');
+        digest = vi.spyOn(crypto.subtle, 'digest');
     });
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
 
-    const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    // The SHA-256 digest resolves on its own schedule (later under CPU load), so never wait a fixed tick:
+    // wait for an observable outcome instead.
+    const ownerIs = (hash: string) =>
+        vi.waitFor(() => expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hash), { timeout: 5000 });
+    /** Waits until `n` digests were requested and their continuations ran: a positive signal for "nothing changed" checks. */
+    const hashesSettled = async (n: number) => {
+        await vi.waitFor(() => expect(digest).toHaveBeenCalledTimes(n), { timeout: 5000 });
+        await act(async () => {
+            await Promise.all(digest.mock.results.map((r) => r.value));
+            await new Promise((r) => setTimeout(r, 0)); // only microtasks remain once the digests resolved
+        });
+    };
     const setup = (initial: P) => renderHook((p: P) => useSessionCleanup(p.auth, p.loading, p.id), { initialProps: initial });
     const snapshotKept = () => Object.keys(getQualifiedLines('cart-1')).length === 1;
     const cartKept = () => localStorage.getItem(CART_ID_KEY) === 'cart-1';
@@ -30,68 +52,65 @@ describe('useSessionCleanup', () => {
 
     it('clears the snapshot, keeps the cart id and the owner marker when the session ends', async () => {
         const { rerender } = setup(A);
-        await flush();
+        await ownerIs(hashA);
         rerender(out);
-        await flush();
-        expect(snapshotKept()).toBe(false);
+        await vi.waitFor(() => expect(snapshotKept()).toBe(false));
         expect(cartKept()).toBe(true);
-        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(await sha256('auth0|A'));
+        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
     });
 
     it('A -> logout -> B clears the cart id and the snapshots and records B as the owner', async () => {
         const { rerender } = setup(A);
-        await flush();
+        await ownerIs(hashA);
         rerender(out);
         rerender(B);
-        await flush();
+        await ownerIs(hashB);
         expect(snapshotKept()).toBe(false);
         expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
-        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(await sha256('auth0|B'));
     });
 
     it('A -> logout -> A keeps the cart id', async () => {
         const { rerender } = setup(A);
-        await flush();
+        await ownerIs(hashA);
         rerender(out);
         rerender(A);
-        await flush();
+        await hashesSettled(2);
         expect(cartKept()).toBe(true);
+        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
     });
 
     it('A -> reload -> A keeps the cart id and the snapshot', async () => {
         const first = setup(A);
-        await flush();
+        await ownerIs(hashA);
         first.unmount();
         setup(A);
-        await flush();
+        await hashesSettled(2);
         expect(cartKept()).toBe(true);
         expect(snapshotKept()).toBe(true);
+        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
     });
 
     it('reload as B with A as the stored owner clears the cart id and the snapshots', async () => {
-        localStorage.setItem(CART_OWNER_KEY, await sha256('auth0|A'));
+        localStorage.setItem(CART_OWNER_KEY, hashA);
         setup(B);
-        await flush();
+        await ownerIs(hashB);
         expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
         expect(snapshotKept()).toBe(false);
-        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(await sha256('auth0|B'));
     });
 
     it('an anonymous cart (no owner) is kept and claimed on first login, storing only a hash', async () => {
         setup(A);
-        await flush();
+        await ownerIs(hashA);
         expect(cartKept()).toBe(true);
         expect(snapshotKept()).toBe(true);
-        const owner = localStorage.getItem(CART_OWNER_KEY);
-        expect(owner).toBe(await sha256('auth0|A'));
-        expect(owner).not.toContain('auth0|A');
+        expect(localStorage.getItem(CART_OWNER_KEY)).not.toContain('auth0|A');
     });
 
     it('a direct A -> B change also clears', async () => {
         const { rerender } = setup(A);
-        await flush();
+        await ownerIs(hashA);
         rerender(B);
-        await flush();
+        await ownerIs(hashB);
         expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
     });
 
@@ -99,7 +118,8 @@ describe('useSessionCleanup', () => {
         const { rerender } = setup(out);
         rerender(out);
         rerender({ auth: true, loading: true, id: 'auth0|A' });
-        await flush();
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+        expect(digest).not.toHaveBeenCalled(); // nothing was even started
         expect(snapshotKept()).toBe(true);
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
         rerender({ auth: false, loading: true });
@@ -108,40 +128,43 @@ describe('useSessionCleanup', () => {
     });
 
     it('a missing sub is not a user switch and does not claim the cart', async () => {
-        localStorage.setItem(CART_OWNER_KEY, await sha256('auth0|A'));
+        localStorage.setItem(CART_OWNER_KEY, hashA);
         const { rerender } = setup({ auth: true, loading: false });
-        await flush();
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+        expect(digest).not.toHaveBeenCalled(); // no id: no comparison started
         expect(cartKept()).toBe(true);
         expect(snapshotKept()).toBe(true);
         // the sub arriving later, as the stored owner, is no switch either
         rerender(A);
-        await flush();
+        await hashesSettled(1);
         expect(cartKept()).toBe(true);
+        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
         rerender(out);
         expect(snapshotKept()).toBe(false);
     });
 
     it('a missing sub with no owner leaves the marker unset', async () => {
         setup({ auth: true, loading: false });
-        await flush();
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+        expect(digest).not.toHaveBeenCalled();
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
         expect(cartKept()).toBe(true);
     });
 
     it('discards a hash that finishes after the state moved on', async () => {
-        localStorage.setItem(CART_OWNER_KEY, await sha256('auth0|A'));
+        localStorage.setItem(CART_OWNER_KEY, hashA);
         const { rerender, unmount } = setup(B);
         rerender(out); // cancels B's pending comparison
-        await flush();
+        await hashesSettled(1); // B's digest was requested and has fully resolved
         expect(cartKept()).toBe(true);
+        expect(localStorage.getItem(CART_OWNER_KEY)).toBe(hashA);
         unmount();
     });
 
     it('fails safe without crypto.subtle: clears the cart id and snapshots, stores no marker', async () => {
         vi.stubGlobal('crypto', {});
         setup(A);
-        await flush();
-        expect(localStorage.getItem(CART_ID_KEY)).toBeNull();
+        await vi.waitFor(() => expect(localStorage.getItem(CART_ID_KEY)).toBeNull(), { timeout: 5000 });
         expect(snapshotKept()).toBe(false);
         expect(localStorage.getItem(CART_OWNER_KEY)).toBeNull();
     });
