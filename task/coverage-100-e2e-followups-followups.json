@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-e2e-followups review",
   "description": "Non-blocking findings from the review of coverage-100-e2e-followups (PR #432, https://github.com/rohekood/tmf-ai-demo/pull/432).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "tests/e2e",
   "depends_on": [
@@ -14,11 +14,32 @@
     },
     {
       "step": "Tighten the 'no statements' find in scripts/coverage-gate.sh so it ignores files that are not compiled: testdata/ and _-/.-prefixed dirs, nested modules (dirs with their own go.mod), and files excluded by build constraints (e.g. use `go list -f '{{len .GoFiles}}{{len .CgoFiles}}' ./...` or `go list` GoFiles per package instead of find). Today these only cause a false [fail] (fail-safe), never a false pass; add a fixture case in coverage-gate.test.sh",
-      "done": false
+      "done": true
     },
     {
       "step": "coverage-gate.test.sh has no shellcheck run (shellcheck is not installed in the devcontainer); add shellcheck to the setup or check list so both scripts are linted",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T00:08:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'no statements' check now asks `go list -f '{{len .GoFiles}} {{len .CgoFiles}}' ./...` (run in the module dir) for compiled non-test files instead of find; if go list fails it assumes production code (fail-safe).",
+      "rationale": "go list already skips testdata/, _/.-dirs, nested modules and build-constraint-excluded files. Rejected: extending find with -not -path rules, which cannot see build constraints or nested go.mod reliably. Five failing-first fixture cases added to coverage-gate.test.sh (verified failing on the old script)."
+    },
+    {
+      "timestamp": "2026-12-23T00:08:00Z",
+      "recorded_by": "task-worker",
+      "decision": "CI wiring (item 1) left unchecked: .github/workflows and .claude/ are human-merge paths, so a human PR must run scripts/coverage-gate.test.sh and scripts/check-dockerfile-go-version.test.sh. Not duplicated here; it belongs with the existing human-merge task ci-quality-gates.",
+      "rationale": "Agents must not edit human-merge paths; a second task would duplicate ci-quality-gates."
+    },
+    {
+      "timestamp": "2026-12-23T00:08:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Shellcheck (item 3) left unchecked. Ran shellcheck 0.10.0 (static binary, scratch dir) on coverage-gate.sh and coverage-gate.test.sh: two SC2164 warnings (cd without || exit) fixed, both now clean. Adding shellcheck to the devcontainer/setup and a harness check requires a human (.claude/harness.json setup/checks, and CI); the sibling scripts/check-dockerfile-go-version.test.sh has 9 SC2016 info findings (intentional single-quoted ${...}) left untouched as out of scope.",
+      "rationale": "There is no .devcontainer in this repo and .claude/ is human-merge. Rejected adding a shellcheck disable directive for SC2016 in the sibling script: not this task's file."
     }
   ]
 }

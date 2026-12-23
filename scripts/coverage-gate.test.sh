@@ -41,6 +41,15 @@ run_case uncovered 1 "[fail] mod:" \
 # production code exists, so the gate must not report "no statements".
 run_case nontest-no-statements 1 "non-test .go files" 'a.go=package a\n\ntype T int\n' \
   'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = T(1) }\n'
+# Files go does not compile must not count as production code (these were false [fail]s).
+T='a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) {}\n'
+run_case ignores-testdata 0 "no statements" "$T" 'testdata/x.go=package x\n\nfunc X() {}\n'
+run_case ignores-underscore-dir 0 "no statements" "$T" '_tools/x.go=package x\n\nfunc X() {}\n'
+run_case ignores-dot-dir 0 "no statements" "$T" '.hidden/x.go=package x\n\nfunc X() {}\n'
+run_case ignores-nested-module 0 "no statements" "$T" 'sub/go.mod=module example.com/sub\n\ngo 1.22\n' \
+  'sub/x.go=package sub\n\nfunc X() {}\n'
+run_case ignores-build-constraint 0 "no statements" "$T" \
+  'x.go=//go:build ignore\n\npackage a\n\nfunc X() {}\n'
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"
