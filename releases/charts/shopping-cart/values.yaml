@@ -73,7 +73,70 @@ dbPool:
   connMaxLifetime: 30m
   connMaxIdleTime: 5m
 
-resources: {}
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# Caveat: more than one replica risks lost cart updates until saving a cart takes a row lock or a
+# version check. Cart commands are an unlocked read-modify-write today, so two replicas handling
+# concurrent commands for the same cart can lose an update. Only the outbox relay is replica-safe
+# (it claims rows with FOR UPDATE SKIP LOCKED); queues are shared durable queues (competing
+# consumers, at-least-once).
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL, ...). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Pure consumer: nothing calls it in-cluster, so ingress stays denied by default. Add peers
+    # here to let them reach the probe port.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
 
 nodeSelector: {}
 tolerations: []

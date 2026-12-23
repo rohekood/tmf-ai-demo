@@ -5,7 +5,9 @@ metadata:
   labels:
     {{- include "qualification.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "qualification.selectorLabels" . | nindent 6 }}

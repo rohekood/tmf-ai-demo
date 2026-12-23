@@ -1,0 +1,60 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "bff.fullname" . }}
+  labels:
+    {{- include "bff.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "bff.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- if or .Values.networkPolicy.ingress.allowDemoUi .Values.networkPolicy.ingress.from }}
+  ingress:
+    - from:
+        {{- if .Values.networkPolicy.ingress.allowDemoUi }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: demo-ui
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+        {{- with .Values.networkPolicy.ingress.from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.port }}
+  {{- end }}
+  egress:
+    - to:
+        {{- toYaml .Values.networkPolicy.egress.dns.to | nindent 8 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        {{- range .Values.networkPolicy.egress.rabbitmq.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with .Values.networkPolicy.egress.rabbitmq.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - ports:
+        {{- range .Values.networkPolicy.egress.auth0.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with .Values.networkPolicy.egress.auth0.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- with .Values.networkPolicy.egress.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

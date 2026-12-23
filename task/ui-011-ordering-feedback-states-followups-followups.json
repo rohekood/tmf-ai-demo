@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from ui-011-ordering-feedback-states-followups review",
+  "description": "Findings from the review of PR #524 (https://github.com/rohekood/tmf-ai-demo/pull/524) for task ui-011-ordering-feedback-states-followups. The list-page half of UI-011 (raw 'Failed to load <x>: <axios message>' in components/state/variants.ts:26-29, DataTable ErrorState with no retry) was never covered by ui-011-ordering-feedback-states and has no owner.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/demo-ui/ui/src/components/state/, services/demo-ui/ui/src/components/list/DataTable.tsx, services/demo-ui/ui/src/features/ordering/",
+  "depends_on": [
+    "ui-011-ordering-feedback-states-followups"
+  ],
+  "checklist": [
+    {
+      "step": "List pages: replace the raw axios message in errorMessage (components/state/variants.ts) with user-facing text, keep the technical reason out of the visible copy; update tests/stories",
+      "done": false
+    },
+    {
+      "step": "List pages: DataTable's ErrorState gets a Retry (onRetry wired to the query refetch), like Cart/OrderStatus; update the DataTable story and tests",
+      "done": false
+    },
+    {
+      "step": "When done, update the UI-011 row and the UI-032 row in docs/analysis/UI_ISSUES.md to fully fixed",
+      "done": false
+    },
+    {
+      "step": "Add an OrderStatusPage+CartBadge test that uses the real useSagaStatus (QueryClient, mocked getSagaStatus, polling to COMPLETED) instead of a mocked store, so the react-query to clearCartId path is covered end to end",
+      "done": false
+    }
+  ]
+}

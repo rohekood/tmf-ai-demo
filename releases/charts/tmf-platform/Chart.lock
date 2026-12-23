@@ -1,36 +1,36 @@
 dependencies:
 - name: bff
   repository: file://../bff
-  version: 0.3.0
+  version: 0.4.0
 - name: customer-management
   repository: file://../customer-management
-  version: 0.1.0
+  version: 0.2.0
 - name: demo-ui
   repository: file://../demo-ui
-  version: 0.2.1
+  version: 0.3.0
 - name: mock-billing
   repository: file://../mock-billing
-  version: 0.1.0
+  version: 0.2.0
 - name: mock-gis
   repository: file://../mock-gis
-  version: 0.1.0
+  version: 0.2.0
 - name: mock-inventory
   repository: file://../mock-inventory
-  version: 0.1.0
+  version: 0.2.0
 - name: party-management
   repository: file://../party-management
-  version: 0.1.0
+  version: 0.2.0
 - name: pocv
   repository: file://../pocv
-  version: 0.1.0
+  version: 0.2.0
 - name: product-catalog-management
   repository: file://../product-catalog-management
-  version: 0.1.0
+  version: 0.2.0
 - name: qualification
   repository: file://../qualification
-  version: 0.1.0
+  version: 0.2.0
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.1.0
-digest: sha256:1938b45401ba5a16b05f6d9678bac5bb85c7ab186580c4a13000bc8294cc0f27
-generated: "2026-12-22T05:40:56.289189347Z"
+  version: 0.2.0
+digest: sha256:aa1284d67f4cb39caac7135fb810bff22ccc9470007a971fcbe80bd4425abb8b
+generated: "2026-12-23T01:12:31.424529145Z"

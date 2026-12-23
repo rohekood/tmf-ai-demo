@@ -31,7 +31,7 @@
 
 .state-error p,
 .state-error-icon {
-    color: #ef4444;
+    color: var(--danger-text);
 }
 
 .state-spinner {

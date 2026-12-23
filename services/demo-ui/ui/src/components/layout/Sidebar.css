@@ -301,7 +301,7 @@
     height: 20px;
     padding: 0 6px;
     border-radius: 10px;
-    background: var(--color-primary, #6366f1);
+    background: var(--primary-solid);
     color: #ffffff;
     font-size: 0.6875rem;
     font-weight: 700;
