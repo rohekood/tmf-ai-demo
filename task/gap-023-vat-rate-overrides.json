@@ -77,5 +77,11 @@
       "rationale": "The cart ignores per-line rates today and the change is a messaging contract between catalog and Pricing; starting the full stack adds nothing to prove it."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides",
+    "pr_number": 692,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/692",
+    "pushed_at": "2026-12-24T23:15:55Z"
+  }
 }
