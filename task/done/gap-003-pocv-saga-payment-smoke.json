@@ -1,0 +1,51 @@
+{
+  "title": "Compose smoke: drive a real pocv saga through PAYMENT",
+  "description": "Split from gap-003-mock-billing-deployable-followups. scripts/smoke-mock-billing.sh proves mock-billing in isolation with synthetic sagaIds. Once Order Management lands (gap-002), add a compose run that drives a real pocv saga through PAYMENT for both authorized and declined (compensation) outcomes.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "docker-compose.yml, services/pocv, scripts/",
+  "skill": null,
+  "depends_on": [
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "Compose run drives a real pocv saga to PAYMENT authorized and asserts completion",
+      "done": true
+    },
+    {
+      "step": "Compose run drives a declined payment and asserts compensation",
+      "done": true
+    },
+    {
+      "step": "Script documents prerequisites and MGMT_URL like smoke-mock-billing.sh",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T14:47:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The script plays BFF, catalog and customer services and observes the saga through events on ex.domain.order (status-changed plus provider replies); Order Management's REST read-back is optional via ORDER_MANAGEMENT_URL.",
+      "rationale": "Pricing only prices carts of a customer with a replicated tier, so the script publishes evt.customer.created and evt.catalog.offering.created. Asserting via events needs only the RabbitMQ management API like smoke-mock-billing.sh; the OM API is published on 127.0.0.1 only and is unreachable from a Podman devcontainer, so it cannot be mandatory. Rejected: querying query.pocv.saga.get (needs an RPC reply queue) and reading postgres directly (needs psql). Declined path uses list price 5000 (6200 gross with 24% VAT) against mock-billing's 1000 threshold; authorized uses 100 (124)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-003-pocv-saga-payment-smoke",
+    "pr_number": 639,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/639",
+    "pushed_at": "2026-12-24T14:49:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:51:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/639",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (d93f2244). Only change to the script is the SC2034 fix (unused loop var replaced with _). shellcheck -x scripts/*.sh scripts/seed/*.sh (v0.10.0) is clean, bash -n passes. Earlier compose runs: authorized and declined paths pass. One non-blocking follow-up tracked in gap-003-pocv-saga-payment-smoke-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:52:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran shellcheck -x scripts/*.sh scripts/seed/*.sh (v0.10.0) clean, bash -n ok; read the whole script; ran it against own compose stack (project paysmokedec): authorized (COMPLETED with order) and declined (compensation, FAILED, no order) both pass; branch has no conflicts with main and is 0 commits behind."
+  }
+}
