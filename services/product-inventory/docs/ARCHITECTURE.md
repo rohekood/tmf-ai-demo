@@ -37,10 +37,11 @@ ex.domain.order  evt.order.management.completed {sagaId, orderId, cartId, custom
   a database failure is retried by the consumer (4 retries over ~3.5 s), then dead-lettered like any
   failure. There is no reconciler: with the data in the event there is no dependency whose outage
   must be bridged, and a dead letter keeps the full event for an operator to replay.
-* **The `pending_orders` table is unused but still exists** (migration `000003`). It is left in
-  place for one release so a rollback to the previous image still finds it (expand/contract); the
-  follow-up `gap-025-product-inventory-drop-pending-orders` drops it. Rows left in it are not
-  retried any more.
+* **The `pending_orders` table is gone**: migration `000004` drops it (task
+  `gap-025-product-inventory-drop-pending-orders`), one release after the code stopped using it
+  (expand/contract, so a rollback of the event switch still found the table). Its down migration
+  recreates it exactly as `000003` defined it, empty. No deployment existed when it was dropped, so
+  no rows were lost.
 * The writes are audited (`audit.logged_actions`) as the saga's user (`X-User-ID`), else
   `system.product-inventory`.
 

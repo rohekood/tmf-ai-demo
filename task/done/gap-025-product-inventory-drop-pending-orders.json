@@ -1,0 +1,57 @@
+{
+  "title": "Product Inventory: drop the unused pending_orders table",
+  "description": "gap-025-product-inventory-order-completed-event removed the pending_orders reconciler and its repository code but left the table (migration 000003) in place for one release so a rollback to the previous image still works (expand/contract). Once that release is deployed and stable, drop it.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event"
+  ],
+  "checklist": [
+    {
+      "step": "Before the migration: confirm no pending_orders rows remain that matter (select order_id from pending_orders); any left are completed orders without products, so back-fill them or record them as accepted loss in a decision",
+      "done": true
+    },
+    {
+      "step": "Migration 000004 drops pending_orders (up) and recreates it as migration 000003 defined it (down); the migration test proves up then down then up; update services/product-inventory/docs/ARCHITECTURE.md (the 'table still exists' bullet)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; services/product-inventory stays at 100% coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the table drop from the event switch.",
+      "rationale": "A drop in the same release as the code change would make a rollback to the previous image fail on the missing table; dropping one release later is the down-migration-safe order."
+    },
+    {
+      "timestamp": "2026-12-24T20:54:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (rows that matter): no pending_orders rows matter anywhere, so none are back-filled; accepted loss is nil.",
+      "rationale": "product-inventory has never been deployed: its Helm chart does not exist in releases/charts and tmf-gitops has no product-inventory manifests. The only databases are local docker-compose volumes and test containers, which are disposable. Rejected: a back-fill script, since there is nothing to back-fill."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-drop-pending-orders",
+    "pr_number": 681,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/681",
+    "pushed_at": "2026-12-24T20:55:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T20:57:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/681",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Down SQL matches 000003 table definition (no indexes besides PK); up uses IF EXISTS; test checks table presence and version at each step; per-package container so fixed DB name cannot collide; go test -race -count=2 -cover 100%, vet, golangci-lint, mod tidy clean. No visible surface for smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T20:59:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=2 -cover ./... in services/product-inventory (all packages 100%), go vet, golangci-lint (0 issues), board validator clean. Read full diff; 000004.down matches 000003.up column-for-column. Verified never-deployed claim: no product-inventory chart in releases/charts, no references in tmf-gitops. Round-trip migration test ran in the suite. Branch 0 behind origin/main, no merge conflicts."
+  }
+}
