@@ -1,5 +1,6 @@
 // Command server runs the Service Catalog Management service: the TMF633 ServiceSpecification
-// REST API over PostgreSQL, with the probe endpoints on the same port.
+// REST API over PostgreSQL, with the probe endpoints on the same port, and the relay that
+// publishes its transactional outbox to RabbitMQ.
 package main
 
 import (
@@ -16,19 +17,34 @@ import (
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/httpport"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/service-catalog/internal/adapter/handler"
 	"tmf/services/service-catalog/internal/adapter/health"
 	"tmf/services/service-catalog/internal/adapter/httpserver"
+	"tmf/services/service-catalog/internal/adapter/publisher"
 	"tmf/services/service-catalog/internal/adapter/repository"
+	"tmf/services/service-catalog/internal/adapter/worker"
 	"tmf/services/service-catalog/internal/usecase"
 )
 
-// Seams for tests: the process exit, the migration run and the listener, so run's failure paths
-// can be reached without breaking a live database and the port can be kernel-assigned.
+const (
+	// eventsExchange is the topic exchange the events are published to (declared in
+	// scripts/rabbitmq/definitions.json; no queue is bound to it until a consumer needs one).
+	eventsExchange = "ex.domain.service"
+	// publisherConnectionName is the name the relay's connection shows in the broker's management UI.
+	publisherConnectionName = "tmf-service-catalog-publisher"
+)
+
+// Seams for tests: the process exit, the migration run, the listener and the broker publisher, so
+// run's failure paths can be reached without breaking a live database, the port can be
+// kernel-assigned and no broker is needed.
 var (
-	exit    = os.Exit
-	migrate = repository.Migrate
-	listen  = httpserver.Listen
+	exit         = os.Exit
+	migrate      = repository.Migrate
+	listen       = httpserver.Listen
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
 )
 
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
@@ -47,13 +63,18 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL (required), HTTP_PORT (default 8080) and the DB_* pool settings of pkg/dbpool.
+// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080) and the DB_* pool settings of
+// pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return errors.New("DB_URL environment variable is required")
+	}
+	rabbitURL := getEnv("RABBITMQ_URL")
+	if rabbitURL == "" {
+		return errors.New("RABBITMQ_URL environment variable is required")
 	}
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// reach. Tests that need a kernel-assigned port rewrite the address in the listen seam.
@@ -75,8 +96,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("database migrations applied successfully")
 
+	// The publisher dials and redials its own connection, so publishing resumes after a broker
+	// connection loss; the events wait in outbox_events meanwhile.
+	pub, err := newPublisher(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to create publisher: %w", err)
+	}
+	defer func() { _ = pub.Close() }()
+
 	repo := repository.NewSpecificationRepo(db)
-	uc := usecase.NewSpecificationUseCase(repo, repository.NewTransactionManager(db))
+	uc := usecase.NewSpecificationUseCase(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher())
 
 	mux := http.NewServeMux()
 	handler.New(uc).Register(mux)
@@ -87,6 +116,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer srv.Close()
+
+	// Run waits for the relay before returning, so no tick is left running against the pool or the
+	// publisher closed by the defers above (deferred last, run first).
+	outboxDone := make(chan struct{})
+	outboxWorker := worker.NewOutboxWorker(db, pub, eventsExchange)
+	go func() {
+		defer close(outboxDone)
+		outboxWorker.Start(ctx)
+	}()
+	defer func() { <-outboxDone }()
 
 	slog.Info("Service Catalog Management Service Started", "addr", srv.Addr())
 	<-ctx.Done()

@@ -98,8 +98,31 @@ func (t fakeTM) Run(ctx context.Context, fn func(context.Context) error) error {
 
 var fixedNow = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 
-func newUC(repo *memRepo) *usecase.SpecificationUseCase {
-	return usecase.NewSpecificationUseCase(repo, fakeTM{}, usecase.WithClock(func() time.Time { return fixedNow }),
+// memEvents records the events published; err makes every publish fail.
+type memEvents struct {
+	got []string // "created:<id>", "updated:<id>", "deleted:<id>@<time>"
+	err error
+}
+
+func (e *memEvents) PublishSpecificationCreated(_ context.Context, s domain.ServiceSpecification) error {
+	e.got = append(e.got, "created:"+s.ID+":"+s.Name)
+	return e.err
+}
+
+func (e *memEvents) PublishSpecificationUpdated(_ context.Context, s domain.ServiceSpecification) error {
+	e.got = append(e.got, "updated:"+s.ID+":"+s.Description)
+	return e.err
+}
+
+func (e *memEvents) PublishSpecificationDeleted(_ context.Context, id string, at time.Time) error {
+	e.got = append(e.got, "deleted:"+id+"@"+at.Format(time.RFC3339))
+	return e.err
+}
+
+func newUC(repo *memRepo) *usecase.SpecificationUseCase { return newUCWith(repo, &memEvents{}) }
+
+func newUCWith(repo *memRepo, ev *memEvents) *usecase.SpecificationUseCase {
+	return usecase.NewSpecificationUseCase(repo, fakeTM{}, ev, usecase.WithClock(func() time.Time { return fixedNow }),
 		usecase.WithIDGenerator(func() string { return "generated-id" }))
 }
 
@@ -119,7 +142,7 @@ func dep(id string) domain.Relationship {
 }
 
 func TestNewSpecificationUseCase_DefaultsToTheRealClockAndUUIDs(t *testing.T) {
-	uc := usecase.NewSpecificationUseCase(newMemRepo(), fakeTM{})
+	uc := usecase.NewSpecificationUseCase(newMemRepo(), fakeTM{}, &memEvents{})
 	created, err := uc.Create(context.Background(), domain.ServiceSpecification{Name: "n", Type: domain.TypeCFS})
 	require.NoError(t, err)
 	assert.Len(t, created.ID, 36, "a random UUID")
@@ -173,7 +196,7 @@ func TestCreate_Failures(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			uc := usecase.NewSpecificationUseCase(tc.repo, tc.tm)
+			uc := usecase.NewSpecificationUseCase(tc.repo, tc.tm, &memEvents{})
 			got, err := uc.Create(context.Background(), tc.spec)
 			require.Error(t, err)
 			assert.Nil(t, got)
@@ -279,7 +302,7 @@ func TestPatch_Failures(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			uc := usecase.NewSpecificationUseCase(tc.repo, tc.tm)
+			uc := usecase.NewSpecificationUseCase(tc.repo, tc.tm, &memEvents{})
 			got, err := uc.Patch(context.Background(), tc.id, tc.patch)
 			require.Error(t, err)
 			assert.Nil(t, got)
@@ -355,4 +378,53 @@ func TestWrites_FailWhenTheLockCannotBeTaken(t *testing.T) {
 	_, err = uc.Patch(context.Background(), "c1", domain.SpecificationPatch{LifecycleStatus: &status})
 	assert.ErrorIs(t, err, boom)
 	assert.Equal(t, domain.StatusActive, repo.specs["c1"].LifecycleStatus, "nothing was written")
+}
+
+func TestWrites_RecordOneEventEach(t *testing.T) {
+	ctx := context.Background()
+	ev := &memEvents{}
+	uc := newUCWith(newMemRepo(), ev)
+
+	_, err := uc.Create(ctx, domain.ServiceSpecification{Name: "Voice", Type: domain.TypeCFS})
+	require.NoError(t, err)
+	desc := "patched"
+	_, err = uc.Patch(ctx, "generated-id", domain.SpecificationPatch{Description: &desc})
+	require.NoError(t, err)
+	require.NoError(t, uc.Delete(ctx, "generated-id"))
+
+	assert.Equal(t, []string{"created:generated-id:Voice", "updated:generated-id:patched", "deleted:generated-id@2026-12-24T10:00:00Z"}, ev.got)
+}
+
+func TestFailedWrites_RecordNoEvent(t *testing.T) {
+	ctx := context.Background()
+	ev := &memEvents{}
+	repo := newMemRepo(cfs("c1"))
+	uc := newUCWith(repo, ev)
+
+	_, err := uc.Create(ctx, domain.ServiceSpecification{Type: domain.TypeCFS}) // no name
+	assert.Error(t, err)
+	repo.createErr = domain.ErrAlreadyExists
+	_, err = uc.Create(ctx, domain.ServiceSpecification{Name: "dup", Type: domain.TypeCFS})
+	assert.Error(t, err)
+	repo.updateErr = domain.ErrNotFound
+	_, err = uc.Patch(ctx, "c1", domain.SpecificationPatch{})
+	assert.Error(t, err)
+	repo.deleteErr = domain.ErrInUse
+	assert.Error(t, uc.Delete(ctx, "c1"))
+
+	assert.Empty(t, ev.got)
+}
+
+// A write whose event cannot be recorded fails (the real transaction manager then rolls the write
+// back with it).
+func TestWrites_FailWhenTheEventCannotBeRecorded(t *testing.T) {
+	ctx := context.Background()
+	boom := errors.New("outbox unavailable")
+	uc := newUCWith(newMemRepo(cfs("c1")), &memEvents{err: boom})
+
+	_, err := uc.Create(ctx, domain.ServiceSpecification{Name: "x", Type: domain.TypeCFS})
+	assert.ErrorIs(t, err, boom)
+	_, err = uc.Patch(ctx, "c1", domain.SpecificationPatch{})
+	assert.ErrorIs(t, err, boom)
+	assert.ErrorIs(t, uc.Delete(ctx, "c1"), boom)
 }

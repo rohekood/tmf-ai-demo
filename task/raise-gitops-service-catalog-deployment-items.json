@@ -1,6 +1,6 @@
 {
   "title": "Raise the Service Catalog deployment items on the tmf-gitops board",
-  "description": "services/service-catalog and releases/charts/service-catalog exist (gap-025-service-catalog-management) and the umbrella has service-catalog.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Service Catalog has no broker connection, so there is no RabbitMQ item.",
+  "description": "services/service-catalog and releases/charts/service-catalog exist (gap-025-service-catalog-management) and the umbrella has service-catalog.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Service Catalog publishes its events through the transactional outbox (gap-025-service-catalog-events), so it needs the RABBITMQ_URL secret key and the ex.domain.service exchange as well.",
   "status": "open",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
@@ -10,6 +10,10 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for: a tmf_service_catalog_db database and role, a SERVICE_CATALOG_DB_URL key in the tmf-secrets secret (a postgres:// URL, as DB_URL in the chart's secret reads it) and the service-catalog image (ghcr.io/rohekood/service-catalog) so the service-catalog chart can run",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: the events needs of service-catalog (gap-025-service-catalog-events): the chart now reads RABBITMQ_URL from the tmf-secrets secret (the key the other services use), so it must exist there and be reachable from the pods (networkPolicy egress to RabbitMQ 5672/5671 if network policies are on, the chart's networkPolicy.egress.rabbitmq.to), and the RabbitMQ topology (clusters/dev/release/rabbitmq) needs the durable topic exchange ex.domain.service, as in scripts/rabbitmq/definitions.json. No queue or binding exists yet (nothing consumes evt.service.specification.created|updated|deleted); the relay publishes non-mandatory, so events published while the exchange is unbound are dropped by the broker and a missing exchange makes every publish fail (the outbox row goes FAILED, then DEAD)",
       "done": false
     },
     {

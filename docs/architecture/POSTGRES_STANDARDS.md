@@ -24,7 +24,7 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 *   **Transactional Outbox**:
     *   All state changes MUST be accompanied by an Outbox Event in the **same transaction**.
     *   Use a standard `outbox_events` table.
-    *   **Exception (until `gap-025-service-catalog-events` lands):** service-catalog has no `outbox_events` table and publishes nothing; its writes are not yet accompanied by an event.
+    *   service-catalog follows it too (`gap-025-service-catalog-events`): each create, patch and delete of a ServiceSpecification writes `evt.service.specification.created|updated|deleted` in the same transaction (`TransactionManager.Run`, the writer takes `WriteTx`), and its relay (`adapter/worker`) claims, retries and marks DEAD like product-catalog-management's.
 *   **Audit Fields**: `created_at`, `updated_at` (managed by DB or DAO).
 
 ## 4. Connection Management
@@ -48,7 +48,7 @@ All services in the TMF monorepo MUST follow these strict standards for PostgreS
 *   **Credentials**: Never hardcode. Load from Environment Variables (Secrets).
 *   **Mandatory Auditing**:
     *   All services must implement the standard `audit` schema and `logged_actions` table.
-    *   All public tables (except `outbox_events` usually) must have the `audit_trigger` applied.
+    *   All public tables (except `outbox_events` usually) must have the `audit_trigger` applied. service-catalog's `outbox_events` (migration `000004`) is deliberately not audited: its rows are transient relay bookkeeping (every status change would add audit rows) and the state change an event reports is already audited on its own table; a test pins both the exemption and that every other table has the trigger.
     *   **Application Logic**: The code that opens a transaction MUST execute `SELECT set_config('app.current_user', ?, true)` at the start of it to attribute changes to a user (or service ID): the transaction manager in catalog, POCV, qualification and customer (system user when the context has none); the repository in party-management (`withUser`) and shopping-cart (`WithUser`).
     *   **Which user (GAP-016)**: the identity the messaging layer propagates (`docs/design/01_architecture_eda.md` s.4.2, GAP-012), never a token or claims: the `X-User-ID` header the consumer stores as `rabbitmq.ContextKeyUserID`, else the `user` header. `pkg/audituser.FromContext(ctx, fallback)` resolves it. A transaction run by a worker (outbox relay, timeout monitor, batch worker), or on a message that carries no identity (e.g. a provider reply), is attributed to the service's system user `system.<service>` (`audituser.SystemUser`, e.g. `system.pocv`, `system.qualification`, `system.customer-management`, `system.product-catalog-management`). Workers pass the system user explicitly and never the user of the event they relay.
     *   **Same transaction**: `set_config(..., true)` is transaction-local, so it must run on the transaction that performs the writes (see the previous point for where each service does it), never on a separate pooled connection, where it would not reach the write (or would be lost on the next statement).

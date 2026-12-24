@@ -358,9 +358,11 @@ services:
   service-catalog:
     # TMF633 Service Catalog Management: ServiceSpecification (CFS/RFS) REST API over PostgreSQL,
     #   GET/POST http://localhost:${SERVICE_CATALOG_PORT:-8083}/tmf-api/serviceCatalogManagement/v4/serviceSpecification
-    # Seeds CFS_HSI and RFS_GPON. No broker: nothing publishes or consumes yet. The database comes
-    # from scripts/db-init.sql, which only runs on a fresh postgres volume (docker compose down -v,
-    # or CREATE DATABASE tmf_service_catalog_db by hand on an existing one).
+    # Seeds CFS_HSI and RFS_GPON. Publishes evt.service.specification.created|updated|deleted to
+    # ex.domain.service through its transactional outbox (no queue is bound yet: nothing consumes
+    # them). The database comes from scripts/db-init.sql, which only runs on a fresh postgres
+    # volume (docker compose down -v, or CREATE DATABASE tmf_service_catalog_db by hand on an
+    # existing one).
     build:
       context: .
       dockerfile: services/service-catalog/Dockerfile
@@ -370,8 +372,11 @@ services:
       - "127.0.0.1:${SERVICE_CATALOG_PORT:-8083}:8080"
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_service_catalog_db?sslmode=disable
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   credit-check:

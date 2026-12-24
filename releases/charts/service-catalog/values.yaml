@@ -48,8 +48,14 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
+# RABBITMQ_URL is required: the service publishes its events (evt.service.specification.*, to the
+# ex.domain.service exchange) through the transactional outbox. It reads the same secret key as the
+# other services, RABBITMQ_URL of tmf-secrets.
 env:
   secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
   postgres:
     secretName: ""
     secretKey: SERVICE_CATALOG_DB_URL
@@ -103,7 +109,7 @@ podDisruptionBudget:
 # egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
 # any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
 # GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
-# Ports must match the URLs in the secrets (DB_URL). Kubelet probes come from
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
 # the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
 # peer for the node CIDR.
 networkPolicy:
@@ -121,6 +127,9 @@ networkPolicy:
     postgres:
       to: []
       ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 
