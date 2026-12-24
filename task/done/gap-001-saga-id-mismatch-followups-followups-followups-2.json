@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from the 2026-12-24 revalidation of gap-001-saga-id-mismatch-followups-followups",
   "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24) found that gap-001-saga-id-mismatch-followups-followups' item 'Align services/demo-ui/docs/ANALYSIS_ORDERING.md with the actual saga contract' holds only for the response block it named (lines ~706-731). The same document still shows the old contract elsewhere, so a reader gets two contradicting shapes for GET /api/orders/saga/{sagaId}. The real shape is services/demo-ui/ui/src/features/ordering/types.ts SagaStatusResponse {id, cartId, status, currentStep, orderId?} and the fixture services/demo-ui/docs/contracts/saga-status-completed.json. Docs only.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/demo-ui/docs",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T08:50:40Z",
@@ -35,5 +34,12 @@
     "pr_number": 624,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/624",
     "pushed_at": "2026-12-24T08:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T08:53:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/624",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Doc matches types.ts and POCV saga JSON tags; validator exit 0; CI green; no code-scanning alerts. Non-blocking: TS block keeps createdAt/updatedAt which types.ts omits; tracked in follow-ups."
   }
 }
