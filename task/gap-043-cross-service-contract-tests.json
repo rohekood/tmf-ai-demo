@@ -38,6 +38,12 @@
       "recorded_by": "task-worker",
       "decision": "Dependencies: the two contracts it pins must be fixed first; pkg/ is a shared area, sequenced after gap-006 library work.",
       "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-24T18:02:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Inherited from go-format-lint-baseline-followups-followups: the catalog->cart contract test must feed a real product-catalog-management ProductOffering event (productOfferingPrice[], published to catalog_events) into shopping-cart's CartHandler.HandleCatalogEvent and assert the synced price; the shape mismatch itself was fixed by gap-008.",
+      "rationale": "Keeps the leftover contract-test half of that follow-up on the task that owns the catalog->cart contract instead of a separate one."
     }
   ]
 }
