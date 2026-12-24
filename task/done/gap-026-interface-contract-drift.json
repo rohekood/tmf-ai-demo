@@ -83,5 +83,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Head 1cec89a2. gofmt clean; golangci-lint clean on all 9 modules; coverage-gate go 100% on every module; check-modules-standalone passes; TestE2ESuite passes; board validator rc=0; CodeQL and all PR checks green, 0 open code-scanning alerts for refs/pull/607/merge. Mutation checks (rename, type change, extra field on authorize and reserve; mock-billing reply rename; mock-inventory extra field and type change) all fail the contract tests and were restored. No consumer of the authorize payload or billing replies in services, BFF, tests/e2e or tmf-gitops reads the changed fields; bare-number fallback tested. Non-blocking findings tracked in gap-026-interface-contract-drift-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T01:04:19Z",
+    "verdict": "merge",
+    "notes": "Merged origin/main (was 2 behind). Folded in follow-up items 1-2: mock-billing declines a missing/null/zero/negative amount with reason InvalidAmount (test fails on revert: proven by restoring the pre-change main.go/saga_lifecycle.go), pocv logs WARN for the defaulted EUR currency and a missing amount, evt.inventory.resource.reserved documented in docs/interfaces/inventory.json and its mock-inventory reply contract-tested. TestE2ESuite caught that the SQL-seeded happy-path offering had no cart price (total 0, now declined); fixed the fixture by publishing evt.catalog.offering.created, suite passes 3 times. Re-ran on the final code: contract tests, gofmt, golangci-lint on all 9 modules, go vet/build, coverage-gate.sh go 100% (rc 0), check-modules-standalone, TestE2ESuite -v, board validator rc 0, gh pr checks all pass incl. CodeQL, 0 open code-scanning alerts, mergeStateStatus CLEAN. Skimmed the full diff. Follow-up items 3-4 remain in gap-026-interface-contract-drift-followups."
   }
 }
