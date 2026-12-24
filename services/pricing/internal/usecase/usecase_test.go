@@ -92,6 +92,8 @@ func (f *fakeRepo) DeletePendingCart(_ context.Context, id string, version int) 
 	return nil
 }
 
+func (f *fakeRepo) PrunePendingCarts(context.Context, time.Time) (int64, error) { return 0, nil }
+
 func (f *fakeRepo) PendingCartsOfCustomer(_ context.Context, customerID string) ([]domain.CartSession, error) {
 	if err := f.failures["PendingCartsOfCustomer"]; err != nil {
 		return nil, err

@@ -71,9 +71,25 @@ change to customer-management or product-catalog-management, no new command or b
 Their events carry the whole customer / offering, so a one-off republish is an update of the row
 (any `evt.customer.updated`, `evt.catalog.offering.updated`; e.g. re-saving each customer and
 offering through its API) and fills the replica; Pricing then prices the carts waiting for it.
-Pending carts only exist for carts that arrived after this slice is deployed, so a cart left in
-`Pricing` before it is priced at its next change, as before. Not built: pruning of pending carts
-whose cart was abandoned (one small row per cart, removed when the cart is priced).
+Pending carts only exist for carts that arrived after this slice is deployed. **Carts already left
+in `Pricing` before it was deployed** (decision `gap-023-pricing-replica-backfill-followups`): no
+one-off re-pricing is built. Pricing keeps no record of those carts, and republishing
+`evt.cart.session.updated` is the cart service's job (a new command or script in another service)
+for a demo-scale, short-lived state; such a cart is priced at its next change (any edit bumps its
+version and republishes the event), as before. A cart can be recovered by hand by editing it.
+
+**Pruning.** A pending cart still unpriced after `PRICING_PENDING_CART_TTL` (a Go duration, default
+`720h`, 30 days) since it was last written is abandoned: `PendingCartPruner` deletes such rows once
+at start and then every hour. A cart that changes is rewritten with a fresh timestamp and one that
+is priced is deleted at once, so the prune only ever removes rows nothing will complete.
+
+**The republish is real.** `customer-management` (`HandleUpdateCustomer`) and
+`product-catalog-management` (`UpdateProductOfferingUseCase`) publish `evt.customer.updated` /
+`evt.catalog.offering.updated` on every successful update, whether or not a value changed, and the
+offering is stamped with a fresh `lastUpdate` (so the replica's order check accepts it); both are
+pinned by a test (`TestHandleUpdateCustomer_Flows`, `TestUpdateOffering_ResavingUnchangedStillPublishesWithAFreshLastUpdate`).
+Runbook: re-save every customer (PATCH with its current name) and every offering (PATCH with its
+current name) through the API; each emits the event and fills the replica.
 
 ## 3. Stale-price protection
 `evt.cart.session.updated` carries the cart (`id`, `customerId`, `version`, `items`).
@@ -125,10 +141,11 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 
 ## 6. Operations
-* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
+* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
 * Known limits: a cart that Pricing could not price is priced when the missing replica row
-  arrives (section 3a), but only if it became pending after that slice was deployed, and replica
-  rows of customers and offerings that existed before Pricing was deployed need a one-off
-  republish (section 3a). Pending rows of abandoned carts are not pruned. The cart records
+  arrives (section 3a), but only if it became pending after that slice was deployed (carts
+  stuck in `Pricing` before are priced at their next edit), and replica rows of customers and
+  offerings that existed before Pricing was deployed need a one-off republish (section 3a).
+  Pending rows of abandoned carts are pruned after the ttl. The cart records
   `customerId` and stores gross/net/tax/rate (`gap-023-pricing-cart-reactive`).

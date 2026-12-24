@@ -64,6 +64,18 @@ func TestHandleUpdateCustomer_Flows(t *testing.T) {
 		repo.AssertExpectations(t)
 		pub.AssertExpectations(t)
 	})
+	// The backfill of Pricing's replica re-saves each customer unchanged and relies on
+	// evt.customer.updated being published whether or not a value differs from the stored one.
+	t.Run("an update that changes nothing still publishes evt.customer.updated", func(t *testing.T) {
+		h, repo, pub, evt := newFlowHandlers()
+		repo.On("PatchCustomer", mock.Anything, "c-1", map[string]any{"name": "Same"}).Return(nil)
+		repo.On("GetCustomer", mock.Anything, "c-1").Return(&domain.Customer{ID: "c-1", Name: "Same"}, nil)
+		evt.On("Publish", mock.Anything, EvtCustomerUpdated, &domain.Customer{ID: "c-1", Name: "Same"}).Return(nil).Once()
+		pub.On("Publish", mock.Anything, "", "reply", map[string]string{"status": "updated"}).Return(nil)
+
+		require.NoError(t, h.HandleUpdateCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-1","name":"Same"}`), ReplyTo: "reply"}))
+		evt.AssertExpectations(t)
+	})
 	t.Run("patch failure", func(t *testing.T) {
 		h, repo, _, _ := newFlowHandlers()
 		repo.On("PatchCustomer", mock.Anything, "c-1", mock.Anything).Return(errors.New("boom"))

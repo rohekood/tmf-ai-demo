@@ -100,7 +100,9 @@ Since the user might add Item B while Pricing is calculating Item A:
 *   **Logic**: If Cart is now at Version 5, but Pricing sends prices for Version 4, the Cart **discards** the price update. (The Cart knows a new `evt.cart.session.updated` for V5 was already sent and a new Price is coming).
 
 ## 5. Pricing Engine Internals
-The Pricing Service keeps no cart state; it owns a local price replica (pure EDA, no RPC, plan 3.2).
+The Pricing Service owns a local price replica (pure EDA, no RPC, plan 3.2) and keeps no cart state
+beyond `pending_carts`: the latest version of a cart it could not price because a replica row was
+missing, priced when the row arrives and pruned when abandoned (`services/pricing/docs/ARCHITECTURE.md` 3a).
 1.  **Catalog Lookup**: query the local `price_lookup` replica, fed by `evt.catalog.offering.*`
     (order-safe by the offering's `lastUpdate`; a delete or a price-less update deactivates the row).
     Customer-tier discounts are applied here (moved out of qualification).

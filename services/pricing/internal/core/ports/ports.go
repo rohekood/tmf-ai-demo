@@ -39,6 +39,9 @@ type Repository interface {
 	PendingCartsOfCustomer(ctx context.Context, customerID string) ([]domain.CartSession, error)
 	// PendingCartsWithOfferings returns the pending carts holding at least one of the offerings.
 	PendingCartsWithOfferings(ctx context.Context, offeringIDs []string) ([]domain.CartSession, error)
+	// PrunePendingCarts deletes the pending carts last written before the cutoff (abandoned carts
+	// no replica row ever completed) and returns how many it removed.
+	PrunePendingCarts(ctx context.Context, before time.Time) (int64, error)
 	// SaveEvents writes outbox events; the outbox worker relays them to the broker.
 	SaveEvents(ctx context.Context, events []domain.OutboxEvent) error
 }

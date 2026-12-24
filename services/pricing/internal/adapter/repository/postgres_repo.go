@@ -140,6 +140,16 @@ func (r *postgresRepo) DeletePendingCart(ctx context.Context, cartID string, ver
 	})
 }
 
+func (r *postgresRepo) PrunePendingCarts(ctx context.Context, before time.Time) (int64, error) {
+	var removed int64
+	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		res := tx.Where("updated_at < ?", before).Delete(&PendingCartTable{})
+		removed = res.RowsAffected
+		return res.Error
+	})
+	return removed, err
+}
+
 func (r *postgresRepo) PendingCartsOfCustomer(ctx context.Context, customerID string) ([]domain.CartSession, error) {
 	return r.pendingCarts(r.db.WithContext(ctx).Where("customer_id = ?", customerID))
 }

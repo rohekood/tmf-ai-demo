@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-023-pricing-replica-backfill-followups review",
+  "description": "Non-blocking findings from the review of gap-023-pricing-replica-backfill-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/632).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/pricing, releases/charts/pricing",
+  "depends_on": [
+    "gap-023-pricing-replica-backfill-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PRICING_PENDING_CART_TTL is read by services/pricing but is not set in docker-compose.yml or releases/charts/pricing/values.yaml (extra env); the 720h default applies. Add it (commented example or explicit value) next to PRICING_VAT_RATE so operators can find the knob",
+      "done": false
+    },
+    {
+      "step": "Document in services/pricing/docs/ARCHITECTURE.md 3a that a pending cart not edited for the ttl is pruned even if the replica row would still arrive later (a long-lived untouched cart is then priced only at its next edit)",
+      "done": false
+    }
+  ]
+}
