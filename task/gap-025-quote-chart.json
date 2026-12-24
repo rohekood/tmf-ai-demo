@@ -1,0 +1,31 @@
+{
+  "title": "Deploy Quote: Helm chart, umbrella wiring and gitops items",
+  "description": "services/quote exists (gap-025-quote-management) and runs in docker-compose.yml, but there is no releases/charts/quote and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, QUOTE_VALIDITY value, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_quote_db database and role, QUOTE_DB_URL in tmf-secrets, RabbitMQ topology q.quote.cart.priced with q.quote.cart.priced.dlx and q.quote.cart.priced.dlq, binding ex.domain.commerce evt.cart.session.priced, as in scripts/rabbitmq/definitions.json). Note the cart publishes evt.cart.session.priced only with CART_PRICING_SOURCE=pricing, which is off in the chart until Pricing is deployed. BFF/UI access and authentication of the API are separate follow-ups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-quote-management",
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/quote (Deployment, Service, probes, dbPool values, QUOTE_VALIDITY, secret refs) modelled on releases/charts/pricing; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-platform umbrella: quote dependency, default enabled false until the gitops items exist",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board for: tmf_quote_db database and role, QUOTE_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, quote.enabled=true",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

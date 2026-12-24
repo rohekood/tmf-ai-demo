@@ -1,0 +1,170 @@
+// Package repository is the PostgreSQL adapter of ports.Repository.
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"tmf/pkg/audituser"
+	"tmf/services/quote/internal/core/domain"
+	"tmf/services/quote/internal/core/ports"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// systemUser is the audit identity of a write that carries no user.
+var systemUser = audituser.SystemUser("quote")
+
+type postgresRepo struct{ db *gorm.DB }
+
+// NewRepository returns the PostgreSQL repository.
+func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+
+// encodeItems cannot fail: domain.Item holds only strings and numbers (a NaN price is the one
+// failure and is rejected by the caller's JSON decoding, which cannot produce it).
+func encodeItems(items []domain.Item) []byte {
+	if items == nil {
+		items = []domain.Item{}
+	}
+	b, _ := json.Marshal(items)
+	return b
+}
+
+func decodeItems(raw []byte) ([]domain.Item, error) {
+	var items []domain.Item
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, fmt.Errorf("decode stored items: %w", err)
+	}
+	return items, nil
+}
+
+func (r *postgresRepo) UpsertPricedCart(ctx context.Context, c domain.PricedCart) error {
+	row := PricedCartTable{
+		CartID: c.CartID, CustomerID: c.CustomerID, Version: c.Version, Items: encodeItems(c.Items),
+		NetAmount: c.Totals.Net, TaxAmount: c.Totals.Tax, GrossAmount: c.Totals.Gross,
+		TaxRate: c.Totals.TaxRate, Currency: c.Totals.Currency,
+	}
+	// A row is replaced only by the same or a newer version: a redelivered older event is a no-op.
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "cart_id"}},
+		Where:   clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "priced_carts.version <= excluded.version"}}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"customer_id", "version", "items", "net_amount", "tax_amount", "gross_amount",
+			"tax_rate", "currency", "updated_at",
+		}),
+	}).Create(&row).Error
+	if err != nil {
+		return fmt.Errorf("db upsert priced cart failed: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepo) GetPricedCart(ctx context.Context, cartID string) (domain.PricedCart, error) {
+	// Find, not First: a cart that was never priced is an expected answer, which First would
+	// also log as a gorm "record not found" error.
+	var rows []PricedCartTable
+	if err := r.db.WithContext(ctx).Limit(1).Find(&rows, "cart_id = ?", cartID).Error; err != nil {
+		return domain.PricedCart{}, fmt.Errorf("db get priced cart failed: %w", err)
+	}
+	if len(rows) == 0 {
+		return domain.PricedCart{}, fmt.Errorf("%w: %s", domain.ErrCartNotPriced, cartID)
+	}
+	row := rows[0]
+	items, err := decodeItems(row.Items)
+	if err != nil {
+		return domain.PricedCart{}, err
+	}
+	return domain.PricedCart{
+		CartID: row.CartID, CustomerID: row.CustomerID, Version: row.Version, Items: items,
+		Totals: domain.Totals{Net: row.NetAmount, Tax: row.TaxAmount, Gross: row.GrossAmount, TaxRate: row.TaxRate, Currency: row.Currency},
+	}, nil
+}
+
+func toDomain(row QuoteTable) (domain.Quote, error) {
+	items, err := decodeItems(row.Items)
+	if err != nil {
+		return domain.Quote{}, err
+	}
+	q := domain.Quote{
+		ID: row.ID, CartID: row.CartID, CartVersion: row.CartVersion, CustomerID: row.CustomerID,
+		State: row.State, Items: items,
+		Totals:    domain.Totals{Net: row.NetAmount, Tax: row.TaxAmount, Gross: row.GrossAmount, TaxRate: row.TaxRate, Currency: row.Currency},
+		CreatedAt: row.CreatedAt.UTC(), ValidUntil: row.ValidUntil.UTC(),
+	}
+	if row.AcceptedAt != nil {
+		at := row.AcceptedAt.UTC()
+		q.AcceptedAt = &at
+	}
+	return q, nil
+}
+
+// inAuditedTx runs fn in a transaction whose first statement sets app.current_user, so the audit
+// trigger attributes the writes (docs/architecture/POSTGRES_STANDARDS.md s.5).
+func (r *postgresRepo) inAuditedTx(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	user := audituser.FromContext(ctx, systemUser)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+func (r *postgresRepo) CreateQuote(ctx context.Context, q domain.Quote) error {
+	row := QuoteTable{
+		ID: q.ID, CartID: q.CartID, CartVersion: q.CartVersion, CustomerID: q.CustomerID, State: q.State,
+		Items: encodeItems(q.Items), NetAmount: q.Totals.Net, TaxAmount: q.Totals.Tax, GrossAmount: q.Totals.Gross,
+		TaxRate: q.Totals.TaxRate, Currency: q.Totals.Currency, ValidUntil: q.ValidUntil,
+		AcceptedAt: q.AcceptedAt, CreatedAt: q.CreatedAt, UpdatedAt: q.CreatedAt,
+	}
+	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error { return tx.Create(&row).Error })
+	if err != nil {
+		return fmt.Errorf("db create quote failed: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepo) GetQuote(ctx context.Context, id string) (domain.Quote, error) {
+	var rows []QuoteTable
+	if err := r.db.WithContext(ctx).Limit(1).Find(&rows, "id = ?", id).Error; err != nil {
+		return domain.Quote{}, fmt.Errorf("db get quote failed: %w", err)
+	}
+	if len(rows) == 0 {
+		return domain.Quote{}, domain.ErrNotFound
+	}
+	return toDomain(rows[0])
+}
+
+func (r *postgresRepo) ListQuotes(ctx context.Context, customerID string, offset, limit int) ([]domain.Quote, error) {
+	q := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit)
+	if customerID != "" {
+		q = q.Where("customer_id = ?", customerID)
+	}
+	var rows []QuoteTable
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("db list quotes failed: %w", err)
+	}
+	quotes := make([]domain.Quote, len(rows))
+	for i, row := range rows {
+		dq, err := toDomain(row)
+		if err != nil {
+			return nil, err
+		}
+		quotes[i] = dq
+	}
+	return quotes, nil
+}
+
+func (r *postgresRepo) MarkAccepted(ctx context.Context, id string, at time.Time) error {
+	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error {
+		return tx.Model(&QuoteTable{}).Where("id = ? AND state = ?", id, domain.StateApproved).
+			Updates(map[string]any{"state": domain.StateAccepted, "accepted_at": at, "updated_at": at}).Error
+	})
+	if err != nil {
+		return fmt.Errorf("db accept quote failed: %w", err)
+	}
+	return nil
+}

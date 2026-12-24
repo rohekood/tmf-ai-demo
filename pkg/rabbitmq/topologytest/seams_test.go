@@ -32,6 +32,7 @@ var recordedSeams = []string{
 	"product-catalog-management/cmd/server/main.go",
 	"product-inventory/cmd/server/main.go",
 	"qualification/cmd/server/main.go",
+	"quote/cmd/server/main.go",
 	"shopping-cart/cmd/server/main.go",
 }
 

@@ -7,3 +7,4 @@ CREATE DATABASE tmf_pricing_db;
 CREATE DATABASE tmf_service_catalog_db;
 CREATE DATABASE tmf_order_management_db;
 CREATE DATABASE tmf_product_inventory_db;
+CREATE DATABASE tmf_quote_db;

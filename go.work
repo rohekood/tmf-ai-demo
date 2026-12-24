@@ -12,6 +12,7 @@ use (
 	./services/product-catalog-management
 	./services/product-inventory
 	./services/qualification
+	./services/quote
 	./services/service-catalog
 	./services/shopping-cart
 	./tests/e2e

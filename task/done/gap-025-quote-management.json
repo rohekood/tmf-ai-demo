@@ -1,0 +1,88 @@
+{
+  "title": "Quote Management (TMF648)",
+  "description": "New. docs/ANALYSIS.md s.2.1 TMF648 and docs/ANALYSIS_BROADBAND.md s.1.1 (Quote). First slice: create and read a TMF648 Quote from a cart priced by the Pricing service, with validity period and accept transition. Part of the order-to-cash scope (owner answer D to Q1 on gap-025-order-to-cash-scope); the component inventory is in docs/ANALYSIS.md.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/quote",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-025-order-to-cash-scope",
+    "gap-023-pricing-service"
+  ],
+  "checklist": [
+    {
+      "step": "TMF648 Quote created from a priced cart with a validity window",
+      "done": true
+    },
+    {
+      "step": "Accepting a quote is idempotent and expired quotes are rejected",
+      "done": true
+    },
+    {
+      "step": "Failing tests first for the first-slice behaviour; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; new service wired per the service template (go.work, Dockerfile, docker-compose.yml, chart) or the wiring recorded as a follow-up task",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/<name>/docs/) and docs/ANALYSIS.md component table row updated to the delivered status",
+      "done": true
+    },
+    {
+      "step": "Smoke run (docker compose up -d --build) exercises the new HTTP/RabbitMQ contract end to end (curl or the playwright skill); responses and compose logs saved under .smoke/ and inspected, logs free of errors/panics; docker compose down afterwards",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T16:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The priced cart comes from the existing evt.cart.session.priced event (cart, via outbox, on ex.domain.commerce), consumed from a new queue q.quote.cart.priced into a priced_carts replica; quotes are created from the replica. No REST/RPC to Pricing or the cart.",
+      "rationale": "docs/design/01 and 03 make Pricing the price owner and the cart the publisher of its priced result, and design 03 s.5 says 'pure EDA, no RPC'. The event already carries items, net/tax/gross, rate, currency and version. Rejected: a synchronous read of the cart/Pricing at quote time (new REST dependency, quote creation fails when the cart service is down) and a new quote-pricing request to Pricing (needs a change in services/pricing, which PR #649 is changing). No Pricing change is needed. Caveat (follow-up gap-025-quote-management-followups): the replica can hold the last priced version while a newer cart version awaits Pricing, because evt.cart.session.updated has no version; the quote records cartVersion."
+    },
+    {
+      "timestamp": "2026-12-24T16:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Quote states: created as approved; PATCH {state: accepted} is the only transition (idempotent, first acceptance time kept, allowed even after validity ended); an unaccepted quote past validFor.endDateTime is reported as cancelled and accept returns 409 quoteExpired. Expiry is computed on read, not stored.",
+      "rationale": "TMF648 has no expired state, and a job to flip states would add a moving part for no first-slice value; computing on read keeps the stored state authoritative and testable with an injected clock. The end instant itself counts as expired. Rejected: POST /quote/{id}/accept (TMF uses PATCH for transitions) and rejecting a repeated accept with 409 (the task requires idempotent accept)."
+    },
+    {
+      "timestamp": "2026-12-24T16:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Validity is service configuration (QUOTE_VALIDITY, Go duration, default 720h, positive or the service refuses to start), not a request field.",
+      "rationale": "The first slice needs a validity window, not negotiation of one; a client-chosen window would need bounds and a product decision. Rejected: accepting validFor in the POST body."
+    },
+    {
+      "timestamp": "2026-12-24T16:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No events are published (no outbox) in this slice; the accepted-quote handover event, replica pruning, and chart/gitops wiring are follow-up tasks gap-025-quote-management-followups and gap-025-quote-chart.",
+      "rationale": "Nothing consumes a quote event yet and the order-from-quote flow is a product decision; the chart follows the product-inventory precedent (gap-025-product-inventory-chart). Compose, db-init, broker definitions, seams_test entry and the interface contract are in this PR."
+    },
+    {
+      "timestamp": "2026-12-24T16:05:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Repository reads use Limit(1).Find and a length check instead of First.",
+      "rationale": "An unknown cart or quote is an expected answer; First makes gorm log 'record not found' as a red error line on every 409/404, which fails the 'logs free of errors' smoke inspection (seen in the first smoke run)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-quote-management",
+    "pr_number": 653,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/653",
+    "pushed_at": "2026-12-24T16:35:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T16:40:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/653",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage 100% (race), fmt/vet/lint ok, pkg/rabbitmq incl. topologytest ok and full tests/e2e ok on a clean test-merge with main; smoke evidence in .smoke/ inspected (create/get/accept/idempotent accept/expiry/409/400, quote log clean). Version guard (version <= excluded.version) correct. Stale-price window and unauthenticated API are accepted for a first slice and already tracked in gap-025-quote-management-followups (same as other compose-only services, which have no auth either). Additional queue on evt.cart.session.priced does not affect other consumers."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T16:41:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/quote tests with -race: 100% statement coverage in all packages; golangci-lint 0 issues. Skimmed full diff incl. compose, definitions.json (queue+DLX+DLQ+binding), go.work, seams_test, db-init.sql: additive only; test-merge with main (a70903af) is conflict-free (branch is 2 commits behind). Handler: empty/blank cartId 400, unknown cart 409, non-UUID quote id 404, PATCH with any state other than accepted or bad JSON 400, bodies capped at 64KiB, paging validated. Note: cartVersion is stored on the quote but not exposed in the REST response (only cartId), so a client cannot yet detect staleness; stale-price window itself is tracked in gap-025-quote-management-followups (item 2), which should include exposing cartVersion."
+  }
+}

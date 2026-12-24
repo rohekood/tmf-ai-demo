@@ -75,7 +75,7 @@ First slice = existing services and mocks; roadmap = board tasks (ids below are 
 | Geographic Address Management (TMF673), Service Qualification (TMF645) | Mock `mock-gis` exists; new: `gap-025-geo-address-and-service-qualification` |
 | Resource Inventory (TMF639) | Mock `mock-inventory` exists; real service is a later split of `gap-025-resource-allocation` |
 | Product Configurator (C027), Policy Management (TMF644) | New: `gap-025-configurator-and-policy` |
-| Quote Management (TMF648), Quote (Sales) | New: `gap-025-quote-management` |
+| Quote Management (TMF648), Quote (Sales) | Exists, first slice: `services/quote` (consumes `evt.cart.session.priced` into a priced-cart replica; `POST` creates a TMF648 Quote from it with a validity window (`QUOTE_VALIDITY`, default 720h), `PATCH {state: accepted}` accepts it idempotently, an unaccepted quote past its validity reads as `cancelled` and cannot be accepted (409); compose only, chart and cluster deployment: `gap-025-quote-chart`; no order handover event, replica pruning or quote-side recalculation yet: `gap-025-quote-management-followups`) |
 | Credit Check (Sales) | Exists, first slice: `services/credit-check` (deterministic rules, `cmd.credit.check.assess` request-reply, called by the BFF checkout as a fail-closed pre-check before `cmd.order.checkout.submit`; chart disabled by default). Cluster deployment: `raise-gitops-credit-check-deployment-items` |
 | Recommendation Management (TMF680) | New: `gap-025-recommendation-management` |
 | Appointment Management (TMF646), Work Force Management (TMF697) | New: `gap-025-appointment-and-workforce` |
