@@ -74,8 +74,11 @@
       "rationale": "CheckoutPage already shows saveErrorMessage(err) as a toast and that reads the body's error field, so the text reaches the customer today; reason codes are stable codes, not prose. Friendlier per-reason copy and a review-status screen are UI work with no workflow behind them yet, recorded in gap-025-credit-check-checkout-precheck-followups. Rejected: 403/409 for referred (the response is the same refusal; decision distinguishes them) and a new UI banner (not needed to ship the gate)."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/gap-025-credit-check-checkout-precheck"
+    "branch": "task/gap-025-credit-check-checkout-precheck",
+    "pr_number": 618,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/618",
+    "pushed_at": "2026-12-24T05:50:48Z"
   }
 }
