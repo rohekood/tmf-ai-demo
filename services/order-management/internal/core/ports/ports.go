@@ -13,6 +13,11 @@ type Repository interface {
 	// transaction queues the outbox event built by created for the order that holds that saga:
 	// the new one, or the existing one on a redelivery (the reply is repeated, at-least-once).
 	CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error)
+	// CancelOrder cancels the order with the id and in the same transaction queues the outbox
+	// event built by answer for the result: CancelResultCancelled (it was not cancelled and is
+	// now), CancelResultAlreadyCancelled (nothing changed) or CancelResultNotFound (no such
+	// order). The event is queued in every case and the call is idempotent.
+	CancelOrder(ctx context.Context, orderID string, answer func(result string) domain.OutboxEvent) error
 	// GetOrder returns the order with the id, or domain.ErrNotFound.
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	// ListOrders returns orders newest first.
@@ -24,6 +29,9 @@ type OrderUseCase interface {
 	// CreateOrder handles cmd.order.management.create: it stores the order and queues
 	// evt.order.management.created {sagaId, orderId}.
 	CreateOrder(ctx context.Context, cmd domain.CreateCommand) error
+	// CancelOrder handles cmd.order.management.cancel: it cancels the order idempotently and
+	// queues evt.order.management.cancelled {sagaId, orderId, result}.
+	CancelOrder(ctx context.Context, cmd domain.CancelCommand) error
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
 }

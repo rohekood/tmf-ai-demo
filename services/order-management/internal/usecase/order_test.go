@@ -23,6 +23,20 @@ type fakeRepo struct {
 	getErr    error
 	listErr   error
 	gotID     string
+
+	cancelErr    error
+	cancelledIDs []string
+	result       string
+	answers      []domain.OutboxEvent
+}
+
+func (f *fakeRepo) CancelOrder(_ context.Context, id string, answer func(string) domain.OutboxEvent) error {
+	if f.cancelErr != nil {
+		return f.cancelErr
+	}
+	f.cancelledIDs = append(f.cancelledIDs, id)
+	f.answers = append(f.answers, answer(f.result))
+	return nil
 }
 
 func (f *fakeRepo) CreateOrder(_ context.Context, o domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error) {
@@ -117,4 +131,48 @@ func TestListOrders_PassesThrough(t *testing.T) {
 	got, err := NewOrderUseCase(repo).ListOrders(context.Background(), 0, 10)
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
+}
+
+func TestCancelOrder_AnswersWithTheCommandsIdsAndTheResult(t *testing.T) {
+	for _, result := range []string{domain.CancelResultCancelled, domain.CancelResultAlreadyCancelled, domain.CancelResultNotFound} {
+		repo := &fakeRepo{result: result}
+		sagaID, orderID := uuid.NewString(), uuid.NewString()
+
+		err := NewOrderUseCase(repo).CancelOrder(context.Background(), domain.CancelCommand{SagaID: sagaID, OrderID: orderID, Reason: "SagaTimedOut"})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{orderID}, repo.cancelledIDs)
+		require.Len(t, repo.answers, 1)
+		assert.Equal(t, rabbitmq.EvtOrderManagementCancelled, repo.answers[0].Topic)
+		assert.Equal(t, domain.OutboxStatusPending, repo.answers[0].Status)
+		assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"`+orderID+`","result":"`+result+`"}`, string(repo.answers[0].Payload))
+	}
+}
+
+func TestCancelOrder_ANonUUIDOrderIdIsLookedUpAsTheNilUUIDAndEchoedInTheAnswer(t *testing.T) {
+	repo := &fakeRepo{result: domain.CancelResultNotFound}
+	sagaID := uuid.NewString()
+
+	err := NewOrderUseCase(repo).CancelOrder(context.Background(), domain.CancelCommand{SagaID: sagaID, OrderID: "nope"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{uuid.Nil.String()}, repo.cancelledIDs)
+	assert.JSONEq(t, `{"sagaId":"`+sagaID+`","orderId":"nope","result":"not_found"}`, string(repo.answers[0].Payload))
+}
+
+func TestCancelOrder_RejectsAnInvalidSagaIdWithoutAnAnswer(t *testing.T) {
+	repo := &fakeRepo{}
+
+	err := NewOrderUseCase(repo).CancelOrder(context.Background(), domain.CancelCommand{SagaID: "SAGA_1", OrderID: uuid.NewString()})
+
+	require.ErrorIs(t, err, domain.ErrInvalidCommand)
+	assert.Empty(t, repo.answers)
+}
+
+func TestCancelOrder_ReturnsRepositoryFailures(t *testing.T) {
+	boom := errors.New("db down")
+
+	err := NewOrderUseCase(&fakeRepo{cancelErr: boom}).CancelOrder(context.Background(), domain.CancelCommand{SagaID: uuid.NewString(), OrderID: uuid.NewString()})
+
+	assert.ErrorIs(t, err, boom)
 }

@@ -37,7 +37,9 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
 // (its queues are declared passively), so a binding missing there silently drops every
-// cmd.order.management.create and the saga waits for its timeout.
+// cmd.order.management.create and the saga waits for its timeout, and a missing cancel binding
+// loses the compensation of a late order. The queue and its bindings exist from broker start, so
+// a cancel queued before the service first runs waits in the queue instead of being lost.
 // (TestMain runs the tests in the service directory, hence the relative path.)
 func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "rabbitmq", "definitions.json"))
@@ -60,6 +62,7 @@ func TestDefinitionsBindTheOrderFlow(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ex.domain.order -> q.order.management : cmd.order.management.create",
+		"ex.domain.order -> q.order.management : cmd.order.management.cancel",
 		"q.order.management.dlx -> q.order.management.dlq : ",
 		// The reply: the service publishes it to ex.domain.order, POCV consumes q.pocv.saga.
 		"ex.domain.order -> q.pocv.saga : #",

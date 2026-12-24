@@ -25,6 +25,12 @@ type fakeUC struct {
 	offset  int
 	limit   int
 	listErr error
+	cancels []domain.CancelCommand
+}
+
+func (f *fakeUC) CancelOrder(_ context.Context, c domain.CancelCommand) error {
+	f.cancels = append(f.cancels, c)
+	return f.err
 }
 
 func (f *fakeUC) CreateOrder(_ context.Context, c domain.CreateCommand) error {
@@ -74,6 +80,37 @@ func TestHandleCreate_ErrorClassification(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleCreate(context.Background(), []byte(tc.payload))
+
+			require.Error(t, err)
+			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)
+		})
+	}
+}
+
+func TestHandleCancel_PassesTheCommandToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewOrderHandler(uc).HandleCancel(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","reason":"SagaTimedOut"}`)))
+
+	assert.Equal(t, []domain.CancelCommand{{SagaID: "s1", OrderID: "o1", Reason: "SagaTimedOut"}}, uc.cancels)
+}
+
+func TestHandleCancel_ErrorClassification(t *testing.T) {
+	boom := errors.New("db down")
+	cases := []struct {
+		name      string
+		payload   string
+		err       error
+		permanent bool
+	}{
+		{"not JSON", "{", nil, true},
+		{"invalid command", `{"sagaId":"x"}`, domain.ErrInvalidCommand, true},
+		{"transient failure", `{"sagaId":"x"}`, boom, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.NewOrderHandler(&fakeUC{err: tc.err}).HandleCancel(context.Background(), []byte(tc.payload))
 
 			require.Error(t, err)
 			assert.Equal(t, tc.permanent, errors.Is(err, rabbitmq.ErrPermanent), "permanent: %v", err)

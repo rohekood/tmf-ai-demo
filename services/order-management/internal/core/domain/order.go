@@ -9,11 +9,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// ProductOrder states (TMF622 ProductOrder.state). Only the first is reached today: the order
-// is acknowledged when the saga stores it, and cancel (gap-005-order-management-cancel-handler)
-// will add the cancelled state.
+// ProductOrder states (TMF622 ProductOrder.state): the order is acknowledged when the saga
+// stores it and cancelled by cmd.order.management.cancel (a terminal state).
 const (
 	StateAcknowledged = "acknowledged"
+	StateCancelled    = "cancelled"
+)
+
+// Results of cmd.order.management.cancel, as answered in evt.order.management.cancelled
+// (docs/interfaces/order-management.json).
+const (
+	CancelResultCancelled        = "cancelled"
+	CancelResultAlreadyCancelled = "already_cancelled"
+	CancelResultNotFound         = "not_found"
 )
 
 // ErrInvalidCommand marks a create command that can never be processed, however often it is
@@ -35,6 +43,24 @@ type CreateCommand struct {
 // Validate rejects a command whose sagaId is not a UUID: POCV drops a reply it cannot match to
 // a saga, so an order created for such a command could never complete anything.
 func (c CreateCommand) Validate() error {
+	if _, err := uuid.Parse(c.SagaID); err != nil {
+		return fmt.Errorf("%w: sagaId %q is not a UUID", ErrInvalidCommand, c.SagaID)
+	}
+	return nil
+}
+
+// CancelCommand is cmd.order.management.cancel: the compensation POCV queues for an order created
+// after its saga timed out.
+type CancelCommand struct {
+	SagaID  string
+	OrderID string
+	Reason  string
+}
+
+// Validate rejects a command whose sagaId is not a UUID: such a command can never be processed,
+// however often it is redelivered, and its answer could not be matched to a saga. An orderId
+// that is not a UUID is not invalid: no order can have it, so the command is answered not_found.
+func (c CancelCommand) Validate() error {
 	if _, err := uuid.Parse(c.SagaID); err != nil {
 		return fmt.Errorf("%w: sagaId %q is not a UUID", ErrInvalidCommand, c.SagaID)
 	}

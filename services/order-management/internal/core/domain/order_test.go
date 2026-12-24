@@ -35,3 +35,11 @@ func TestNewOrder_AcknowledgedWithAFreshUUID(t *testing.T) {
 	assert.Equal(t, time.UTC, a.CreatedAt.Location())
 	assert.True(t, at.Equal(a.CreatedAt))
 }
+
+func TestCancelCommand_Validate(t *testing.T) {
+	require.NoError(t, domain.CancelCommand{SagaID: uuid.NewString()}.Validate())
+	require.NoError(t, domain.CancelCommand{SagaID: uuid.NewString(), OrderID: "not-a-uuid"}.Validate(), "an unknown orderId is answered, not rejected")
+	for _, id := range []string{"", "SAGA_1"} {
+		require.ErrorIs(t, domain.CancelCommand{SagaID: id}.Validate(), domain.ErrInvalidCommand, "sagaId %q", id)
+	}
+}

@@ -58,6 +58,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
 	case "query":
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "update":
+		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -234,4 +236,106 @@ func TestOutboxStatusDefaultMatchesTheDomainConstant(t *testing.T) {
 	var status string
 	require.NoError(t, db.Raw("SELECT status FROM outbox_events WHERE id = ?", id).Scan(&status).Error)
 	assert.Equal(t, domain.OutboxStatusPending, status)
+}
+
+func cancelEvent(sagaID, orderID string) func(string) domain.OutboxEvent {
+	return func(result string) domain.OutboxEvent {
+		payload, _ := json.Marshal(map[string]string{"sagaId": sagaID, "orderId": orderID, "result": result})
+		return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+	}
+}
+
+func answers(t *testing.T, db *gorm.DB, sagaID string) []string {
+	t.Helper()
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'sagaId' = ?", rabbitmq.EvtOrderManagementCancelled, sagaID).Order("created_at, id").Find(&rows).Error)
+	var results []string
+	for _, r := range rows {
+		var p struct {
+			Result string `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(r.Payload, &p))
+		results = append(results, p.Result)
+	}
+	return results
+}
+
+func TestCancelOrder_CancelsOnceThenAnswersAlreadyCancelled(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	order := newOrder(uuid.NewString(), t0)
+	_, err := repo.CreateOrder(context.Background(), order, eventFor)
+	require.NoError(t, err)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1")
+
+	require.NoError(t, repo.CancelOrder(ctx, order.ID, cancelEvent(order.SagaID, order.ID)))
+	got, err := repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State)
+	var firstUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&firstUpdate).Error)
+
+	require.NoError(t, repo.CancelOrder(ctx, order.ID, cancelEvent(order.SagaID, order.ID)))
+
+	assert.Equal(t, []string{"cancelled", "already_cancelled"}, answers(t, db, order.SagaID))
+	var secondUpdate time.Time
+	require.NoError(t, db.Raw(`SELECT updated_at FROM product_orders WHERE id = ?`, order.ID).Scan(&secondUpdate).Error)
+	assert.True(t, firstUpdate.Equal(secondUpdate), "a repeated cancel changes nothing")
+	var auditUser string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'U' AND new_data->>'id' = ?`, order.ID).Scan(&auditUser).Error)
+	assert.Equal(t, "auth0|u1", auditUser, "the cancel is audited as the commanding user")
+}
+
+func TestCancelOrder_AnUnknownOrderIsAnsweredNotFoundAndNotRemembered(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	sagaID, orderID := uuid.NewString(), uuid.NewString()
+
+	require.NoError(t, repo.CancelOrder(context.Background(), orderID, cancelEvent(sagaID, orderID)))
+
+	assert.Equal(t, []string{"not_found"}, answers(t, db, sagaID))
+	var orders int64
+	require.NoError(t, db.Model(&repository.OrderTable{}).Where("id = ?", orderID).Count(&orders).Error)
+	assert.Zero(t, orders, "no tombstone")
+}
+
+func TestCancelOrder_FailureLeavesNothingBehind(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, needle string
+		existing           bool
+	}{
+		{"user setting", "raw", "set_config", true},
+		{"update", "update", "product_orders", true},
+		{"existence check", "query", "product_orders", false},
+		{"outbox insert", "create", "outbox_events", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db)
+			order := newOrder(uuid.NewString(), t0)
+			orderID := uuid.NewString()
+			if tc.existing {
+				_, err := repo.CreateOrder(context.Background(), order, eventFor)
+				require.NoError(t, err)
+				orderID = order.ID
+			}
+			failWhen(t, db, tc.kind, tc.needle)
+
+			err := repo.CancelOrder(context.Background(), orderID, cancelEvent(order.SagaID, orderID))
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db cancel order failed")
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			assert.Empty(t, answers(t, clean, order.SagaID))
+			if tc.existing {
+				var state string
+				require.NoError(t, clean.Raw(`SELECT state FROM product_orders WHERE id = ?`, orderID).Scan(&state).Error)
+				assert.Equal(t, domain.StateAcknowledged, state, "the order is not cancelled without its answer")
+			}
+		})
+	}
 }

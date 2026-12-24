@@ -138,23 +138,30 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		}
 		// listen builds one consumer and subscribes it to its routing keys; on a failure it
 		// closes everything built so far.
-		listen := func(exchange, queue string, handle rabbitmq.ConsumerHandler, keys ...string) error {
+		type route struct {
+			key    string
+			handle rabbitmq.ConsumerHandler
+		}
+		listen := func(exchange, queue string, routes ...route) error {
 			c, err := newConsumerFunc(conn, exchange, queue, rabbitmq.WithMessageTimeout(30*time.Second))
 			if err != nil {
 				stop()
 				return fmt.Errorf("failed to create consumer %s: %w", queue, err)
 			}
 			consumers = append(consumers, c)
-			for _, key := range keys {
-				if err := c.Subscribe(key, handle); err != nil {
+			for _, r := range routes {
+				if err := c.Subscribe(r.key, r.handle); err != nil {
 					stop()
-					return fmt.Errorf("failed to subscribe %s to %s: %w", queue, key, err)
+					return fmt.Errorf("failed to subscribe %s to %s: %w", queue, r.key, err)
 				}
 			}
 			return nil
 		}
 
-		if err := listen(orderExchange, orderQueue, h.HandleCreate, rabbitmq.CmdOrderManagementCreate); err != nil {
+		// Both commands share the queue, and so their order (a create before its cancel).
+		if err := listen(orderExchange, orderQueue,
+			route{rabbitmq.CmdOrderManagementCreate, h.HandleCreate},
+			route{rabbitmq.CmdOrderManagementCancel, h.HandleCancel}); err != nil {
 			return nil, err
 		}
 		return stop, nil

@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Compensation commands queued before Order Management's queue exists are lost (no queue holds them; pocv's own '#' queue discards them). gap-005-order-management-cancel-handler must decide how: e.g. declare the queue early in definitions.json so cancels accumulate, or reconcile orders for TIMED_OUT sagas; record the decision there",
-      "done": false
+      "done": true
     }
   ]
 }

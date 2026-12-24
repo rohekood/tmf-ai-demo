@@ -13,6 +13,8 @@ migrations, transactional outbox.
 ```
 ex.domain.order  cmd.order.management.create  -> q.order.management  -> store ProductOrder
                  evt.order.management.created <- outbox {sagaId, orderId}  (consumed by POCV's q.pocv.saga)
+                 cmd.order.management.cancel  -> q.order.management  -> cancel the ProductOrder
+                 evt.order.management.cancelled <- outbox {sagaId, orderId, result}
 ```
 
 * The command is the cart payload plus `sagaId` (`docs/interfaces/order-management.json`). The
@@ -31,8 +33,27 @@ ex.domain.order  cmd.order.management.create  -> q.order.management  -> store Pr
   (`rabbitmq.Permanent`) to `q.order.management.dlq`; any other failure is retried by the consumer.
 
 Queue, dead-letter exchange/queue and bindings are provisioned by `scripts/rabbitmq/definitions.json`
-(pinned by `cmd/server/topology_test.go`). The queue is named for the service, not the command:
-`cmd.order.management.cancel` joins it in `gap-005-order-management-cancel-handler`.
+(pinned by `cmd/server/topology_test.go`). The queue is named for the service, not the command: both
+commands share it, through one consumer with one handler per routing key.
+
+### 1.1 Cancel (`cmd.order.management.cancel`)
+POCV queues `{sagaId, orderId, reason}` when `evt.order.management.created` arrives for a saga that
+already `TIMED_OUT` (`services/pocv/docs/ARCHITECTURE.md` s.6.2). The order's state becomes
+`cancelled` (terminal) and `evt.order.management.cancelled {sagaId, orderId, result}` is queued in
+the same transaction, in **every** case:
+* `cancelled`: the order existed and was not cancelled; one conditional `UPDATE ... WHERE state <>
+  'cancelled'` decides it atomically, so concurrent cancels cannot both answer `cancelled`.
+* `already_cancelled`: a redelivered cancel; nothing changes (`updated_at` stays).
+* `not_found`: no order has that id (or the id is not a UUID, which no order can have); nothing is
+  stored, no tombstone: the command is only queued after the creation reply, so it cannot
+  overtake the creation.
+* A command that is not JSON or whose `sagaId` is not a UUID can never be answered (the answer is
+  matched to a saga by its id) and is dead-lettered to `q.order.management.dlq`; any other failure is
+  retried. The `reason` is carried in the command only.
+* **Cancels queued before the service runs** wait in `q.order.management`, which exists from broker
+  start (definitions.json), and are handled in order once the service starts. A cancel before the
+  creation was processed does not occur (see above). No reconciliation of `TIMED_OUT` sagas exists
+  or is needed.
 
 ## 2. REST API (read only)
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
@@ -46,5 +67,5 @@ compose stack only); the BFF/UI integration is a follow-up.
 * `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_management_db` (`scripts/db-init.sql`, fresh volume only).
-* Not covered here: the cancel handler (`gap-005-order-management-cancel-handler`), the Helm chart
+* Not covered here: the Helm chart
   and gitops deployment (follow-up on this board), BFF/UI access to orders.
