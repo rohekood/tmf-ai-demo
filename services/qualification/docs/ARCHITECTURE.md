@@ -127,7 +127,7 @@ The primary user intention "Check Eligibility" maps to `usecase.CheckEligibility
 ## 5. Qualification Session Architecture (TMF679 Extension)
 
 > [!IMPORTANT]
-> **Evolution**: The service is being extended from stateless to **session-based** to support TMF679 qualification sessions with customer-specific pricing.
+> **Evolution**: The service is being extended from stateless to **session-based** to support TMF679 qualification sessions that carry catalog base prices (customer-tier discounts and tax are Pricing's).
 
 ### 5.1 Why Sessions?
 

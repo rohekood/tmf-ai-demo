@@ -51,7 +51,7 @@ graph TD
 
 ### 1.1 Description
 
-The customer enters a service address. The UI sends a qualification request to the BFF, which forwards it as a command to the **Qualification Service (TMF679)**. The service performs a scatter-gather across GIS (coverage polygon), Inventory (free ports), and Catalog (eligible offerings), then calculates customer-specific prices. The result — a `QualificationSession` — is persisted for 24 hours and its ID is returned to the UI so offerings can be displayed with locked-in prices.
+The customer enters a service address. The UI sends a qualification request to the BFF, which forwards it as a command to the **Qualification Service (TMF679)**. The service performs a scatter-gather across GIS (coverage polygon), Inventory (free ports), and Catalog (eligible offerings), then reads the catalog base price per offer (customer-tier discounts and tax are applied by Pricing in the cart). The result — a `QualificationSession` — is persisted for 24 hours and its ID is returned to the UI so offerings can be displayed with locked-in prices.
 
 ### 1.2 Actors
 
@@ -64,7 +64,6 @@ The customer enters a service address. The UI sends a qualification request to t
 | GIS Service | Coverage polygon check |
 | Inventory Service | Port capacity check |
 | Product Catalog | Returns available offerings for the eligible category |
-| Customer Management | Returns customer tier for pricing |
 
 ### 1.3 Preconditions
 
@@ -80,7 +79,7 @@ The customer enters a service address. The UI sends a qualification request to t
 
 ### 1.5 Business Rules
 
-- If `customerId` is missing, session is created without customer-specific pricing (base price).
+- Qualification shows the catalog base price (`priceType` `generic`) whether or not `customerId` is present; customer-tier discounts and tax are applied by the Pricing service when the cart is priced.
 - A `QualifiedOffer.eligibility` of anything other than `"QUALIFIED"` must prevent adding to cart.
 - Session expires after 24 hours; the UI must handle `expired` states gracefully.
 - Price shown during qualification **must** match price used in cart (legal requirement, guaranteed by session).
@@ -115,7 +114,6 @@ sequenceDiagram
     participant GIS as GIS Client (mock)
     participant INV as Inventory Client (mock)
     participant CAT as Catalog RPC Client
-    participant CUST as Customer RPC Client
 
     U->>UI: Fill address form + click "Check Availability"
     UI->>BFF: POST /api/qualification/check\n{ address, customerId, categoryFilter }
@@ -137,11 +135,8 @@ sequenceDiagram
     QUAL->>QUAL: EvaluateEligibility(inPolygon, freePorts)
 
     alt Qualified
-        QUAL->>CUST: GetCustomer(customerId)
-        CUST-->>QUAL: { tier: "Premium" }
         QUAL->>CAT: GetOffering(offeringId) per eligible offer
         CAT-->>QUAL: { basePrice, currency }
-        QUAL->>QUAL: CalculatePrice(basePrice, tierDiscount)
         QUAL->>DB: Create QualificationSession (TTL 24h)
         QUAL->>RMQ: Publish evt.qual.checked (Qualified)\n{ sessionId, qualifiedOffers[] }
     else Unqualified
