@@ -130,7 +130,7 @@ A create command's reply and its `{evt}` event are not the same snapshot, so con
 | `evt.catalog.specification.created` | `ProductSpecification` | Specification created. |
 | `evt.catalog.specification.updated` | `ProductSpecification` | Specification updated. |
 | `evt.catalog.specification.deleted` | `ProductSpecificationDeleteNotification` | Specification deleted. |
-| `evt.catalog.offering.created` | `ProductOffering` | Offering created. |
+| `evt.catalog.offering.created` | `ProductOffering` | Offering created; each `productOfferingPrice` may carry `tax: [{"taxCategory"}]` (TMF620), which Pricing maps to a rate. |
 | `evt.catalog.offering.updated` | `ProductOffering` | Offering updated. |
 | `evt.catalog.offering.deleted` | `ProductOfferingDeleteNotification` | Offering deleted. |
 

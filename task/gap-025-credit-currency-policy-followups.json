@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-credit-currency-policy review",
+  "description": "Non-blocking findings from the review of gap-025-credit-currency-policy (PR #691).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/credit-check, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-credit-currency-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Add a CheckoutPage test for a 422 with code CREDIT_CURRENCY_UNSUPPORTED and no decision: the toast shows the error text (the UI relies on that generic path and no test names it)",
+      "done": false
+    },
+    {
+      "step": "NewPolicy trusts its limits argument; validate or document that only ParseCurrencyLimits output is valid (a direct caller can pass zero or inverted limits)",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T23:30:00Z",
+      "raised_by": "pr-decision",
+      "question": "Credit Check refuses an exempt customer (CREDIT_EXEMPT_CUSTOMER_IDS) whose cart is in a currency without configured limits: the currency is checked before the exemption, so no market without a credit policy is waved through. Is that the intended rule, or should exempt customers be approved in any currency?",
+      "context": "Today it is only a worker decision recorded on gap-025-credit-currency-policy (services/credit-check/internal/core/domain/credit.go, Policy.Assess). Recommendation: keep it refused, one rule for every customer; then document it in services/credit-check/docs/ARCHITECTURE.md."
+    }
+  ]
+}

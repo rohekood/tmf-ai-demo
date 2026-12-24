@@ -131,6 +131,20 @@ func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
 }
 
+func TestRun_RejectsInvalidCurrencyLimitsBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "RABBITMQ_URL":
+			return "amqp://unreachable.invalid/"
+		case "CREDIT_CURRENCY_LIMITS":
+			return `{"GBP":{"arrearsLargeFrom":0}}`
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid CREDIT_CURRENCY_LIMITS")
+}
+
 func TestRun_FailsWhenTheHealthPortIsTaken(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -236,7 +250,8 @@ func TestRun_AnswersACreditCheckEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, testEnv(map[string]string{"CREDIT_EXEMPT_CUSTOMER_IDS": "vip-1, vip-2"}))
+		done <- run(ctx, testEnv(map[string]string{"CREDIT_EXEMPT_CUSTOMER_IDS": "vip-1, vip-2",
+			"CREDIT_CURRENCY_LIMITS": `{"GBP":{"arrearsLargeFrom":85,"arrearsHardLimit":430,"highCommitmentFrom":215}}`}))
 	}()
 	waitProbe(t, probePort(), "/readyz", http.StatusOK)
 
@@ -258,6 +273,15 @@ func TestRun_AnswersACreditCheckEndToEnd(t *testing.T) {
 	exempt := askCreditCheck(t, client, map[string]any{"customerId": "vip-2", "defaultsLast24Months": 9})
 	assert.Equal(t, "approved", exempt["decision"])
 	assert.Equal(t, []any{"EXEMPT_CUSTOMER"}, exempt["reasons"])
+
+	// GBP has configured limits: 215 is its high-commitment boundary, 216 is over it.
+	gbpAtLimit := askCreditCheck(t, client, map[string]any{"customerId": "c-4", "currency": "GBP", "monthlyAmount": 215})
+	assert.Equal(t, "approved", gbpAtLimit["decision"])
+	gbpOver := askCreditCheck(t, client, map[string]any{"customerId": "c-4", "currency": "GBP", "monthlyAmount": 216})
+	assert.Equal(t, "referred", gbpOver["decision"])
+	unconfigured := askCreditCheck(t, client, map[string]any{"customerId": "c-5", "currency": "USD", "monthlyAmount": 10})
+	assert.Equal(t, "unsupported_currency", unconfigured["code"])
+	assert.NotContains(t, unconfigured, "decision")
 
 	bad := askCreditCheck(t, client, map[string]any{"monthlyAmount": 1})
 	assert.Equal(t, "invalid_request", bad["code"])

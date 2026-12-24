@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,34 @@ func TestProductOffering_Validate_Price(t *testing.T) {
 			name: "Negative Price",
 			price: []ProductOfferingPrice{
 				{Price: Money{Value: -10, Unit: "EUR"}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "Tax category",
+			price: []ProductOfferingPrice{
+				{Price: Money{Value: 10, Unit: "EUR"}, Tax: []TaxItem{{TaxCategory: "reduced"}, {TaxCategory: "Books_2.x-y"}}},
+			},
+			wantErr: false,
+		},
+		{
+			name: "Empty tax category",
+			price: []ProductOfferingPrice{
+				{Price: Money{Value: 10, Unit: "EUR"}, Tax: []TaxItem{{TaxCategory: ""}}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "Tax category with a separator of the rate table",
+			price: []ProductOfferingPrice{
+				{Price: Money{Value: 10, Unit: "EUR"}, Tax: []TaxItem{{TaxCategory: "reduced@FI"}}},
+			},
+			wantErr: true,
+		},
+		{
+			name: "Tax category too long",
+			price: []ProductOfferingPrice{
+				{Price: Money{Value: 10, Unit: "EUR"}, Tax: []TaxItem{{TaxCategory: strings.Repeat("a", 65)}}},
 			},
 			wantErr: true,
 		},

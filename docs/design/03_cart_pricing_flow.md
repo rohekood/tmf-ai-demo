@@ -117,13 +117,14 @@ missing, priced when the row arrives and pruned when abandoned (`services/pricin
     catalog base price only).
     Money rule: every amount (discount, unit price, total) is rounded to cents; a VIP 19.99 is 15.99;
     see `services/pricing/docs/ARCHITECTURE.md` 2.
-2.  **Tax Calculation** (internal rule, built): one VAT rate from `PRICING_VAT_RATE` (a fraction,
-    default 0 = no tax), **exclusive**: list prices and item unit prices are net, and
-    `tax = round2(net x rate)` is added once on the net total after the tier discount, so
+2.  **Tax Calculation** (internal rule, built): exclusive VAT, list prices and item unit prices are net.
+    The catalog (TMF620) puts a tax category on an offering's price (`tax[].taxCategory`); Pricing maps
+    category (and region, once a cart carries one) to a rate from its own table (`PRICING_TAX_RATES`),
+    and an offering without a category takes the default `PRICING_VAT_RATE` (a fraction, default 0).
+    Tax is `round2(net of a rate x rate)` per rate on the net after the tier discount, summed;
     `totalPrice.amount` (the "taxIncluded" value of the original sketch) is the gross
-    `round2(net + tax)`, with `netAmount`, `taxAmount` and `taxRate` alongside. Rates per region or
-    product category are not built (no replicated category or region, no rate source); an external
-    tax provider is out of scope.
+    `round2(net + tax)`, with `netAmount`, `taxAmount` and `taxRate` alongside (the effective rate when
+    the rates are mixed) and a `taxRate` on each item price. With mixed rates `totalPrice.taxRate` is informational: readers use `taxAmount`/`netAmount` and never recompute tax from it (119.98 x 0.1234 = 14.81 vs the real 14.80). An external tax provider is out of scope.
 3.  **Campaign Check**: Apply active campaigns from Pricing's own event-fed `campaigns` replica (no RPC): `evt.campaign.created|updated|deleted` on `tmf.events` -> `q.pricing.campaign.sync`. Matching, in-window campaigns become named discounts alongside the tier discount. Until a promotion service publishes these events, Pricing prices without campaigns.
 
 This design ensures the Cart is "fast & dumb" while Pricing is "slow & smart".

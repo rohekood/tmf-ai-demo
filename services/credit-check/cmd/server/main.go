@@ -68,7 +68,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	slog.SetDefault(logger)
 
 	// 1. Config. CREDIT_EXEMPT_CUSTOMER_IDS is a comma-separated list of customers approved
-	// without scoring.
+	// without scoring. CREDIT_CURRENCY_LIMITS is a JSON object of amount thresholds per currency
+	// (domain.ParseCurrencyLimits); EUR has defaults, any currency not listed is refused.
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
@@ -79,7 +80,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	policy := domain.NewPolicy(strings.Split(getEnv("CREDIT_EXEMPT_CUSTOMER_IDS"), ","))
+	limits, err := domain.ParseCurrencyLimits(getEnv("CREDIT_CURRENCY_LIMITS"))
+	if err != nil {
+		return fmt.Errorf("invalid CREDIT_CURRENCY_LIMITS: %w", err)
+	}
+	policy := domain.NewPolicy(strings.Split(getEnv("CREDIT_EXEMPT_CUSTOMER_IDS"), ","), limits)
 
 	// 2. Infrastructure (RabbitMQ): the publisher carries the replies.
 	pub, err := newPublisher(rabbitURL)

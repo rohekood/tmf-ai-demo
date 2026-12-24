@@ -271,18 +271,29 @@ func TestCheckoutCreditPrecheck_FactLookupFailuresStopTheCheckout(t *testing.T) 
 	})
 }
 
-// The thresholds assume one currency (docs: credit-check ARCHITECTURE s.2): the BFF does not
-// convert, so a cart in another currency cannot be scored and is not waved through.
+// Credit Check holds the thresholds per currency (docs: credit-check ARCHITECTURE s.2): the BFF
+// sends the cart's own currency and lets Credit Check decide. It neither converts nor refuses
+// locally, and a currency Credit Check has no thresholds for is a readable 422.
 func TestCheckoutCreditPrecheck_CurrencyHandling(t *testing.T) {
-	t.Run("another currency is rejected before the credit check", func(t *testing.T) {
+	t.Run("a non-EUR cart is scored in its own currency", func(t *testing.T) {
+		s := newStub()
+		s.cart = []byte(`{"id":"11111111-1111-4111-8111-111111111111","customerId":"cust1","totalPriceAmount":49.9,"totalPriceCurrency":"GBP"}`)
+		w := s.post(s.handler(), checkoutBody)
+		if w.Code != http.StatusAccepted || s.creditReq["currency"] != "GBP" || s.creditReq["monthlyAmount"] != 49.9 {
+			t.Fatalf("status = %d body = %s request = %v", w.Code, w.Body, s.creditReq)
+		}
+	})
+	t.Run("a currency Credit Check has no thresholds for is refused with its own code", func(t *testing.T) {
 		s := newStub()
 		s.cart = []byte(`{"customerId":"cust1","totalPriceAmount":49.9,"totalPriceCurrency":"USD"}`)
+		s.credit = []byte(`{"error":"unsupported currency: USD","code":"unsupported_currency"}`)
 		w := s.post(s.handler(), checkoutBody)
-		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "USD") {
+		body := decode(t, w)
+		if w.Code != http.StatusUnprocessableEntity || body["code"] != "CREDIT_CURRENCY_UNSUPPORTED" || !strings.Contains(body["error"].(string), "USD") || body["correlationId"] == "" {
 			t.Fatalf("status = %d body = %s", w.Code, w.Body)
 		}
-		if strings.Contains(strings.Join(s.calls, ","), "credit") {
-			t.Errorf("calls = %v, credit check must not be asked", s.calls)
+		if s.creditReq["currency"] != "USD" {
+			t.Errorf("request = %v, Credit Check must be asked in the cart's currency", s.creditReq)
 		}
 		s.assertNothingPublished(t)
 	})

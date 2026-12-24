@@ -1711,17 +1711,33 @@ func TestStartSagaFromQuote_CreditCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("a quote in another currency is refused unscored", func(t *testing.T) {
+	t.Run("a quote in another currency is sent to Credit Check as is and scored when it has thresholds", func(t *testing.T) {
 		repo := newRejectionRepo()
 		credit := &mockCreditClient{decision: domain.CreditApproved}
 		q := quoteFixture()
-		q.Totals.Currency = "USD"
+		q.Totals.Currency = " GBP "
 		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, q); err != nil {
 			t.Fatal(err)
 		}
+		if len(credit.calls) != 1 || credit.calls[0].Currency != "GBP" {
+			t.Errorf("credit calls = %+v, want one in GBP", credit.calls)
+		}
+		if repo.saga == nil || repo.saga.Status != domain.SagaStatusInProgress {
+			t.Errorf("saga = %+v, want started", repo.saga)
+		}
+	})
+
+	t.Run("a currency Credit Check has no thresholds for is a permanent refusal, not a retry", func(t *testing.T) {
+		repo := newRejectionRepo()
+		credit := &mockCreditClient{err: fmt.Errorf("credit check: %w", domain.ErrCreditCurrencyUnsupported)}
+		q := quoteFixture()
+		q.Totals.Currency = "USD"
+		if _, err := NewSagaUseCase(repo, repo, nil, WithCreditClient(credit)).StartSagaFromQuote(ctx, q); err != nil {
+			t.Fatalf("a policy refusal is not a failure to retry: %v", err)
+		}
 		assertRejected(t, repo, domain.QuoteRejectedCreditCurrency)
-		if len(credit.calls) != 0 {
-			t.Error("Credit Check must not score a currency it has no thresholds for")
+		if !strings.Contains(string(repo.saga.History), "USD") {
+			t.Errorf("history lacks the currency: %s", repo.saga.History)
 		}
 	})
 

@@ -1,5 +1,11 @@
 package domain
 
+import "errors"
+
+// ErrCreditCurrencyUnsupported is Credit Check's answer (envelope code unsupported_currency) for a
+// currency it has no thresholds for: a policy refusal, not a missing decision to retry.
+var ErrCreditCurrencyUnsupported = errors.New("credit check does not support this currency")
+
 // Credit check, as the quote handover uses it (cmd.credit.check.assess,
 // services/credit-check/docs/ARCHITECTURE.md s.2). The decision values are Credit Check's.
 const (
@@ -7,8 +13,8 @@ const (
 	CreditDeclined = "declined"
 	CreditReferred = "referred"
 
-	// CreditCurrency is the one currency Credit Check's thresholds are written in; the BFF
-	// refuses any other for the same reason (it does not convert).
+	// CreditCurrency is the currency of a quote that carries none. Every other currency is sent
+	// to Credit Check as the quote has it: Credit Check owns which currencies it can score.
 	CreditCurrency = "EUR"
 )
 

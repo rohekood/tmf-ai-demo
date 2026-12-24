@@ -1,0 +1,112 @@
+{
+  "title": "Per-category VAT rate overrides in Pricing (TMF620 tax category)",
+  "description": "Pricing applies one flat VAT rate (PRICING_VAT_RATE). Per-region or per-category rates are not built: they need an owner decision on where the rate table lives (see questions) and that Pricing's price_lookup replica store each offering's categoryIds. Split from gap-023-tax-calculation-followups. Facts (checked at origin/main ebbfbdab): product-catalog-management already publishes categoryIds in its offering events (ProductOffering.CategoryIDs, json categoryIds, omitempty, inside the productOffering of evt.catalog.offering.created|updated); Pricing does not consume them: its catalogOfferingEvent decodes only id, lastUpdate and productOfferingPrice, and price_lookup has only id, amount, currency, updated_at (plus source_updated_at and active from migration 000003), so no replicate-categoryIds work is needed in the catalog, only in Pricing. Built per the owner answer: the catalog carries a TMF620 tax category on offering prices, Pricing maps (category, region) to a rate from its own table (PRICING_TAX_RATES).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pricing, releases, docs",
+  "depends_on": [
+    "gap-023-tax-calculation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answers the rate-source question and the answer is recorded as a decision; the checklist below is adjusted to the chosen option (TMF620 tax category, Pricing-owned rate table)",
+      "done": true
+    },
+    {
+      "step": "Catalog: ProductOfferingPrice.tax[] (TaxItem.taxCategory) in the domain model, validated, persisted (jsonb, no migration), carried in the create/update commands and evt.catalog.offering.created|updated, documented; tests incl. an offering without a category",
+      "done": true
+    },
+    {
+      "step": "Pricing's offering consumer decodes tax[].taxCategory of the chosen unit price and price_lookup stores it (migration 000006 up/down, DAO, repository, tests including an event without a category)",
+      "done": true
+    },
+    {
+      "step": "Rate resolution: the rate of a cart line is the (category, region) rate from the PRICING_TAX_RATES table, else PRICING_VAT_RATE; per-line taxRate on the answer; tax per rate with half-cent rounding tests and a test for lines of mixed rates",
+      "done": true
+    },
+    {
+      "step": "The rate table is configured through chart values and compose env and documented; coverage stays at 100% for both services and checks pass; smoke with a reduced-rate and a standard offering in one cart shows per-line rates and correct totals",
+      "done": true
+    },
+    {
+      "step": "Catalog docs (services/product-catalog-management/docs/ANALYSIS.md, tax category paragraph) state the two TMF620 deviations explicitly: the catalog ignores TaxItem.taxRate/taxAmount (Pricing owns rates; revisit if the catalog should carry the rate) and categories are rate classes ('reduced', 'zero'), not a tax type like 'VAT'",
+      "done": true
+    },
+    {
+      "step": "Pricing contract note (services/pricing/docs/ARCHITECTURE.md, mixed-rates bullet): totalPrice.taxRate is informational when rates are mixed and taxAmount/netAmount are authoritative; readers must never recompute tax from it (119.98 x 0.1234 = 14.81 vs the real 14.80)",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T16:55:30Z",
+      "raised_by": "task-worker",
+      "question": "Who owns the per-region/per-category VAT rate table: (a) a config map keyed by category and region in Pricing, (b) a tax category carried on the TMF ProductOffering and owned by the catalog, or (c) an external tax service Pricing calls?",
+      "context": "Pricing has only the flat PRICING_VAT_RATE. The catalog already publishes categoryIds in offering events but Pricing does not store them. (a) is simplest and keeps Pricing's pure-EDA replica model but makes Pricing own tax policy and needs a redeploy per rate change; (b) puts the data with the product owner and flows through the existing events, but needs a catalog model, API and event change and still needs a region dimension elsewhere; (c) is the only option that stays correct as tax rules change, but adds a synchronous dependency that Pricing's no-calls-out design avoids. Recommendation: (a) now, keyed by category id with an optional region, falling back to PRICING_VAT_RATE, behind a small RateResolver port so (b) or (c) can replace it without touching the cart totals.",
+      "answer": "Owner (2026-12-24): follow the TM Forum model. Product offerings in the catalog (TMF620) carry a tax category (TMF620 v5 ProductOfferingPrice.tax[] TaxItem.taxCategory; verify the exact v4/v5 fields before building). Pricing maps (tax category, region) to a rate from its own small rate table and writes the applied taxRate onto the cart/order/quote prices as today. The catalog and its offering events change to carry the category; an offering without a category uses the default rate. No external tax service.",
+      "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T23:15:04Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF620 shape: no TMF spec is vendored in the repo and the catalog had no tax field (ProductOfferingPrice was id, priceType, price, unitOfMeasure, priceAlteration). I could not fetch the spec offline; from my knowledge of TMF620 v5, ProductOfferingPrice has tax[] of TaxItem {taxCategory, taxRate, taxAmount}, so the catalog gets ProductOfferingPrice.tax[] with TaxItem reduced to taxCategory only. taxRate/taxAmount sent by a client are ignored (not stored, not emitted).",
+      "rationale": "The owner wants the TM Forum model with Pricing owning the rates; keeping a taxRate in the catalog too would be a second source of truth that can disagree with Pricing's table. Rejected: top-level offering taxCategory field (not TMF620 shaped) and keeping categoryIds as the tax key (owner chose tax category). The field names should be re-verified against the licensed TMF620 spec when it is available."
+    },
+    {
+      "timestamp": "2026-12-24T23:15:04Z",
+      "recorded_by": "task-worker",
+      "decision": "The tax category is a validated short code (1-64 of letters, digits, '_', '.', '-', starting alnum). Pricing matches it case-insensitively. The catalog stores it inside the existing jsonb productOfferingPrice column, so there is no catalog migration; the offering events carry it because they embed the whole offering.",
+      "rationale": "A code that cannot hold '=', ',' or '@' can always be a key of the PRICING_TAX_RATES table. Rejected: a catalog table of tax categories (more API for no gain at this size)."
+    },
+    {
+      "timestamp": "2026-12-24T23:15:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Pricing keeps the category of the price it chooses as the unit price (recurring, else one_time; the first non-blank taxCategory in its tax[]) in price_lookup.tax_category (NOT NULL DEFAULT ''). A newer event without a category clears it. Rate table: PRICING_TAX_RATES='category=rate,category@REGION=rate', default PRICING_VAT_RATE for no category or an unlisted category; a malformed or duplicate entry is a startup error; chart value and compose env both default to 'reduced=0.10,zero=0' (demo).",
+      "rationale": "A typo must fail loudly, not silently tax at the default. An unlisted category falling back to the default (not an error) follows the owner's 'an offering without a category uses the default' and keeps a catalog ahead of Pricing's config from blocking carts. Rejected: rejecting the cart for an unknown category."
+    },
+    {
+      "timestamp": "2026-12-24T23:15:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Mixed rates: each item gets a taxRate (new itemPrices[].taxRate, additive on the wire); tax = sum over rates of round2(net of that rate x rate), gross = round2(net + tax); totalPrice.taxRate is the shared rate, or the effective taxAmount/netAmount to 4 decimals when mixed (0 for a zero net). With one rate the result equals the former round2(net x rate).",
+      "rationale": "Per-rate rounding is how VAT is declared on an invoice and keeps single-rate carts byte-identical. The cart stores one taxRate (decimal(7,4)), so the effective rate is the honest single number and taxAmount stays authoritative. Rejected: rounding per line (drifts from the invoice) and a rate list in totalPrice (cart, order and quote have no field for it)."
+    },
+    {
+      "timestamp": "2026-12-24T23:15:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Region: neither the cart event nor the customer replica carries a region, so CartSession.Region is always empty and only region-less table entries apply; the table and TaxTable.Rate already support category@REGION. Recorded as a follow-up rather than inventing a region source.",
+      "rationale": "Owner said to use a region only if it already exists. Rejected: deriving region from the currency or the customer address (no such data in Pricing's replicas)."
+    },
+    {
+      "timestamp": "2026-12-24T23:15:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Smoke scope: compose project with rabbitmq, postgres, product-catalog-management, pricing (and the seed). Offerings were created through the catalog RPC (one with tax category 'reduced', one without), a customer and a cart event were published, and Pricing's cmd.cart.price.update was read from a temp queue: items at 0.24 and 0.10, net 200, tax 34, gross 234, rate 0.17. The shopping-cart and the UI were not started.",
+      "rationale": "The cart ignores per-line rates today and the change is a messaging contract between catalog and Pricing; starting the full stack adds nothing to prove it."
+    },
+    {
+      "timestamp": "2026-12-24T23:19:24Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "TMF620 conformance, verified by the coordinator against tmforum-apis OpenAPI files (replaces the worker's 'from memory' note): v5.0.0 ProductOfferingPrice has price (Money) and tax[] of TaxItem {taxAmount, taxCategory, taxRate}; the spec example uses taxCategory 'VAT' with taxRate 20 (a percentage). v4.1.0 also has tax[] of TaxItem {taxCategory, taxRate, taxAmount}. So the field name and placement (offering price tax[].taxCategory) match TMF620. Deviations, owner-approved: the catalog ignores taxRate/taxAmount (Pricing's table is the only rate source, TMF would let the catalog carry the rate), and the category values are rate classes ('reduced', 'zero') rather than a tax type like 'VAT' (acceptable for the demo). The docs say the field is 'reduced to taxCategory', not that the catalog is fully TMF620 conformant. TMF663 CartPrice.price (Price) has taxRate, so per-item taxRate and a cart total taxRate are TMF-valid; an effective total rate when mixed is a single-number approximation with taxAmount authoritative.",
+      "rationale": "Reviewer judgement: effective rate in totalPrice.taxRate is acceptable because no consumer recomputes tax or gross from it (shopping-cart stores it, quote stores and re-emits totals/taxRate as given, UI only prints it as a percentage and shows taxAmount/netAmount, order-management and pocv do not read it)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-vat-rate-overrides",
+    "pr_number": 692,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/692",
+    "pushed_at": "2026-12-24T23:15:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T23:25:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/692",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Doc-only changes since the earlier accept: product-catalog-management ANALYSIS.md names the two TMF620 deviations; pricing ARCHITECTURE.md and docs/design/03_cart_pricing_flow.md state totalPrice.taxRate is informational when mixed (119.98 x 0.1234 = 14.81 vs real 14.80, checked). Code diff for pricing/catalog since the earlier accept is empty; the only other change is the origin/main merge (#666, #691). Merged docker-compose.yml parses (docker compose config ok) with both PRICING_TAX_RATES and CREDIT_CURRENCY_LIMITS present. Against origin/main the PR edits only its own task files. Earlier coverage, checks and smoke results stand. Non-blocking findings stay in gap-023-vat-rate-overrides-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:27:43Z",
+    "verdict": "merge",
+    "notes": "Round 2 re-check at cc5bbfbd: both doc notes verified (catalog ANALYSIS.md TMF620 deviations; pricing ARCHITECTURE.md and docs/design/03_cart_pricing_flow.md taxRate informational when mixed). No Go diff in pricing/product-catalog-management since previous check (only main merge: docker-compose, credit-check chart). go test -count=1 -cover ./... in services/pricing and services/product-catalog-management: all packages 100%. Board validator clean. Branch 0 behind origin/main, merge-tree clean, docker-compose.yml parses."
+  }
+}

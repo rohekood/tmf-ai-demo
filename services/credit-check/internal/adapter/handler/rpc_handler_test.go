@@ -38,7 +38,7 @@ func (f *fakePublisher) DeclareTopicExchange(string, bool, bool, bool, bool) err
 func (f *fakePublisher) Close() error                                              { return nil }
 
 func newHandler(pub *fakePublisher, exempt ...string) *handler.CreditHandler {
-	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt), slog.New(slog.DiscardHandler))
+	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), slog.New(slog.DiscardHandler))
 	return handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 }
 
@@ -105,6 +105,17 @@ func TestHandleCreditCheckRepliesWithAnErrorEnvelopeForABadRequest(t *testing.T)
 			assert.NotContains(t, got, "decision")
 		})
 	}
+}
+
+// A currency with no configured limits gets its own code, not invalid_request, so the caller can
+// tell "your request is malformed" from "this market has no credit policy".
+func TestHandleCreditCheckAnswersAnUnsupportedCurrencyWithItsOwnCode(t *testing.T) {
+	pub := &fakePublisher{}
+	require.NoError(t, newHandler(pub).HandleCreditCheck(rpcCtx(), []byte(`{"customerId":"c-1","currency":"GBP"}`)))
+	got := reply(t, pub)
+	assert.Equal(t, "unsupported_currency", got["code"])
+	assert.Contains(t, got["error"], "GBP")
+	assert.NotContains(t, got, "decision")
 }
 
 func TestHandleCreditCheckDoesNotLeakParserDetails(t *testing.T) {
@@ -187,7 +198,7 @@ func TestBindReportsASubscribeFailure(t *testing.T) {
 // The correlation ids of the command reach the decision log line, whoever asked.
 func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
 	var buf bytes.Buffer
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil), slog.New(slog.NewJSONHandler(&buf, nil)))
+	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), slog.New(slog.NewJSONHandler(&buf, nil)))
 	pub := &fakePublisher{}
 	h := handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 

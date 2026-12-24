@@ -94,6 +94,24 @@ func TestPrices_UpsertReplacesAndGetReturnsOnlyKnownOfferings(t *testing.T) {
 	}, got)
 }
 
+func TestPrices_TheTaxCategoryIsReplicatedAndReplaced(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	o1 := uuid.NewString()
+
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", TaxCategory: "reduced", UpdatedAt: t1}))
+	got, err := repo.GetPrices(ctx, []string{o1})
+	require.NoError(t, err)
+	assert.Equal(t, "reduced", got[o1].TaxCategory)
+
+	// A newer event without a category clears it: the offering is taxed at the default again.
+	require.NoError(t, repo.UpsertPrice(ctx, domain.ListPrice{OfferingID: o1, Amount: 10, Currency: "EUR", UpdatedAt: t2}))
+	got, err = repo.GetPrices(ctx, []string{o1})
+	require.NoError(t, err)
+	assert.Empty(t, got[o1].TaxCategory)
+}
+
 func TestPrices_Failures(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.NewString()

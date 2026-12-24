@@ -48,11 +48,11 @@ func newerThan(table string) clause.Where {
 }
 
 func (r *postgresRepo) UpsertPrice(ctx context.Context, price domain.ListPrice) error {
-	row := PriceLookupTable{ID: price.OfferingID, Amount: price.Amount, Currency: price.Currency, SourceUpdatedAt: price.UpdatedAt, Active: true}
+	row := PriceLookupTable{ID: price.OfferingID, Amount: price.Amount, Currency: price.Currency, TaxCategory: price.TaxCategory, SourceUpdatedAt: price.UpdatedAt, Active: true}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"amount", "currency", "updated_at", "source_updated_at", "active"}),
+			DoUpdates: clause.AssignmentColumns([]string{"amount", "currency", "tax_category", "updated_at", "source_updated_at", "active"}),
 			Where:     newerThan("price_lookup"),
 		}).Create(&row).Error
 	})
@@ -81,7 +81,7 @@ func (r *postgresRepo) GetPrices(ctx context.Context, offeringIDs []string) (map
 	}
 	prices := make(map[string]domain.ListPrice, len(rows))
 	for _, row := range rows {
-		prices[row.ID] = domain.ListPrice{OfferingID: row.ID, Amount: row.Amount, Currency: row.Currency}
+		prices[row.ID] = domain.ListPrice{OfferingID: row.ID, Amount: row.Amount, Currency: row.Currency, TaxCategory: row.TaxCategory}
 	}
 	return prices, nil
 }
