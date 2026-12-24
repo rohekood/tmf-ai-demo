@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-003-pocv-saga-payment-smoke review",
+  "description": "Non-blocking findings from the review of PR #639 (task gap-003-pocv-saga-payment-smoke).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "docker-compose.yml, services/pocv, scripts/",
+  "depends_on": [
+    "gap-003-pocv-saga-payment-smoke"
+  ],
+  "checklist": [
+    {
+      "step": "smoke-pocv-saga-payment.sh: bind the evt.cart.session.priced binding on ex.domain.commerce via a helper (bind currently hardcodes the queue only through its own call and the commerce binding uses a raw api call)",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-003-pocv-saga-payment-smoke-followups",
+    "pr_number": 647,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/647",
+    "pushed_at": "2026-12-24T15:29:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:30:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/647",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "One-line change: raw api call replaced by bind ex.domain.commerce evt.cart.session.priced. bind posts the same URL (same exchange, throwaway queue, routing key) and cleanup deletes the queue unchanged. bash -n and shellcheck clean. Worker ran the script against compose for both paths; accepted as adequate. No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:30:37Z",
+    "verdict": "merge",
+    "notes": "Read the full diff: one raw api POST on ex.domain.commerce replaced by the existing bind helper (same URL, same throwaway queue, routing key built via jq as for the other bindings); cleanup unchanged. bash -n and shellcheck -x scripts/*.sh scripts/seed/*.sh (v0.10.0) clean. Branch contains origin/main, PR MERGEABLE; only CodeQL checks pending, none failing. Shell-only change, no coverage or smoke applicable."
+  }
+}
