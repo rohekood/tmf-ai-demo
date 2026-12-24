@@ -48,7 +48,9 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/649",
     "verdict": "needs_work",
     "comments": [
-      "services/pricing/internal/adapter/handler/rabbitmq_handler.go HandleCartUpdated: ValidateID(\"cart customer\", event.CustomerID) dead-letters a cart event with an empty customerId. A cart without a customer is valid (shopping-cart customer_id is nullable, manage_items.go:226; Pricing's price_cart.go:91 skips it deliberately, tested in usecase_test.go 'no customer'). Validate customerId only when non-empty, and add a handler test for a cart event without customerId."
+      {
+        "summary": "Blocking: services/pricing/internal/adapter/handler/rabbitmq_handler.go HandleCartUpdated: ValidateID(\"cart customer\", event.CustomerID) dead-letters a cart event with an empty customerId. A cart without a customer is valid (shopping-cart customer_id is nullable, manage_items.go:226; Pricing's price_cart.go:91 skips it deliberately, tested in usecase_test.go 'no customer'). Validate customerId only when non-empty, and add a handler test for a cart event without customerId."
+      }
     ],
     "notes": "Coverage gate go 100% (exit 0), tests/e2e pass with real producers, gofmt/vet/golangci-lint clean for pricing. All UUID-column ids from events are validated (campaign, customer, catalog offering update/delete, cart id and cart customerId); cart item offeringIds are not pre-validated but a Postgres 22P02 data exception is already dead-lettered by pkg/rabbitmq IsPermanent. Producers (catalog DeriveCreateID UUIDv5, shopping-cart uuid column, customer uuid, e2e fixtures uuid.New) all send canonical UUIDs. New design task and gitops item are well-formed; topology names match scripts/rabbitmq/definitions.json. | pr-decision override: accept did not hold; the cart customerId check turns the supported no-customer cart into a dead letter (see comments)."
   },
