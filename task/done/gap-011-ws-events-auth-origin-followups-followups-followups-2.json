@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Line 81 verified against hub.go routingIDs/HandleEvent. Non-blocking: docs/plans/01_foundation_setup.md:41 still describes correlation-id routing (tracked in followups)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T08:48:06Z",
+    "verdict": "merge",
+    "notes": "Docs-only PR. Verified ARCHITECTURE.md WebSocket text against hub.go routingIDs (user id keys only, no correlation id). Folded in dated note in docs/plans/01_foundation_setup.md and removed the followup task file. Board validator exit 0. CodeQL and all PR checks pass on head a9ee0e54; no open code-scanning alerts; mergeStateStatus CLEAN."
   }
 }
