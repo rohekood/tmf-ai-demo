@@ -40,11 +40,10 @@ const categoryCacheTTL = 30 * time.Second
 
 // Connection names the broker UI lists, so the service's connections can be told apart.
 const (
-	connectionName            = "tmf-qualification"
-	publisherConnectionName   = "tmf-qualification-publisher"
-	gisRPCConnectionName      = "tmf-qualification-gis-rpc"
-	catalogRPCConnectionName  = "tmf-qualification-catalog-rpc"
-	customerRPCConnectionName = "tmf-qualification-customer-rpc"
+	connectionName           = "tmf-qualification"
+	publisherConnectionName  = "tmf-qualification-publisher"
+	gisRPCConnectionName     = "tmf-qualification-gis-rpc"
+	catalogRPCConnectionName = "tmf-qualification-catalog-rpc"
 )
 
 // Seams for tests: the process exit and the infrastructure constructors.
@@ -187,14 +186,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Qualification passes category names (default "Fiber"); offerings reference category ids.
 	catClient := rpc.NewCategoryResolvingCatalogClient(rpc.NewCatalogRPCClient(catalogPricingRPCClient), catalogPricingRPCClient, categoryCacheTTL, time.Now)
 
-	customerPricingRPCClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(customerRPCConnectionName), rabbitmq.WithExchange("customer.events"), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue), rabbitmq.WithLogger(logger))
-	if err != nil {
-		return fmt.Errorf("failed to create customer pricing RPC client: %w", err)
-	}
-	defer func() { _ = customerPricingRPCClient.Close() }()
-
 	catalogPricingClient := rpc.NewCatalogPricingClient(catalogPricingRPCClient)
-	customerPricingClient := rpc.NewCustomerPricingClient(customerPricingRPCClient)
 
 	checkUC := usecase.NewCheckEligibility(
 		gisClient,
@@ -203,7 +195,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		sessionRepo,
 		postgres.NewOutboxRepository(db),
 		txManager,
-		customerPricingClient,
 		catalogPricingClient,
 		logger,
 	)

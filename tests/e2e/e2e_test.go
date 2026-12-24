@@ -809,12 +809,41 @@ func (s *E2ESuite) assertVoid(voids, voided <-chan amqp.Delivery, sagaID, wantRe
 	s.Equal(wantResult, answer.Result)
 }
 
+// pricingUnitPrice has Pricing price a real cart: it replicates the customer's tier and the
+// offering's base price into Pricing, adds the item and returns the unit price Pricing answers
+// with. Since the customer-tier discounts moved out of qualification, this is where they apply.
+func (s *E2ESuite) pricingUnitPrice(ch *amqp.Channel, customerID, tier, offeringID string, base float64) float64 {
+	for _, ex := range []string{"ex.domain.commerce", "catalog_events", "tmf.events"} {
+		s.Require().NoError(ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil))
+	}
+	answers := s.pricingAnswers(ch)
+	assertNoDeadLetters := s.watchCartCommandDeadLetters(ch)
+	defer func() {
+		pricing := s.dbConn("pricing")
+		defer func() { _ = pricing.Close(s.ctx) }()
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM price_lookup WHERE id = $1", offeringID)
+		_, _ = pricing.Exec(s.ctx, "DELETE FROM customer_tiers WHERE id = $1", customerID)
+	}()
+	s.publishCustomerTier(ch, customerID, tier)
+	s.publishOffering(ch, offeringID, &base, time.Now().UTC())
+	s.awaitPriceRowActive(offeringID, true)
+	s.awaitCustomerTier(customerID)
+	s.awaitCartPrice(offeringID)
+	cartID := uuid.New().String()
+	s.addCartItem(ch, cartID, customerID, offeringID, 1)
+	var got priceUpdate
+	s.Require().NoError(json.Unmarshal(s.nextForCart(answers, cartID, "Pricing's answer to the real cart").Body, &got))
+	s.Require().Len(got.ItemPrices, 1)
+	assertNoDeadLetters(cartID)
+	return got.ItemPrices[0].UnitPrice
+}
+
 func (s *E2ESuite) Test4_QualificationSession_VIPDiscount() {
 	// Setup: Seed customer with VIP tier and product offering
 	customerID := uuid.New().String()
 	offeringID := uuid.New().String()
 	basePrice := 100.0
-	expectedPrice := 80.0 // 20% discount for VIP
+	expectedPrice := 80.0 // 20% discount for VIP, applied by Pricing
 
 	s.seedCustomer(customerID, "VIP")
 	s.seedProductOffering(offeringID, basePrice)
@@ -866,9 +895,12 @@ func (s *E2ESuite) Test4_QualificationSession_VIPDiscount() {
 	offer := qualifiedOffers[0].(map[string]any)
 	price := offer["price"].(map[string]any)
 	actualPrice := price["amount"].(float64)
-	s.InDelta(expectedPrice, actualPrice, 0.01, "VIP customer should get 20%% discount")
+	s.InDelta(basePrice, actualPrice, 0.01, "qualification returns the base price: tier discounts are Pricing's")
 
-	fmt.Printf("✅ VIP discount verified: base=%.2f, discounted=%.2f\n", basePrice, actualPrice)
+	pricingPrice := s.pricingUnitPrice(ch, customerID, "VIP", offeringID, basePrice)
+	s.InDelta(expectedPrice, pricingPrice, 0.01, "VIP customer should get 20%% discount from Pricing")
+
+	fmt.Printf("✅ VIP discount verified: base=%.2f, qualification=%.2f, pricing=%.2f\n", basePrice, actualPrice, pricingPrice)
 }
 
 func (s *E2ESuite) Test5_QualificationSession_PremiumDiscount() {
@@ -876,7 +908,7 @@ func (s *E2ESuite) Test5_QualificationSession_PremiumDiscount() {
 	customerID := uuid.New().String()
 	offeringID := uuid.New().String()
 	basePrice := 100.0
-	expectedPrice := 90.0 // 10% discount for Premium
+	expectedPrice := 90.0 // 10% discount for Premium, applied by Pricing
 
 	s.seedCustomer(customerID, "Premium")
 	s.seedProductOffering(offeringID, basePrice)
@@ -928,9 +960,12 @@ func (s *E2ESuite) Test5_QualificationSession_PremiumDiscount() {
 	offer := qualifiedOffers[0].(map[string]any)
 	price := offer["price"].(map[string]any)
 	actualPrice := price["amount"].(float64)
-	s.InDelta(expectedPrice, actualPrice, 0.01, "Premium customer should get 10%% discount")
+	s.InDelta(basePrice, actualPrice, 0.01, "qualification returns the base price: tier discounts are Pricing's")
 
-	fmt.Printf("✅ Premium discount verified: base=%.2f, discounted=%.2f\n", basePrice, actualPrice)
+	pricingPrice := s.pricingUnitPrice(ch, customerID, "Premium", offeringID, basePrice)
+	s.InDelta(expectedPrice, pricingPrice, 0.01, "Premium customer should get 10%% discount from Pricing")
+
+	fmt.Printf("✅ Premium discount verified: base=%.2f, qualification=%.2f, pricing=%.2f\n", basePrice, actualPrice, pricingPrice)
 }
 
 func (s *E2ESuite) Test6_QualificationSession_StandardPricing() {
@@ -1000,7 +1035,7 @@ func (s *E2ESuite) Test7_QualificationSession_PriceConsistency() {
 	customerID := uuid.New().String()
 	offeringID := uuid.New().String()
 	basePrice := 100.0
-	expectedPrice := 80.0 // 20% VIP discount
+	expectedPrice := 80.0 // 20% VIP discount, applied by Pricing
 
 	s.seedCustomer(customerID, "VIP")
 	s.seedProductOffering(offeringID, basePrice)
@@ -1051,7 +1086,7 @@ func (s *E2ESuite) Test7_QualificationSession_PriceConsistency() {
 	offer := qualifiedOffers[0].(map[string]any)
 	qualPrice := offer["price"].(map[string]any)
 	qualAmount := qualPrice["amount"].(float64)
-	s.InDelta(expectedPrice, qualAmount, 0.01, "Qualification price should be discounted")
+	s.InDelta(basePrice, qualAmount, 0.01, "Qualification price is the base price")
 
 	// 3. Add to cart with qualification session ID
 	qCart, _ := ch.QueueDeclare("", false, true, true, false, nil)
@@ -1078,7 +1113,11 @@ func (s *E2ESuite) Test7_QualificationSession_PriceConsistency() {
 
 	// 4. Verify prices match
 	s.InDelta(qualAmount, cartPrice, 0.01, "Cart price must match qualification session price")
-	fmt.Printf("✅ Price consistency verified: qual=%.2f, cart=%.2f\n", qualAmount, cartPrice)
+
+	// 5. The tier discount is applied where the cart is priced: by Pricing.
+	pricingPrice := s.pricingUnitPrice(ch, customerID, "VIP", offeringID, basePrice)
+	s.InDelta(expectedPrice, pricingPrice, 0.01, "Pricing applies the VIP discount to the cart")
+	fmt.Printf("✅ Price consistency verified: qual=%.2f, cart=%.2f, pricing=%.2f\n", qualAmount, cartPrice, pricingPrice)
 }
 
 // dbConn opens a connection to one of the databases the suite created.
@@ -1842,10 +1881,10 @@ func (s *E2ESuite) Test18_PricingReplicaRemoval_StopsPricingCarts() {
 	assertNoDeadLetters(cartID)
 }
 
-// Test19: the cents rule (the discounted unit price is rounded to cents) end to end in both
-// services that apply it until the cutover removes qualification's copy: 19.99 for a VIP (20%
-// off) is 15.99 in the qualification session and in Pricing's answer, not 15.992.
-func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInBothServices() {
+// Test19: the cents rule (the discounted unit price is rounded to cents) end to end: 19.99 for a
+// VIP (20% off) is 15.99 in Pricing's answer, not 15.992, and the qualification session carries
+// the undiscounted 19.99 (tier discounts are Pricing's alone).
+func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInPricing() {
 	customerID, offeringID := uuid.New().String(), uuid.New().String()
 	s.seedCustomer(customerID, "VIP")
 	s.seedProductOffering(offeringID, 19.99)
@@ -1894,7 +1933,7 @@ func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInBothServices
 			qualAmount = o.Price.Amount
 		}
 	}
-	s.InDelta(15.99, qualAmount, 0.0001, "qualification rounds 19.99 at 20%% off to cents")
+	s.InDelta(19.99, qualAmount, 0.0001, "qualification returns the base price")
 
 	// Pricing, on a real cart: the cart's own evt.cart.session.updated is what Pricing answers.
 	answers := s.pricingAnswers(ch)
@@ -1918,7 +1957,6 @@ func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInBothServices
 	s.Require().NoError(json.Unmarshal(s.nextForCart(answers, cartID, "Pricing's answer to the real cart").Body, &got))
 	s.Require().Len(got.ItemPrices, 1)
 	s.InDelta(15.99, got.ItemPrices[0].UnitPrice, 0.0001, "pricing rounds 19.99 at 20%% off to cents")
-	s.InDelta(qualAmount, got.ItemPrices[0].UnitPrice, 0.0001, "both services agree")
 
 	assertNoDeadLetters(cartID)
 }

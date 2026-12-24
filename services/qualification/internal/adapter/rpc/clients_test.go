@@ -78,40 +78,6 @@ func TestCatalogPricingClient(t *testing.T) {
 	})
 }
 
-func TestCustomerPricingClient(t *testing.T) {
-	mockReq := new(MockRPCRequester)
-	client := rpc.NewCustomerPricingClient(mockReq)
-	ctx := context.Background()
-
-	t.Run("Success", func(t *testing.T) {
-		resp := map[string]any{
-			"id":           "cust-1",
-			"status":       "Active",
-			"customerTier": "Gold",
-		}
-		respBytes, _ := json.Marshal(resp)
-		mockReq.On("Request", ctx, "query.customer.get", mock.Anything).Return(respBytes, nil).Once()
-
-		customer, err := client.GetCustomer(ctx, "cust-1")
-		assert.NoError(t, err)
-		assert.Equal(t, "cust-1", customer.ID)
-	})
-
-	t.Run("Error", func(t *testing.T) {
-		mockReq.On("Request", ctx, "query.customer.get", mock.Anything).Return(nil, errors.New("rpc error")).Once()
-
-		_, err := client.GetCustomer(ctx, "cust-1")
-		assert.Error(t, err)
-	})
-
-	t.Run("Invalid JSON", func(t *testing.T) {
-		mockReq.On("Request", ctx, "query.customer.get", mock.Anything).Return([]byte("{"), nil).Once()
-
-		_, err := client.GetCustomer(ctx, "cust-1")
-		assert.Error(t, err)
-	})
-}
-
 func TestGISClient(t *testing.T) {
 	mockReq := new(MockRPCRequester)
 	client := rpc.NewGISClient(mockReq)

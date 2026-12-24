@@ -3,7 +3,7 @@ package domain
 import "time"
 
 // QualificationSession represents a TMF679 qualification session
-// with customer-specific pricing calculated at qualification time
+// with the catalog price of each offer
 type QualificationSession struct {
 	ID              string           `json:"id"`
 	CustomerID      string           `json:"customerId"`
@@ -14,13 +14,9 @@ type QualificationSession struct {
 	ExpiresAt       time.Time        `json:"expiresAt"`
 }
 
-// Price type discriminators. "generic" is the catalog base price shown to
-// anonymous (unauthenticated) users; "customer" is the segment/tier-adjusted
-// price computed for an authenticated customer.
-const (
-	PriceTypeGeneric  = "generic"
-	PriceTypeCustomer = "customer"
-)
+// PriceTypeGeneric marks the catalog base price carried by every offer. Customer-tier
+// discounts are applied by services/pricing when the cart is priced, not at qualification.
+const PriceTypeGeneric = "generic"
 
 // Offer eligibility values and the human-readable constraints shown to the user
 // when an offer cannot be taken at the address.
@@ -39,18 +35,17 @@ const (
 
 // QualifiedOffer is a catalog offering evaluated for an address. Despite the
 // name it also carries NOT_AVAILABLE offers, with Constraints explaining why.
-// Price is either the generic catalog price (anonymous) or the
-// customer-specific price (authenticated), indicated by PriceType.
+// Price is the generic catalog price, whoever asks (see PriceTypeGeneric).
 type QualifiedOffer struct {
 	OfferingID   string   `json:"offeringId"`
 	OfferingName string   `json:"offeringName"`
 	Price        Price    `json:"price"`
-	PriceType    string   `json:"priceType"`   // "generic" | "customer"
+	PriceType    string   `json:"priceType"`   // "generic"
 	Eligibility  string   `json:"eligibility"` // "QUALIFIED", "NOT_AVAILABLE"
 	Constraints  []string `json:"constraints,omitempty"`
 }
 
-// Price represents customer-specific pricing
+// Price is a list price
 type Price struct {
 	Amount      float64 `json:"amount"`
 	Currency    string  `json:"currency"`

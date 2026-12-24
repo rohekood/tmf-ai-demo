@@ -36,7 +36,7 @@ func newFixture(catPricing ports.CatalogPricingClient) *fixture {
 		catPricing = &MockCatalogPricingClient{}
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f.uc = NewCheckEligibility(f.gis, f.inv, f.cat, f.store, f.store, f.store, &MockCustomerPricingClient{}, catPricing, logger)
+	f.uc = NewCheckEligibility(f.gis, f.inv, f.cat, f.store, f.store, f.store, catPricing, logger)
 	return f
 }
 
@@ -155,7 +155,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.Equal(t, 100.0, r.QualifiedOffers[0].Price.Amount)
 	})
 
-	t.Run("Authenticated caller gets customer-priced offers", func(t *testing.T) {
+	t.Run("Authenticated caller gets the catalog price too: tier discounts belong to services/pricing", func(t *testing.T) {
 		f := newFixture(nil)
 		authCmd := cmd
 		authCmd.CustomerID = "cust-1"
@@ -167,7 +167,8 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 
 		r := f.store.result(t)
 		require.Len(t, r.QualifiedOffers, 1)
-		assert.Equal(t, domain.PriceTypeCustomer, r.QualifiedOffers[0].PriceType)
+		assert.Equal(t, domain.PriceTypeGeneric, r.QualifiedOffers[0].PriceType)
+		assert.Equal(t, 100.0, r.QualifiedOffers[0].Price.Amount)
 	})
 
 	t.Run("Unqualified: no capacity", func(t *testing.T) {
@@ -208,7 +209,7 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		require.Len(t, r.QualifiedOffers, 1)
 		assert.Equal(t, domain.EligibilityNotAvailable, r.QualifiedOffers[0].Eligibility)
 		assert.Equal(t, []string{"Address outside service area"}, r.QualifiedOffers[0].Constraints)
-		assert.Equal(t, domain.PriceTypeCustomer, r.QualifiedOffers[0].PriceType)
+		assert.Equal(t, domain.PriceTypeGeneric, r.QualifiedOffers[0].PriceType)
 	})
 
 	t.Run("Unqualified with an empty catalog: no offers, session-level reason only", func(t *testing.T) {

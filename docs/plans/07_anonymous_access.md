@@ -1,5 +1,10 @@
 # Plan 07 — Anonymous Access for Check Availability
 
+> **Update (`gap-023-tier-discounts-to-pricing`):** qualification no longer prices by tier. Every offer,
+> anonymous or authenticated, carries the catalog base price (`priceType: "generic"`, supplied by
+> qualification from the catalog); tier discounts are applied by `services/pricing` when the cart is priced.
+> The text below describes the original plan.
+
 ## Goal
 
 Allow unauthenticated ("anonymous") visitors to use the **Check Availability**

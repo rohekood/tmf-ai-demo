@@ -35,12 +35,6 @@ func (fakePricing) GetOffering(_ context.Context, id string) (*ports.Offering, e
 	return &ports.Offering{ID: id, Name: "Fiber 100", BasePrice: 10, Currency: "EUR"}, nil
 }
 
-type fakeCustomers struct{}
-
-func (fakeCustomers) GetCustomer(context.Context, string) (*ports.Customer, error) {
-	return &ports.Customer{Tier: "Standard", Segment: "Residential", Status: "Active"}, nil
-}
-
 // failingOutbox fails the outbox insert, the last write of the unit of work.
 type failingOutbox struct{ err error }
 
@@ -55,7 +49,7 @@ func TestCheckEligibilityIsAtomicOnPostgres(t *testing.T) {
 	sessions := postgres.NewSessionRepository(db)
 	newUC := func(outbox ports.OutboxRepository) *usecase.CheckEligibility {
 		return usecase.NewCheckEligibility(fakeGIS{}, fakeInventory{}, fakeCatalog{}, sessions, outbox, tm,
-			fakeCustomers{}, fakePricing{}, quietLogger())
+			fakePricing{}, quietLogger())
 	}
 	cmd := domain.CheckEligibilityCommand{
 		SessionID:     uuid.New().String(),
