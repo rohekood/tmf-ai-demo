@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T00:40:26Z",
@@ -43,5 +43,11 @@
       "decision": "Dev-login dialog covered by src/auth/LocalAuthProvider.stories.tsx (DevLoginDialog, DevLoginIssuerError), run by test:stories with computed-colour assertions (card #fff, ink text, heading ink, error rgb(176,0,32)). Looking at the render showed a real bug: the 'Dev login' h2 inherited the theme's near-white h2 colour on the white card and was practically invisible. Fixed with `.dev-login__title { color: var(--ink) }` and a BACKGROUND_OF entry in index.contrast.test.ts so the contrast test measures it on white.",
       "rationale": "A Storybook story rather than a smoke scenario: the dialog only exists with the dev auth provider, which the Auth0-stub smoke does not mount. This is the single intentional visual change in the PR."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-019-css-tokens-and-inline-styles-followups",
+    "pr_number": 608,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/608",
+    "pushed_at": "2026-12-24T00:44:23Z"
+  }
 }
