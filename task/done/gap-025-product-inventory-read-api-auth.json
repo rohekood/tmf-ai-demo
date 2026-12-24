@@ -1,7 +1,7 @@
 {
   "title": "Product Inventory read API: authentication and customer-scoped access",
   "description": "The TMF637 read API of services/product-inventory is unauthenticated (compose publishes 127.0.0.1:8085) and lists any customer's products via relatedParty.id. No backend service validates a JWT: Auth0 validation lives in services/demo-ui/bff/internal/auth (an internal package of another module, not importable) and the services behind the BFF trust the cluster network. Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their products, a customer must be able to read only their own products. Reusing the mechanism needs either shared code in pkg/ (a shared area, needs coordination) or the BFF enforcing the scope and forwarding the customer id; decide and implement.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/product-inventory, services/demo-ui/bff",
   "depends_on": [
@@ -36,8 +36,8 @@
     {
       "timestamp": "2026-12-24T18:12:46Z",
       "recorded_by": "task-worker",
-      "decision": "The BFF reaches the service at PRODUCT_INVENTORY_URL, defaulting to http://product-inventory:8080 (the compose service); setting it empty turns the routes off. A customer with no party/customer yet gets 200 [] on the list and 404 on get. Upstream failures are a generic 502 with a correlation id; only 200, 404 and 400 (paging) are relayed.",
-      "rationale": "docker-compose.yml is reserved by another task, so the URL cannot be injected there; a compose-name default makes it work without editing it. Rejected an empty default (routes would be silently off in compose) and a 404/403 for unprovisioned users (they legitimately own nothing, and the UI can show an empty state). The Helm chart does not deploy product-inventory yet (gap-025-product-inventory-chart): the chart must set PRODUCT_INVENTORY_URL or empty it."
+      "decision": "The BFF reaches the service at PRODUCT_INVENTORY_URL, defaulting to empty (routes off); docker-compose.yml sets http://product-inventory:8080 for the bff. A customer with no party/customer yet gets 200 [] on the list and 404 on get. Upstream failures are a generic 502 with a correlation id; only 200, 404 and 400 (paging) are relayed.",
+      "rationale": "Reviewer changed the first draft (compose-name default): an unset URL is the safe default, since a cluster without Product Inventory (no chart yet, gap-025-product-inventory-chart) would otherwise register routes that 502. Compose now sets the URL on the bff (a one-line additive edit). Rejected a 404/403 for unprovisioned users (they legitimately own nothing, and the UI can show an empty state). The chart sets PRODUCT_INVENTORY_URL once the service is deployed."
     },
     {
       "timestamp": "2026-12-24T18:12:46Z",
@@ -46,11 +46,17 @@
       "rationale": "A page needs a route, navigation entry, hooks and states in services/demo-ui/ui (a shared area with its own 100% coverage gate and a browser smoke); that is not small, and the BFF contract it consumes is complete and smoke-verified here."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-read-api-auth",
     "pr_number": 665,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/665",
     "pushed_at": "2026-12-24T18:13:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T18:14:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/665",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Identity comes from the verified token email claim via the same MeHandler helpers as /api/me/customer; caller relatedParty.id is ignored (tested with a forged value, no token 401, foreign 404, empty filter 400). Reviewer changed the PRODUCT_INVENTORY_URL default to empty (routes unregistered where Product Inventory is not deployed, instead of 502) and added the env line to compose bff. Service remains unauthenticated by design; docs say so. BFF and product-inventory at 100% coverage, fmt/vet/lint clean. Non-blocking findings in gap-025-product-inventory-read-api-auth-followups."
   }
 }

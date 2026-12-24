@@ -231,7 +231,7 @@ func TestLoad_ProductInventoryURL(t *testing.T) {
 		env  string
 		want string
 	}{
-		{false, "", DefaultProductInventoryURL},
+		{false, "", ""}, // unset: off, so a cluster without Product Inventory has no routes
 		{true, "http://pi:9/", "http://pi:9"},
 		{true, "", ""}, // set but empty turns the BFF route off
 	} {

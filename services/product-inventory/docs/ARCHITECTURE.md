@@ -82,8 +82,10 @@ the verified JWT email (party, then customer; the id is never taken from the req
 it as `relatedParty.id`. The service honours that scope: on the list it filters, on `GET {id}` it
 answers 404 for a product of another customer (indistinguishable from a missing one), and an empty
 `relatedParty.id` is 400 rather than "everyone". Without the parameter the API is unscoped (the
-internal view). The BFF reaches the service at `PRODUCT_INVENTORY_URL` (default
-`http://product-inventory:8080`; set empty to turn the BFF routes off).
+internal view). The BFF reaches the service at `PRODUCT_INVENTORY_URL` (compose sets
+`http://product-inventory:8080`; the BFF default is empty, which leaves the routes unregistered, so
+a deployment without Product Inventory, e.g. the Helm chart before
+`gap-025-product-inventory-chart`, answers 404 rather than 502).
 
 ## 3. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `RECONCILE_INTERVAL` (Go duration,
