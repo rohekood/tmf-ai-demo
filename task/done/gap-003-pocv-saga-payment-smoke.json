@@ -42,5 +42,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (d93f2244). Only change to the script is the SC2034 fix (unused loop var replaced with _). shellcheck -x scripts/*.sh scripts/seed/*.sh (v0.10.0) is clean, bash -n passes. Earlier compose runs: authorized and declined paths pass. One non-blocking follow-up tracked in gap-003-pocv-saga-payment-smoke-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T14:52:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran shellcheck -x scripts/*.sh scripts/seed/*.sh (v0.10.0) clean, bash -n ok; read the whole script; ran it against own compose stack (project paysmokedec): authorized (COMPLETED with order) and declined (compensation, FAILED, no order) both pass; branch has no conflicts with main and is 0 commits behind."
   }
 }
