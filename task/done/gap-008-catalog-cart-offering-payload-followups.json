@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-catalog-cart-offering-payload review",
   "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload (PR #258, https://github.com/rohekood/tmf-ai-demo/pull/258).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/shopping-cart, services/product-catalog-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T13:39:30Z",
@@ -37,5 +36,12 @@
     "pr_number": 631,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/631",
     "pushed_at": "2026-12-24T13:39:49Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T13:41:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/631",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only PR (services/pricing handler test). Pricing tests 100% coverage, vet/gofmt clean; no visible surface so no smoke. Item 1 by delegation accepted: gap-023-pricing-cart-inline-removal covers deleting sync_catalog.go, the catalog consumer, q.cart.catalog.sync and the product_prices table (which removes the cart selection rule); Pricing already owns the rule so 'mark interim' is moot. Item 2 pinning matches services/pricing/docs/ARCHITECTURE.md (recurring else one_time). The dropped one_time install fee was not tracked anywhere real; tracked now in gap-008-catalog-cart-offering-payload-followups-followups."
   }
 }
