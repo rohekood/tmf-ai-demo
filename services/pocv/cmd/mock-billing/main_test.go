@@ -145,7 +145,7 @@ func swapConstructors(t *testing.T, c *fakeConsumer, cErr error, p *fakePublishe
 }
 
 func TestPaymentHandler_AuthorizesAtOrBelowThreshold(t *testing.T) {
-	for _, amount := range []string{`0`, `999.99`, `1000`} {
+	for _, amount := range []string{`0.01`, `999.99`, `1000`} {
 		pub := &fakePublisher{}
 		logger, _ := newLogger()
 		h := paymentHandler(pub, logger, newLedger())
@@ -697,6 +697,27 @@ func TestRepliesMatchBillingContract(t *testing.T) {
 		body, _ := json.Marshal(p.body)
 		if err := contract.Validate(spec, body); err != nil {
 			t.Errorf("%s reply %s violates the contract: %v", p.key, body, err)
+		}
+	}
+}
+
+// A missing, null, zero or negative amount must be declined with a reason, never authorised.
+func TestPaymentHandler_DeclinesMissingOrNonPositiveAmount(t *testing.T) {
+	for _, amount := range []string{`{"value":null,"currency":"EUR"}`, `{"currency":"EUR"}`, `{"value":0,"currency":"EUR"}`, `{"value":-5,"currency":"EUR"}`, `0`, `null`} {
+		pub := &fakePublisher{}
+		logger, _ := newLogger()
+		l := newLedger()
+		if err := paymentHandler(pub, logger, l)(context.Background(), []byte(`{"sagaId":"s-9","amount":`+amount+`}`)); err != nil {
+			t.Fatalf("amount %s: %v", amount, err)
+		}
+		if len(pub.published) != 1 || pub.published[0].key != rabbitmq.EvtPaymentTransactionDeclined {
+			t.Fatalf("amount %s: want one declined reply, got %+v", amount, pub.published)
+		}
+		if body := pub.published[0].body.(map[string]string); body["reason"] != "InvalidAmount" || body["transactionId"] != "" {
+			t.Errorf("amount %s: unexpected reply %v", amount, body)
+		}
+		if got := l.void("s-9"); got != voidResultNotAuthorized {
+			t.Errorf("amount %s: a declined payment was recorded as authorised (void: %s)", amount, got)
 		}
 	}
 }

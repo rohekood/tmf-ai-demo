@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Document or fix the undocumented evt.inventory.resource.reserved: mock-inventory replies {orderId: <sagaId>} (services/qualification/cmd/mock-inventory/main.go:199) and pocv's handler reads orderId, but docs/interfaces/inventory.json has no entry for it. Add the entry (or change to sagaId on both sides) and contract-test the reply",
-      "done": false
-    },
-    {
-      "step": "Log a WARN in handleInventoryReserved (services/pocv/internal/usecase/saga_lifecycle.go) when the cart snapshot has no totalPriceCurrency and EUR is defaulted, and decide what a missing totalPriceAmount does (it is sent as value null, which mock-billing reads as 0 and authorizes); test the log",
-      "done": false
-    },
-    {
       "step": "Strengthen the contract checks: validate the element shape of inventory.json cmd.inventory.resource.reserve items (currently only 'is an array'), give mock-inventory's capacity test type checks (it compares key sets only), and cover evt.order.saga.status.changed, evt.inventory.resource.reserved and released replies",
       "done": false
     },

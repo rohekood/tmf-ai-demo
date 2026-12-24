@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"tmf/pkg/rabbitmq"
@@ -104,5 +105,22 @@ func TestProducedCommandsMatchInterfaceContracts(t *testing.T) {
 
 	t.Run("void", func(t *testing.T) {
 		requireContract(t, "billing.json", voidTimedOutPayment(ctx, &domain.SagaInstance{ID: "saga-1"}), "payload")
+	})
+
+	t.Run("missing amount and currency are logged", func(t *testing.T) {
+		logs := captureLogs(t)
+		repo := &mockSagaRepository{get: inStep(domain.StepInventory, `{}`), update: capture}
+		if err := NewSagaUseCase(repo, repo, nil).HandleInventoryReserved(ctx, "saga-1"); err != nil {
+			t.Fatal(err)
+		}
+		var currencyWarn, amountWarn bool
+		for _, rec := range logs() {
+			msg, _ := rec["msg"].(string)
+			currencyWarn = currencyWarn || (rec["level"] == "WARN" && strings.Contains(msg, "totalPriceCurrency") && rec["currency"] == "EUR")
+			amountWarn = amountWarn || (rec["level"] == "WARN" && strings.Contains(msg, "totalPriceAmount"))
+		}
+		if !currencyWarn || !amountWarn {
+			t.Errorf("want WARN for the defaulted currency and the missing amount, got %v", logs())
+		}
 	})
 }

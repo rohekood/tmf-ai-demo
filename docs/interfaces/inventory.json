@@ -19,6 +19,12 @@
       "items": "array (the cart items of the saga as the shopping-cart service snapshots them: id, cartId, offeringId, quantity, unitPrice, unitAmount, currency, productConfig, price)"
     }
   },
+  "evt.inventory.resource.reserved": {
+    "description": "Reply to cmd.inventory.resource.reserve: the resources are locked. POCV moves the saga to PAYMENT. The id field is named orderId for historical reasons but carries the sagaId (there is no separate order or reservation id at this step); pocv reads it as the saga id.",
+    "payload": {
+      "orderId": "uuid (the sagaId of the command)"
+    }
+  },
   "cmd.inventory.resource.release": {
     "description": "Compensation Command to unlock resources. It carries no resource id or resources list on purpose: the provider looks up the reservation it keyed by sagaId on cmd.inventory.resource.reserve and releases it, and a repeated release for the same sagaId is a no-op that is still confirmed.",
     "payload": {

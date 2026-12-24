@@ -177,8 +177,8 @@ func (a *amount) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, (*plain)(a))
 }
 
-// paymentHandler decides the payment outcome: amounts above declineThreshold
-// are declined, everything else is authorized (and recorded in the ledger).
+// paymentHandler decides the payment outcome: a missing or non-positive amount (InvalidAmount)
+// and amounts above declineThreshold are declined, everything else is authorized (and recorded in the ledger).
 func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger) rabbitmq.ConsumerHandler {
 	return func(ctx context.Context, payload []byte) error {
 		var cmd struct {
@@ -194,10 +194,15 @@ func paymentHandler(publisher rabbitmq.Publisher, logger *slog.Logger, l *ledger
 		// across redeliveries), a reason when declined.
 		topic := rabbitmq.EvtPaymentTransactionAuthorized
 		reply := map[string]string{"sagaId": cmd.SagaID}
-		if cmd.Amount.Value > declineThreshold {
+		switch {
+		case cmd.Amount.Value <= 0:
+			// A missing (null, absent) or non-positive amount is never authorised silently.
+			topic = rabbitmq.EvtPaymentTransactionDeclined
+			reply["reason"] = "InvalidAmount"
+		case cmd.Amount.Value > declineThreshold:
 			topic = rabbitmq.EvtPaymentTransactionDeclined
 			reply["reason"] = "AmountAboveThreshold"
-		} else {
+		default:
 			l.authorize(cmd.SagaID)
 			reply["transactionId"] = "txn-" + cmd.SagaID
 		}
