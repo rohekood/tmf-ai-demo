@@ -1,7 +1,7 @@
 {
   "title": "Product Inventory read API: authentication and customer-scoped access",
   "description": "The TMF637 read API of services/product-inventory is unauthenticated (compose publishes 127.0.0.1:8085) and lists any customer's products via relatedParty.id. No backend service validates a JWT: Auth0 validation lives in services/demo-ui/bff/internal/auth (an internal package of another module, not importable) and the services behind the BFF trust the cluster network. Before the API is exposed beyond the cluster, or the BFF/UI shows a customer their products, a customer must be able to read only their own products. Reusing the mechanism needs either shared code in pkg/ (a shared area, needs coordination) or the BFF enforcing the scope and forwarding the customer id; decide and implement.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/product-inventory, services/demo-ui/bff",
   "depends_on": [
@@ -10,21 +10,41 @@
   "checklist": [
     {
       "step": "Decide where authorisation is enforced (BFF proxy with a verified customer id forwarded to the service, or JWT validation in the service via a shared pkg/ middleware) and record a decisions entry; check gap-010-jwt-roles-scopes-authorization for the platform-wide approach",
-      "done": false
+      "done": true
     },
     {
       "step": "A customer can read only products whose relatedParty.id is their own (list and get); a missing or foreign identity is 401/403/404 as decided; tests for each",
-      "done": false
+      "done": true
     },
     {
-      "step": "BFF route and demo-ui access to the customer's products, if in scope of the decision",
-      "done": false
+      "step": "BFF route (GET /api/me/products[/{id}]) done; the demo-ui page is split to gap-025-product-inventory-customer-products-ui (needs a new page, route, nav entry and the UI 100% gate)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes; touched modules at 100% coverage; smoke through the BFF",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T18:12:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Enforce customer scope in the BFF (option a): GET /api/me/products and /api/me/products/{id} resolve the customer from the verified JWT email (party -> customer RPC, as /api/me/customer does) and forward it as relatedParty.id to Product Inventory; the service honours the scope (list filters; get returns 404 for another customer's product; empty relatedParty.id is 400). The service stays unauthenticated and must remain reachable only inside the cluster/compose network.",
+      "rationale": "No JWT validation exists outside the BFF (its auth package is internal to another module) and pkg/ is reserved by another in-flight task, so a shared middleware cannot be built now. Rejected (b) deferring to gap-010-*: nothing blocks the BFF path and it delivers the customer-facing guarantee now; the service-side JWT check can still be added later on top. The customer id is never read from the request, so a forged relatedParty.id query to the BFF is ignored (smoke-verified)."
+    },
+    {
+      "timestamp": "2026-12-24T18:12:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF reaches the service at PRODUCT_INVENTORY_URL, defaulting to http://product-inventory:8080 (the compose service); setting it empty turns the routes off. A customer with no party/customer yet gets 200 [] on the list and 404 on get. Upstream failures are a generic 502 with a correlation id; only 200, 404 and 400 (paging) are relayed.",
+      "rationale": "docker-compose.yml is reserved by another task, so the URL cannot be injected there; a compose-name default makes it work without editing it. Rejected an empty default (routes would be silently off in compose) and a 404/403 for unprovisioned users (they legitimately own nothing, and the UI can show an empty state). The Helm chart does not deploy product-inventory yet (gap-025-product-inventory-chart): the chart must set PRODUCT_INVENTORY_URL or empty it."
+    },
+    {
+      "timestamp": "2026-12-24T18:12:46Z",
+      "recorded_by": "task-worker",
+      "decision": "UI access is moved to the new task gap-025-product-inventory-customer-products-ui instead of being built here.",
+      "rationale": "A page needs a route, navigation entry, hooks and states in services/demo-ui/ui (a shared area with its own 100% coverage gate and a browser smoke); that is not small, and the BFF contract it consumes is complete and smoke-verified here."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -224,3 +224,25 @@ func TestValidate_CreditPrecheckEnabled(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_ProductInventoryURL(t *testing.T) {
+	for _, tc := range []struct {
+		set  bool
+		env  string
+		want string
+	}{
+		{false, "", DefaultProductInventoryURL},
+		{true, "http://pi:9/", "http://pi:9"},
+		{true, "", ""}, // set but empty turns the BFF route off
+	} {
+		t.Setenv("PRODUCT_INVENTORY_URL", tc.env) // registers the restore
+		if !tc.set {
+			if err := os.Unsetenv("PRODUCT_INVENTORY_URL"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := Load().ProductInventoryURL; got != tc.want {
+			t.Errorf("PRODUCT_INVENTORY_URL set=%v %q: got %q, want %q", tc.set, tc.env, got, tc.want)
+		}
+	}
+}

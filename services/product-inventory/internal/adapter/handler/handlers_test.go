@@ -141,6 +141,39 @@ func TestRest_ListProductsPagesFiltersAndCounts(t *testing.T) {
 	assert.Equal(t, "cust-1", uc.customer)
 }
 
+func TestRest_GetProductScopedToACustomer(t *testing.T) {
+	uc := &fakeUC{product: domain.Product{ID: "p1", CustomerID: "u1", Status: "created"}}
+	h := handler.NewRestHandler(uc).Handler()
+
+	resp, body := get(t, h, handler.BasePath+"/p1?relatedParty.id=u1")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Contains(t, body, `"id":"p1"`)
+
+	resp, body = get(t, h, handler.BasePath+"/p1?relatedParty.id=other")
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	assert.JSONEq(t, `{"code":"notFound","reason":"product not found"}`, body)
+
+	uc.product.CustomerID = ""
+	resp, _ = get(t, h, handler.BasePath+"/p1?relatedParty.id=u1")
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+	resp, _ = get(t, h, handler.BasePath+"/p1?relatedParty.id=")
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestRest_GetProductScopeKeepsAnUnderlyingError(t *testing.T) {
+	h := handler.NewRestHandler(&fakeUC{err: errors.New("db")}).Handler()
+	resp, _ := get(t, h, handler.BasePath+"/p1?relatedParty.id=u1")
+	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+}
+
+func TestRest_ListProductsRefusesAnEmptyCustomerFilter(t *testing.T) {
+	uc := &fakeUC{products: []domain.Product{{ID: "a", CustomerID: "other"}}}
+	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"?relatedParty.id=")
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.NotContains(t, body, `"id":"a"`)
+}
+
 func TestRest_ListProductsRejectsBadPaging(t *testing.T) {
 	h := handler.NewRestHandler(&fakeUC{}).Handler()
 	for _, q := range []string{"offset=-1", "offset=x", "limit=0", "limit=501", "limit=x"} {

@@ -71,12 +71,19 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 `GET .../product/{id}`; an unknown or non-UUID id is 404. Fields: `id`, `href`, `status`
 (`created`), `creationDate`, `productOffering` (the cart item's `offeringId`), `relatedParty` (the
 customer), `productOrderItem` (`productOrderId`, `orderItemId`), `productCharacteristic`
-(`quantity`). There is no POST: products exist only as the result of an order. The API has no
-authentication and no gateway route yet (published on `127.0.0.1` in the compose stack only).
-Deliberately so for now: no backend service validates a JWT. Auth0 validation lives in the BFF
-(`services/demo-ui/bff/internal/auth`, an `internal` package) and the services behind it trust the
-cluster network, so the read API must not be exposed beyond the cluster; customer-scoped access
-is the follow-up task `gap-025-product-inventory-read-api-auth`.
+(`quantity`). There is no POST: products exist only as the result of an order.
+
+**Authorisation.** The service itself does not authenticate: no backend service validates a JWT yet
+(that is `gap-010-jwt-roles-scopes-authorization` / `gap-010-backend-scope-enforcement`), so it must
+be reachable only from inside the cluster / compose network (it is published on `127.0.0.1` in
+compose for development only) and has no gateway route. A customer reads their own products through
+the BFF, which is the enforcement point: `GET /api/me/products[/{id}]` resolves the customer from
+the verified JWT email (party, then customer; the id is never taken from the request) and forwards
+it as `relatedParty.id`. The service honours that scope: on the list it filters, on `GET {id}` it
+answers 404 for a product of another customer (indistinguishable from a missing one), and an empty
+`relatedParty.id` is 400 rather than "everyone". Without the parameter the API is unscoped (the
+internal view). The BFF reaches the service at `PRODUCT_INVENTORY_URL` (default
+`http://product-inventory:8080`; set empty to turn the BFF routes off).
 
 ## 3. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `ORDER_MANAGEMENT_URL`, `RECONCILE_INTERVAL` (Go duration,
@@ -87,4 +94,5 @@ is the follow-up task `gap-025-product-inventory-read-api-auth`.
   `PRODUCT_INVENTORY_PORT` (default 8085).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-product-inventory-chart`),
   activation and the later TMF637 lifecycle states (they arrive with service activation and the
-  service inventory), BFF/UI access, authentication of the read API.
+  service inventory), the demo-ui page (`gap-025-product-inventory-customer-products-ui`), JWT
+  validation in the service itself (gap-010).

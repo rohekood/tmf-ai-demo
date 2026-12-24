@@ -89,8 +89,29 @@ func fromDomain(p domain.Product) product {
 	return out
 }
 
+// customerScope reads the relatedParty.id filter. scoped is true when the parameter is present;
+// a present but empty value is refused (ok false) rather than read as "every customer", so a
+// caller that failed to resolve its customer id can never list everyone's products.
+func customerScope(r *http.Request) (customerID string, scoped, ok bool) {
+	q := r.URL.Query()
+	if !q.Has(CustomerFilter) {
+		return "", false, true
+	}
+	customerID = q.Get(CustomerFilter)
+	return customerID, true, customerID != ""
+}
+
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
+	customerID, scoped, ok := customerScope(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
+		return
+	}
 	p, err := h.uc.GetProduct(r.Context(), r.PathValue("id"))
+	if err == nil && scoped && p.CustomerID != customerID {
+		// Another customer's product is indistinguishable from a missing one.
+		err = domain.ErrNotFound
+	}
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -105,7 +126,12 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be >= 0 and limit between 1 and "+strconv.Itoa(maxLimit))
 		return
 	}
-	products, err := h.uc.ListProducts(r.Context(), q.Get(CustomerFilter), offset, limit)
+	customerID, _, ok := customerScope(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
+		return
+	}
+	products, err := h.uc.ListProducts(r.Context(), customerID, offset, limit)
 	if err != nil {
 		writeFailure(w, err)
 		return

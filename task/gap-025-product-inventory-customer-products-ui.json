@@ -1,0 +1,26 @@
+{
+  "title": "Demo UI: show a customer their products (My products page)",
+  "description": "Split from gap-025-product-inventory-read-api-auth. The BFF now serves the caller's own products at GET /api/me/products (list; offset and limit pass through, X-Result-Count is relayed) and GET /api/me/products/{id} (404 for a missing or another customer's product), scoped by the customer resolved from the verified JWT email. The demo UI has no page for them. Add a 'My products' page (route, nav entry, react-query hooks over apiClient) listing the signed-in customer's products (offering, quantity, status, created date) with loading, empty (including needs-provisioning customers, for whom the BFF answers an empty list) and error states, reusing the existing shared components. services/demo-ui/ui/src/components/ is a shared area: coordinate any change there.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/demo-ui/ui",
+  "depends_on": [
+    "gap-025-product-inventory-read-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: the hooks request /api/me/products with paging and render list, empty and error states; the page is routed and linked from the navigation",
+      "done": false
+    },
+    {
+      "step": "Offering ids are shown with the offering name where the catalog query already has it (fall back to the id)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; services/demo-ui/ui at 100% coverage (scripts/coverage-gate.sh ui); smoke with the dev-auth profile shows the page for a customer with products and for one without, console clean",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -33,6 +33,9 @@ const (
 	EventsQueueShared = "shared"
 )
 
+// DefaultProductInventoryURL is Product Inventory as docker compose names it.
+const DefaultProductInventoryURL = "http://product-inventory:8080"
+
 type Config struct {
 	RabbitMQURL   string
 	Auth0Domain   string
@@ -56,7 +59,11 @@ type Config struct {
 	// credit RPC. Enable it only where credit-check is deployed.
 	CreditPrecheckEnabled bool
 	creditPrecheckRaw     string
-	Port                  string
+	// ProductInventoryURL is the base URL of Product Inventory's TMF637 API
+	// (PRODUCT_INVENTORY_URL, default the compose service). The BFF serves a customer
+	// their own products from it. Set it empty to turn /api/me/products off.
+	ProductInventoryURL string
+	Port                string
 }
 
 func Load() *Config {
@@ -71,6 +78,7 @@ func Load() *Config {
 		// An empty value (e.g. compose passing ${EVENTS_QUEUE_MODE:-}) means the default.
 		EventsQueueMode: getEnv("EVENTS_QUEUE_MODE", ""),
 	}
+	cfg.ProductInventoryURL = strings.TrimRight(getEnv("PRODUCT_INVENTORY_URL", DefaultProductInventoryURL), "/")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
