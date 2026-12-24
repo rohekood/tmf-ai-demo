@@ -4,7 +4,7 @@
     "payload": {
       "sagaId": "uuid",
       "orderId": "uuid (required)",
-      "customerId": "string (the engaged party; may be empty)",
+      "customerId": "string (the engaged party; normally set: the BFF checkout refuses a cart without a customer, CART_HAS_NO_CUSTOMER. An empty one is still accepted as defence in depth, logged at WARN, and yields an agreement without engagedParty, reachable by productOrder.id only)",
       "items": "[{id?, offeringId, quantity?}] (one agreementItem each; [] yields an agreement without items)"
     }
   },

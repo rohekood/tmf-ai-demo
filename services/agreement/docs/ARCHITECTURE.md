@@ -36,6 +36,15 @@ PATCH .../agreement/{id}  {"agreementAuthorization":[{"state":"signed"}]}  -> si
 * **Idempotency**: `agreements.order_id` is unique, so an agreement is linked to exactly one
   product order (one agreement per order, not per order item) and a redelivered event inserts
   nothing (`ON CONFLICT DO NOTHING`), keeping the first delivery's agreement id and signature state.
+* **An empty `customerId`** is accepted, not dead-lettered. The BFF checkout refuses a cart without
+  a customer (`CART_HAS_NO_CUSTOMER`, PR #684), so Order Management no longer emits one in normal
+  flows; the consumer still accepts it as defence in depth and for legacy events, as Product
+  Inventory does (dead-lettering would lose the agreement for good), and logs a WARN with the
+  orderId and sagaId. Such an agreement has no `engagedParty`, so it is reachable by
+  `productOrder.id` only.
+* **Migration `000001` comment**: its comment still names the first slice's trigger
+  (`evt.order.saga.status.changed`). Applied migrations are left unchanged; the current trigger is
+  `evt.order.management.completed` (see above).
 * **Errors**: a message that can never succeed (not JSON, a `orderId` that is not a UUID, items that
   are not a JSON array) is dead-lettered to `q.agreement.dlq`; any other failure (the database) is
   retried by the consumer. Nothing else can fail transiently: the service calls nobody, so there is

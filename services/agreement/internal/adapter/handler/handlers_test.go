@@ -3,7 +3,9 @@ package handler_test
 import (
 	"context"
 	"errors"
+	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,6 +62,34 @@ func TestHandleOrderCompleted_PassesTheEventToTheUseCase(t *testing.T) {
 	assert.Equal(t, []domain.OrderCompletedEvent{{
 		SagaID: "s1", OrderID: "o1", CustomerID: "cust", Items: []byte(`[{"id":"i1","offeringId":"off"}]`),
 	}}, uc.events)
+}
+
+func TestHandleOrderCompleted_AnEmptyCustomerIsAcceptedAndWarned(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleOrderCompleted(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","items":[]}`)))
+
+	require.Len(t, uc.events, 1)
+	assert.Equal(t, "", uc.events[0].CustomerID)
+	assert.Contains(t, buf.String(), `"level":"WARN"`)
+	assert.Contains(t, buf.String(), `"orderId":"o1"`)
+}
+
+func TestHandleOrderCompleted_ACustomerIsNotWarned(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	require.NoError(t, handler.NewEventHandler(&fakeUC{}).HandleOrderCompleted(context.Background(),
+		[]byte(`{"orderId":"o1","customerId":"c"}`)))
+
+	assert.Empty(t, buf.String())
 }
 
 func TestHandleOrderCompleted_ErrorClassification(t *testing.T) {
