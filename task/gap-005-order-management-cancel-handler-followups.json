@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -30,5 +30,11 @@
       "decision": "Item 1 done by amending the tmf-gitops item of gap-002-order-management-chart (cancel binding, queue, dlx, dlq); tmf-gitops itself not edited. Test8 isolates by sagaId through a new nextForSaga helper applied to every wait in the test.",
       "rationale": "Additive edit to another open task's checklist follows earlier practice (owner policy open in harness-rules-cross-task-checklist-edits). Rejected for Test8: keeping the purge (hides a wrongly queued create) and making earlier tests drain their own create (touches many tests; the filter is enough, and stale creates are simply processed by Order Management when it starts)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-005-order-management-cancel-handler-followups",
+    "pr_number": 642,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/642",
+    "pushed_at": "2026-12-24T15:10:00Z"
+  }
 }
