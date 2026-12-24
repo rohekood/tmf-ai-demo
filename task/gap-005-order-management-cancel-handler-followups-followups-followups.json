@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-005-order-management-cancel-handler-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-005-order-management-cancel-handler-followups-followups (PR #645, https://github.com/rohekood/tmf-ai-demo/pull/645).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-005-order-management-cancel-handler-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tests/e2e watchCartCommandDeadLetters: `case d := <-dead` was missed by the closed-channel fix; a closed channel busy-spins appending zero deliveries for the 3s settle window and then passes silently; receive with `d, ok := <-dead` and fail when !ok",
+      "done": false
+    }
+  ]
+}
