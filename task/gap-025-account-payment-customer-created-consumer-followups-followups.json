@@ -15,6 +15,18 @@
     {
       "step": "evt.customer.stateChange is bound and consumed but Customer Management publishes no such event; add a test or contract note that fails or reminds when it starts publishing (or drop the binding if the owner prefers)",
       "done": false
+    },
+    {
+      "step": "CapturePayment reads the account state (GetAccount) before taking the payment lock and passes it into capture, so a customer deletion that lands between the read and the lock can still let one new charge through. Close the window by re-reading the account state under the lock (or locking the account row), with a test using a repository stub that closes the account after the first read",
+      "done": false
+    },
+    {
+      "step": "For task raise-gitops-account-payment-deployment-items: its first item says the service 'needs no RabbitMQ topology and no RABBITMQ_URL', which is now false. The tmf-gitops task must add RABBITMQ_URL to tmf-secrets (the key env.rabbitmq.secretKey of the chart reads), allow broker egress on 5672/5671 when networkPolicy is enabled, and the topology mirroring scripts/rabbitmq/definitions.json: queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and a binding of exchange customer.events (topic, durable; customer-management's outbox publishes evt.customer.created there, not on tmf.events) to q.account.payment with routing key evt.customer.created; run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; the chart is deployed with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology. Apply it when that task is worked (and correct its 'needs no RabbitMQ' wording then) (OPEN, waits for gitops to resume: tmf-gitops is on hold per the owner, 2026-12-24. When that task is worked it must also mirror the three new bindings of customer.events to q.account.payment, routing keys evt.customer.updated, evt.customer.stateChange and evt.customer.deleted, added by this task in scripts/rabbitmq/definitions.json)",
+      "done": false
+    },
+    {
+      "step": "For task gap-025-account-payment-saga-payment-step: accounts created from the customer event carry no currency (a payment carries its own unit), so the saga's payment step must pass the currency on each payment and must not read one from the account; check this when that task is worked (OPEN POINTER ONLY: this task does not edit gap-025-account-payment-saga-payment-step; the check happens when that task is worked)",
+      "done": false
     }
   ],
   "questions": [],
