@@ -28,7 +28,7 @@
 
 .connection-status.connected {
     background: rgba(16, 185, 129, 0.1);
-    color: #10b981;
+    color: var(--success);
 }
 
 .connection-status.disconnected {
@@ -38,7 +38,7 @@
 
 .message-count {
     font-size: 0.875rem;
-    color: #94a3b8;
+    color: var(--text-muted);
 }
 
 /* Layout */

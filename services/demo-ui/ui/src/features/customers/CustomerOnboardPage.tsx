@@ -128,7 +128,7 @@ export default function CustomerOnboardPage() {
             />
 
             {formError && (
-                <div style={{ marginBottom: '1rem' }}>
+                <div className="mb-3">
                     <ErrorState message={formError} variant="card" />
                 </div>
             )}

@@ -34,7 +34,7 @@ export default function SpecificationEditPage() {
 
     return (
         <div className="specification-edit-page">
-            <Link to={isNew ? "/catalog/specifications" : `/catalog/specifications/${id}`} className="back-link" style={{ marginBottom: '1rem', display: 'inline-flex' }}>
+            <Link to={isNew ? "/catalog/specifications" : `/catalog/specifications/${id}`} className="back-link back-link--spaced">
                 <ArrowLeft size={18} />
                 <span>Back to {isNew ? 'Specifications' : 'Details'}</span>
             </Link>

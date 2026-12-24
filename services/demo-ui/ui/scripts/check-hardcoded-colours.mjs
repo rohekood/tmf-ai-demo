@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+/**
+ * Guard against hard-coded hex colours outside src/index.css (UI-019).
+ *
+ * Every colour lives in index.css as a design token (`--text-muted`, `--surface-2`, ...); a stylesheet or component
+ * references it with `var(--token)`. A literal `#rgb` / `#rrggbb` / `#rrggbbaa` in any other non-test .css/.ts/.tsx file
+ * is a colour the theme cannot change and the contrast test (src/index.contrast.test.ts) cannot vouch for: add a
+ * token to index.css (and name it by role) instead.
+ *
+ * Tests and Storybook demos are skipped (they assert on colours or never ship in the bundle). index.css is the one
+ * place hex belongs. ALLOWLIST holds files not yet converted: it is empty now and must only ever shrink.
+ *
+ * Fails (exit 1) on any hit. Run via `yarn lint:classes`.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'src');
+
+// Files (relative to src/, posix separators) allowed to keep hex colours until converted. Do not add to it.
+export const ALLOWLIST = [];
+
+// A hex colour: # then 3, 4, 6 or 8 hex digits that end the token (so #main, #1-col and #abcde are not colours).
+const HEX = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g;
+
+/** Hex colours in `text` as `{ line, hex }`, ignoring block comments. */
+export function findHex(text) {
+    const blanked = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+    const hits = [];
+    blanked.split('\n').forEach((line, i) => {
+        for (const m of line.matchAll(HEX)) hits.push({ line: i + 1, hex: m[0] });
+    });
+    return hits;
+}
+
+function* walk(dir) {
+    for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) yield* walk(full);
+        else yield full;
+    }
+}
+
+export function scanTree(root, allowlist = ALLOWLIST) {
+    const violations = [];
+    for (const file of walk(root)) {
+        const rel = relative(root, file).split(sep).join('/');
+        if (!/\.(css|tsx?)$/.test(rel) || rel === 'index.css') continue;
+        if (/\.(test|stories)\.tsx?$/.test(rel) || allowlist.includes(rel)) continue;
+        for (const { line, hex } of findHex(readFileSync(file, 'utf8'))) violations.push(`src/${rel}:${line}  hard-coded colour ${hex}`);
+    }
+    return violations;
+}
+
+const violations = scanTree(SRC);
+if (violations.length > 0) {
+    console.error('✖ Hard-coded hex colours outside src/index.css:\n');
+    console.error(violations.join('\n'));
+    console.error(`\n${violations.length} violation(s). Use a design token from src/index.css (add one there if none fits).`);
+    process.exit(1);
+}
+console.log('✓ No hard-coded hex colours outside index.css.');
