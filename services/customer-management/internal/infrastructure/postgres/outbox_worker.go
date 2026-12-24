@@ -52,6 +52,12 @@ func (w *OutboxWorker) Stop() {
 // batchSize is how many events one poll claims.
 const batchSize = 10
 
+// EventsExchange is the topic exchange the outbox relay publishes every customer event to
+// (evt.customer.created|updated|stateChange|deleted). It is Customer Management's own exchange:
+// consumers bind to it directly (account-payment), and scripts/rabbitmq/definitions.json forwards
+// evt.customer.# from it to tmf.events, where party-management and pricing bind the same keys.
+const EventsExchange = "customer.events"
+
 // processEvents relays one batch through OutboxRepository.Relay, which claims the rows with
 // FOR UPDATE SKIP LOCKED and holds the locks until each published row is marked, so two workers
 // never publish the same row at once.
@@ -81,7 +87,7 @@ func (w *OutboxWorker) publishEvent(ctx context.Context, event domain.OutboxEven
 		}
 	}
 
-	err := w.publisher.Publish(publishCtx, "customer.events", event.RoutingKey, payload)
+	err := w.publisher.Publish(publishCtx, EventsExchange, event.RoutingKey, payload)
 	if err != nil {
 		w.logger.Error("Failed to publish event", "id", event.ID, "error", err)
 	}

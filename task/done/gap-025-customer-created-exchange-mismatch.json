@@ -1,0 +1,63 @@
+{
+  "title": "evt.customer.created is published to customer.events but consumed from tmf.events",
+  "description": "HIGH PRIORITY BUG: work this before the other M4 items; it is the first M4 task to pick up. Pricing's customer tier replica and party-management's race guard are never fed by the real publisher, so do not let it wait behind other M4 work. Found by the smoke run of gap-025-account-payment-customer-created-consumer. services/customer-management's outbox relay (internal/infrastructure/postgres/outbox_worker.go) publishes every outbox event, evt.customer.created among them, to the topic exchange customer.events. services/party-management (queue party.events, listener.go) and services/pricing (queue q.pricing.customer.sync, cmd/server/main.go) bind evt.customer.created on tmf.events, and scripts/rabbitmq/definitions.json has no customer.events -> tmf.events exchange binding, so against the compose broker neither queue receives the event the real publisher sends (party's race guard against deleting a party whose customer was just created, and pricing's customer tier replica, are fed only by something else publishing to tmf.events). Decide the single exchange for customer events and make publisher, consumers and definitions agree, pinned by a test. services/account-payment already binds q.account.payment on customer.events, where the event really goes.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/customer-management, services/party-management, services/pricing, scripts/rabbitmq",
+  "depends_on": [
+    "gap-025-account-payment-customer-created-consumer"
+  ],
+  "checklist": [
+    {
+      "step": "Reproduce: against the compose broker create a customer (cmd.customer.onboard) and show that evt.customer.created reaches q.account.payment (customer.events) but not party.events or q.pricing.customer.sync (tmf.events) (done: .smoke/run2.log; with the binding removed q.account.payment got the event and party.events and q.pricing.customer.sync did not)",
+      "done": true
+    },
+    {
+      "step": "Pick one exchange (publisher moves to tmf.events, or an exchange-to-exchange binding customer.events -> tmf.events for evt.customer.# in definitions.json and the gitops topology) and change code/definitions so party and pricing receive the event; a test pins publisher exchange, binding and consumers; update the account-payment binding if the exchange moves",
+      "done": true
+    },
+    {
+      "step": "Record what the tmf-gitops topology needs, in this task's follow-up task, because tmf-gitops is on hold (owner decision 2026-12-24: no tmf-gitops board work now); docs/analysis/CURRENT_STATE.md and the interface docs updated; harness checks and coverage pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T22:36:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep customer-management publishing every customer event to its own exchange customer.events and add an exchange-to-exchange binding customer.events -> tmf.events (routing key evt.customer.#) in scripts/rabbitmq/definitions.json. The outbox relay's exchange literal becomes the constant postgres.EventsExchange.",
+      "rationale": "customer.events is customer-management's own exchange (it also carries the query.customer.get RPC and account-payment already binds q.account.payment on it), while tmf.events is the shared bus consumers of several domains bind (party publishes evt.party.* there; customer-management consumes it). The other domains publish to their own exchange too (catalog_events, ex.domain.commerce, ex.domain.order). Forwarding keeps both consumer styles working, needs no change to pricing's cmd/server/main.go (PR #680) or to party-management, and covers updated, stateChange and deleted with the same single binding. Rejected: moving the publisher to tmf.events, which would also move account-payment's binding, drop the one place customer events are owned, and put the relay's wire contract on a shared exchange; and changing the consumers to bind customer.events, which touches pricing's main.go and party's listener and leaves a second exchange to remember. Cost: in production tmf-gitops needs one Binding object (recorded in the follow-up task); the loop risk is nil because the forward only matches evt.customer.# and nothing binds tmf.events back to customer.events with that key (the customer.events queue binds only evt.party.*), which the test pins."
+    },
+    {
+      "timestamp": "2026-12-24T22:36:47Z",
+      "recorded_by": "task-worker",
+      "decision": "The reproduction and the pin use the broker topology in definitions.json: a new topologytest.Routes helper resolves a (exchange, routing key) to the queues it reaches, following topic patterns and exchange-to-exchange bindings, and customer-management's outbox test asserts that evt.customer.created from postgres.EventsExchange reaches party.events, q.pricing.customer.sync and q.account.payment, and evt.customer.updated reaches q.pricing.customer.sync. It failed before the binding existed.",
+      "rationale": "The consumers' own tests already pin the exchange each one binds (pricing's topology_test.go, account-payment's), and the publisher's exchange is pinned by the outbox worker tests, so the missing piece was a check across them against the real definitions. Rejected: a test per consumer module (cannot see the publisher's exchange without importing another service) and a live-broker integration test (the smoke run covers the live path)."
+    },
+    {
+      "timestamp": "2026-12-24T22:36:47Z",
+      "recorded_by": "task-worker",
+      "decision": "The other customer events have no further mismatch: evt.customer.updated is consumed only by pricing (tmf.events, now reached), and evt.customer.stateChange and evt.customer.deleted have no consumer anywhere (account-payment documents that it ignores them). Nothing else to change for them; the forward binding covers them if a consumer is added.",
+      "rationale": "Checked by searching services/ and definitions.json for evt.customer. keys."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-created-exchange-mismatch",
+    "pr_number": 690,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/690",
+    "pushed_at": "2026-12-24T22:44:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T22:46:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/690",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reviewed: coverage 100% (pkg, customer-management), vet/lint/format clean, modules standalone OK, pricing and account-payment topology tests pass. Every tmf.events binding is a specific key (no # or evt.#), so no consumer newly receives customer events; BFF debug consumer does not bind tmf.events/customer.events; no loop. definitions.json is the only local topology source (compose bakes it; services run with RABBITMQ_AUTO_DECLARE=false); no design doc governs exchange choice. Broker smoke (own compose project rv690): publish to customer.events: created reached party.events, q.pricing.customer.sync, q.account.payment only; updated reached q.pricing.customer.sync only; deleted and evt.party.* unrouted. tmf-gitops needs recorded in the existing follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T22:57:02Z",
+    "verdict": "merge",
+    "notes": "Independently re-ran: topology tests of all 16 packages importing topologytest (all pass); go test -cover pkg and customer-management (100% everywhere); gofmt, vet, golangci-lint (pkg, customer-management), check-modules-standalone OK. Skimmed full diff: one e2e binding customer.events->tmf.events evt.customer.#, EventsExchange constant, Routes helper with topic matching, pinning test, docs; gitops items recorded in follow-up task. End-to-end smoke (own compose project pd690, torn down with -v): cmd.customer.onboard through customer-management with party, pricing, account-payment running; outbox evt.customer.created PUBLISHED; party.events, q.pricing.customer.sync and q.account.payment each delivered+acked 1; pricing customer_tiers has the row (Standard), account-payment billing_accounts has the account; no errors. Branch is 3 ahead, 0 behind origin/main."
+  }
+}

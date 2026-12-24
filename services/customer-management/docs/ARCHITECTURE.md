@@ -72,7 +72,7 @@ A create command's reply and its `{evt}` event are not the same snapshot, so con
 *   **Outcome**: If successful, an event is emitted. If failed, a failure notification is published.
 
 ### 3.2 Events (Outputs)
-Adhering to TMF629 Notification patterns:
+Adhering to TMF629 Notification patterns. The outbox relay publishes them all to the topic exchange `customer.events` (`postgres.EventsExchange`); `scripts/rabbitmq/definitions.json` forwards `evt.customer.#` from it to `tmf.events` (exchange-to-exchange binding), so consumers may bind either exchange: account-payment binds `customer.events`, party-management and pricing bind `tmf.events`. A test (`outbox_topology_test.go`) pins that the three consumer queues are reached.
 | Topic / Subject | Payload Schema | Trigger |
 | :--- | :--- | :--- |
 | `evt.customer.created` | `Customer` | Successfully onboarded a customer. |
