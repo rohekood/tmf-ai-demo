@@ -41,5 +41,11 @@
       "rationale": "Quote serves its REST API and probes on HTTP_PORT like service-catalog, whereas pricing has no Service. Service is ClusterIP, no ingress template exists, NetworkPolicy is off by default with ingress denied until callers are listed (API unauthenticated). Probes default on as in service-catalog since the quote image ships the endpoints; rejected pricing's opt-in off default."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-quote-chart",
+    "pr_number": 671,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/671",
+    "pushed_at": "2026-12-24T19:08:51Z"
+  }
 }
