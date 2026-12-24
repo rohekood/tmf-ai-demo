@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:49:00Z",
@@ -55,5 +55,11 @@
       "decision": "Cart ids in the cart and checkout routes (cartId in the checkout and add bodies, cartId and itemId in GET/DELETE cart paths) must parse as UUIDs, else 400 'cartId must be a UUID' before any RPC.",
       "rationale": "Ids are always generated as UUIDs; a non-UUID id made the cart read fail downstream as a 504. Cheap for the other cart routes, so done for them too. Rejected: validating sagaId and qualification sessionId (not in scope)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-order-completed-event-followups-followups",
+    "pr_number": 687,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/687",
+    "pushed_at": "2026-12-24T21:52:00Z"
+  }
 }
