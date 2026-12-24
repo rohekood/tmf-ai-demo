@@ -73,6 +73,33 @@
   --info-text-soft: #bae6fd;  /* info text on an info tint (party icon circle, .alert-info) */
   --info-soft: rgba(56, 189, 248, 0.12);
 
+  /* ---- Alpha tints: --<base>-a<NN> is the colour of token <base> at NN% opacity (rgba literals live only here) ---- */
+  --bg-app-2-a80: rgba(15, 23, 42, 0.8);
+  --black-a06: rgba(0, 0, 0, 0.06);
+  --black-a10: rgba(0, 0, 0, 0.1);
+  --black-a20: rgba(0, 0, 0, 0.2);
+  --black-a30: rgba(0, 0, 0, 0.3);
+  --black-a50: rgba(0, 0, 0, 0.5);
+  --black-a60: rgba(0, 0, 0, 0.6);
+  --caution-a10: rgba(234, 179, 8, 0.1);
+  --danger-icon-a10: rgba(239, 68, 68, 0.1);
+  --danger-icon-a20: rgba(239, 68, 68, 0.2);
+  --info-a40: rgba(56, 189, 248, 0.4);
+  --primary-a05: rgba(99, 102, 241, 0.05);
+  --primary-a10: rgba(99, 102, 241, 0.1);
+  --primary-a20: rgba(99, 102, 241, 0.2);
+  --primary-a40: rgba(99, 102, 241, 0.4);
+  --primary-text-a10: rgba(129, 140, 248, 0.1);
+  --primary-text-a20: rgba(129, 140, 248, 0.2);
+  --success-a10: rgba(16, 185, 129, 0.1);
+  --success-a40: rgba(16, 185, 129, 0.4);
+  --success-a50: rgba(16, 185, 129, 0.5);
+  --white-a02: rgba(255, 255, 255, 0.02);
+  --white-a03: rgba(255, 255, 255, 0.03);
+  --white-a05: rgba(255, 255, 255, 0.05);
+  --white-a06: rgba(255, 255, 255, 0.06);
+  --white-a10: rgba(255, 255, 255, 0.1);
+
   /* ---- Radius ---- */
   --r-sm: 6px;
   --r-md: 10px;

@@ -5,7 +5,7 @@
     z-index: 10000;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.6);
+    background: var(--black-a60);
 }
 
 .dev-login__card {
@@ -16,7 +16,7 @@
     min-width: 320px;
 }
 
-.dev-login__title { margin-top: 0; }
+.dev-login__title { margin-top: 0; color: var(--ink); }
 
 .dev-login__error { color: var(--error-on-light); }
 
