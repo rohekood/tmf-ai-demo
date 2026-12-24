@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T01:06:09Z",
@@ -25,5 +25,11 @@
       "decision": "Named colours are flagged only in colour-bearing declarations (color, background*, border*, outline*, fill, stroke, box-shadow, text-shadow, caret-color, ...) of .css files; .ts/.tsx are checked for hex and colour functions only. white text uses the existing --on-solid (#ffffff) token.",
       "rationale": "In ts/tsx there is no declaration to anchor on, so ordinary words (white, red, green) would be false positives; inline styles there already go through tokens. Rejected: scanning style-object strings in tsx (fragile regex heuristics). Computed values of the two converted uses are unchanged (white == #ffffff)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-019-css-tokens-and-inline-styles-followups-followups",
+    "pr_number": 610,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/610",
+    "pushed_at": "2026-12-24T01:09:56Z"
+  }
 }
