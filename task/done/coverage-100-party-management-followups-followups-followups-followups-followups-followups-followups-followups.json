@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from review of PR #628 (task coverage-100-party-management-followups-followups-followups-followups-followups-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T17:49:30Z",
@@ -27,5 +26,12 @@
     "pr_number": 661,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/661",
     "pushed_at": "2026-12-24T17:49:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T17:54:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/661",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Responder goroutine cannot hang the wait: ch.Close/conn.Close close msgs so the range ends; PublishWithContext is non-confirm and returns an error on a closed channel. Forced Parallel probe printed 'file:line:col calls Parallel; ...' once (no duplicate filename). go test -race -count=2 ./... in pkg/rabbitmq passed. Flake link is unproven, as the worker stated."
   }
 }
