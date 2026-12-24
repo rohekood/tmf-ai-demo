@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Question-only PR; task intentionally stays open/blocked pending the owner's answer. Verified: services/shopping-cart/docs/ARCHITECTURE.md (cmd.cart.item.add row) only describes ErrPriceNotSynced, 3 retries (0.5s/1s/2s, ~3.5s), serial consumer, dead-letter and 'item missing from the cart'; docs/design/01, 03 and demo-ui ANALYSIS_ORDERING define no cart add-failure event or toast (toasts only for sync 422/5xx). Question is accurate and gives options, costs and a recommendation. Docs/JSON only: coverage, checks and smoke n/a. Board validator run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:51:40Z",
+    "verdict": "merge",
+    "notes": "Task-JSON-only PR; task stays open on owner question by design. Verified question claims in code and docs: ports.ErrPriceNotSynced (manage_items.go:204), pkg/rabbitmq/consumer.go DefaultMaxRetries=3, backoff 500ms doubling (0.5/1/2s = 3.5s), serial consumer, ARCHITECTURE.md cmd.cart.item.add row; no add_failed event exists in docs or services. Board JSON parses; question entry shape ok. Branch contains origin/main 9d07df6b, diff is this one file. Coverage/checks/smoke n/a."
   }
 }
