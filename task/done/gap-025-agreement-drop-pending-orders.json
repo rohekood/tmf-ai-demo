@@ -1,7 +1,7 @@
 {
   "title": "Agreement: drop the unused pending_orders table",
   "description": "gap-025-agreement-management-followups removed the pending_orders reconciler and its repository code but left the table (migration 000003) in place for one release so a rollback to the previous image still works (expand/contract), as Product Inventory did (gap-025-product-inventory-drop-pending-orders). Once that release is deployed and stable, drop it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/agreement",
   "depends_on": [
@@ -36,11 +36,17 @@
       "rationale": "agreement has never been deployed: there is no releases/charts/agreement chart and tmf-gitops has no agreement manifests. The only databases are local docker-compose volumes and test containers, which are disposable. Rejected: a back-fill script, since there is nothing to back-fill. Migration number 000004 verified as the next free one (000001-000003 exist)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-agreement-drop-pending-orders",
     "pr_number": 683,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/683",
     "pushed_at": "2026-12-24T21:13:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T21:15:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/683",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "000004.down matches 000003.up column for column; round-trip test uses its own DB (agreement_migration_roundtrip, distinct from backstage and the cmd/server test DBs) with FORCE cleanup; no releases/charts/agreement and no agreement manifests in tmf-gitops, so never-deployed holds; go test -race -count=2 100% everywhere; vet, golangci-lint, gofmt, tidy clean. No user-visible surface, no smoke run. No non-blocking findings."
   }
 }
