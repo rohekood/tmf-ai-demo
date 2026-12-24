@@ -4,6 +4,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,6 +67,52 @@ func cancelledEvent(cmd domain.CancelCommand, result string, now time.Time) doma
 	payload, _ := json.Marshal(map[string]string{"sagaId": cmd.SagaID, "orderId": cmd.OrderID, "result": result})
 	return domain.OutboxEvent{
 		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
+	}
+}
+
+func (u *orderUseCase) CompleteOrder(ctx context.Context, cmd domain.CompleteCommand) error {
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	now := u.now()
+	result, err := u.repo.CompleteOrder(ctx, cmd.OrderID, now, func(o domain.ProductOrder) domain.OutboxEvent {
+		return completedEvent(o, now)
+	})
+	if err != nil {
+		return err
+	}
+	if result != domain.CompleteResultCompleted {
+		// A redelivery (already completed) or an order cancelled before its saga completed: no
+		// event, the first one (if any) stands.
+		slog.Warn("order not completed again", "orderId", cmd.OrderID, "result", result)
+	}
+	return nil
+}
+
+// completedEvent is evt.order.management.completed: the order's identity, the saga that created it,
+// and what Product Inventory (and any other consumer) needs without calling back: the customer and
+// the cart's items exactly as the order stores them.
+func completedEvent(order domain.ProductOrder, now time.Time) domain.OutboxEvent {
+	// The cart was parsed as a JSON object when the order was accepted, so this cannot fail on a
+	// stored cart; an order stored without items completes with an empty list.
+	var cart struct {
+		Items json.RawMessage `json:"items"`
+	}
+	_ = json.Unmarshal(order.Cart, &cart)
+	if len(cart.Items) == 0 || string(cart.Items) == "null" {
+		cart.Items = json.RawMessage(`[]`)
+	}
+	// Marshalling strings and a RawMessage that already parsed cannot fail.
+	payload, _ := json.Marshal(struct {
+		SagaID     string          `json:"sagaId"`
+		OrderID    string          `json:"orderId"`
+		CartID     string          `json:"cartId"`
+		CustomerID string          `json:"customerId"`
+		Items      json.RawMessage `json:"items"`
+	}{order.SagaID, order.ID, order.CartID, order.CustomerID, cart.Items})
+	return domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCompleted, Payload: payload,
 		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
 	}
 }

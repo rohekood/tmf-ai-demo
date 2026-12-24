@@ -1,0 +1,33 @@
+{
+  "title": "Product Inventory: drop the unused pending_orders table",
+  "description": "gap-025-product-inventory-order-completed-event removed the pending_orders reconciler and its repository code but left the table (migration 000003) in place for one release so a rollback to the previous image still works (expand/contract). Once that release is deployed and stable, drop it.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "gap-025-product-inventory-order-completed-event"
+  ],
+  "checklist": [
+    {
+      "step": "Before the migration: confirm no pending_orders rows remain that matter (select order_id from pending_orders); any left are completed orders without products, so back-fill them or record them as accepted loss in a decision",
+      "done": false
+    },
+    {
+      "step": "Migration 000004 drops pending_orders (up) and recreates it as migration 000003 defined it (down); the migration test proves up then down then up; update services/product-inventory/docs/ARCHITECTURE.md (the 'table still exists' bullet)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; services/product-inventory stays at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the table drop from the event switch.",
+      "rationale": "A drop in the same release as the code change would make a rollback to the previous image fail on the missing table; dropping one release later is the down-migration-safe order."
+    }
+  ]
+}

@@ -385,7 +385,10 @@ services:
   order-management:
     # TMF622 Order Management: consumes cmd.order.management.create (ex.domain.order ->
     # q.order.management), stores the ProductOrder and replies evt.order.management.created
-    # {sagaId, orderId} through its transactional outbox, which completes the checkout saga.
+    # {sagaId, orderId} through its transactional outbox, which completes the checkout saga. It
+    # also consumes the saga's evt.order.saga.status.changed (same queue): on COMPLETED the order
+    # becomes completed and evt.order.management.completed {sagaId, orderId, cartId, customerId,
+    # items} is published for Product Inventory.
     # Read API: GET http://localhost:${ORDER_MANAGEMENT_PORT:-8084}/tmf-api/productOrderingManagement/v4/productOrder
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_order_management_db by hand on an existing one).
@@ -406,9 +409,9 @@ services:
         condition: service_healthy
 
   product-inventory:
-    # TMF637 Product Inventory: consumes evt.order.saga.status.changed (ex.domain.order ->
-    # q.product.inventory); for a COMPLETED saga it reads the order from order-management and
-    # stores one product per order item. Read API (per customer with ?relatedParty.id=):
+    # TMF637 Product Inventory: consumes evt.order.management.completed (ex.domain.order ->
+    # q.product.inventory), which carries the customer and the items, and stores one product per
+    # order item (no call to order-management). Read API (per customer with ?relatedParty.id=):
     # GET http://localhost:${PRODUCT_INVENTORY_PORT:-8085}/tmf-api/productInventory/v4/product
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_product_inventory_db by hand on an existing one).
@@ -422,14 +425,11 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_product_inventory_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
-      - ORDER_MANAGEMENT_URL=http://order-management:8080
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      order-management:
-        condition: service_started
 
   quote:
     # TMF648 Quote: consumes evt.cart.session.priced (ex.domain.commerce -> q.quote.cart.priced),

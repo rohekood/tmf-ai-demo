@@ -11,6 +11,14 @@
     {
       "step": "Decide and record whether to extract the pending-order machinery duplicated between services/product-inventory and services/agreement (consumer handler, HTTP order source with permanent-4xx handling, pending_orders repository upsert/list ordered by updated_at, TTL reconciler) into a shared pkg/ package; if yes implement it and switch both services, else record the rejection. Do it before a third service copies it.",
       "done": false
+    },
+    {
+      "step": "Decide and record whether services/agreement should consume evt.order.management.completed (gap-025-product-inventory-order-completed-event; published by Order Management once the saga completed the order, carrying sagaId, orderId, customerId and items, docs/interfaces/order-management.json) instead of evt.order.saga.status.changed plus its REST read of Order Management. If yes, switch it and remove ordersource, ORDER_MANAGEMENT_URL, the pending_orders reconciler and its binding change in scripts/rabbitmq/definitions.json; this may make the pending-order extraction into pkg/ (first item) moot, so decide this item first.",
+      "done": false
+    },
+    {
+      "step": "Fix the stale comment in services/agreement/internal/adapter/handler/rabbitmq_handler.go:23 ('idempotent per order item') to 'per order' and any matching wording in services/agreement/docs/ARCHITECTURE.md, if the agreement is created per order (check the repository's unique key first)",
+      "done": false
     }
   ]
 }

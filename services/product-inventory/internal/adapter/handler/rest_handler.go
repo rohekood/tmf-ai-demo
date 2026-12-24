@@ -24,7 +24,7 @@ const (
 )
 
 // RestHandler serves the read side of the TMF637 Product resource. Products are created by the
-// completion of an order (evt.order.saga.status.changed), never through this API.
+// completion of an order (evt.order.management.completed), never through this API.
 type RestHandler struct{ uc ports.ProductUseCase }
 
 // NewRestHandler returns a RestHandler over uc.

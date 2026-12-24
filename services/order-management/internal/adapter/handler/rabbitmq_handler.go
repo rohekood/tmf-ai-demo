@@ -45,6 +45,32 @@ func (h *OrderHandler) HandleCreate(ctx context.Context, payload []byte) error {
 	return err
 }
 
+// HandleSagaStatusChanged handles evt.order.saga.status.changed (docs/interfaces/saga.json): only
+// COMPLETED matters, and only with the orderId the saga records once this service created the order.
+// A payload that can never be processed (not JSON, a COMPLETED event whose orderId is not a UUID, an
+// order this service does not know) is dead-lettered; any other failure is returned so the message
+// is redelivered (completing is idempotent).
+func (h *OrderHandler) HandleSagaStatusChanged(ctx context.Context, payload []byte) error {
+	var evt struct {
+		Status  string `json:"status"`
+		OrderID string `json:"orderId"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	if evt.Status != sagaStatusCompleted {
+		return nil
+	}
+	err := h.uc.CompleteOrder(ctx, domain.CompleteCommand{OrderID: evt.OrderID})
+	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// sagaStatusCompleted is the evt.order.saga.status.changed status that completes an order.
+const sagaStatusCompleted = "COMPLETED"
+
 // HandleCancel handles cmd.order.management.cancel {sagaId, orderId, reason}. A payload that can
 // never be processed (not JSON, sagaId not a UUID) is dead-lettered like a create; any other
 // failure is returned so the message is redelivered (the cancel is idempotent).

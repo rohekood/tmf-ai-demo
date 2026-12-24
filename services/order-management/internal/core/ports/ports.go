@@ -20,6 +20,14 @@ type Repository interface {
 	// order). The event is queued in every case and the call is idempotent. at is the cancel time
 	// stamped on the order (updated_at), so it agrees with the clock behind the event.
 	CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(result string) domain.OutboxEvent) error
+	// CompleteOrder completes the acknowledged order with the id and in the same transaction
+	// queues the outbox event built by completed for it (from the stored order, which carries the
+	// customer and the items). It returns domain.CompleteResultCompleted for that transition,
+	// domain.CompleteResultAlreadyCompleted for a completed order and domain.CompleteResultCancelled
+	// for a cancelled one (both: nothing changes and nothing is queued), or domain.ErrNotFound. The
+	// order row is locked, so concurrent calls cannot both queue the event. at is the completion time
+	// stamped on the order (updated_at).
+	CompleteOrder(ctx context.Context, orderID string, at time.Time, completed func(domain.ProductOrder) domain.OutboxEvent) (string, error)
 	// GetOrder returns the order with the id, or domain.ErrNotFound.
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	// ListOrders returns orders newest first.
@@ -37,6 +45,10 @@ type OrderUseCase interface {
 	// CancelOrder handles cmd.order.management.cancel: it cancels the order idempotently and
 	// queues evt.order.management.cancelled {sagaId, orderId, result}.
 	CancelOrder(ctx context.Context, cmd domain.CancelCommand) error
+	// CompleteOrder handles evt.order.saga.status.changed with status COMPLETED: it completes the
+	// order idempotently and queues evt.order.management.completed {sagaId, orderId, cartId,
+	// customerId, items}. An unknown order is domain.ErrNotFound.
+	CompleteOrder(ctx context.Context, cmd domain.CompleteCommand) error
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
 	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
 }
