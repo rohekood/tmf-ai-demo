@@ -133,5 +133,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after the rework for the misleading 'saga started from quote' log, diff accebd4f..HEAD (rest of the PR reviewed in full earlier at accebd4f). StartSagaFromQuote now returns a QuoteHandover; outcome mapping verified path by path: existing saga by quote id or alias (including a redelivery of a refused quote, whose FAILED saga sits under the quote id) -> already_handled; running saga matching the quote, directly or after the PK race loser retry -> folded; running saga that does not match (CART_SAGA_MISMATCH), completed cart (CART_ALREADY_ORDERED) and credit refusals -> rejected with the reason code; new saga created -> started; every error path returns an empty handover and the error, so the message is retried as before. Handler logs INFO / INFO / WARN with reason / INFO, each with quote_id and cart_id. No behaviour change beyond the log: the usecase diff only changes return values. Tests TestHandleQuoteAccepted_LogsTheRealOutcome and TestStartSagaFromQuote_ReportsTheOutcome cover each outcome. Fresh go test -count=1 -cover ./... in services/pocv: all packages pass at 100.0%; gofmt clean, go vet clean, golangci-lint 0 issues. PR is MERGEABLE, state CLEAN, all 5 checks SUCCESS. The earlier log follow-up item is already dropped from the followups task; two items remain open there. The fix adds no UI surface, so no smoke run beyond the earlier one."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T23:03:50Z",
+    "verdict": "merge",
+    "notes": "Verified log fix 0fb97999: StartSagaFromQuote now returns a QuoteHandover outcome (started/folded/rejected+reason/already_handled) and HandleQuoteAccepted logs each truthfully; saga logic otherwise unchanged (return-type plumbing only), tests cover each outcome. Fresh go test -count=1 -cover in services/pocv and pkg: all 100%. gofmt, go vet, go build, golangci-lint clean across all modules; board validator clean. merge-tree vs origin/main (incl. #690) is conflict-free."
   }
 }
