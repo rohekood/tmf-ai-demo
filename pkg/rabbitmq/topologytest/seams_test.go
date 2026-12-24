@@ -96,8 +96,10 @@ func TestEveryServiceConsumerGoesThroughARecordedSeam(t *testing.T) {
 // AssertConsumes from the topologytest package (under whatever name the file imports it: plain,
 // aliased or dot). It checks the file on disk rather than asking git whether it is tracked, so it
 // works where there is no git (module-standalone runs, source archives). It fails on any checkout
-// that lacks the file: a fresh clone, a harness or review worktree, the coverage-gate run. No CI
-// workflow runs go test yet, so CI does not run it until ci-quality-gates lands.
+// that lacks the file: a fresh clone, a harness or review worktree, the coverage-gate run. The
+// call must sit inside a top-level func Test* (or a closure in one), so a never-invoked literal
+// or a helper no test calls does not count. No CI workflow runs go test yet, so CI does not run
+// it until ci-quality-gates lands.
 func topologyTestCallsAssertConsumes(dir string) error {
 	path := filepath.Join(dir, "topology_test.go")
 	if _, err := os.Stat(path); err != nil {
@@ -125,23 +127,31 @@ func topologyTestCallsAssertConsumes(dir string) error {
 		return errors.New("topology_test.go does not import the topologytest package")
 	}
 	found := false
-	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Recv != nil || fd.Body == nil || !strings.HasPrefix(fd.Name.Name, "Test") {
+			continue
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			switch fn := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if x, ok := fn.X.(*ast.Ident); ok && name != "" && x.Name == name && fn.Sel.Name == "AssertConsumes" {
+					found = true
+				}
+			case *ast.Ident:
+				// Obj is nil unless the parser resolved the name to a local declaration, so a
+				// closure or variable named AssertConsumes does not count as the dot import.
+				if dot && fn.Name == "AssertConsumes" && fn.Obj == nil {
+					found = true
+				}
+			}
 			return true
-		}
-		switch fn := call.Fun.(type) {
-		case *ast.SelectorExpr:
-			if x, ok := fn.X.(*ast.Ident); ok && name != "" && x.Name == name && fn.Sel.Name == "AssertConsumes" {
-				found = true
-			}
-		case *ast.Ident:
-			if dot && fn.Name == "AssertConsumes" {
-				found = true
-			}
-		}
-		return true
-	})
+		})
+	}
 	if !found {
 		return errors.New("topology_test.go does not call topologytest.AssertConsumes")
 	}
@@ -163,7 +173,7 @@ func TestTopologyTestCallsAssertConsumes(t *testing.T) {
 	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "cannot parse") {
 		t.Errorf("unparsable file: err = %v", err)
 	}
-	imp := "package x\n\nimport %s\"" + topologytestImportPath + "\"\n\nfunc f() { %s }\n"
+	imp := "package x\n\nimport %s\"" + topologytestImportPath + "\"\n\nfunc TestF() { %s }\n"
 	put("package x\n\nimport \"" + topologytestImportPath + "\"\n\nfunc f() { other.AssertConsumes(); topologytest.Other(); g() }\n")
 	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
 		t.Errorf("no call: err = %v", err)
@@ -185,6 +195,31 @@ func TestTopologyTestCallsAssertConsumes(t *testing.T) {
 	put(fmt.Sprintf(imp, ". ", "other.AssertConsumes(); g()"))
 	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
 		t.Errorf("dot import, no call: err = %v", err)
+	}
+	call := "topologytest.AssertConsumes(t, &rec, \"q\")"
+	for _, c := range []struct{ name, body string }{
+		{"file-level func literal", "var _ = func() { " + call + " }"},
+		{"helper no Test calls", "func helper(t *testing.T) { " + call + " }"},
+		{"method named Test", "func (s S) TestX() { " + call + " }"},
+		{"dot import shadowed by local closure", "func TestX(t *testing.T) { AssertConsumes := func(...any) {}; AssertConsumes(t) }"},
+	} {
+		src := "package x\n\nimport \"" + topologytestImportPath + "\"\n\n" + c.body + "\n"
+		if c.name == "dot import shadowed by local closure" {
+			src = strings.Replace(src, "import \"", "import . \"", 1)
+		}
+		put(src)
+		if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not call") {
+			t.Errorf("%s: err = %v", c.name, err)
+		}
+	}
+	for _, body := range []string{
+		"func TestX(t *testing.T) { " + call + " }",
+		"func TestX(t *testing.T) { t.Run(\"a\", func(t *testing.T) { " + call + " }) }",
+	} {
+		put("package x\n\nimport \"" + topologytestImportPath + "\"\n\n" + body + "\n")
+		if err := topologyTestCallsAssertConsumes(dir); err != nil {
+			t.Errorf("call inside Test: err = %v", err)
+		}
 	}
 	put("package x\n\nfunc f() { topologytest.AssertConsumes(t, &rec, \"q\") }\n")
 	if err := topologyTestCallsAssertConsumes(dir); err == nil || !strings.Contains(err.Error(), "does not import") {
