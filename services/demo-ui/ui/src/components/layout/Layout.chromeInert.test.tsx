@@ -11,6 +11,7 @@ vi.mock('../../auth/context', () => ({
         logout: vi.fn(), loginWithRedirect: vi.fn(), }),
 }))
 vi.mock('../../hooks/useApiHealth', () => ({ useApiHealth: () => 'online' }))
+vi.mock('../../features/products/api', () => ({ useMyProductsAvailable: () => true }))
 vi.mock('../../features/ordering/CartBadge', () => ({ CartBadge: () => null }))
 
 function Page({ id }: { id: string }) {

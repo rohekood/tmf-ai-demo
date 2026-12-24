@@ -33,8 +33,8 @@ func (*fakeUC) OrderCompleted(context.Context, domain.OrderCompletedEvent) error
 func (*fakeUC) GetProduct(context.Context, string) (domain.Product, error) {
 	return domain.Product{}, nil
 }
-func (*fakeUC) ListProducts(context.Context, string, int, int) ([]domain.Product, error) {
-	return nil, nil
+func (*fakeUC) ListProducts(context.Context, string, int, int) ([]domain.Product, int, error) {
+	return nil, 0, nil
 }
 
 func TestReconciler_SweepsAtStartAndOnEveryTickThenStops(t *testing.T) {
