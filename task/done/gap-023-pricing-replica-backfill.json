@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Pricing tests 100% coverage, gofmt/vet/golangci-lint clean. Checklist item 1 explicitly allows 'a documented one-off', so the republish decision satisfies it literally; the implemented part (pending_carts) matches item 2. Version ordering (upsert only if newer, delete only if stored <= priced), stale answers guarded by forVersion, and retry (reprice failure fails the replica message, idempotent) reviewed and correct. Architecture review: layering/ports respected, no new deps, new table audited. No smoke run: no contract or visible surface change. Follow-ups tracked in gap-023-pricing-replica-backfill-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:39:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/pricing tests: all packages 100% coverage (repository tests apply migrations incl. 000004 on real Postgres; cmd/server tests boot run() against containers, so service starts and migrates cleanly); gofmt, go vet, golangci-lint clean. Read full diff. Ran replica/pending/reprice tests alone (pass). Checklist item 1 allows a documented one-off and the docs record it; gaps (pre-existing Pricing carts, unverified republish emits events, design doc 03 wording, pruning) are tracked in gap-023-pricing-replica-backfill-followups. Smoke not needed: no contract/UI change, startup+migration covered by cmd/server tests."
   }
 }
