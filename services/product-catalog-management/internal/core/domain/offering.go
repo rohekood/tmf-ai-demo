@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"regexp"
 	"slices"
 	"time"
 )
@@ -45,7 +46,21 @@ type ProductOfferingPrice struct {
 	Price           Money            `json:"price"`
 	UnitOfMeasure   string           `json:"unitOfMeasure,omitempty"` // e.g. "month", "GB"
 	PriceAlteration *PriceAlteration `json:"priceAlteration,omitempty"`
+	// Tax is the TMF620 v5 ProductOfferingPrice.tax: the tax items of the price. The catalog
+	// names only the tax category (what kind of supply the offering is); the rate is Pricing's
+	// to decide, so taxRate and taxAmount are not carried. An offering without one is taxed at
+	// Pricing's default rate.
+	Tax []TaxItem `json:"tax,omitempty"`
 }
+
+// TaxItem is the TMF620 TaxItem of a price, reduced to its taxCategory.
+type TaxItem struct {
+	// TaxCategory is a short code such as "reduced" or "books": 1 to 64 letters, digits, '_', '.'
+	// or '-', starting with a letter or digit, so it can be a key of Pricing's rate table.
+	TaxCategory string `json:"taxCategory"`
+}
+
+var taxCategoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 type PriceAlteration struct {
 	Name string `json:"name"`
@@ -106,6 +121,11 @@ func (o *ProductOffering) ValidateFields() error {
 		}
 		if p.Price.Unit == "" {
 			return NewValidationError("price currency is required")
+		}
+		for _, t := range p.Tax {
+			if !taxCategoryPattern.MatchString(t.TaxCategory) {
+				return NewValidationError("tax category must be 1 to 64 letters, digits, '_', '.' or '-', starting with a letter or digit")
+			}
 		}
 	}
 

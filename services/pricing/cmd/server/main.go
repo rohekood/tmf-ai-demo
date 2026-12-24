@@ -122,6 +122,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("invalid PRICING_VAT_RATE: %w", err)
 	}
+	// PRICING_TAX_RATES maps tax categories (carried by the catalog's offering prices) to their
+	// rates: "category=rate" or "category@REGION=rate", comma-separated, e.g.
+	// "reduced=0.10,books=0". An offering without a listed category takes PRICING_VAT_RATE.
+	taxRates, err := domain.ParseTaxRates(getEnv("PRICING_TAX_RATES"))
+	if err != nil {
+		return fmt.Errorf("invalid PRICING_TAX_RATES: %w", err)
+	}
+	tax := domain.TaxTable{Default: vatRate, Rates: taxRates}
 
 	// PRICING_PENDING_CART_TTL is how long a cart waits unpriced for a replica row before its
 	// pending record is pruned as abandoned.
@@ -160,9 +168,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 5. Layers
 	repo := repository.NewRepository(db)
-	repricing := usecase.NewRepriceUseCase(repo, vatRate)
+	repricing := usecase.NewRepriceUseCase(repo, tax)
 	h := handler.NewPricingHandler(
-		usecase.NewPriceCartUseCase(repo, vatRate),
+		usecase.NewPriceCartUseCase(repo, tax),
 		usecase.NewSyncCatalogUseCase(repo, repricing),
 		usecase.NewSyncCustomerUseCase(repo, repricing),
 		usecase.NewSyncCampaignUseCase(repo),

@@ -213,6 +213,20 @@ func TestRun_RejectsAnInvalidVATRateBeforeConnecting(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid PRICING_VAT_RATE")
 }
 
+func TestRun_RejectsAnInvalidTaxRateTableBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "PRICING_TAX_RATES":
+			return "reduced=ten"
+		}
+		return ""
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid PRICING_TAX_RATES")
+}
+
 func TestRun_RejectsAnInvalidPendingCartTTLBeforeConnecting(t *testing.T) {
 	err := run(context.Background(), func(k string) string {
 		switch k {

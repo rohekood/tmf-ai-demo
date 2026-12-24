@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,77 @@ func ParseVATRate(s string) (float64, error) {
 		return 0, fmt.Errorf("VAT rate %q must be a fraction from 0 to 1 (0.2 is 20%%)", s)
 	}
 	return rate, nil
+}
+
+// TaxTable maps a tax category and a region to a VAT rate. The category is the one the catalog
+// carries on an offering's price (TMF620 ProductOfferingPrice.tax[].taxCategory); Pricing owns
+// the rates (PRICING_TAX_RATES), so the catalog names what kind of supply it is and Pricing
+// decides what that costs where. An offering without a category, or one the table does not
+// know, takes Default (PRICING_VAT_RATE).
+type TaxTable struct {
+	// Default is the rate of an offering without a (known) category, a fraction from 0 to 1.
+	Default float64
+	// Rates maps "category" or "category@REGION" (normalised by NormalizeTaxKey) to a rate.
+	Rates map[string]float64
+}
+
+// FlatTax is a table with only the default rate: every offering is taxed at rate.
+func FlatTax(rate float64) TaxTable { return TaxTable{Default: rate} }
+
+// taxKey is the Rates key of a category in a region; an empty region is the category's rate
+// everywhere.
+func taxKey(category, region string) string {
+	category = strings.ToLower(strings.TrimSpace(category))
+	region = strings.ToUpper(strings.TrimSpace(region))
+	if region == "" {
+		return category
+	}
+	return category + "@" + region
+}
+
+// Rate returns the rate of a category in a region: the category's rate for that region, else
+// its rate for every region, else the default. An empty category is the default.
+func (t TaxTable) Rate(category, region string) float64 {
+	if strings.TrimSpace(category) == "" {
+		return t.Default
+	}
+	if region != "" {
+		if r, ok := t.Rates[taxKey(category, region)]; ok {
+			return r
+		}
+	}
+	if r, ok := t.Rates[taxKey(category, "")]; ok {
+		return r
+	}
+	return t.Default
+}
+
+// ParseTaxRates reads the rate table: comma-separated "category=rate" or "category@REGION=rate"
+// entries, each rate a fraction from 0 to 1 ("reduced=0.10,books@FI=0.1,reduced@FI=0.14"). An
+// empty value is an empty table; a malformed entry, an empty category or a duplicate key is an
+// error, so a typo fails at startup instead of silently taxing at the default.
+func ParseTaxRates(s string) (map[string]float64, error) {
+	rates := map[string]float64{}
+	if strings.TrimSpace(s) == "" {
+		return rates, nil
+	}
+	for _, entry := range strings.Split(s, ",") {
+		name, value, ok := strings.Cut(entry, "=")
+		category, region, _ := strings.Cut(name, "@")
+		if !ok || strings.TrimSpace(category) == "" || strings.Contains(region, "@") || (strings.Contains(name, "@") && strings.TrimSpace(region) == "") {
+			return nil, fmt.Errorf("tax rate entry %q must be category=rate or category@REGION=rate", strings.TrimSpace(entry))
+		}
+		rate, err := ParseVATRate(value)
+		if err != nil || strings.TrimSpace(value) == "" {
+			return nil, fmt.Errorf("tax rate entry %q: the rate must be a fraction from 0 to 1", strings.TrimSpace(entry))
+		}
+		key := taxKey(category, region)
+		if _, dup := rates[key]; dup {
+			return nil, fmt.Errorf("tax rate entry %q is a duplicate of an earlier one", strings.TrimSpace(entry))
+		}
+		rates[key] = rate
+	}
+	return rates, nil
 }
 
 // Customer tiers. The discount rates were ported from services/qualification
@@ -142,6 +214,9 @@ type CartSession struct {
 	CustomerID string
 	Version    int
 	Items      []CartItem
+	// Region selects region-specific tax rates (see TaxTable). The cart and the customer carry
+	// none yet, so it is empty and the category's rate for every region applies.
+	Region string
 }
 
 // ListPrice is a row of the price replica: the unit price of an offering before any discount.
@@ -149,6 +224,9 @@ type ListPrice struct {
 	OfferingID string
 	Amount     float64
 	Currency   string
+	// TaxCategory is the tax category of the price (TMF620 taxCategory), empty when the
+	// catalog names none.
+	TaxCategory string
 	// UpdatedAt orders the replica writes: the producer's timestamp of the state the price
 	// comes from. It is set on writes only; GetPrices leaves it zero.
 	UpdatedAt time.Time
@@ -166,17 +244,22 @@ type ItemPrice struct {
 	UnitPrice float64
 	Currency  string
 	Discounts []Discount
+	// TaxRate is the VAT rate applied to the item (a fraction).
+	TaxRate float64
 }
 
 // PriceUpdate is the priced cart: what cmd.cart.price.update carries. Tax is exclusive: the
 // item prices and NetAmount are before tax, TotalAmount is NetAmount + TaxAmount, the gross
 // amount the customer pays.
 type PriceUpdate struct {
-	CartID      string
-	ForVersion  int
-	Items       []ItemPrice
-	NetAmount   float64
-	TaxAmount   float64
+	CartID     string
+	ForVersion int
+	Items      []ItemPrice
+	NetAmount  float64
+	TaxAmount  float64
+	// TaxRate is the rate of the cart when every item has the same one; when the rates are
+	// mixed it is the effective rate TaxAmount / NetAmount (to 4 decimals), and the item prices
+	// carry the rate of each line.
 	TaxRate     float64
 	TotalAmount float64
 	Currency    string
@@ -200,18 +283,21 @@ func (p *ItemPrice) addDiscount(name string, off float64) {
 func round2(v float64) float64 { return math.Round(v*100*(1+1e-12)) / 100 }
 
 // Calculate prices a cart from the replicated list prices (by offering id) for a customer of
-// the given tier, less the campaigns that apply at now, then adds VAT at vatRate (a fraction, see ParseVATRate) once on the net total:
-// tax = round2(net * vatRate), total = round2(net + tax). The list prices are net of tax (the
+// the given tier, less the campaigns that apply at now, then adds VAT: each item is taxed at the rate its tax category has in the table (see
+// TaxTable), and the tax is added once per rate on the net of that rate's items:
+// tax = sum of round2(net of a rate x that rate), total = round2(net + tax). With one rate
+// that is round2(net x rate) on the whole net total. The list prices are net of tax (the
 // catalog carries no tax flag). Items with a quantity of zero or less are not priced and do
 // not count.
 //
 // Every discount is a percentage of the list price (the tier discount first, then the campaigns
 // in the order given), so they add up instead of compounding, and together they never take the
 // unit price below zero.
-func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaigns []Campaign, now time.Time, vatRate float64) (PriceUpdate, error) {
+func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaigns []Campaign, now time.Time, tax TaxTable) (PriceUpdate, error) {
 	rate := TierDiscount(tier)
 	update := PriceUpdate{CartID: s.CartID, ForVersion: s.Version}
 	var total float64
+	netByRate := map[float64]float64{}
 	for _, item := range s.Items {
 		if item.Quantity <= 0 {
 			continue
@@ -225,7 +311,7 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaign
 		} else if update.Currency != list.Currency {
 			return PriceUpdate{}, ErrMixedCurrency
 		}
-		price := ItemPrice{ItemID: item.ID, UnitPrice: list.Amount, Currency: list.Currency}
+		price := ItemPrice{ItemID: item.ID, UnitPrice: list.Amount, Currency: list.Currency, TaxRate: tax.Rate(list.TaxCategory, s.Region)}
 		if rate > 0 {
 			price.addDiscount(tier+" tier discount", list.Amount*rate)
 		}
@@ -235,14 +321,30 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaign
 			}
 		}
 		update.Items = append(update.Items, price)
-		total += price.UnitPrice * float64(item.Quantity)
+		line := price.UnitPrice * float64(item.Quantity)
+		total += line
+		netByRate[price.TaxRate] += line
 	}
 	if len(update.Items) == 0 {
 		return PriceUpdate{}, ErrNothingToPrice
 	}
 	update.NetAmount = round2(total)
-	update.TaxRate = vatRate
-	update.TaxAmount = round2(update.NetAmount * vatRate)
+	rates := make([]float64, 0, len(netByRate))
+	for rate := range netByRate {
+		rates = append(rates, rate)
+	}
+	sort.Float64s(rates)
+	var taxAmount float64
+	for _, rate := range rates {
+		taxAmount += round2(netByRate[rate] * rate)
+	}
+	update.TaxAmount = round2(taxAmount)
+	update.TaxRate = rates[0]
+	if len(rates) > 1 && update.NetAmount > 0 {
+		update.TaxRate = math.Round(update.TaxAmount/update.NetAmount*1e4) / 1e4
+	} else if len(rates) > 1 {
+		update.TaxRate = 0
+	}
 	update.TotalAmount = round2(update.NetAmount + update.TaxAmount)
 	return update, nil
 }
