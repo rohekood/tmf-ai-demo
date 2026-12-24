@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T21:06:18Z",
@@ -55,5 +55,11 @@
       "decision": "Off-mode of the credit pre-check now makes one RPC (query.cart.get), not none.",
       "rationale": "The owner check needs the cart; the previous 'no RPC when off' property existed to keep checkout working without credit-check deployed, which the cart read does not need."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-order-completed-event-followups",
+    "pr_number": 684,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/684",
+    "pushed_at": "2026-12-24T21:23:12Z"
+  }
 }
