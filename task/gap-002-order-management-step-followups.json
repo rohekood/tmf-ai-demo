@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-step review",
   "description": "Non-blocking findings from the review of gap-002-order-management-step (PR #633, https://github.com/rohekood/tmf-ai-demo/pull/633).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -10,17 +10,37 @@
   "checklist": [
     {
       "step": "usecase.createdEvent stamps the outbox row with time.Now() while the use case has an injectable u.now clock; pass the clock (or the order's CreatedAt) so the event time is testable and consistent",
-      "done": false
+      "done": true
     },
     {
-      "step": "Add a CI workflow for services/order-management (like pocv-ci.yml / shopping-cart-ci.yml built on _service-ci-template.yml), or record why Postgres-backed services such as pricing run only in the central gate",
-      "done": false
+      "step": "CI workflow for services/order-management: split into task gap-002-order-management-ci (.github/workflows is a humanMergePaths entry, so it needs a human merge and must not hold up these code fixes)",
+      "done": true
     },
     {
       "step": "A redelivered create queues a new outbox reply row every time; consider skipping the insert when an unpublished reply for that sagaId already exists, to bound outbox growth under redelivery storms (correctness is unaffected)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the CI workflow into the new task gap-002-order-management-ci; this PR holds items 1 and 3 only.",
+      "rationale": "Changes under .github/workflows/ require a human merge (humanMergePaths); bundling would hold the code fixes. Rejected: skipping CI (a Postgres-backed service like pocv/shopping-cart has a template-based workflow)."
+    },
+    {
+      "timestamp": "2026-12-24T15:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "createdEvent and cancelledEvent take the use case clock (u.now()) instead of time.Now(); the repository's cancel updated_at still uses time.Now (storage detail, not the event).",
+      "rationale": "Testable, consistent event time; cancel path had the same defect."
+    },
+    {
+      "timestamp": "2026-12-24T15:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "CreateOrder skips the outbox insert when a PENDING evt.order.management.created row for the sagaId exists, and the order row is read with FOR UPDATE first so concurrent deliveries of one saga serialise.",
+      "rationale": "Bounds outbox growth. Race with the relay: it claims rows with FOR UPDATE SKIP LOCKED and keeps them PENDING until its transaction commits, so a row seen PENDING will still be published after this redelivery; once PUBLISHED, a redelivery queues a fresh reply, so a reply lost downstream is still repeated. Rejected: unique index on pending sagaId (schema change in shared db-init, heavier); no lock (two concurrent redeliveries could both insert, harmless but unbounded). Tests: pending skip, published repeats, 8 concurrent deliveries give one row."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -1,0 +1,22 @@
+{
+  "title": "CI workflow for services/order-management",
+  "description": "Split from gap-002-order-management-step-followups. services/order-management has no per-service CI workflow, unlike pocv-ci.yml and shopping-cart-ci.yml built on _service-ci-template.yml. Add .github/workflows/order-management-ci.yml the same way. This touches .github/workflows/, a humanMergePaths entry, so a human must merge the PR.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-002-order-management-step"
+  ],
+  "checklist": [
+    {
+      "step": "order-management-ci.yml on _service-ci-template.yml modelled on shopping-cart-ci.yml (paths filter, Postgres via testcontainers as needed); runs green on the PR",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

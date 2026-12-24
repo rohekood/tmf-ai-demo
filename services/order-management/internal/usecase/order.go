@@ -28,17 +28,19 @@ func (u *orderUseCase) CreateOrder(ctx context.Context, cmd domain.CreateCommand
 		return err
 	}
 	order := domain.NewOrder(cmd, u.now())
-	_, err := u.repo.CreateOrder(ctx, order, createdEvent)
+	_, err := u.repo.CreateOrder(ctx, order, func(o domain.ProductOrder) domain.OutboxEvent {
+		return createdEvent(o, u.now())
+	})
 	return err
 }
 
 // createdEvent is the reply POCV waits for: the command's sagaId echoed and the order's UUID.
-func createdEvent(order domain.ProductOrder) domain.OutboxEvent {
+func createdEvent(order domain.ProductOrder, now time.Time) domain.OutboxEvent {
 	// Marshalling a map of strings cannot fail.
 	payload, _ := json.Marshal(map[string]string{"sagaId": order.SagaID, "orderId": order.ID})
 	return domain.OutboxEvent{
 		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCreated, Payload: payload,
-		Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC(),
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
 	}
 }
 
@@ -53,17 +55,17 @@ func (u *orderUseCase) CancelOrder(ctx context.Context, cmd domain.CancelCommand
 		lookup = uuid.Nil.String()
 	}
 	return u.repo.CancelOrder(ctx, lookup, func(result string) domain.OutboxEvent {
-		return cancelledEvent(cmd, result)
+		return cancelledEvent(cmd, result, u.now())
 	})
 }
 
 // cancelledEvent is the answer to cmd: its ids echoed and the result.
-func cancelledEvent(cmd domain.CancelCommand, result string) domain.OutboxEvent {
+func cancelledEvent(cmd domain.CancelCommand, result string, now time.Time) domain.OutboxEvent {
 	// Marshalling a map of strings cannot fail.
 	payload, _ := json.Marshal(map[string]string{"sagaId": cmd.SagaID, "orderId": cmd.OrderID, "result": result})
 	return domain.OutboxEvent{
 		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCancelled, Payload: payload,
-		Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC(),
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
 	}
 }
 

@@ -56,10 +56,25 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "saga_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
 			return err
 		}
-		if err := tx.First(&stored, "saga_id = ?", order.SagaID).Error; err != nil {
+		// The row lock serialises concurrent deliveries of one saga, so the check below cannot race
+		// with another insert of the same reply.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&stored, "saga_id = ?", order.SagaID).Error; err != nil {
 			return err
 		}
 		evt := created(toDomain(stored))
+		// A redelivery while the earlier reply still waits in the outbox adds nothing: that row will
+		// be published anyway, which bounds outbox growth under redelivery storms. Once it is
+		// published (a claimed row stays PENDING until the relay commits), a redelivery queues a new
+		// reply, so a reply lost downstream is still repeated.
+		var waiting int64
+		if err := tx.Model(&OutboxTable{}).
+			Where("topic = ? AND status = ? AND payload->>'sagaId' = ?", evt.Topic, domain.OutboxStatusPending, stored.SagaID).
+			Count(&waiting).Error; err != nil {
+			return err
+		}
+		if waiting > 0 {
+			return nil
+		}
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
 			Headers: outboxHeaders(ctx),
