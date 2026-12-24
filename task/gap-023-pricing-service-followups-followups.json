@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-pricing-service-followups review",
   "description": "Non-blocking findings from the review of PR #609 (task gap-023-pricing-service-followups). Parent task: gap-023-pricing-service-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pricing, services/shopping-cart, docs",
   "depends_on": [
@@ -9,28 +9,61 @@
   ],
   "checklist": [
     {
-      "step": "The cart's product_prices replica (services/shopping-cart) is still last-write-wins on evt.catalog.offering.* (decided 'not changed here' in gap-023-pricing-service-followups). Make it order-safe the same way as Pricing (offering lastUpdate, conditional upsert, failing test first) or record why not, and handle .deleted there too",
-      "done": false
+      "step": "SUPERSEDED, not done here: the cart's product_prices replica (last-write-wins on evt.catalog.offering.*) is deleted outright by gap-023-pricing-cart-reactive (table, catalog consumer, sync_catalog.go), so making it order-safe would be code the next task removes; the removal closes this item (noted in that task's checklist)",
+      "done": true
     },
     {
       "step": "Add an e2e (tests/e2e) for Pricing replica removal: publish evt.catalog.offering.deleted (and a price-less update) for a priced offering and assert a cart containing it gets no cmd.cart.price.update; only unit and repository tests cover it today",
-      "done": false
+      "done": true
     },
     {
       "step": "The qualification rounding is only asserted with unit tests and round-number e2e prices (Test4-7 use base 100). Add a fractional-price case (e.g. 19.99 for a VIP gives 15.99) to the qualification e2e so both services' cents rules are pinned end to end until the cutover removes qualification's copy",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a Postgres-backed handler-to-repository scenario for the pricing replica (real PricingHandler + real repository): delete then newer update, and redelivered delete after re-create. Today the handler scenarios use an in-memory replica fake and the repository tests use hand-built timestamps, so the two halves are only tested separately",
-      "done": false
+      "done": true
     },
     {
       "step": "Catalog: Update/Create compute lastUpdate (time.Now) before their transaction commits while Delete stamps deletedAt inside it, so an update in flight across a delete could carry an older lastUpdate than deletedAt; harmless today (update on a deleted offering fails its Get) but record it, or stamp inside the tx consistently",
-      "done": false
+      "done": true
     },
     {
-      "step": "Remove the receipt-time fallback for offering deletes (orderingTime with zero deletedAt) once the pre-deletedAt events are drained from the queue and DLQ, and dead-letter an event without deletedAt instead",
-      "done": false
+      "step": "Remove the receipt-time fallback for offering deletes (orderingTime with zero deletedAt) once the pre-deletedAt events are drained from the queue and DLQ, and dead-letter an event without deletedAt instead -- decided: removed; an event without deletedAt is now dead-lettered (rabbitmq.Permanent)",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T04:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (order-safe cart product_prices replica) is dropped as superseded by gap-023-pricing-cart-reactive, which removes the cart's product_prices table, the evt.catalog.offering.* consumer, q.cart.catalog.sync and sync_catalog.go entirely. A note on that task's last checklist step records that the removal also closes this item.",
+      "rationale": "cart-reactive is the next task on the board and depends on this one, so the replica is not long-lived; an order-safe upsert, a delete handler and migrations in the cart would be written only to be deleted. Rejected: doing it now (wasted work, and it touches the cart code paths cart-reactive rewrites)."
+    },
+    {
+      "timestamp": "2026-12-24T04:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "The receipt-time fallback for offering deletes is removed: Pricing's HandleCatalogEvent dead-letters (rabbitmq.Permanent) a .deleted event without deletedAt, and no longer orders any delete by receipt time. Tests: handler unit test, and a Postgres-backed handler-to-repository test that the replica keeps its price. ARCHITECTURE section 5 updated.",
+      "rationale": "This is a demo with no long-lived queues; the only producer (product-catalog-management delete use case) has set deletedAt since PR #609, so no live event lacks it, and an old {id}-only event that is still queued or in the DLQ would be stamped with receipt time, which can deactivate an offering re-created since (the unsafe case the old comment documented). Dead-lettering makes a stale event visible in the DLQ instead of silently corrupting the replica; the cost is that such an event's offering stays priced until re-published. Rejected: keeping the fallback (known-unsafe, no remaining benefit)."
+    },
+    {
+      "timestamp": "2026-12-24T04:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "The pricing replica handler-to-repository scenarios live in services/pricing/internal/adapter/repository/handler_replica_test.go (package repository_test) and use the real PricingHandler, real use cases and the real repository on the package's Postgres container.",
+      "rationale": "The repository package already owns the Postgres TestMain and migrations; a new package would duplicate a container for the same tests, and the handler package has no database. Rejected: a Postgres container in the handler package."
+    },
+    {
+      "timestamp": "2026-12-24T04:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "The Pricing service is now part of the e2e suite (database pricing, built and started in SetupSuite) so the removal and fractional-price e2e tests run against the real service. The tests publish customer and offering events and an evt.cart.session.updated themselves, since the cart does not yet record customerId (gap-023-pricing-cart-reactive). Test19 deletes its 19.99 offering afterwards and matches the offer by id, because other tests read the first qualified offer.",
+      "rationale": "No e2e ran Pricing before, so the follow-up cannot be tested without it. Rejected: driving the cart through cmd.cart.item.add (it carries no customer, so Pricing would never answer). go.work and docker-compose.yml untouched."
+    },
+    {
+      "timestamp": "2026-12-24T04:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog Create and Update stamp lastUpdate inside the tm.Run closure, just before the repository write, as Delete stamps deletedAt; other entities (category, catalog, specification) are unchanged.",
+      "rationale": "Minimal change for the finding, which concerns offerings and the events Pricing orders by. The tests use a transaction manager that records its start and assert lastUpdate is not older than it (they fail with the stamp before Run). Rejected: stamping in the repository (the use cases own the timestamp) and touching the other entities (no consumer orders on them)."
     }
   ]
 }
