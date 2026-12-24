@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-023-tier-discounts-to-pricing-followups review",
+  "description": "Non-blocking findings from the review of PR #638 (https://github.com/rohekood/tmf-ai-demo/pull/638), parent task gap-023-tier-discounts-to-pricing-followups.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs",
+  "depends_on": [
+    "gap-023-tier-discounts-to-pricing-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/plans/07_anonymous_access.md lines ~70 and ~129 still describe qualification's CalculatePrice fetching the customer for a tier discount (the file header already notes tier discounts moved to services/pricing); mark those lines as historical or update them",
+      "done": true
+    },
+    {
+      "step": "docs/analysis/CURRENT_STATE.md line ~307 and docs/analysis/GAP_ANALYSIS.md line ~311 describe CalculatePrice with tier discounts in qualification; they are baseline snapshots, so add a 'moved to services/pricing in gap-023-tier-discounts-to-pricing' note or confirm they are intentionally frozen",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:23:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Plan 07 lines marked inline as historical; CURRENT_STATE.md and GAP_ANALYSIS.md get a short 'since moved' italic note after the stale statement (also CURRENT_STATE flow line 399).",
+      "rationale": "Both analysis files are baseline snapshots pinned to a commit; rewriting them would falsify the baseline, so a pointer note was added instead. Rejected: rewriting text (loses history) and leaving them untouched (misleads readers). Grep of docs/ found no other stale qualification-applies-tier-discount text."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-023-tier-discounts-to-pricing-followups-followups",
+    "pr_number": 646,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/646",
+    "pushed_at": "2026-12-24T15:24:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:24:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/646",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Notes accurate (tier discounts in services/pricing, qualification returns base prices), well placed, baseline snapshots not rewritten. Grep of docs/ and services/*/docs found no remaining stale claim. Board validator clean. No visible surface; no code, so coverage/checks not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T15:24:06Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Read full diff (3 docs, pointer/historical notes only, baselines not rewritten). Verified against code: qualification pricing.go has only CalculateGenericPrice, no CalculatePrice/tier discount; services/pricing exists with discounts; gap-023-tax-calculation task exists. Board validator clean (464 files). Branch up to date with origin/main. No code, coverage/checks/smoke not applicable."
+  }
+}
