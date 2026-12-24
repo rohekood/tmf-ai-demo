@@ -90,6 +90,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("shopping-cart", "../../services/shopping-cart/cmd/server", "../../services/shopping-cart")
 	s.buildService("pocv", "../../services/pocv/cmd/server", "../../services/pocv")
 	s.buildService("qualification", "../../services/qualification/cmd/server", "../../services/qualification")
+	s.buildService("pricing", "../../services/pricing/cmd/server", "../../services/pricing")
 	s.buildService("mock-inventory", "../../services/qualification/cmd/mock-inventory", "")
 	s.buildService("mock-gis", "../../services/qualification/cmd/mock-gis", "")
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
@@ -102,6 +103,7 @@ func (s *E2ESuite) SetupSuite() {
 	s.startService("mock-gis", "", "Mock GIS Started")
 	s.startService("mock-billing", "", "Mock Billing Started")
 	s.startService("qualification", "qualification", "Qualification Service Ready")
+	s.startService("pricing", "pricing", "Pricing Service Started")
 	s.startService("shopping-cart", "cart", "Shopping Cart Service Started")
 	// Wait for "Starting" instead of "Started" to avoid buffering issues/hangs blocking the test
 	// The monitor ticks every second so a test can time a saga out without waiting for the 5m
@@ -129,7 +131,7 @@ func (s *E2ESuite) setupDatabases() {
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close(s.ctx) }()
 
-	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification"}
+	dbs := []string{"cart", "pocv", "party", "customer", "catalog", "qualification", "pricing"}
 	for _, dbName := range dbs {
 		_, _ = conn.Exec(s.ctx, fmt.Sprintf("CREATE DATABASE %s;", dbName))
 	}
@@ -1575,4 +1577,208 @@ func itemsOf(s *E2ESuite, cartJSON []byte) string {
 	}
 	s.Require().NoError(json.Unmarshal(cartJSON, &c), string(cartJSON))
 	return string(c.Items)
+}
+
+// ---------------- Pricing service ----------------
+
+// pricingAnswers binds a queue to the cmd.cart.price.update commands Pricing sends to the cart.
+func (s *E2ESuite) pricingAnswers(ch *amqp.Channel) <-chan amqp.Delivery {
+	return s.bindQueue(ch, "ex.domain.commerce", "cmd.cart.price.update")
+}
+
+// priceUpdate is the part of Pricing's cmd.cart.price.update these tests read.
+type priceUpdate struct {
+	CartID     string `json:"cartId"`
+	ForVersion int    `json:"forVersion"`
+	ItemPrices []struct {
+		ItemID    string  `json:"itemId"`
+		UnitPrice float64 `json:"unitPrice"`
+	} `json:"itemPrices"`
+}
+
+// publishCartUpdated announces a cart of one item, as the cart's evt.cart.session.updated does.
+func (s *E2ESuite) publishCartUpdated(ch *amqp.Channel, cartID, customerID, offeringID string, version int) {
+	s.publish(ch, "ex.domain.commerce", "evt.cart.session.updated", fmt.Sprintf(
+		`{"id": "%s", "customerId": "%s", "version": %d, "items": [{"id": "item-1", "offeringId": "%s", "quantity": 1}]}`,
+		cartID, customerID, version, offeringID))
+}
+
+// publishCustomerTier announces a customer's tier to Pricing as customer-management does.
+func (s *E2ESuite) publishCustomerTier(ch *amqp.Channel, customerID, tier string) {
+	s.publish(ch, "tmf.events", "evt.customer.created", fmt.Sprintf(
+		`{"id": "%s", "updatedAt": "%s", "characteristics": [{"name": "tier", "value": "%s"}]}`,
+		customerID, time.Now().UTC().Format(time.RFC3339Nano), tier))
+}
+
+// publishOffering announces an offering update to Pricing; a nil price announces it without one.
+func (s *E2ESuite) publishOffering(ch *amqp.Channel, offeringID string, price *float64, lastUpdate time.Time) {
+	prices := "[]"
+	if price != nil {
+		prices = fmt.Sprintf(`[{"id": "p1", "priceType": "recurring", "price": {"unit": "EUR", "value": %v}}]`, *price)
+	}
+	s.publish(ch, "catalog_events", "evt.catalog.offering.updated", fmt.Sprintf(
+		`{"productOffering": {"id": "%s", "lifecycleStatus": "Active", "lastUpdate": "%s", "productOfferingPrice": %s}}`,
+		offeringID, lastUpdate.UTC().Format(time.RFC3339Nano), prices))
+}
+
+// awaitPriceAnswer publishes the cart (a new version each time, so no answer is a duplicate of an
+// older one) until Pricing answers it: the replicas fill asynchronously, and Pricing leaves a
+// cart it cannot price yet unanswered. It returns the answer.
+func (s *E2ESuite) awaitPriceAnswer(ch *amqp.Channel, answers <-chan amqp.Delivery, cartID, customerID, offeringID string, version *int) priceUpdate {
+	deadline := time.After(60 * time.Second)
+	for {
+		*version++
+		s.publishCartUpdated(ch, cartID, customerID, offeringID, *version)
+		select {
+		case d := <-answers:
+			var u priceUpdate
+			s.Require().NoError(json.Unmarshal(d.Body, &u))
+			if u.CartID == cartID {
+				return u
+			}
+		case <-time.After(500 * time.Millisecond):
+		case <-deadline:
+			s.FailNow("Pricing never answered the cart " + cartID)
+		}
+	}
+}
+
+// assertNoPriceAnswer publishes one more version of the cart and asserts Pricing sends nothing
+// for it (or any later version) within a few seconds. The caller has seen the replica change in
+// Pricing's database first, so an answer would be on its way by now.
+func (s *E2ESuite) assertNoPriceAnswer(ch *amqp.Channel, answers <-chan amqp.Delivery, cartID, customerID, offeringID string, version *int) {
+	*version++
+	probe := *version
+	s.publishCartUpdated(ch, cartID, customerID, offeringID, probe)
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case d := <-answers:
+			var u priceUpdate
+			s.Require().NoError(json.Unmarshal(d.Body, &u))
+			s.False(u.CartID == cartID && u.ForVersion >= probe, "Pricing answered cart version %d: %s", u.ForVersion, string(d.Body))
+		case <-timeout:
+			return
+		}
+	}
+}
+
+// awaitPriceRowActive waits until Pricing's price replica holds the offering with the given state.
+func (s *E2ESuite) awaitPriceRowActive(offeringID string, want bool) {
+	conn := s.dbConn("pricing")
+	defer func() { _ = conn.Close(s.ctx) }()
+	s.Require().Eventually(func() bool {
+		var active bool
+		err := conn.QueryRow(s.ctx, "SELECT active FROM price_lookup WHERE id = $1", offeringID).Scan(&active)
+		return err == nil && active == want
+	}, 30*time.Second, 100*time.Millisecond, "price_lookup row of %s never became active=%v", offeringID, want)
+}
+
+// Test18: an offering removed from the catalog, by evt.catalog.offering.deleted or by an update
+// that leaves it without a price, stops pricing carts: Pricing answers a cart holding it with no
+// cmd.cart.price.update, and a later priced update brings the price back.
+func (s *E2ESuite) Test18_PricingReplicaRemoval_StopsPricingCarts() {
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	for _, ex := range []string{"ex.domain.commerce", "catalog_events", "tmf.events"} {
+		s.Require().NoError(ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil))
+	}
+	answers := s.pricingAnswers(ch)
+
+	customerID, offeringID, cartID := uuid.New().String(), uuid.New().String(), uuid.New().String()
+	version := 0
+	t0 := time.Now().UTC()
+	price := 100.0
+
+	s.publishCustomerTier(ch, customerID, "Standard")
+	s.publishOffering(ch, offeringID, &price, t0)
+	got := s.awaitPriceAnswer(ch, answers, cartID, customerID, offeringID, &version)
+	s.Require().Len(got.ItemPrices, 1)
+	s.InDelta(100.0, got.ItemPrices[0].UnitPrice, 0.001, "control: a priced offering prices the cart")
+
+	// The catalog deletes the offering.
+	s.publish(ch, "catalog_events", "evt.catalog.offering.deleted", fmt.Sprintf(
+		`{"id": "%s", "deletedAt": "%s"}`, offeringID, t0.Add(time.Minute).Format(time.RFC3339Nano)))
+	s.awaitPriceRowActive(offeringID, false)
+	s.assertNoPriceAnswer(ch, answers, cartID, customerID, offeringID, &version)
+
+	// It is priced again: the answer is back (so the silence above is the removal, not a broken flow).
+	s.publishOffering(ch, offeringID, &price, t0.Add(2*time.Minute))
+	s.awaitPriceRowActive(offeringID, true)
+	s.awaitPriceAnswer(ch, answers, cartID, customerID, offeringID, &version)
+
+	// An update that leaves it without a price removes it as well.
+	s.publishOffering(ch, offeringID, nil, t0.Add(3*time.Minute))
+	s.awaitPriceRowActive(offeringID, false)
+	s.assertNoPriceAnswer(ch, answers, cartID, customerID, offeringID, &version)
+}
+
+// Test19: the cents rule (the discounted unit price is rounded to cents) end to end in both
+// services that apply it until the cutover removes qualification's copy: 19.99 for a VIP (20%
+// off) is 15.99 in the qualification session and in Pricing's answer, not 15.992.
+func (s *E2ESuite) Test19_FractionalPrice_VIPDiscountRoundsToCentsInBothServices() {
+	customerID, offeringID := uuid.New().String(), uuid.New().String()
+	s.seedCustomer(customerID, "VIP")
+	s.seedProductOffering(offeringID, 19.99)
+	// Other tests read the first qualified offer, so the 19.99 offering must not outlive this one.
+	defer func() {
+		catalog := s.dbConn("catalog")
+		defer func() { _ = catalog.Close(s.ctx) }()
+		_, _ = catalog.Exec(s.ctx, "DELETE FROM product_offerings WHERE id = $1", offeringID)
+	}()
+
+	conn, err := amqp.Dial(s.rabbitURL)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	s.Require().NoError(err)
+	defer func() { _ = ch.Close() }()
+	for _, ex := range []string{"ex.domain.market", "ex.domain.commerce", "catalog_events", "tmf.events"} {
+		s.Require().NoError(ch.ExchangeDeclare(ex, "topic", true, false, false, false, nil))
+	}
+
+	// Qualification.
+	qualified := s.bindQueue(ch, "ex.domain.market", "evt.qual.checked")
+	s.publish(ch, "ex.domain.market", "cmd.qual.eligibility.check",
+		fmt.Sprintf(`{"address": {"street": "Main St", "city": "Berlin"}, "categoryFilter": ["Internet"], "customerId": "%s"}`, customerID))
+	var checked map[string]any
+	s.Require().NoError(json.Unmarshal(s.next(qualified, "qualification").Body, &checked))
+	sessionID, _ := checked["sessionId"].(string)
+	s.Require().NotEmpty(sessionID)
+
+	rpcClient, err := rabbitmq.NewRPCClient(s.rabbitURL, rabbitmq.WithExchange("ex.domain.market"))
+	s.Require().NoError(err)
+	sessionResp, err := rpcClient.Request(s.ctx, "query.qual.session.get", map[string]string{"sessionId": sessionID})
+	s.Require().NoError(err)
+	var session struct {
+		QualifiedOffers []struct {
+			OfferingID string `json:"offeringId"`
+			Price      struct {
+				Amount float64 `json:"amount"`
+			} `json:"price"`
+		} `json:"qualifiedOffers"`
+	}
+	s.Require().NoError(json.Unmarshal(sessionResp, &session))
+	var qualAmount float64
+	for _, o := range session.QualifiedOffers {
+		if o.OfferingID == offeringID {
+			qualAmount = o.Price.Amount
+		}
+	}
+	s.InDelta(15.99, qualAmount, 0.0001, "qualification rounds 19.99 at 20%% off to cents")
+
+	// Pricing.
+	answers := s.pricingAnswers(ch)
+	price := 19.99
+	s.publishCustomerTier(ch, customerID, "VIP")
+	s.publishOffering(ch, offeringID, &price, time.Now().UTC())
+	version := 0
+	got := s.awaitPriceAnswer(ch, answers, uuid.New().String(), customerID, offeringID, &version)
+	s.Require().Len(got.ItemPrices, 1)
+	s.InDelta(15.99, got.ItemPrices[0].UnitPrice, 0.0001, "pricing rounds 19.99 at 20%% off to cents")
+	s.InDelta(qualAmount, got.ItemPrices[0].UnitPrice, 0.0001, "both services agree")
 }

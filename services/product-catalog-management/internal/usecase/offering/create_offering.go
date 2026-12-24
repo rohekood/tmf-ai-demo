@@ -42,7 +42,6 @@ func (uc *CreateProductOffering) Execute(ctx context.Context, input ports.Create
 		IsSellable:             input.IsSellable,
 		LifecycleStatus:        input.LifecycleStatus,
 		ValidFor:               input.ValidFor,
-		LastUpdate:             time.Now().UTC(),
 		ProductSpecificationID: input.ProductSpecID,
 		CategoryIDs:            input.CategoryIDs,
 		ProductOfferingPrice:   input.Prices,
@@ -76,6 +75,8 @@ func (uc *CreateProductOffering) Execute(ctx context.Context, input ports.Create
 	}
 
 	if err := uc.tm.Run(ctx, func(ctx context.Context) error {
+		// Stamped inside the transaction, like a delete's deletedAt (see the update use case).
+		offering.LastUpdate = time.Now().UTC()
 		if err := uc.repo.Create(ctx, offering); err != nil {
 			return err
 		}
