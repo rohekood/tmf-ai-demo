@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-003-pocv-saga-payment-smoke review",
   "description": "Non-blocking findings from the review of PR #639 (task gap-003-pocv-saga-payment-smoke).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "docker-compose.yml, services/pocv, scripts/",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-003-pocv-saga-payment-smoke-followups",
     "pr_number": 647,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/647",
     "pushed_at": "2026-12-24T15:29:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T15:30:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/647",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "One-line change: raw api call replaced by bind ex.domain.commerce evt.cart.session.priced. bind posts the same URL (same exchange, throwaway queue, routing key) and cleanup deletes the queue unchanged. bash -n and shellcheck clean. Worker ran the script against compose for both paths; accepted as adequate. No findings."
   }
 }
