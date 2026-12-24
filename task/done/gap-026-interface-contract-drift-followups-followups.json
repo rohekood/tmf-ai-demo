@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-026-interface-contract-drift-followups review",
   "description": "Non-blocking findings from the review of PR #614 (task gap-026-interface-contract-drift-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/interfaces, services/pocv, docs/design",
   "depends_on": [
@@ -45,7 +45,6 @@
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/694",
     "pushed_at": "2026-12-24T23:36:27Z"
   },
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T23:34:48Z",
@@ -71,5 +70,12 @@
       "decision": "Bind q.bff.events and EventBindings to ex.domain.commerce with exactly evt.cart.item.add_failed (not evt.cart.#).",
       "rationale": "Other cart events carry no user routing value to the browser and would be wasted deliveries; matches the narrow bindings of the saga and qualification events. UI toasts by reason code with the event message as fallback; a single app-wide notifier in main.tsx (not Layout, to keep Layout tests and anonymous pages untouched)."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2026-12-24T23:44:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/694",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "go test -race pkg, shopping-cart, bff all 100% coverage; UI tests 100% on changed files, tsc clean; gofmt, vet, golangci-lint, check-modules-standalone pass; trust: X-User-ID set by BFF from verified JWT sub, hub routes only on it; hook runs once per dead-lettered delivery, before Nack, no change for consumers without it. Non-blocking findings tracked in the -followups task. Smoke covered by broker chain tests (real RabbitMQ) and worker's compose smoke."
+  }
 }
