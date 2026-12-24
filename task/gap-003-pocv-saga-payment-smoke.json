@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:47:43Z",
@@ -30,5 +30,11 @@
       "decision": "The script plays BFF, catalog and customer services and observes the saga through events on ex.domain.order (status-changed plus provider replies); Order Management's REST read-back is optional via ORDER_MANAGEMENT_URL.",
       "rationale": "Pricing only prices carts of a customer with a replicated tier, so the script publishes evt.customer.created and evt.catalog.offering.created. Asserting via events needs only the RabbitMQ management API like smoke-mock-billing.sh; the OM API is published on 127.0.0.1 only and is unreachable from a Podman devcontainer, so it cannot be mandatory. Rejected: querying query.pocv.saga.get (needs an RPC reply queue) and reading postgres directly (needs psql). Declined path uses list price 5000 (6200 gross with 24% VAT) against mock-billing's 1000 threshold; authorized uses 100 (124)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-003-pocv-saga-payment-smoke",
+    "pr_number": 639,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/639",
+    "pushed_at": "2026-12-24T14:49:30Z"
+  }
 }
