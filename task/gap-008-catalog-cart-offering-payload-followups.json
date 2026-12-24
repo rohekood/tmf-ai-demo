@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-catalog-cart-offering-payload review",
   "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload (PR #258, https://github.com/rohekood/tmf-ai-demo/pull/258).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/shopping-cart, services/product-catalog-management",
   "depends_on": [
@@ -9,12 +9,27 @@
   ],
   "checklist": [
     {
-      "step": "Interim price rule vs Pricing service: the cart picks one price (recurring, else one_time, ignoring usage) from the catalog event into product_prices (rabbitmq_handler.go HandleCatalogEvent). That is a pricing decision inside the cart and drops the one_time fee when a recurring price exists (fixture 99 install fee lost). When gap-023-pricing-service lands (docs/design/03: cart does not price, evt.pricing.calculated), remove the cart's catalog price sync/product_prices read-model and the selection rule, or move it into services/pricing; mark the rule as interim in gap-023-pricing-service.",
-      "done": false
+      "step": "Interim price rule vs Pricing service: the cart picks one price (recurring, else one_time, ignoring usage) from the catalog event into product_prices (rabbitmq_handler.go HandleCatalogEvent). That is a pricing decision inside the cart and drops the one_time fee when a recurring price exists (fixture 99 install fee lost). When gap-023-pricing-service lands (docs/design/03: cart does not price, evt.pricing.calculated), remove the cart's catalog price sync/product_prices read-model and the selection rule, or move it into services/pricing; mark the rule as interim in gap-023-pricing-service. [Resolved by delegation: Pricing owns the rule (services/pricing handler unitPriceTypes, gap-023-pricing-service, closed); removing the cart's copy is the open task gap-023-pricing-cart-inline-removal.]",
+      "done": true
     },
     {
-      "step": "No test covers a mixed-currency or multiple recurring prices case (first recurring wins silently); decide and pin the behaviour, ideally when Pricing owns it.",
-      "done": false
+      "step": "No test covers a mixed-currency or multiple recurring prices case (first recurring wins silently); decide and pin the behaviour, ideally when Pricing owns it. [Pinned in services/pricing handler test TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies.]",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T13:39:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is not implemented here: the remaining work (delete the cart's catalog price sync, product_prices, selection rule) is exactly gap-023-pricing-cart-inline-removal, so this task links to it. Pricing already owns the selection rule, so the interim marking is moot.",
+      "rationale": "Duplicating the removal would conflict with that task (blocked on a tmf-gitops deployment). Rejected: marking the cart rule interim in code, since the whole path is deleted by that task."
+    },
+    {
+      "timestamp": "2026-12-24T13:39:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is pinned in Pricing, not the cart: first recurring price wins regardless of currency, one_time and later recurring prices are ignored, no summing or conversion. Test-only change in services/pricing/internal/adapter/handler/rabbitmq_handler_test.go.",
+      "rationale": "Pricing owns the rule; the cart copy is being deleted. Rejected: rejecting mixed-currency offerings (a product call, and the catalog does not produce them today); pinning in the cart (dead code soon). The dropped one_time install fee is known and stays until a Pricing task models multiple charges. PR #630 does not touch this file."
     }
   ]
 }

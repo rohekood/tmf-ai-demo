@@ -110,6 +110,22 @@ func TestHandleCatalogEvent_PrefersTheRecurringPrice(t *testing.T) {
 	assert.Equal(t, "USD", uc.offering.currency)
 }
 
+// Pinned rule for an offering with several unit-price candidates: the first recurring price in
+// the event wins, whatever its currency, and a later recurring price (even in another currency)
+// and the one_time price (e.g. an install fee) never contribute to the unit price. A currency
+// mismatch is not summed or converted; the winning price keeps its own currency.
+func TestHandleCatalogEvent_FirstRecurringPriceWinsAcrossCurrencies(t *testing.T) {
+	uc := &fakeUC{}
+	payload := `{"productOffering": {"id": "o3", "productOfferingPrice": [
+		{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}},
+		{"priceType": "recurring", "price": {"unit": "EUR", "value": 30}},
+		{"priceType": "recurring", "price": {"unit": "USD", "value": 35}}]}}`
+	require.NoError(t, newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload)))
+	assert.Equal(t, "o3", uc.offering.id)
+	assert.InDelta(t, 30, uc.offering.amount, 1e-9)
+	assert.Equal(t, "EUR", uc.offering.currency)
+}
+
 func TestHandleCatalogEvent_FallsBackToTheOneTimePrice(t *testing.T) {
 	uc := &fakeUC{}
 	payload := `{"productOffering": {"id": "o2", "productOfferingPrice": [{"priceType": "one_time", "price": {"unit": "EUR", "value": 99}}]}}`
