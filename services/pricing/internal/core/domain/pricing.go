@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // ParseVATRate reads the configured VAT rate: a fraction from 0 to 1 (0.2 is 20%). An empty
@@ -64,15 +66,31 @@ type Campaign struct {
 	UpdatedAt time.Time
 }
 
-// ErrInvalidCampaign: a campaign has no id, no name or a percentage outside (0, 100], or ends
+// ErrInvalidCampaign: a campaign has no UUID id, no name or a percentage outside (0, 100], or ends
 // before it starts. Such an event can never be applied, so it is not retried.
 var ErrInvalidCampaign = errors.New("invalid campaign")
+
+// ErrInvalidID: an identifier of an event is not a UUID. The replica keys are UUID columns, so
+// such an event can never be stored and is dead-lettered, not retried.
+var ErrInvalidID = errors.New("invalid id")
+
+// ValidateID reports whether id is a UUID (canonical 36-character form); what names it in the
+// error. An empty id is reported as missing.
+func ValidateID(what, id string) error {
+	if id == "" {
+		return fmt.Errorf("%w: %s has no id", ErrInvalidID, what)
+	}
+	if _, err := uuid.Parse(id); err != nil || len(id) != 36 {
+		return fmt.Errorf("%w: %s id %q is not a UUID", ErrInvalidID, what, id)
+	}
+	return nil
+}
 
 // Validate reports why a campaign cannot be applied.
 func (c Campaign) Validate() error {
 	switch {
-	case c.ID == "":
-		return fmt.Errorf("%w: no id", ErrInvalidCampaign)
+	case ValidateID("campaign", c.ID) != nil:
+		return fmt.Errorf("%w: %w", ErrInvalidCampaign, ValidateID("campaign", c.ID))
 	case strings.TrimSpace(c.Name) == "":
 		return fmt.Errorf("%w: no name", ErrInvalidCampaign)
 	case math.IsNaN(c.Percent) || c.Percent <= 0 || c.Percent > 100:

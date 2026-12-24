@@ -17,6 +17,10 @@
       "done": false
     },
     {
+      "step": "Same tmf-gitops task: RabbitMQ topology for campaigns (clusters/dev/release/rabbitmq): queue q.pricing.campaign.sync with q.pricing.campaign.sync.dlx and q.pricing.campaign.sync.dlq, bindings tmf.events evt.campaign.created, evt.campaign.updated and evt.campaign.deleted, as in scripts/rabbitmq/definitions.json; without it Pricing cannot start in the cluster",
+      "done": false
+    },
+    {
       "step": "Same tmf-gitops task: the binding of cmd.cart.price.update from ex.domain.commerce to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, without which the cart never receives Pricing's answers",
       "done": false
     },
@@ -39,6 +43,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-netpol-enablement-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Campaign queue, dlx, dlq and bindings added to this task's checklist (from gap-023-pricing-campaigns-followups).",
+      "rationale": "Pricing consumes q.pricing.campaign.sync since gap-023-pricing-campaigns, so the cluster topology needs it with the other pricing queues; the tmf-gitops repository is not edited from this board."
     }
   ]
 }

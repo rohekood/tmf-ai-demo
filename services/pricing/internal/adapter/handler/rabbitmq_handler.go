@@ -107,8 +107,8 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 		// re-price, and a catalog clock ahead of Pricing's cannot lose a delete. An event without
 		// it (published before the field existed) has no safe order and can never gain one, so
 		// it is dead-lettered instead of being stamped with the receipt time.
-		if event.ID == "" {
-			return rabbitmq.Permanent(errors.New("catalog offering delete event has no id"))
+		if err := domain.ValidateID("catalog offering delete event", event.ID); err != nil {
+			return rabbitmq.Permanent(err)
 		}
 		if event.DeletedAt.IsZero() {
 			return rabbitmq.Permanent(errors.New("catalog offering delete event has no deletedAt"))
@@ -116,8 +116,11 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 		return h.catalogUC.RemoveOffering(ctx, event.ID, event.DeletedAt.UTC())
 	}
 	o := event.ProductOffering
-	if o == nil || o.ID == "" {
-		return rabbitmq.Permanent(errors.New("catalog offering event has no productOffering.id"))
+	if o == nil {
+		return rabbitmq.Permanent(errors.New("catalog offering event has no productOffering"))
+	}
+	if err := domain.ValidateID("catalog productOffering", o.ID); err != nil {
+		return rabbitmq.Permanent(err)
 	}
 	at := orderingTime(o.LastUpdate)
 	for _, t := range unitPriceTypes {
@@ -148,8 +151,8 @@ func (h *PricingHandler) HandleCustomerEvent(ctx context.Context, payload []byte
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return rabbitmq.Permanent(err)
 	}
-	if event.ID == "" {
-		return rabbitmq.Permanent(errors.New("customer event has no id"))
+	if err := domain.ValidateID("customer", event.ID); err != nil {
+		return rabbitmq.Permanent(err)
 	}
 	tier := domain.TierStandard
 	for _, c := range event.Characteristics {
@@ -183,8 +186,8 @@ func (h *PricingHandler) HandleCampaignEvent(ctx context.Context, payload []byte
 		return rabbitmq.Permanent(err)
 	}
 	if rk, _ := ctx.Value(rabbitmq.ContextKeyRoutingKey).(string); strings.HasSuffix(rk, ".deleted") {
-		if event.ID == "" {
-			return rabbitmq.Permanent(errors.New("campaign delete event has no id"))
+		if err := domain.ValidateID("campaign delete event", event.ID); err != nil {
+			return rabbitmq.Permanent(err)
 		}
 		if event.DeletedAt.IsZero() {
 			return rabbitmq.Permanent(errors.New("campaign delete event has no deletedAt"))

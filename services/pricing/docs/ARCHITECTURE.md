@@ -55,7 +55,7 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   `discountPercent`, `offeringIds`, `validFrom`, `validTo`, `updatedAt`) and `evt.campaign.deleted`
   (`id`, `deletedAt`) from `tmf.events`; whichever service later owns promotions
   (TMF677, `docs/ANALYSIS.md`) publishes them. Until then nothing publishes them and Pricing
-  prices without campaigns. An event that is not a valid campaign is dead-lettered.
+  prices without campaigns. An event that is not a valid campaign (including an id that is not a UUID) is dead-lettered; the catalog and customer events are dead-lettered for a non-UUID id too.
 * **Rounding (the intended rule for money)**: every amount is rounded half away from zero to
   cents, step by step: the discount is rounded (`-round2(list x rate)`), the unit price is
   `round2(list + discount)`, and the total is `round2(sum of unit price x quantity)`, so a line's

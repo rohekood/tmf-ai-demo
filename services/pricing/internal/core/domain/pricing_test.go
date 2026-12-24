@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,12 +229,13 @@ func TestCampaign_AppliesToTheWindowHalfOpen(t *testing.T) {
 }
 
 func TestCampaign_Validate(t *testing.T) {
-	ok := domain.Campaign{ID: "k1", Name: "Sale", Percent: 10}
+	ok := domain.Campaign{ID: validID, Name: "Sale", Percent: 10}
 	require.NoError(t, ok.Validate())
 	ok.Percent = 100
 	require.NoError(t, ok.Validate())
 	for name, mutate := range map[string]func(*domain.Campaign){
 		"no id":          func(c *domain.Campaign) { c.ID = "" },
+		"not a uuid":     func(c *domain.Campaign) { c.ID = "k1" },
 		"no name":        func(c *domain.Campaign) { c.Name = " " },
 		"zero percent":   func(c *domain.Campaign) { c.Percent = 0 },
 		"over 100":       func(c *domain.Campaign) { c.Percent = 100.01 },
@@ -241,9 +243,19 @@ func TestCampaign_Validate(t *testing.T) {
 		"ends too early": func(c *domain.Campaign) { c.ValidFrom, c.ValidTo = now, now },
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := domain.Campaign{ID: "k1", Name: "Sale", Percent: 10}
+			c := domain.Campaign{ID: validID, Name: "Sale", Percent: 10}
 			mutate(&c)
 			assert.ErrorIs(t, c.Validate(), domain.ErrInvalidCampaign)
 		})
+	}
+}
+
+const validID = "00000000-0000-4000-8000-0000000000c1"
+
+func TestValidateID(t *testing.T) {
+	require.NoError(t, domain.ValidateID("x", validID))
+	for _, id := range []string{"", "k1", "{" + validID + "}", "urn:uuid:" + validID, strings.ReplaceAll(validID, "-", "")} {
+		err := domain.ValidateID("x", id)
+		assert.ErrorIs(t, err, domain.ErrInvalidID, id)
 	}
 }
