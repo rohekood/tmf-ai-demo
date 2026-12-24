@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage 100% in pricing, customer-management, product-catalog-management; fmt/vet/lint/build/helm-lint pass. Pruner lifecycle (ticker stopped, ctx exit, joined on shutdown) correct. No smoke: no contract or user-visible surface. Two non-blocking items tracked in gap-023-pricing-replica-backfill-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-24T13:56:33Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -coverprofile in pricing, customer-management, product-catalog-management: all packages 100.0%. gofmt, go vet, golangci-lint, go build clean for the three modules. Read the diff: PendingCartPruner Start stops ticker and exits on ctx.Done; main.go joins prunerDone on shutdown; TTL parsing rejects non-positive/invalid; PrunePendingCarts deletes updated_at < cutoff. Decisions entries present for each decision; follow-up task exists. No smoke needed (no contract/UI surface)."
   }
 }
