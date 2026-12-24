@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-023-tier-discounts-to-pricing review",
   "description": "Non-blocking findings from the review of PR #635 (https://github.com/rohekood/tmf-ai-demo/pull/635), parent task gap-023-tier-discounts-to-pricing.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-24T14:36:36Z",
@@ -35,5 +34,12 @@
     "pr_number": 638,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/638",
     "pushed_at": "2026-12-24T14:39:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-24T14:43:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/638",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Smoke (yarn smoke) passed; qualify-offers screenshot shows both cards with 'Standard price - your tier pricing is applied in the cart'. No ui/src or Go changes, so ui coverage/lint and Go checks not affected. Verified facts: umbrella pricing.enabled false, shopping-cart chart pricingSource inline, tmf-gitops has no pricing deployment. Spec leftovers in services/*/docs and design docs are clean; remaining snapshot/plan docs tracked in -followups. FLAG: worker added checklist items to two other open tasks (gap-023-pricing-cart-inline-removal, raise-gitops-pricing-deployment-items); items are accurate, but cross-task checklist edits by workers are an unresolved owner question (harness-rules-cross-task-checklist-edits), not settled policy."
   }
 }
