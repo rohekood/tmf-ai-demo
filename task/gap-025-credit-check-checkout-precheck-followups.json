@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups of the credit check checkout pre-check",
   "description": "Non-blocking items split out of gap-025-credit-check-checkout-precheck: the pre-check reads defaults and arrears from two optional customer characteristics and has no referral workflow, currency conversion or friendly UI copy.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/customer-management, services/demo-ui, services/credit-check",
   "depends_on": [
@@ -9,24 +9,24 @@
   ],
   "checklist": [
     {
-      "step": "A real credit-history source in customer-management (defaults in the last 24 months, arrears, tenure) replacing the creditDefaultsLast24Months and creditArrearsAmount characteristics the BFF reads today; failing tests first",
-      "done": false
+      "step": "A real credit-history source in customer-management (defaults in the last 24 months, arrears, tenure) replacing the creditDefaultsLast24Months and creditArrearsAmount characteristics the BFF reads today; failing tests first (moved to gap-025-credit-history-source)",
+      "done": true
     },
     {
-      "step": "Referral workflow: a 'referred' checkout opens a manual review instead of only being refused as 'under review'",
-      "done": false
+      "step": "Referral workflow: a 'referred' checkout opens a manual review instead of only being refused as 'under review' (moved to gap-025-credit-referral-review)",
+      "done": true
     },
     {
-      "step": "Currency: convert a non-EUR cart (or give Credit Check per-currency thresholds) instead of refusing it",
-      "done": false
+      "step": "Currency: convert a non-EUR cart (or give Credit Check per-currency thresholds) instead of refusing it (moved to gap-025-credit-currency-policy)",
+      "done": true
     },
     {
       "step": "UI: friendly copy per credit reason code and an under-review state on the checkout page (today it shows the BFF's error text in a toast)",
-      "done": false
+      "done": true
     },
     {
-      "step": "Automated compose-level test of BFF checkout through credit-check (approved, referred, declined, no credit-check); tests/e2e publishes the checkout command directly and bypasses the pre-check",
-      "done": false
+      "step": "Automated compose-level test of BFF checkout through credit-check (approved, referred, declined, no credit-check); tests/e2e publishes the checkout command directly and bypasses the pre-check (done as a BFF-level broker integration test, see decisions)",
+      "done": true
     }
   ],
   "decisions": [
@@ -35,6 +35,31 @@
       "recorded_by": "task-worker",
       "decision": "Created from the checkout pre-check task.",
       "rationale": "Every non-blocking limit of the slice is a tracked item (board rule), none blocks the pre-check."
+    },
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1, 2 and 3 are split into gap-025-credit-history-source, gap-025-credit-referral-review and gap-025-credit-currency-policy, each with a question (options and a recommendation).",
+      "rationale": "Each needs an owner choice (data owner, workflow owner, currency policy); a worker guess would bake in a design. They are checked off here as 'moved', not implemented."
+    },
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: the checkout page shows a page-level notice (role=alert) for a 422 with decision declined|referred, with friendly copy per Credit Check reason code and an under-review title for referred; any other failure keeps the toast. Logic lives in features/ordering/creditRefusal.ts.",
+      "rationale": "Rejected editing shared components (services/demo-ui/ui/src/components) and rejected parsing the BFF's error string: the body already carries decision and reasons. Unknown reason codes get a generic phrase rather than the raw code."
+    },
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5: a BFF-level integration test (credit_precheck_broker_test.go) with a real RabbitMQ testcontainer, the real HTTP handler and real RPC client, and the cart, customer and credit peers answering on the services' exchanges and routing keys; covers approved, referred, declined and no credit-check (504, fail closed), asserting what reaches the saga queue.",
+      "rationale": "A compose-level e2e needs the BFF's JWT validation (Auth0 or a local issuer) and about ten services; tests/e2e builds binaries of services but not the BFF. The credit peer is a stub driven by the request facts, because the BFF module cannot import credit-check internals; Credit Check's own broker test (services/credit-check/cmd/server/main_test.go) covers the real service side of the same command."
+    },
+    {
+      "timestamp": "2026-12-24T17:25:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed in the pre-check: the cart currency is trimmed before comparison.",
+      "rationale": "The compose smoke showed an unpriced cart answers totalPriceCurrency as a blank-padded CHAR(3) ('   '), which the pre-check refused as 'this cart is in    '. A test for the padded value was added; the cart service's schema is left alone (out of this task's area)."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

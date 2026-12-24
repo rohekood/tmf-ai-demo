@@ -83,6 +83,8 @@ func (h *OrderHandler) creditPrecheck(ctx context.Context, w http.ResponseWriter
 		writeRPCFailure(w, "read cart", err)
 		return false
 	}
+	// The cart service stores the currency as CHAR(3): an unpriced cart answers it blank-padded.
+	cartFacts.Currency = strings.TrimSpace(cartFacts.Currency)
 	if cartFacts.Currency == "" {
 		cartFacts.Currency = creditCurrency // an unpriced cart has no amount to be in a currency
 	}

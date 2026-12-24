@@ -1,0 +1,40 @@
+{
+  "title": "Currency policy of the credit check (non-EUR carts)",
+  "description": "Credit Check's thresholds are in EUR and the BFF pre-check refuses a cart in any other currency (creditCurrency in credit_precheck.go) instead of scoring it on a wrong scale. Split from gap-025-credit-check-checkout-precheck-followups: converting versus per-currency thresholds is a business-policy choice.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/credit-check, services/demo-ui/bff",
+  "depends_on": [
+    "gap-025-credit-check-checkout-precheck"
+  ],
+  "checklist": [
+    {
+      "step": "The owner's answer to the question is recorded in decisions",
+      "done": false
+    },
+    {
+      "step": "A non-EUR cart is scored according to the chosen policy; failing tests first (boundary at each threshold)",
+      "done": false
+    },
+    {
+      "step": "services/credit-check/docs/ARCHITECTURE.md and the BFF refusal copy updated; coverage stays 100%",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "raised_by": "task-worker",
+      "question": "How is a non-EUR cart scored? Option A: per-currency thresholds in Credit Check configuration (no exchange rate needed, explicit policy per market). Option B: convert the monthly amount to EUR with a rate source (needs a rate provider and a rounding/staleness rule). Option C: keep refusing non-EUR carts (today's behaviour) and document it. Recommendation: A, because the catalog is priced per market and a conversion would need a rate source the platform does not have; C stays acceptable while only EUR is sold.",
+      "context": "Today the refusal is a 422 with 'Credit check is only available for EUR orders'. Only EUR offerings exist in the seed catalog."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T17:07:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a split of item 3 of gap-025-credit-check-checkout-precheck-followups.",
+      "rationale": "Currency policy is a business decision; the worker recorded options and a recommendation instead of choosing."
+    }
+  ]
+}

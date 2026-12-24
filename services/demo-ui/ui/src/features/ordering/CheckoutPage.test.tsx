@@ -365,3 +365,46 @@ describe('CheckoutPage payment note and qualified details', () => {
         });
     });
 });
+
+describe('CheckoutPage credit refusal', () => {
+    const submitWith = async (err: unknown) => {
+        const user = userEvent.setup();
+        const mutate = vi.fn((_vars: unknown, opts: { onError: (e: unknown) => void }) => opts.onError(err));
+        vi.mocked(api.useCheckout).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof api.useCheckout>);
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { items: [{ id: '1', quantity: 1, price: 10, currency: 'EUR' }], totalPrice: 10, currency: 'EUR' },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CheckoutPage /></NotificationProvider></MemoryRouter>);
+        await user.click(screen.getByRole('button', { name: /Place Order/i }));
+        return { user, mutate };
+    };
+    beforeEach(() => {
+        localStorage.clear();
+        localStorage.setItem(CART_ID_KEY, 'cart-1');
+    });
+
+    it('shows an under-review state with friendly reasons for a referred checkout, not the raw error', async () => {
+        await submitWith({ response: { status: 422, data: { error: 'Your order is under review and cannot be placed yet (TENURE_12M).', decision: 'referred', reasons: ['TENURE_12M'] } } });
+        const alert = screen.getByRole('alert');
+        expect(within(alert).getByRole('heading', { name: 'Your order is under review' })).toBeInTheDocument();
+        expect(within(alert).getByText('Your account is less than 12 months old')).toBeInTheDocument();
+        expect(alert).not.toHaveTextContent('TENURE_12M');
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('shows a declined notice and clears it on the next attempt', async () => {
+        const { user, mutate } = await submitWith({ response: { status: 422, data: { decision: 'declined', reasons: [] } } });
+        expect(screen.getByRole('heading', { name: 'We could not place this order' })).toBeInTheDocument();
+        expect(screen.queryByText('Why:')).not.toBeInTheDocument();
+        mutate.mockImplementation(() => undefined);
+        await user.click(screen.getByRole('button', { name: /Place Order/i }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the toast for any other failure', async () => {
+        await submitWith({ response: { status: 502, data: { error: 'Failed to check credit.' } } });
+        expect(screen.queryByRole('heading', { name: /under review|could not place/ })).not.toBeInTheDocument();
+        expect(screen.getByText('Failed to check credit.')).toBeInTheDocument();
+    });
+});
